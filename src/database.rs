@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -110,6 +110,22 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         );
         CREATE TABLE preferences (key TEXT PRIMARY KEY,value TEXT NOT NULL);
         UPDATE schema_version SET version=4;")?;
+    }
+    if version<=4 {
+        tx.execute_batch("CREATE TABLE client_prices (
+            dentist_id INTEGER NOT NULL REFERENCES dentists(id),
+            catalogue_id INTEGER NOT NULL REFERENCES catalogue(id),
+            price_minor INTEGER NOT NULL CHECK(price_minor>=0),
+            PRIMARY KEY(dentist_id,catalogue_id)
+        );
+        CREATE TABLE expenses (
+            id INTEGER PRIMARY KEY,
+            category TEXT NOT NULL,
+            description TEXT NOT NULL,
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+            spent_on TEXT NOT NULL
+        );
+        UPDATE schema_version SET version=5;")?;
     }
     tx.commit()?;
     Ok(())
@@ -325,7 +341,7 @@ pub fn issue_invoice(path:&Path,order_id:i64,number:&str)->SqlResult<()> {
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let (client,reference):(String,String)=tx.query_row("SELECT d.name,o.reference FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.id=?1",[order_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let lines:Vec<(i64,String,Option<i64>,String)>={
-        let mut s=tx.prepare("SELECT p.id,p.kind||' / '||p.material||' / Dents: '||p.tooth_numbers,c.price_minor,p.stage FROM prostheses p LEFT JOIN catalogue c ON c.kind=p.kind AND c.material=p.material WHERE p.order_id=?1 ORDER BY p.id")?;
+        let mut s=tx.prepare("SELECT p.id,p.kind||' / '||p.material||' / Dents: '||p.tooth_numbers,COALESCE(cp.price_minor,c.price_minor),p.stage FROM prostheses p JOIN orders o ON o.id=p.order_id LEFT JOIN catalogue c ON c.kind=p.kind AND c.material=p.material LEFT JOIN client_prices cp ON cp.catalogue_id=c.id AND cp.dentist_id=o.dentist_id WHERE p.order_id=?1 ORDER BY p.id")?;
         let rows=s.query_map([order_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         rows.collect::<SqlResult<Vec<_>>>()?
     };
@@ -369,6 +385,48 @@ pub fn money(amount:i64,mode:&str)->String {
     let dzd=format!("{sign}{},{:02} DA",grouped(n/100),n%100);
     let cents=format!("{sign}{} centimes",grouped(n));
     match mode {"centimes"=>cents,"both"=>format!("{dzd} ({cents})"),_=>dzd}
+}
+#[derive(Debug,Clone)]
+pub struct ClientPrice {pub dentist_id:i64,pub catalogue_id:i64,pub dentist:String,pub item:String,pub amount:i64}
+pub fn client_prices(path:&Path)->SqlResult<Vec<ClientPrice>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT d.id,c.id,d.name,c.kind||' / '||c.material,p.price_minor FROM client_prices p JOIN dentists d ON d.id=p.dentist_id JOIN catalogue c ON c.id=p.catalogue_id ORDER BY d.name,c.kind,c.material")?;
+    let rows=s.query_map([],|r|Ok(ClientPrice{dentist_id:r.get(0)?,catalogue_id:r.get(1)?,dentist:r.get(2)?,item:r.get(3)?,amount:r.get(4)?}))?;
+    let result=rows.collect();result
+}
+pub fn save_client_price(path:&Path,dentist:i64,item:i64,amount:i64)->SqlResult<()> {
+    let c=open(path)?;
+    c.execute("INSERT INTO client_prices(dentist_id,catalogue_id,price_minor) VALUES(?1,?2,?3) ON CONFLICT(dentist_id,catalogue_id) DO UPDATE SET price_minor=excluded.price_minor",params![dentist,item,amount])?;
+    Ok(())
+}
+pub fn remove_client_price(path:&Path,dentist:i64,item:i64)->SqlResult<()> {
+    let c=open(path)?;
+    c.execute("DELETE FROM client_prices WHERE dentist_id=?1 AND catalogue_id=?2",params![dentist,item])?;
+    Ok(())
+}
+#[derive(Debug,Clone)]
+pub struct Expense {pub category:String,pub description:String,pub amount:i64,pub date:String}
+pub fn add_expense(path:&Path,category:&str,description:&str,amount:i64,date:&str)->SqlResult<()> {
+    if category.trim().is_empty() || description.trim().is_empty() || amount<=0{return Err(rusqlite::Error::InvalidQuery);}
+    let c=open(path)?;
+    c.execute("INSERT INTO expenses(category,description,amount_minor,spent_on) VALUES(?1,?2,?3,COALESCE(NULLIF(?4,''),date('now','localtime')))",params![category.trim(),description.trim(),amount,date.trim()])?;
+    Ok(())
+}
+pub fn load_expenses(path:&Path)->SqlResult<Vec<Expense>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT category,description,amount_minor,spent_on FROM expenses ORDER BY spent_on DESC,id DESC")?;
+    let rows=s.query_map([],|r|Ok(Expense{category:r.get(0)?,description:r.get(1)?,amount:r.get(2)?,date:r.get(3)?}))?;
+    let result=rows.collect();result
+}
+#[derive(Debug,Clone,Default)]
+pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expenses:i64}
+pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
+    let c=open(path)?;
+    let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
+    let received:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM payments WHERE ?1='' OR strftime('%Y-%m',paid_on,'localtime')=?1",[month],|r|r.get(0))?;
+    let outstanding:i64=c.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|r.get(0))?;
+    let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
+    Ok(Finance{billed,received,outstanding,expenses})
 }
 #[cfg(test)]
 mod tests {
@@ -417,7 +475,14 @@ mod tests {
         advance(&path,p,"prete").unwrap();
         assert_eq!(load_orders(&path).unwrap()[0].status,"delivered");
         assert!(!load_orders(&path).unwrap()[0].overdue);
+        let cat=load_catalogue(&path).unwrap()[0].id;
+        save_client_price(&path,dentist,cat,12000).unwrap();
+        assert_eq!(client_prices(&path).unwrap()[0].amount,12000);
         issue_invoice(&path,order,"FACT-TEST").unwrap();
+        save_client_price(&path,dentist,cat,15000).unwrap();
+        remove_client_price(&path,dentist,cat).unwrap();
+        add_expense(&path,"Matériaux","Test",2000,"2026-01-01").unwrap();
+        assert_eq!(load_expenses(&path).unwrap().len(),1);
         assert!(issue_invoice(&path,order,"FACT-2").is_err());
         assert!(add_prosthesis(&path,order,"Couronne","Zircone","12","","").is_err());
         let invoice=load_invoices(&path).unwrap().remove(0);
@@ -429,6 +494,8 @@ mod tests {
         record_payment(&path,invoice.id,7000,"Virement","TEST").unwrap();
         assert!(record_payment(&path,invoice.id,1,"Espèces","").is_err());
         assert_eq!(load_payments(&path,invoice.id).unwrap().len(),2);
+        let f=finance(&path,"").unwrap();
+        assert_eq!((f.billed,f.received,f.outstanding,f.expenses),(12000,12000,0,2000));
         set_money_mode(&path,"both").unwrap();
         assert_eq!(get_money_mode(&path).unwrap(),"both");
         assert_eq!(money(1500000,"both"),"15 000,00 DA (1 500 000 centimes)");

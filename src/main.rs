@@ -23,10 +23,13 @@ struct App {
     invoices: Vec<database::Invoice>, invoice_id: Option<i64>, invoice_order: Option<i64>,
     invoice_number: String, invoice_lines: Vec<database::InvoiceDetail>, payments: Vec<database::Payment>,
     payment_amount:String, payment_method:String, payment_reference:String, money_mode:String,
+    prices:Vec<database::ClientPrice>, price_dentist:Option<i64>, price_item:Option<i64>, custom_price:String,
+    expenses:Vec<database::Expense>, expense_category:String, expense_description:String, expense_amount:String, expense_date:String,
+    finance:database::Finance, finance_month:String,
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
@@ -36,11 +39,15 @@ enum Message {
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
     EditTrace(i64), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     InvoiceOrder(i64), InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
+    PriceDentist(i64), PriceItem(i64), CustomPrice(String), SavePrice, RemovePrice(i64,i64), ExpenseCategory(String), ExpenseDescription(String), ExpenseAmount(String), ExpenseDate(String), AddExpense, FinanceMonth(String),
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     Search(String), CatKind(String), CatMaterial(String), CatPrice(String), AddCatalogue, SelectCatalogue(i64), ToggleTooth(u8), ClearTeeth,
 }
 fn refresh(a: &mut App) -> rusqlite::Result<()> {
     if let Some(p) = &a.path {
+        a.prices=database::client_prices(p)?;
+        a.expenses=database::load_expenses(p)?;
+        a.finance=database::finance(p,&a.finance_month)?;
         a.invoices=database::load_invoices(p)?;
         a.money_mode=database::get_money_mode(p)?;
         a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
@@ -75,6 +82,9 @@ fn date_valid(s: &str) -> bool {
 fn update(a: &mut App, msg: Message) {
     match msg {
         Message::Navigate(p) => {a.page=p; a.search.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
+        Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
+        Message::FinanceMonth(s)=>{a.finance_month=s;},
         Message::InvoiceOrder(id)=>a.invoice_order=Some(id),
         Message::InvoiceNumber(s)=>a.invoice_number=s,
         Message::OpenInvoice(id)=>{a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
@@ -104,6 +114,9 @@ fn update(a: &mut App, msg: Message) {
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
+                Message::SavePrice if a.price_dentist.is_some() && a.price_item.is_some() && database::parse_price(&a.custom_price).is_some()=>database::save_client_price(&p,a.price_dentist.unwrap(),a.price_item.unwrap(),database::parse_price(&a.custom_price).unwrap()),
+                Message::RemovePrice(d,c)=>database::remove_client_price(&p,*d,*c),
+                Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
                 Message::IssueInvoice if a.invoice_order.is_some() && !a.invoice_number.trim().is_empty()=>database::issue_invoice(&p,a.invoice_order.unwrap(),&a.invoice_number),
                 Message::RecordPayment if a.invoice_id.is_some() && database::parse_price(&a.payment_amount).is_some()=>database::record_payment(&p,a.invoice_id.unwrap(),database::parse_price(&a.payment_amount).unwrap(),&a.payment_method,&a.payment_reference),
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
@@ -120,7 +133,7 @@ fn update(a: &mut App, msg: Message) {
             };
             match result {
                 Ok(())=>{
-                    match action {Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    match action {Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>"Enregistré.".into(),Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
@@ -138,10 +151,13 @@ fn view(a: &App) -> Element<'_,Message> {
         button("Catalogue").on_press(Message::Navigate(Page::Catalogue)).width(Length::Fill),
         button("Facturation").on_press(Message::Navigate(Page::Invoices)).width(Length::Fill),
         button("Règlements").on_press(Message::Navigate(Page::Payments)).width(Length::Fill),
+        button("Tarifs clients").on_press(Message::Navigate(Page::Prices)).width(Length::Fill),
+        button("Dépenses").on_press(Message::Navigate(Page::Expenses)).width(Length::Fill),
+        button("Statistiques").on_press(Message::Navigate(Page::Statistics)).width(Length::Fill),
         button("Paramètres").on_press(Message::Navigate(Page::Settings)).width(Length::Fill),
         button(if a.dark {"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme),
         text("Prototype · données fictives").size(12)].spacing(12).padding(18).width(210);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
             body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
@@ -150,6 +166,29 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+        },
+        Page::Prices=>{
+            body=body.push(text("Tarif spécifique par dentiste et prestation").size(20));
+            for d in &a.dentists{body=body.push(button(text(format!("{} {}",if a.price_dentist==Some(d.id){"✓"}else{"○"},d.name))).on_press(Message::PriceDentist(d.id)));}
+            for c in &a.catalogue{body=body.push(button(text(format!("{} {} / {}",if a.price_item==Some(c.id){"✓"}else{"○"},c.kind,c.material))).on_press(Message::PriceItem(c.id)));}
+            body=body.push(text_input("Tarif personnalisé (DA)",&a.custom_price).on_input(Message::CustomPrice)).push(button("Enregistrer le tarif").on_press(Message::SavePrice));
+            for p in &a.prices{body=body.push(row![text(format!("{} | {} | {}",p.dentist,p.item,database::money(p.amount,&a.money_mode))).width(Length::Fill),button("Revenir au tarif catalogue").on_press(Message::RemovePrice(p.dentist_id,p.catalogue_id))].spacing(8));}
+        },
+        Page::Expenses=>{
+            body=body.push(text("Nouvelle dépense").size(20))
+                .push(text_input("Catégorie (matériaux, loyer, transport…)",&a.expense_category).on_input(Message::ExpenseCategory))
+                .push(text_input("Description",&a.expense_description).on_input(Message::ExpenseDescription))
+                .push(text_input("Montant (DA)",&a.expense_amount).on_input(Message::ExpenseAmount))
+                .push(text_input("Date AAAA-MM-JJ (vide = aujourd’hui)",&a.expense_date).on_input(Message::ExpenseDate))
+                .push(button("Enregistrer").on_press(Message::AddExpense));
+            for e in &a.expenses{body=body.push(text(format!("{} | {} | {} | {}",e.date,e.category,e.description,database::money(e.amount,&a.money_mode))));}
+        },
+        Page::Statistics=>{
+            body=body.push(text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).on_input(Message::FinanceMonth)).push(button("Actualiser").on_press(Message::Refresh));
+            for (label,amount) in [("Montant facturé",a.finance.billed),("Encaissements",a.finance.received),("Solde actuel des factures de la période",a.finance.outstanding),("Dépenses",a.finance.expenses),("Flux net de trésorerie",a.finance.received-a.finance.expenses)]{
+                body=body.push(text(label).size(14)).push(text(database::money(amount,&a.money_mode)).size(25));
+            }
+            body=body.push(text("Flux net = encaissements − dépenses enregistrées. Ce n’est pas le bénéfice comptable.").size(13));
         },
         Page::Settings=>{
             body=body.push(text("Affichage monétaire").size(20));

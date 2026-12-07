@@ -36,3 +36,5 @@ Contrôle qualité explicite avant passage à Prête à livrer, retouches motiv�
 
 ### Finance (prototype)
 Facturation des commandes entièrement livrées avec tarifs catalogue figés dans les lignes, règlements partiels et complets, blocage des trop-perçus et préférences monétaires DA/centimes. Une prothèse = une ligne au prix catalogue courant lors de la facturation. Pas encore de TVA, avoirs, PDF, numérotation automatique ni validation de conformité fiscale. Données fictives uniquement.
+
+Tarifs spécifiques par dentiste et prestation, dépenses et statistiques mensuelles ou globales (facturé, encaissé, reste dû actuel, dépenses, flux net). Les tarifs appliqués sont figés à la facturation. Le flux net n'est pas un bénéfice comptable. PDF et conformité fiscale restent à réaliser.
