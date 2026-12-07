@@ -1,0 +1,10 @@
+/target/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bak
+*.sql
+*.zip
+.DS_Store
