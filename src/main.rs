@@ -18,15 +18,19 @@ struct App {
     name: String, reference: String, due: String, notes: String,
     dentist: Option<i64>, order: Option<i64>,
     kind: String, material: String, teeth: String, shade: String, technician: String,
+    history_id: Option<i64>, history: Vec<database::HistoryEntry>, revised_due: String, filter: OrderFilter,
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries }
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 enum Message {
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
+    History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     Search(String), CatKind(String), CatMaterial(String), CatPrice(String), AddCatalogue, SelectCatalogue(i64), ToggleTooth(u8), ClearTeeth,
 }
 fn refresh(a: &mut App) -> rusqlite::Result<()> {
@@ -35,6 +39,7 @@ fn refresh(a: &mut App) -> rusqlite::Result<()> {
         a.dentists = database::load_dentists(p)?;
         a.orders = database::load_orders(p)?;
         a.prostheses = match a.order { Some(id) => database::load_prostheses(p,id)?, None => vec![] };
+        a.history = match a.history_id {Some(id)=>database::load_history(p,id)?,None=>vec![]};
     }
     Ok(())
 }
@@ -59,12 +64,16 @@ fn date_valid(s: &str) -> bool {
 }
 fn update(a: &mut App, msg: Message) {
     match msg {
-        Message::Navigate(p) => {a.page=p; a.search.clear();},
+        Message::Navigate(p) => {a.page=p; a.search.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Filter(f)=>a.filter=f,
+        Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::History(id)=>{a.history_id=if a.history_id==Some(id){None}else{Some(id)};if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::RevisedDue(s)=>a.revised_due=s,
         Message::Theme => a.dark=!a.dark,
         Message::Name(s)=>a.name=s, Message::Reference(s)=>a.reference=s,
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Dentist(id)=>a.dentist=Some(id),
-        Message::Order(id)=>{a.order=Some(id);a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Order(id)=>{a.order=Some(id);a.history_id=None;a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|o.due.clone()).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Kind(s)=>a.kind=s, Message::Material(s)=>a.material=s,
         Message::Teeth(s)=>a.teeth=s,Message::Shade(s)=>a.shade=s,
         Message::Technician(s)=>a.technician=s,Message::Search(s)=>a.search=s,
@@ -83,6 +92,7 @@ fn update(a: &mut App, msg: Message) {
                 Message::AddOrder if !a.reference.trim().is_empty() && a.dentist.is_some() && date_valid(a.due.trim())=>database::add_order(&p,&a.reference,a.dentist.unwrap(),&a.due,&a.notes),
                 Message::AddProsthesis if !a.kind.trim().is_empty() && a.order.is_some() && database::fdi_valid(&a.teeth)=>database::add_prosthesis(&p,a.order.unwrap(),&a.kind,&a.material,&a.teeth,&a.shade,&a.technician),
                 Message::AddCatalogue if !a.cat_kind.trim().is_empty() && database::parse_price(&a.cat_price).is_some()=>database::add_catalogue(&p,&a.cat_kind,&a.cat_material,database::parse_price(&a.cat_price).unwrap()),
+                Message::SaveDue if a.order.is_some() && date_valid(a.revised_due.trim())=>database::revise_due(&p,a.order.unwrap(),&a.revised_due),
                 Message::Advance(id,stage)=>database::advance(&p,*id,stage),
                 _=>{a.message="Vérifiez les champs obligatoires et la date (AAAA-MM-JJ).".into();return;}
             };
@@ -102,12 +112,28 @@ fn view(a: &App) -> Element<'_,Message> {
         button("Dentistes").on_press(Message::Navigate(Page::Dentists)).width(Length::Fill),
         button("Commandes").on_press(Message::Navigate(Page::Orders)).width(Length::Fill),
         button("Suivi des prothèses").on_press(Message::Navigate(Page::Production)).width(Length::Fill),
+        button("Livraisons").on_press(Message::Navigate(Page::Deliveries)).width(Length::Fill),
         button("Catalogue").on_press(Message::Navigate(Page::Catalogue)).width(Length::Fill),
         button(if a.dark {"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme),
         text("Prototype · données fictives").size(12)].spacing(12).padding(18).width(210);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
-        Page::Home=>{body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22));},
+        Page::Home=>{
+            body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
+                .push(row![metric("En cours",a.orders.iter().filter(|o|o.status=="active" || o.status=="empty").count()),metric("Prêtes",a.orders.iter().filter(|o|o.status=="ready").count()),metric("En retard",a.orders.iter().filter(|o|o.overdue).count())].spacing(12))
+                .push(row![metric("Échéances du jour",a.orders.iter().filter(|o|o.today).count()),metric("Livrées",a.orders.iter().filter(|o|o.status=="delivered").count())].spacing(12))
+                .push(button("Actualiser").on_press(Message::Refresh))
+                .push(text("Commandes prioritaires").size(20));
+            for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+        },
+        Page::Deliveries=>{
+            body=body.push(row![button("Toutes").on_press(Message::Filter(OrderFilter::All)),button("Retards").on_press(Message::Filter(OrderFilter::Overdue)),button("Aujourd’hui").on_press(Message::Filter(OrderFilter::Today)),button("Prêtes").on_press(Message::Filter(OrderFilter::Ready)),button("Livrées").on_press(Message::Filter(OrderFilter::Delivered))].spacing(6))
+                .push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            for o in &a.orders {
+                let show=match a.filter {OrderFilter::All=>true,OrderFilter::Overdue=>o.overdue,OrderFilter::Today=>o.today,OrderFilter::Ready=>o.status=="ready",OrderFilter::Delivered=>o.status=="delivered"};
+                if show && format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}
+            }
+        },
         Page::Dentists=>{
             body=body.push(row![text_input("Nom du dentiste",&a.name).on_input(Message::Name).padding(10),button("Ajouter").on_press(Message::AddDentist)].spacing(8));
             body=body.push(text_input("Rechercher",&a.search).on_input(Message::Search));
@@ -118,7 +144,7 @@ fn view(a: &App) -> Element<'_,Message> {
             body=body.push(text("Sélectionner un dentiste"));
             for d in &a.dentists {body=body.push(button(text(format!("{} {}",if a.dentist==Some(d.id){"✓"}else{"○"},d.name))).on_press(Message::Dentist(d.id)));}
             body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
-            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(row![text(format!("{}  |  {}  |  {}",o.reference,o.dentist,o.due)).width(Length::Fill),button("Ouvrir").on_press(Message::Order(o.id))].spacing(8));}}
+            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}}
         },
         Page::Catalogue=>{
             body=body.push(text("Nouvelle prestation").size(20))
@@ -136,7 +162,7 @@ fn view(a: &App) -> Element<'_,Message> {
         Page::Production=>{
             for o in &a.orders {body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).on_press(Message::Order(o.id)));}
             if a.order.is_some(){
-                body=body.push(text("Ajouter une prothèse").size(20));
+                body=body.push(row![text_input("Échéance AAAA-MM-JJ",&a.revised_due).on_input(Message::RevisedDue),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(8)).push(text("Ajouter une prothèse").size(20));
                 for c in &a.catalogue {body=body.push(button(text(format!("{} — {}",c.kind,c.material))).on_press(Message::SelectCatalogue(c.id)));}
                 body=body
                     .push(text_input("Type (couronne, bridge…)",&a.kind).on_input(Message::Kind))
@@ -149,7 +175,8 @@ fn view(a: &App) -> Element<'_,Message> {
                 for p in &a.prostheses {
                     let mut line=row![text(format!("{} | {} | {} | {} | {} — {}",p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
                     if p.stage!="livree"{line=line.push(button("Étape suivante").on_press(Message::Advance(p.id,p.stage.clone())));}
-                    body=body.push(line);
+                    body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
+                    if a.history_id==Some(p.id){for h in &a.history{body=body.push(text(format!("{} : {} → {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next))).size(13));}}
                 }
             }else{body=body.push(text("Sélectionnez une commande."));}
         }
@@ -172,4 +199,14 @@ fn odontogram(a: &App) -> Element<'_,Message> {
         chart=chart.push(line);
     }
     chart.push(button("Effacer la sélection").on_press(Message::ClearTeeth)).into()
+}
+
+fn metric(label: &str, count: usize) -> Element<'_,Message> {
+    container(column![text(count.to_string()).size(30),text(label).size(14)].spacing(5)).padding(14).width(Length::Fill).into()
+}
+fn order_line(o: &Order) -> Element<'_,Message> {
+    let urgency=if o.overdue {"EN RETARD"}else if o.today {"AUJOURD’HUI"}else{""};
+    row![column![text(format!("{} — {}",o.reference,o.dentist)).size(16),
+        text(format!("{} | {} | {}/{} livrées | {}",o.due,database::order_label(&o.status),o.delivered,o.total,urgency)).size(13)].width(Length::Fill),
+        button("Ouvrir").on_press(Message::Order(o.id))].spacing(10).into()
 }

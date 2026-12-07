@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.3.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.4.0-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -28,3 +28,6 @@ Windows 10/11 x64 d'abord ; application Iced entièrement native et stockage SQL
 ## Origine des données
 
 ProLab V2.20 utilise PHP et MySQL. Un export ancien contenant **21 tables** a été identifié dans l'archive `dentalspace(1).zip`, qui n'est pas ajouté au dépôt. La migration sera réalisée par un outil séparé avec contrôle d'intégrité et conservation des identifiants historiques.
+
+### Production
+Historique horodaté par prothèse, échéances modifiables, tableau de bord et filtres de livraison. Les étapes restent fixes à ce stade.

@@ -103,6 +103,11 @@ pub struct Order {
     pub reference: String,
     pub dentist: String,
     pub due: String,
+    pub status: String,
+    pub overdue: bool,
+    pub today: bool,
+    pub total: i64,
+    pub delivered: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -134,8 +139,8 @@ pub fn add_order(path: &Path, reference: &str, dentist_id: i64, due: &str, notes
 
 pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,'') FROM orders o JOIN dentists d ON d.id=o.dentist_id ORDER BY o.id DESC")?;
-    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?}))?;
+    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0) FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
+    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?}))?;
     let result = rows.collect();
     result
 }
@@ -202,6 +207,27 @@ pub fn fdi_valid(teeth: &str) -> bool {
         b.len()==2 && (b'1'..=b'4').contains(&b[0]) && (b'1'..=b'8').contains(&b[1]) && seen.insert(s)
     })
 }
+#[derive(Debug, Clone)]
+pub struct HistoryEntry {
+    pub previous: Option<String>,
+    pub next: String,
+    pub changed_at: String,
+}
+pub fn load_history(path: &Path, id: i64) -> SqlResult<Vec<HistoryEntry>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT previous_stage,new_stage,datetime(changed_at,'localtime') FROM stage_history WHERE prosthesis_id=?1 ORDER BY id DESC")?;
+    let rows=s.query_map([id],|r|Ok(HistoryEntry{previous:r.get(0)?,next:r.get(1)?,changed_at:r.get(2)?}))?;
+    let result=rows.collect();
+    result
+}
+pub fn revise_due(path: &Path,id: i64,due: &str) -> SqlResult<()> {
+    let c=open(path)?;
+    if c.execute("UPDATE orders SET due_on=NULLIF(?1,'') WHERE id=?2",params![due.trim(),id])?!=1 {return Err(rusqlite::Error::QueryReturnedNoRows);}
+    Ok(())
+}
+pub fn order_label(status: &str) -> &str {
+    match status {"empty"=>"Sans prothèse","delivered"=>"Livrée","ready"=>"Prête à livrer",_=>"En cours"}
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,8 +258,16 @@ mod tests {
         let p=load_prostheses(&path,order).unwrap()[0].id;
         advance(&path,p,"reception").unwrap();
         assert!(advance(&path,p,"reception").is_err());
+        assert_eq!(load_history(&path,p).unwrap().len(),2);
+        revise_due(&path,order,"2000-01-01").unwrap();
+        assert!(load_orders(&path).unwrap()[0].overdue);
+        for stage in STAGES.iter().skip(1).take(4) {advance(&path,p,stage).unwrap();}
+        assert_eq!(load_orders(&path).unwrap()[0].status,"ready");
+        advance(&path,p,"prete").unwrap();
+        assert_eq!(load_orders(&path).unwrap()[0].status,"delivered");
+        assert!(!load_orders(&path).unwrap()[0].overdue);
         let c=open(&path).unwrap();
-        assert_eq!(c.query_row("SELECT COUNT(*) FROM stage_history",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM stage_history",[],|r|r.get::<_,i64>(0)).unwrap(),7);
         drop(c);
         std::fs::remove_file(path).unwrap();
     }
