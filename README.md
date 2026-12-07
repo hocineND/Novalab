@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.4.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.5.0-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -33,3 +33,6 @@ ProLab V2.20 utilise PHP et MySQL. Un export ancien contenant **21 tables** a é
 Historique horodaté par prothèse, échéances modifiables, tableau de bord et filtres de livraison. Les étapes restent fixes à ce stade.
 
 Contrôle qualité explicite avant passage à Prête à livrer, retouches motivées et traçabilité du lot matière. Les anciens statuts sont conservés sans validation rétroactive. Les étapes restent fixes et le contrôle ne constitue pas une certification réglementaire.
+
+### Finance (prototype)
+Facturation des commandes entièrement livrées avec tarifs catalogue figés dans les lignes, règlements partiels et complets, blocage des trop-perçus et préférences monétaires DA/centimes. Une prothèse = une ligne au prix catalogue courant lors de la facturation. Pas encore de TVA, avoirs, PDF, numérotation automatique ni validation de conformité fiscale. Données fictives uniquement.

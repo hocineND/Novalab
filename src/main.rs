@@ -20,10 +20,13 @@ struct App {
     kind: String, material: String, teeth: String, shade: String, technician: String,
     edit_id: Option<i64>, edit_batch: String, edit_tech: String, reason: String,
     history_id: Option<i64>, history: Vec<database::HistoryEntry>, revised_due: String, filter: OrderFilter,
+    invoices: Vec<database::Invoice>, invoice_id: Option<i64>, invoice_order: Option<i64>,
+    invoice_number: String, invoice_lines: Vec<database::InvoiceDetail>, payments: Vec<database::Payment>,
+    payment_amount:String, payment_method:String, payment_reference:String, money_mode:String,
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
@@ -32,11 +35,16 @@ enum Message {
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
     EditTrace(i64), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
+    InvoiceOrder(i64), InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     Search(String), CatKind(String), CatMaterial(String), CatPrice(String), AddCatalogue, SelectCatalogue(i64), ToggleTooth(u8), ClearTeeth,
 }
 fn refresh(a: &mut App) -> rusqlite::Result<()> {
     if let Some(p) = &a.path {
+        a.invoices=database::load_invoices(p)?;
+        a.money_mode=database::get_money_mode(p)?;
+        a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
+        a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
         a.catalogue = database::load_catalogue(p)?;
         a.dentists = database::load_dentists(p)?;
         a.orders = database::load_orders(p)?;
@@ -67,6 +75,10 @@ fn date_valid(s: &str) -> bool {
 fn update(a: &mut App, msg: Message) {
     match msg {
         Message::Navigate(p) => {a.page=p; a.search.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::InvoiceOrder(id)=>a.invoice_order=Some(id),
+        Message::InvoiceNumber(s)=>a.invoice_number=s,
+        Message::OpenInvoice(id)=>{a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
         Message::EditTrace(id)=>{a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
         Message::EditBatch(s)=>a.edit_batch=s, Message::EditTech(s)=>a.edit_tech=s, Message::Reason(s)=>a.reason=s,
         Message::Filter(f)=>a.filter=f,
@@ -92,6 +104,9 @@ fn update(a: &mut App, msg: Message) {
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
+                Message::IssueInvoice if a.invoice_order.is_some() && !a.invoice_number.trim().is_empty()=>database::issue_invoice(&p,a.invoice_order.unwrap(),&a.invoice_number),
+                Message::RecordPayment if a.invoice_id.is_some() && database::parse_price(&a.payment_amount).is_some()=>database::record_payment(&p,a.invoice_id.unwrap(),database::parse_price(&a.payment_amount).unwrap(),&a.payment_method,&a.payment_reference),
+                Message::MoneyMode(s)=>database::set_money_mode(&p,s),
                 Message::AddDentist if !a.name.trim().is_empty()=>database::add_dentist(&p,&a.name),
                 Message::AddOrder if !a.reference.trim().is_empty() && a.dentist.is_some() && date_valid(a.due.trim())=>database::add_order(&p,&a.reference,a.dentist.unwrap(),&a.due,&a.notes),
                 Message::AddProsthesis if !a.kind.trim().is_empty() && a.order.is_some() && database::fdi_valid(&a.teeth)=>database::add_prosthesis(&p,a.order.unwrap(),&a.kind,&a.material,&a.teeth,&a.shade,&a.technician),
@@ -105,7 +120,7 @@ fn update(a: &mut App, msg: Message) {
             };
             match result {
                 Ok(())=>{
-                    match action {Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    match action {Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>"Enregistré.".into(),Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
@@ -121,9 +136,12 @@ fn view(a: &App) -> Element<'_,Message> {
         button("Suivi des prothèses").on_press(Message::Navigate(Page::Production)).width(Length::Fill),
         button("Livraisons").on_press(Message::Navigate(Page::Deliveries)).width(Length::Fill),
         button("Catalogue").on_press(Message::Navigate(Page::Catalogue)).width(Length::Fill),
+        button("Facturation").on_press(Message::Navigate(Page::Invoices)).width(Length::Fill),
+        button("Règlements").on_press(Message::Navigate(Page::Payments)).width(Length::Fill),
+        button("Paramètres").on_press(Message::Navigate(Page::Settings)).width(Length::Fill),
         button(if a.dark {"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme),
         text("Prototype · données fictives").size(12)].spacing(12).padding(18).width(210);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
             body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
@@ -132,6 +150,44 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+        },
+        Page::Settings=>{
+            body=body.push(text("Affichage monétaire").size(20));
+            for (mode,label) in [("dzd","Dinars uniquement"),("centimes","Centimes uniquement"),("both","Dinars + centimes")] {
+                body=body.push(button(text(format!("{} {}",if a.money_mode==mode{"✓"}else{"○"},label))).on_press(Message::MoneyMode(mode.into())));
+            }
+            body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."));
+        },
+        Page::Invoices=>{
+            body=body.push(text("Nouvelle facture — commandes livrées").size(20))
+                .push(text("Une facture par commande. Chaque prothèse doit avoir un tarif au catalogue.").size(13));
+            for o in a.orders.iter().filter(|o|o.status=="delivered" && !a.invoices.iter().any(|i|i.order_id==o.id)){
+                body=body.push(button(text(format!("{} {} — {}",if a.invoice_order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).on_press(Message::InvoiceOrder(o.id)));
+            }
+            body=body.push(text_input("Numéro de facture unique",&a.invoice_number).on_input(Message::InvoiceNumber))
+                .push(button("Créer la facture").on_press(Message::IssueInvoice))
+                .push(text("Factures enregistrées").size(20));
+            for i in &a.invoices{body=body.push(invoice_row(i,&a.money_mode));}
+            if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
+                body=body.push(text(format!("Facture {} — {}",i.number,i.date)).size(20));
+                for l in &a.invoice_lines{body=body.push(text(format!("{} — {}",l.description,database::money(l.amount,"dzd"))));}
+                body=body.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20));
+            }
+        },
+        Page::Payments=>{
+            body=body.push(text("Sélectionner une facture").size(20));
+            for i in &a.invoices {body=body.push(invoice_row(i,&a.money_mode));}
+            if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
+                body=body.push(text(format!("Solde restant : {}",database::money(i.total-i.paid,&a.money_mode))).size(20));
+                if i.paid<i.total{
+                    body=body.push(text_input("Montant du règlement (DA)",&a.payment_amount).on_input(Message::PaymentAmount));
+                    for method in ["Espèces","Virement","Chèque","Autre"]{body=body.push(button(text(format!("{} {}",if a.payment_method==method{"✓"}else{"○"},method))).on_press(Message::PaymentMethod(method.into())));}
+                    body=body.push(text_input("Référence du règlement",&a.payment_reference).on_input(Message::PaymentReference))
+                        .push(button("Enregistrer le règlement").on_press(Message::RecordPayment));
+                }
+                body=body.push(text("Historique des règlements").size(20));
+                for p in &a.payments{body=body.push(text(format!("{} | {} | {} | {}",p.date,p.method,p.reference,database::money(p.amount,&a.money_mode))));}
+            }
         },
         Page::Deliveries=>{
             body=body.push(row![button("Toutes").on_press(Message::Filter(OrderFilter::All)),button("Retards").on_press(Message::Filter(OrderFilter::Overdue)),button("Aujourd’hui").on_press(Message::Filter(OrderFilter::Today)),button("Prêtes").on_press(Message::Filter(OrderFilter::Ready)),button("Livrées").on_press(Message::Filter(OrderFilter::Delivered))].spacing(6))
@@ -162,7 +218,7 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(text_input("Rechercher",&a.search).on_input(Message::Search));
             for c in &a.catalogue {
                 if format!("{} {}",c.kind,c.material).to_lowercase().contains(&a.search.to_lowercase()){
-                    body=body.push(text(format!("{} — {} | {}.{:02} DZD",c.kind,c.material,c.price_minor/100,c.price_minor%100)));
+                    body=body.push(text(format!("{} — {} | {}",c.kind,c.material,database::money(c.price_minor,&a.money_mode))));
                 }
             }
         },
@@ -232,4 +288,8 @@ fn order_line(o: &Order) -> Element<'_,Message> {
     row![column![text(format!("{} — {}",o.reference,o.dentist)).size(16),
         text(format!("{} | {} | {}/{} livrées | {}",o.due,database::order_label(&o.status),o.delivered,o.total,urgency)).size(13)].width(Length::Fill),
         button("Ouvrir").on_press(Message::Order(o.id))].spacing(10).into()
+}
+
+fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
+    row![column![text(format!("{} — {} — {}",i.number,i.client,i.reference)),text(format!("Total : {} | Reste : {}",database::money(i.total,mode),database::money(i.total-i.paid,mode))).size(13)].width(Length::Fill),button("Ouvrir").on_press(Message::OpenInvoice(i.id))].spacing(8).into()
 }
