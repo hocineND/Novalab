@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod database;
-use database::{Dentist, Order, Prosthesis};
+use database::{Dentist, Order, Prosthesis, CatalogueItem};
 use iced::widget::{button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Length, Task, Theme};
 use std::path::PathBuf;
@@ -18,19 +18,20 @@ struct App {
     name: String, reference: String, due: String, notes: String,
     dentist: Option<i64>, order: Option<i64>,
     kind: String, material: String, teeth: String, shade: String, technician: String,
-    search: String,
+    search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue }
 #[derive(Debug, Clone)]
 enum Message {
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
-    Search(String),
+    Search(String), CatKind(String), CatMaterial(String), CatPrice(String), AddCatalogue, SelectCatalogue(i64), ToggleTooth(u8), ClearTeeth,
 }
 fn refresh(a: &mut App) -> rusqlite::Result<()> {
     if let Some(p) = &a.path {
+        a.catalogue = database::load_catalogue(p)?;
         a.dentists = database::load_dentists(p)?;
         a.orders = database::load_orders(p)?;
         a.prostheses = match a.order { Some(id) => database::load_prostheses(p,id)?, None => vec![] };
@@ -67,18 +68,27 @@ fn update(a: &mut App, msg: Message) {
         Message::Kind(s)=>a.kind=s, Message::Material(s)=>a.material=s,
         Message::Teeth(s)=>a.teeth=s,Message::Shade(s)=>a.shade=s,
         Message::Technician(s)=>a.technician=s,Message::Search(s)=>a.search=s,
+        Message::CatKind(s)=>a.cat_kind=s, Message::CatMaterial(s)=>a.cat_material=s, Message::CatPrice(s)=>a.cat_price=s,
+        Message::SelectCatalogue(id)=>{if let Some(c)=a.catalogue.iter().find(|c|c.id==id){a.kind=c.kind.clone();a.material=c.material.clone();}},
+        Message::ClearTeeth=>a.teeth.clear(),
+        Message::ToggleTooth(n)=>{
+            let mut selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
+            if !selected.insert(n){selected.remove(&n);}
+            a.teeth=selected.iter().map(|n|n.to_string()).collect::<Vec<_>>().join(" ");
+        },
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
                 Message::AddDentist if !a.name.trim().is_empty()=>database::add_dentist(&p,&a.name),
                 Message::AddOrder if !a.reference.trim().is_empty() && a.dentist.is_some() && date_valid(a.due.trim())=>database::add_order(&p,&a.reference,a.dentist.unwrap(),&a.due,&a.notes),
-                Message::AddProsthesis if !a.kind.trim().is_empty() && a.order.is_some()=>database::add_prosthesis(&p,a.order.unwrap(),&a.kind,&a.material,&a.teeth,&a.shade,&a.technician),
+                Message::AddProsthesis if !a.kind.trim().is_empty() && a.order.is_some() && database::fdi_valid(&a.teeth)=>database::add_prosthesis(&p,a.order.unwrap(),&a.kind,&a.material,&a.teeth,&a.shade,&a.technician),
+                Message::AddCatalogue if !a.cat_kind.trim().is_empty() && database::parse_price(&a.cat_price).is_some()=>database::add_catalogue(&p,&a.cat_kind,&a.cat_material,database::parse_price(&a.cat_price).unwrap()),
                 Message::Advance(id,stage)=>database::advance(&p,*id,stage),
                 _=>{a.message="Vérifiez les champs obligatoires et la date (AAAA-MM-JJ).".into();return;}
             };
             match result {
                 Ok(())=>{
-                    match action {Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    match action {Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>"Enregistré.".into(),Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
@@ -92,9 +102,10 @@ fn view(a: &App) -> Element<'_,Message> {
         button("Dentistes").on_press(Message::Navigate(Page::Dentists)).width(Length::Fill),
         button("Commandes").on_press(Message::Navigate(Page::Orders)).width(Length::Fill),
         button("Suivi des prothèses").on_press(Message::Navigate(Page::Production)).width(Length::Fill),
+        button("Catalogue").on_press(Message::Navigate(Page::Catalogue)).width(Length::Fill),
         button(if a.dark {"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme),
         text("Prototype · données fictives").size(12)].spacing(12).padding(18).width(210);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22));},
         Page::Dentists=>{
@@ -109,13 +120,29 @@ fn view(a: &App) -> Element<'_,Message> {
             body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(row![text(format!("{}  |  {}  |  {}",o.reference,o.dentist,o.due)).width(Length::Fill),button("Ouvrir").on_press(Message::Order(o.id))].spacing(8));}}
         },
+        Page::Catalogue=>{
+            body=body.push(text("Nouvelle prestation").size(20))
+                .push(text_input("Type de prothèse",&a.cat_kind).on_input(Message::CatKind))
+                .push(text_input("Matériau",&a.cat_material).on_input(Message::CatMaterial))
+                .push(text_input("Prix unitaire (DZD)",&a.cat_price).on_input(Message::CatPrice))
+                .push(button("Ajouter au catalogue").on_press(Message::AddCatalogue))
+                .push(text_input("Rechercher",&a.search).on_input(Message::Search));
+            for c in &a.catalogue {
+                if format!("{} {}",c.kind,c.material).to_lowercase().contains(&a.search.to_lowercase()){
+                    body=body.push(text(format!("{} — {} | {}.{:02} DZD",c.kind,c.material,c.price_minor/100,c.price_minor%100)));
+                }
+            }
+        },
         Page::Production=>{
             for o in &a.orders {body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).on_press(Message::Order(o.id)));}
             if a.order.is_some(){
-                body=body.push(text("Ajouter une prothèse").size(20))
+                body=body.push(text("Ajouter une prothèse").size(20));
+                for c in &a.catalogue {body=body.push(button(text(format!("{} — {}",c.kind,c.material))).on_press(Message::SelectCatalogue(c.id)));}
+                body=body
                     .push(text_input("Type (couronne, bridge…)",&a.kind).on_input(Message::Kind))
                     .push(text_input("Matériau",&a.material).on_input(Message::Material))
-                    .push(text_input("Dents (FDI)",&a.teeth).on_input(Message::Teeth))
+                    .push(odontogram(a))
+                    .push(text_input("Dents FDI séparées par des espaces",&a.teeth).on_input(Message::Teeth))
                     .push(text_input("Teinte",&a.shade).on_input(Message::Shade))
                     .push(text_input("Technicien",&a.technician).on_input(Message::Technician))
                     .push(button("Ajouter la prothèse").on_press(Message::AddProsthesis));
@@ -128,4 +155,21 @@ fn view(a: &App) -> Element<'_,Message> {
         }
     }
     container(row![nav,scrollable(body.padding(24)).width(Length::Fill).height(Length::Fill)].height(Length::Fill)).into()
+}
+
+fn odontogram(a: &App) -> Element<'_,Message> {
+    let selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
+    let mut chart=column![text("Odontogramme FDI — dentition permanente").size(18),text("Maxillaire · droite du patient à gauche de l’écran").size(12)].spacing(6);
+    for arch in [[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]] {
+        if arch[0]==48 {chart=chart.push(text("Mandibule").size(12));}
+        let mut line=row![].spacing(3);
+        for n in arch {
+            let active=selected.contains(&n);
+            line=line.push(button(text(if active{format!("✓{n}")}else{n.to_string()}).size(13))
+                .style(move |theme, status| if active {button::primary(theme,status)}else{button::secondary(theme,status)})
+                .padding(4).width(Length::Fill).on_press(Message::ToggleTooth(n)));
+        }
+        chart=chart.push(line);
+    }
+    chart.push(button("Effacer la sélection").on_press(Message::ClearTeeth)).into()
 }

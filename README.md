@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.2.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.3.0-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -17,7 +17,7 @@ cargo test
 cargo build --release
 ```
 
-Le premier lancement crée automatiquement la base de données. Le prototype permet d'enregistrer et d'afficher des dentistes ; les commandes, les prothèses, la facturation, les sauvegardes et la migration ProLab restent à développer.
+Le premier lancement crée automatiquement la base de données. Le prototype comprend les dentistes, commandes, prothèses, étapes de fabrication, un catalogue de prestations et un sélecteur FDI permanent. Facturation, sauvegardes et migration ProLab restent à développer. Les prix du catalogue sont enregistrés en centimes de DZD, sans calcul flottant.
 
 **Sécurité :** ne pas importer de données réelles de patients ou de clients dans ce prototype. La gestion des comptes, des autorisations, des sauvegardes et l'audit ne sont pas encore implémentés. Ne jamais committer de base SQLite, de fichiers médicaux ou de sauvegardes.
 

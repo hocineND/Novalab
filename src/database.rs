@@ -67,6 +67,14 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
              new_stage TEXT NOT NULL,
              changed_at TEXT NOT NULL DEFAULT (datetime('now'))
          );
+         CREATE TABLE IF NOT EXISTS catalogue (
+             id INTEGER PRIMARY KEY,
+             kind TEXT NOT NULL CHECK(length(trim(kind))>0),
+             material TEXT NOT NULL DEFAULT '',
+             price_minor INTEGER NOT NULL CHECK(price_minor>=0),
+             UNIQUE(kind,material)
+         );
+         UPDATE schema_version SET version=2 WHERE version=1;
          COMMIT;"
     )?;
     Ok(())
@@ -160,9 +168,75 @@ pub fn advance(path: &Path, id: i64, expected: &str) -> SqlResult<()> {
     tx.commit()
 }
 
+#[derive(Debug, Clone)]
+pub struct CatalogueItem {
+    pub id: i64,
+    pub kind: String,
+    pub material: String,
+    pub price_minor: i64,
+}
+pub fn load_catalogue(path: &Path) -> SqlResult<Vec<CatalogueItem>> {
+    let c = open(path)?;
+    let mut s = c.prepare("SELECT id,kind,material,price_minor FROM catalogue ORDER BY kind,material")?;
+    let rows = s.query_map([], |r| Ok(CatalogueItem {id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,price_minor:r.get(3)?}))?;
+    let result = rows.collect();
+    result
+}
+pub fn add_catalogue(path: &Path, kind: &str, material: &str, price: i64) -> SqlResult<()> {
+    let c = open(path)?;
+    c.execute("INSERT INTO catalogue(kind,material,price_minor) VALUES(?1,?2,?3)",params![kind.trim(),material.trim(),price])?;
+    Ok(())
+}
+pub fn parse_price(value: &str) -> Option<i64> {
+    let value=value.trim().replace(',', ".");
+    let (whole,frac)=value.split_once('.').unwrap_or((&value,""));
+    if whole.is_empty() || !whole.bytes().all(|b|b.is_ascii_digit()) || frac.len()>2 || !frac.bytes().all(|b|b.is_ascii_digit()) {return None;}
+    let whole=whole.parse::<i64>().ok()?;
+    let cents=match frac.len(){0=>0,1=>frac.parse::<i64>().ok()?.checked_mul(10)?,_=>frac.parse::<i64>().ok()?};
+    whole.checked_mul(100)?.checked_add(cents)
+}
+pub fn fdi_valid(teeth: &str) -> bool {
+    let mut seen=std::collections::BTreeSet::new();
+    teeth.split_whitespace().all(|s| {
+        let b=s.as_bytes();
+        b.len()==2 && (b'1'..=b'4').contains(&b[0]) && (b'1'..=b'8').contains(&b[1]) && seen.insert(s)
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn price_and_teeth_validation() {
+        assert_eq!(parse_price("123,45"),Some(12345));
+        assert_eq!(parse_price("0.5"),Some(50));
+        assert_eq!(parse_price("-1"),None);
+        assert_eq!(parse_price("1.234"),None);
+        assert!(fdi_valid("11 28 36 48"));
+        assert!(!fdi_valid("19"));
+        assert!(!fdi_valid("11 11"));
+    }
+    #[test]
+    fn actual_database_workflow() {
+        let unique=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path=std::env::temp_dir().join(format!("novalab-test-{}-{unique}.db",std::process::id()));
+        initialize(&path).unwrap();
+        initialize(&path).unwrap();
+        add_dentist(&path,"Dr Exemple").unwrap();
+        let dentist=load_dentists(&path).unwrap()[0].id;
+        assert!(add_order(&path,"invalid",999999,"","").is_err());
+        add_order(&path,"TEST-1",dentist,"2027-01-01","").unwrap();
+        let order=load_orders(&path).unwrap()[0].id;
+        add_catalogue(&path,"Couronne","Zircone",12000).unwrap();
+        assert_eq!(load_catalogue(&path).unwrap()[0].price_minor,12000);
+        add_prosthesis(&path,order,"Couronne","Zircone","11","A2","").unwrap();
+        let p=load_prostheses(&path,order).unwrap()[0].id;
+        advance(&path,p,"reception").unwrap();
+        assert!(advance(&path,p,"reception").is_err());
+        let c=open(&path).unwrap();
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM stage_history",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]
     fn schema_and_dentists_work_in_memory() {
         // Use the same SQLite constraints without creating any patient files.
