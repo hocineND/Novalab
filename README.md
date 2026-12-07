@@ -1,0 +1,30 @@
+# Novalab
+
+Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
+
+**Statut : prototype v0.2.0-dev, non validé pour un usage professionnel.**
+
+- Rust + Iced (interface native, sans WebView2)
+- SQLite intégrée via rusqlite
+- Données locales dans `%LOCALAPPDATA%\Novalab\data\novalab.db`
+- Aucune dépendance à WampServer, MySQL ou un service cloud
+
+## Développement
+
+```powershell
+cargo run
+cargo test
+cargo build --release
+```
+
+Le premier lancement crée automatiquement la base de données. Le prototype permet d'enregistrer et d'afficher des dentistes ; les commandes, les prothèses, la facturation, les sauvegardes et la migration ProLab restent à développer.
+
+**Sécurité :** ne pas importer de données réelles de patients ou de clients dans ce prototype. La gestion des comptes, des autorisations, des sauvegardes et l'audit ne sont pas encore implémentés. Ne jamais committer de base SQLite, de fichiers médicaux ou de sauvegardes.
+
+## Architecture / priorité
+
+Windows 10/11 x64 d'abord ; application Iced entièrement native et stockage SQLite. Le tableau de bord Safari en Wi-Fi local est une fonction optionnelle future, non requise pour le fonctionnement Windows.
+
+## Origine des données
+
+ProLab V2.20 utilise PHP et MySQL. Un export ancien contenant **21 tables** a été identifié dans l'archive `dentalspace(1).zip`, qui n'est pas ajouté au dépôt. La migration sera réalisée par un outil séparé avec contrôle d'intégrité et conservation des identifiants historiques.
