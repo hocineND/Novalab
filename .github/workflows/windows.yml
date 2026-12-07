@@ -1,0 +1,23 @@
+name: Windows native build
+
+on:
+  push:
+    branches: [main, native-rust]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --locked
+      - name: Release build
+        run: cargo build --release --locked
+      - name: Upload portable executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: novalab-windows-x64
+          path: target/release/novalab.exe
