@@ -1,0 +1,9 @@
+[package]
+name = "novalab"
+version = "0.2.0"
+edition = "2021"
+description = "Gestion native de laboratoire de prothèses dentaires"
+
+[dependencies]
+iced = { version = "0.13", default-features = false, features = ["tiny-skia", "fira-sans"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
