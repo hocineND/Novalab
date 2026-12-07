@@ -28,7 +28,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         std::fs::create_dir_all(parent)
             .map_err(|_| rusqlite::Error::InvalidPath(parent.to_path_buf()))?;
     }
-    let connection = open(path)?;
+    let mut connection = open(path)?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.execute_batch(
         "BEGIN;
@@ -77,6 +77,20 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
          UPDATE schema_version SET version=2 WHERE version=1;
          COMMIT;"
     )?;
+    let tx=connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let version:i64=tx.query_row("SELECT version FROM schema_version",[],|r|r.get(0))?;
+    if version==2 {
+        tx.execute_batch("ALTER TABLE prostheses ADD COLUMN batch TEXT NOT NULL DEFAULT '';
+            ALTER TABLE stage_history ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+            CREATE TABLE trace_history (
+                id INTEGER PRIMARY KEY,
+                prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id),
+                batch TEXT NOT NULL, technician TEXT NOT NULL,
+                changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            UPDATE schema_version SET version=3;")?;
+    } else if version!=3 {return Err(rusqlite::Error::InvalidQuery);}
+    tx.commit()?;
     Ok(())
 }
 
@@ -119,6 +133,7 @@ pub struct Prosthesis {
     pub shade: String,
     pub technician: String,
     pub stage: String,
+    pub batch: String,
 }
 
 pub const STAGES: [&str; 7] = ["reception", "preparation", "fabrication", "essayage", "finition", "prete", "livree"];
@@ -156,13 +171,14 @@ pub fn add_prosthesis(path: &Path, order_id: i64, kind: &str, material: &str, te
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?}))?;
+    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?}))?;
     let result = rows.collect();
     result
 }
 
 pub fn advance(path: &Path, id: i64, expected: &str) -> SqlResult<()> {
+    if expected=="finition" {return Err(rusqlite::Error::InvalidQuery);}
     let next = STAGES.iter().position(|s| *s == expected).and_then(|i| STAGES.get(i+1)).ok_or(rusqlite::Error::InvalidQuery)?;
     let mut c = open(path)?;
     let tx = c.transaction()?;
@@ -212,11 +228,12 @@ pub struct HistoryEntry {
     pub previous: Option<String>,
     pub next: String,
     pub changed_at: String,
+    pub reason: String,
 }
 pub fn load_history(path: &Path, id: i64) -> SqlResult<Vec<HistoryEntry>> {
     let c=open(path)?;
-    let mut s=c.prepare("SELECT previous_stage,new_stage,datetime(changed_at,'localtime') FROM stage_history WHERE prosthesis_id=?1 ORDER BY id DESC")?;
-    let rows=s.query_map([id],|r|Ok(HistoryEntry{previous:r.get(0)?,next:r.get(1)?,changed_at:r.get(2)?}))?;
+    let mut s=c.prepare("SELECT previous_stage,new_stage,datetime(changed_at,'localtime'),reason FROM stage_history WHERE prosthesis_id=?1 ORDER BY id DESC")?;
+    let rows=s.query_map([id],|r|Ok(HistoryEntry{previous:r.get(0)?,next:r.get(1)?,changed_at:r.get(2)?,reason:r.get(3)?}))?;
     let result=rows.collect();
     result
 }
@@ -227,6 +244,30 @@ pub fn revise_due(path: &Path,id: i64,due: &str) -> SqlResult<()> {
 }
 pub fn order_label(status: &str) -> &str {
     match status {"empty"=>"Sans prothèse","delivered"=>"Livrée","ready"=>"Prête à livrer",_=>"En cours"}
+}
+pub fn quality_approve(path:&Path,id:i64,reason:&str)->SqlResult<()> {
+    if reason.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    transition(path,id,"finition","prete",reason)
+}
+fn transition(path:&Path,id:i64,from:&str,to:&str,reason:&str)->SqlResult<()> {
+    let mut c=open(path)?;
+    let tx=c.transaction()?;
+    if tx.execute("UPDATE prostheses SET stage=?1 WHERE id=?2 AND stage=?3",params![to,id,from])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO stage_history(prosthesis_id,previous_stage,new_stage,reason) VALUES(?1,?2,?3,?4)",params![id,from,to,reason.trim()])?;
+    tx.commit()
+}
+pub fn rework(path:&Path,id:i64,from:&str,to:&str,reason:&str)->SqlResult<()> {
+    let current=STAGES.iter().position(|s|*s==from).ok_or(rusqlite::Error::InvalidQuery)?;
+    let target=STAGES.iter().position(|s|*s==to).ok_or(rusqlite::Error::InvalidQuery)?;
+    if reason.trim().is_empty() || current>=6 || target>=current || target==0 {return Err(rusqlite::Error::InvalidQuery);}
+    transition(path,id,from,to,reason)
+}
+pub fn save_trace(path:&Path,id:i64,expected:&str,batch:&str,technician:&str)->SqlResult<()> {
+    let mut c=open(path)?;
+    let tx=c.transaction()?;
+    if tx.execute("UPDATE prostheses SET batch=?1,technician=?2 WHERE id=?3 AND stage=?4 AND stage NOT IN ('prete','livree')",params![batch.trim(),technician.trim(),id,expected])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO trace_history(prosthesis_id,batch,technician) VALUES(?1,?2,?3)",params![id,batch.trim(),technician.trim()])?;
+    tx.commit()
 }
 #[cfg(test)]
 mod tests {
@@ -261,13 +302,22 @@ mod tests {
         assert_eq!(load_history(&path,p).unwrap().len(),2);
         revise_due(&path,order,"2000-01-01").unwrap();
         assert!(load_orders(&path).unwrap()[0].overdue);
-        for stage in STAGES.iter().skip(1).take(4) {advance(&path,p,stage).unwrap();}
+        for stage in STAGES.iter().skip(1).take(3) {advance(&path,p,stage).unwrap();}
+        assert!(advance(&path,p,"finition").is_err());
+        assert!(quality_approve(&path,p,"").is_err());
+        save_trace(&path,p,"finition","LOT-TEST","Technicien test").unwrap();
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].batch,"LOT-TEST");
+        rework(&path,p,"finition","fabrication","Retouche test").unwrap();
+        assert_eq!(load_history(&path,p).unwrap()[0].reason,"Retouche test");
+        advance(&path,p,"fabrication").unwrap();
+        advance(&path,p,"essayage").unwrap();
+        quality_approve(&path,p,"Contrôle conforme").unwrap();
         assert_eq!(load_orders(&path).unwrap()[0].status,"ready");
         advance(&path,p,"prete").unwrap();
         assert_eq!(load_orders(&path).unwrap()[0].status,"delivered");
         assert!(!load_orders(&path).unwrap()[0].overdue);
         let c=open(&path).unwrap();
-        assert_eq!(c.query_row("SELECT COUNT(*) FROM stage_history",[],|r|r.get::<_,i64>(0)).unwrap(),7);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM stage_history",[],|r|r.get::<_,i64>(0)).unwrap(),10);
         drop(c);
         std::fs::remove_file(path).unwrap();
     }

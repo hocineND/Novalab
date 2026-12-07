@@ -31,3 +31,5 @@ ProLab V2.20 utilise PHP et MySQL. Un export ancien contenant **21 tables** a é
 
 ### Production
 Historique horodaté par prothèse, échéances modifiables, tableau de bord et filtres de livraison. Les étapes restent fixes à ce stade.
+
+Contrôle qualité explicite avant passage à Prête à livrer, retouches motivées et traçabilité du lot matière. Les anciens statuts sont conservés sans validation rétroactive. Les étapes restent fixes et le contrôle ne constitue pas une certification réglementaire.

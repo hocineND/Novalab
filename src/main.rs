@@ -18,6 +18,7 @@ struct App {
     name: String, reference: String, due: String, notes: String,
     dentist: Option<i64>, order: Option<i64>,
     kind: String, material: String, teeth: String, shade: String, technician: String,
+    edit_id: Option<i64>, edit_batch: String, edit_tech: String, reason: String,
     history_id: Option<i64>, history: Vec<database::HistoryEntry>, revised_due: String, filter: OrderFilter,
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
@@ -30,6 +31,7 @@ enum Message {
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
+    EditTrace(i64), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     Search(String), CatKind(String), CatMaterial(String), CatPrice(String), AddCatalogue, SelectCatalogue(i64), ToggleTooth(u8), ClearTeeth,
 }
@@ -65,6 +67,8 @@ fn date_valid(s: &str) -> bool {
 fn update(a: &mut App, msg: Message) {
     match msg {
         Message::Navigate(p) => {a.page=p; a.search.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::EditTrace(id)=>{a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
+        Message::EditBatch(s)=>a.edit_batch=s, Message::EditTech(s)=>a.edit_tech=s, Message::Reason(s)=>a.reason=s,
         Message::Filter(f)=>a.filter=f,
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::History(id)=>{a.history_id=if a.history_id==Some(id){None}else{Some(id)};if let Err(e)=refresh(a){a.message=e.to_string();}},
@@ -73,7 +77,7 @@ fn update(a: &mut App, msg: Message) {
         Message::Name(s)=>a.name=s, Message::Reference(s)=>a.reference=s,
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Dentist(id)=>a.dentist=Some(id),
-        Message::Order(id)=>{a.order=Some(id);a.history_id=None;a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|o.due.clone()).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Order(id)=>{a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|o.due.clone()).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Kind(s)=>a.kind=s, Message::Material(s)=>a.material=s,
         Message::Teeth(s)=>a.teeth=s,Message::Shade(s)=>a.shade=s,
         Message::Technician(s)=>a.technician=s,Message::Search(s)=>a.search=s,
@@ -93,12 +97,15 @@ fn update(a: &mut App, msg: Message) {
                 Message::AddProsthesis if !a.kind.trim().is_empty() && a.order.is_some() && database::fdi_valid(&a.teeth)=>database::add_prosthesis(&p,a.order.unwrap(),&a.kind,&a.material,&a.teeth,&a.shade,&a.technician),
                 Message::AddCatalogue if !a.cat_kind.trim().is_empty() && database::parse_price(&a.cat_price).is_some()=>database::add_catalogue(&p,&a.cat_kind,&a.cat_material,database::parse_price(&a.cat_price).unwrap()),
                 Message::SaveDue if a.order.is_some() && date_valid(a.revised_due.trim())=>database::revise_due(&p,a.order.unwrap(),&a.revised_due),
+                Message::SaveTrace(id,stage)=>database::save_trace(&p,*id,stage,&a.edit_batch,&a.edit_tech),
+                Message::Approve(id)=>database::quality_approve(&p,*id,&a.reason),
+                Message::Rework(id,from,to)=>database::rework(&p,*id,from,to,&a.reason),
                 Message::Advance(id,stage)=>database::advance(&p,*id,stage),
                 _=>{a.message="Vérifiez les champs obligatoires et la date (AAAA-MM-JJ).".into();return;}
             };
             match result {
                 Ok(())=>{
-                    match action {Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    match action {Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>"Enregistré.".into(),Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
@@ -174,9 +181,25 @@ fn view(a: &App) -> Element<'_,Message> {
                     .push(button("Ajouter la prothèse").on_press(Message::AddProsthesis));
                 for p in &a.prostheses {
                     let mut line=row![text(format!("{} | {} | {} | {} | {} — {}",p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
-                    if p.stage!="livree"{line=line.push(button("Étape suivante").on_press(Message::Advance(p.id,p.stage.clone())));}
+                    if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison"}else{"Étape suivante"}).on_press(Message::Advance(p.id,p.stage.clone())));}
+                    if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
-                    if a.history_id==Some(p.id){for h in &a.history{body=body.push(text(format!("{} : {} → {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next))).size(13));}}
+                    body=body.push(text(format!("Lot : {}",if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(13));
+                    if a.edit_id==Some(p.id){
+                        if p.stage!="prete" && p.stage!="livree"{
+                            body=body.push(text_input("Lot matière",&a.edit_batch).on_input(Message::EditBatch))
+                                .push(text_input("Technicien",&a.edit_tech).on_input(Message::EditTech))
+                                .push(button("Enregistrer la traçabilité").on_press(Message::SaveTrace(p.id,p.stage.clone())));
+                        }
+                        body=body.push(text_input("Motif de retouche / résultat du contrôle",&a.reason).on_input(Message::Reason));
+                        if p.stage=="finition"{body=body.push(button("Valider le contrôle qualité").on_press(Message::Approve(p.id)));}
+                        if let Some(i)=database::STAGES.iter().position(|s|*s==p.stage){
+                            if i<6 {for target in database::STAGES.iter().take(i).skip(1){
+                                body=body.push(button(text(format!("Retour : {}",database::stage_label(target)))).on_press(Message::Rework(p.id,p.stage.clone(),target.to_string())));
+                            }}
+                        }
+                    }
+                    if a.history_id==Some(p.id){for h in &a.history{body=body.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(13));}}
                 }
             }else{body=body.push(text("Sélectionnez une commande."));}
         }
