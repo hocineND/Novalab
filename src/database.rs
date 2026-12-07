@@ -74,9 +74,11 @@ pub fn add_dentist(path: &Path, name: &str) -> SqlResult<()> {
 pub fn load_dentists(path: &Path) -> SqlResult<Vec<Dentist>> {
     let connection = Connection::open(path)?;
     let mut statement = connection.prepare("SELECT id, name FROM dentists ORDER BY name, id")?;
-    statement.query_map([], |row| {
+    let rows = statement.query_map([], |row| {
         Ok(Dentist { id: row.get(0)?, name: row.get(1)? })
-    })?.collect()
+    })?;
+    let dentists = rows.collect::<SqlResult<Vec<Dentist>>>()?;
+    Ok(dentists)
 }
 
 #[cfg(test)]
