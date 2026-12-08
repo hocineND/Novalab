@@ -6,25 +6,29 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) inventory:InventoryState,
+    pub(crate) catalog:CatalogueState,
+    pub(crate) production:ProductionState,
+    pub(crate) rx:ReceptionState,
     pub(crate) documents:DocumentState,
     pub(crate) billing:BillingState,
     pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
     pub(crate) order_metadata_edit:Option<i64>,
-    pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
-    pub(crate) rx_queue:Vec<database::PrescriptionDraft>,
-    pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
-    pub(crate) tooth_drag:Option<(u8,bool)>,
+    
+    
+    
+    
     pub(crate) show_cancelled_orders:bool,
     pub(crate) record_action:Option<database::RecordAction>,pub(crate) show_archived_dentists:bool,
-    pub(crate) workflows:Vec<database::Workflow>,pub(crate) workflow_kind:String,pub(crate) workflow_steps:Vec<String>,
-    pub(crate) dental_references:Vec<database::ReferenceEntry>,pub(crate) ref_category:String,pub(crate) ref_label:String,pub(crate) ref_edit:Option<i64>,
-    pub(crate) rx_units_open:bool,pub(crate) rx_open:bool,pub(crate) rx_new_order:bool,pub(crate) rx_edit:Option<i64>,pub(crate) rx_advanced:bool,pub(crate) rx_review:bool,pub(crate) rx_custom_kind:bool,pub(crate) rx_custom_material:bool,
+    
+    
+    
     pub(crate) barcode_input:String,
     pub(crate) calendar:Option<crate::calendar::Calendar>,
     pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,
     pub(crate) appearance_mode:String,pub(crate) accent:String,
 
-    pub(crate) compact_nav:bool, pub(crate) client_query:String, pub(crate) catalogue_query:String,
+    pub(crate) compact_nav:bool, pub(crate) client_query:String, 
     pub(crate) update_advanced:bool,
     pub(crate) update_token:String,pub(crate) update_dev:bool,pub(crate) update_busy:bool,pub(crate) update_available:Option<crate::updates::Available>,pub(crate) update_downloaded:Option<crate::updates::Downloaded>,pub(crate) update_status:String,
     pub(crate) update_file:String, pub(crate) update_hash:String,
@@ -33,30 +37,30 @@ pub(crate) struct App {
     pub(crate) backup_source:String, pub(crate) backup_confirmation:String, pub(crate) backup_password:String,
     pub(crate) account:Option<auth::Account>, pub(crate) setup:bool, pub(crate) login_name:String, pub(crate) password:String, pub(crate) confirm:String, pub(crate) new_name:String, pub(crate) new_password:String, pub(crate) new_role:Option<Role>, pub(crate) accounts:Vec<auth::Account>, pub(crate) failed_until:Option<std::time::Instant>,
     pub(crate) path: Option<PathBuf>, pub(crate) dentists: Vec<Dentist>, pub(crate) orders: Vec<Order>,
-    pub(crate) prostheses: Vec<Prosthesis>, pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
-    pub(crate) name: String, pub(crate) reference: String, pub(crate) due: String, pub(crate) notes: String,
-    pub(crate) dentist: Option<i64>, pub(crate) order: Option<i64>,
-    pub(crate) prescription:crate::dental_catalogue::Details,pub(crate) rx_personnel_id:Option<i64>,
-    pub(crate) kind: String, pub(crate) material: String, pub(crate) teeth: String, pub(crate) shade: String, pub(crate) technician: String,
-    pub(crate) edit_id: Option<i64>, pub(crate) production_editor:u8, pub(crate) inspection_checks:std::collections::BTreeMap<i64,bool>, pub(crate) retouch_checks:std::collections::BTreeSet<i64>, pub(crate) rework_target:Option<String>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
-    pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
+     pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
+    pub(crate) name: String,   
+     
+    
+        
+           
+       pub(crate) filter: OrderFilter,
 
     pub(crate) issuer:database::InvoiceIdentity,pub(crate) organization:database::LabOrganization,
     pub(crate) finance_tab:u8,pub(crate) profit_dentist:Option<i64>,pub(crate) profit_order:Option<i64>,
 
        pub(crate) money_mode:String,
-    pub(crate) prices:Vec<database::ClientPrice>, pub(crate) price_dentist:Option<i64>, pub(crate) price_item:Option<i64>, pub(crate) custom_price:String,
+       
     pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
     pub(crate) finance:database::Finance, pub(crate) finance_month:String,
-    pub(crate) stock:Vec<database::StockItem>, pub(crate) lots:Vec<database::StockLot>, pub(crate) movements:Vec<database::StockMovement>,
-    pub(crate) stock_item:Option<i64>, pub(crate) stock_lot:Option<i64>, pub(crate) stock_name:String, pub(crate) stock_unit:String, pub(crate) stock_threshold:String,
-    pub(crate) lot_batch:String, pub(crate) lot_expiry:String, pub(crate) stock_quantity:String, pub(crate) stock_reason:String, pub(crate) stock_prosthesis:String,
-    pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_specialty:String, pub(crate) assignments:Vec<database::Assignment>,
-    pub(crate) lot_cost:String,pub(crate) costing_id:Option<i64>,pub(crate) costing:database::RecordedCost,pub(crate) cost_description:String,pub(crate) cost_minutes:String,pub(crate) cost_amount:String,
-    pub(crate) catalogue_tab:u8,pub(crate) tariff_form:bool,pub(crate) staff_workload:Vec<database::StaffWorkload>,
-    pub(crate) tariff_reason:String,pub(crate) tariff_history:Vec<database::TariffHistory>,pub(crate) tariff_history_target:Option<(i64,Option<i64>)>,
-    pub(crate) tariff_edit:Option<i64>,pub(crate) tariff_per_element:bool,pub(crate) tariff_material_cost:String,pub(crate) tariff_labour_cost:String,pub(crate) tariff_fixed_cost:String,
-    pub(crate) search: String, pub(crate) catalogue: Vec<CatalogueItem>, pub(crate) cat_kind: String, pub(crate) cat_material: String, pub(crate) cat_price: String,
+      
+        
+        
+    pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_specialty:String, 
+    
+    pub(crate) staff_workload:Vec<database::StaffWorkload>,
+    
+    
+    pub(crate) search: String,    
 }
 
 #[derive(Default)]
@@ -101,4 +105,104 @@ pub(crate) struct DocumentState {
     pub(crate) case_folder:Option<crate::case_files::Folder>,
     pub(crate) case_entries:Vec<crate::case_files::CaseEntry>,
     pub(crate) case_source:String,
+}
+
+#[derive(Default)]
+pub(crate) struct ReceptionState {
+    pub(crate) received:String,
+    pub(crate) patient_ref:String,
+    pub(crate) agreed_price:String,
+    pub(crate) rx_queue:Vec<database::PrescriptionDraft>,
+    pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
+    pub(crate) tooth_drag:Option<(u8,bool)>,
+    pub(crate) rx_units_open:bool,
+    pub(crate) rx_open:bool,
+    pub(crate) rx_new_order:bool,
+    pub(crate) rx_edit:Option<i64>,
+    pub(crate) rx_advanced:bool,
+    pub(crate) rx_review:bool,
+    pub(crate) rx_custom_kind:bool,
+    pub(crate) rx_custom_material:bool,
+    pub(crate) reference:String,
+    pub(crate) due:String,
+    pub(crate) notes:String,
+    pub(crate) dentist:Option<i64>,
+    pub(crate) prescription:crate::dental_catalogue::Details,
+    pub(crate) rx_personnel_id:Option<i64>,
+    pub(crate) kind:String,
+    pub(crate) material:String,
+    pub(crate) teeth:String,
+    pub(crate) shade:String,
+    pub(crate) technician:String,
+}
+
+#[derive(Default)]
+pub(crate) struct ProductionState {
+    pub(crate) prostheses:Vec<Prosthesis>,
+    pub(crate) order:Option<i64>,
+    pub(crate) edit_id:Option<i64>,
+    pub(crate) production_editor:u8,
+    pub(crate) inspection_checks:std::collections::BTreeMap<i64,bool>,
+    pub(crate) retouch_checks:std::collections::BTreeSet<i64>,
+    pub(crate) rework_target:Option<String>,
+    pub(crate) edit_batch:String,
+    pub(crate) edit_tech:String,
+    pub(crate) reason:String,
+    pub(crate) history_id:Option<i64>,
+    pub(crate) history:Vec<database::HistoryEntry>,
+    pub(crate) revised_due:String,
+    pub(crate) assignments:Vec<database::Assignment>,
+    pub(crate) costing_id:Option<i64>,
+    pub(crate) costing:database::RecordedCost,
+    pub(crate) cost_description:String,
+    pub(crate) cost_minutes:String,
+    pub(crate) cost_amount:String,
+}
+
+#[derive(Default)]
+pub(crate) struct CatalogueState {
+    pub(crate) workflows:Vec<database::Workflow>,
+    pub(crate) workflow_kind:String,
+    pub(crate) workflow_steps:Vec<String>,
+    pub(crate) dental_references:Vec<database::ReferenceEntry>,
+    pub(crate) ref_category:String,
+    pub(crate) ref_label:String,
+    pub(crate) ref_edit:Option<i64>,
+    pub(crate) catalogue_query:String,
+    pub(crate) prices:Vec<database::ClientPrice>,
+    pub(crate) price_dentist:Option<i64>,
+    pub(crate) price_item:Option<i64>,
+    pub(crate) custom_price:String,
+    pub(crate) catalogue_tab:u8,
+    pub(crate) tariff_form:bool,
+    pub(crate) tariff_reason:String,
+    pub(crate) tariff_history:Vec<database::TariffHistory>,
+    pub(crate) tariff_history_target:Option<(i64,Option<i64>)>,
+    pub(crate) tariff_edit:Option<i64>,
+    pub(crate) tariff_per_element:bool,
+    pub(crate) tariff_material_cost:String,
+    pub(crate) tariff_labour_cost:String,
+    pub(crate) tariff_fixed_cost:String,
+    pub(crate) catalogue:Vec<CatalogueItem>,
+    pub(crate) cat_kind:String,
+    pub(crate) cat_material:String,
+    pub(crate) cat_price:String,
+}
+
+#[derive(Default)]
+pub(crate) struct InventoryState {
+    pub(crate) stock:Vec<database::StockItem>,
+    pub(crate) lots:Vec<database::StockLot>,
+    pub(crate) movements:Vec<database::StockMovement>,
+    pub(crate) stock_item:Option<i64>,
+    pub(crate) stock_lot:Option<i64>,
+    pub(crate) stock_name:String,
+    pub(crate) stock_unit:String,
+    pub(crate) stock_threshold:String,
+    pub(crate) lot_batch:String,
+    pub(crate) lot_expiry:String,
+    pub(crate) stock_quantity:String,
+    pub(crate) stock_reason:String,
+    pub(crate) stock_prosthesis:String,
+    pub(crate) lot_cost:String,
 }

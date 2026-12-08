@@ -37,3 +37,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — grouped billing and document state
 - Moved 19 billing fields and eight document/preview fields into `BillingState` and `DocumentState`. Updated application and UI references explicitly; no aliasing through Deref, duplicated state, or heap allocation. Default values unchanged. This is a structural refactor, not a measured runtime improvement. Remaining domains and typed editor states follow in subsequent batches. No build triggered.
+
+## P2 — operational state grouping
+- Grouped 84 existing fields into reception/prescription, production, catalogue and inventory state. Explicit field ownership; no duplicated state or new allocations. Existing defaults and workflows retained. Typed editor modes and handler extraction remain next. Windows compilation pending.

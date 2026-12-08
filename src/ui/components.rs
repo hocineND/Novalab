@@ -5,7 +5,7 @@ use iced::{Element,Length};
 use iced::widget::{button,column,container,row,scrollable,text};
 
 pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
-    let selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
+    let selected: std::collections::BTreeSet<u8>=a.rx.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
     let mut chart=column![row![text("Odontogramme FDI").size(19).width(Length::Fill),text("Dentition permanente").size(13)],row![text("Droite du patient").size(12).width(Length::Fill),text("Gauche du patient").size(12)]].spacing(8);
     for (label,arch) in [("Maxillaire",[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28]),("Mandibule",[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38])] {
         let mut line=row![].spacing(3);

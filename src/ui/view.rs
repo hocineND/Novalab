@@ -15,7 +15,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             crate::database::RecordAction::DeleteDentist(id)|crate::database::RecordAction::ArchiveDentist(id)|crate::database::RecordAction::RestoreDentist(id)=>a.dentists.iter().find(|d|d.id==id).map(|d|d.name.clone()).unwrap_or_default(),
             crate::database::RecordAction::CancelOrder(id)|crate::database::RecordAction::RecoverOrder(id)=>a.orders.iter().find(|o|o.id==id).map(|o|o.reference.clone()).unwrap_or_default(),
             crate::database::RecordAction::DeleteAgenda(id)=>a.agenda.iter().find(|d|d.id==id).map(|d|d.title.clone()).unwrap_or_default(),
-            crate::database::RecordAction::DeletePrescription(id)=>a.prostheses.iter().find(|d|d.id==id).map(|d|format!("{} · {} · {}",d.kind,d.material,d.teeth)).unwrap_or_default()
+            crate::database::RecordAction::DeletePrescription(id)=>a.production.prostheses.iter().find(|d|d.id==id).map(|d|format!("{} · {} · {}",d.kind,d.material,d.teeth)).unwrap_or_default()
         };
         let details=if action.deletes(){"Suppression définitive. Les dossiers liés ou déjà utilisés sont protégés. Aucun fichier numérique ne sera supprimé."}else{"L’historique, les commandes et les factures sont conservés."};
         return super::controls::confirmation(action.label(),description,details,a.dark,action.deletes(),Message::CancelRecordAction,Message::ConfirmRecordAction);
