@@ -1,12 +1,14 @@
 use crate::{auth::Role,migration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Agenda, About }
+pub(crate) enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Agenda, About, Appearance }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
+    FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
+    GenerateReference,
     PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
     OpenCaseFolder(i64,crate::case_files::Folder),
     BrowseCase(i64,crate::case_files::Folder), CaseSource(String), ImportCaseFile, RevealCaseFile(String), CloseCase, RefreshCase,

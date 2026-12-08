@@ -16,8 +16,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let mut nav=column![].spacing(3).padding(8).width(nav_width);
     let groups:&[(&str,&[(Page,&str,&str)])]=&[
         ("ESPACE DE TRAVAIL",&[(Page::Home,"home","Accueil"),(Page::Agenda,"calendar","Agenda"),(Page::Dentists,"users","Dentistes"),(Page::Orders,"list","Commandes"),(Page::Production,"tooth","Suivi des prothèses"),(Page::Deliveries,"truck","Livraisons")]),
-        ("GESTION",&[(Page::Catalogue,"catalogue","Catalogue"),(Page::Stock,"stock","Stock"),(Page::Personnel,"users","Personnel"),(Page::Invoices,"invoice","Facturation"),(Page::Payments,"wallet","Règlements"),(Page::Prices,"price","Tarifs clients"),(Page::Expenses,"expense","Dépenses"),(Page::Statistics,"chart","Statistiques")]),
-        ("SYSTÈME",&[(Page::Settings,"settings","Paramètres"),(Page::Accounts,"users","Comptes"),(Page::Audit,"audit","Journal"),(Page::MyAccount,"user","Mon compte"),(Page::About,"info","À propos")])
+        ("GESTION",&[(Page::Catalogue,"catalogue","Catalogue"),(Page::Stock,"stock","Stock"),(Page::Personnel,"users","Personnel"),(Page::Invoices,"invoice","Facturation"),(Page::Payments,"wallet","Règlements"),(Page::Prices,"price","Tarifs clients"),(Page::Expenses,"expense","Dépenses"),(Page::Statistics,"chart","Statistiques")])
     ];
     for (heading,items) in groups {
         if !items.iter().any(|(page,_,_)|page_allowed(user.role,*page)){continue;}
@@ -34,12 +33,12 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     }
     let mut footer=column![iced::widget::horizontal_rule(1)].spacing(6).padding(8);
     if !a.compact_nav{footer=footer.push(text(&user.username).size(14)).push(text(user.role.label()).size(12));}
-    let mut theme_row=row![nav_icons::icon(if a.dark{"sun"}else{"moon"},a.dark,false)].spacing(8);
+    let mut theme_row=row![nav_icons::icon("settings",a.dark,false)].spacing(8);
     let mut logout_row=row![nav_icons::icon("logout",a.dark,false)].spacing(8);
-    if !a.compact_nav{theme_row=theme_row.push(text(if a.dark{"Mode clair"}else{"Mode sombre"}).size(14));logout_row=logout_row.push(text("Déconnexion").size(14));}
-    footer=footer.push(button(theme_row).style(button::text).width(Length::Fill).on_press(Message::Theme)).push(button(logout_row).style(button::text).width(Length::Fill).on_press(Message::Logout));
+    if !a.compact_nav{theme_row=theme_row.push(text("Paramètres").size(14));logout_row=logout_row.push(text("Déconnexion").size(14));}
+    footer=footer.push(button(theme_row).style(button::text).width(Length::Fill).on_press(Message::Navigate(Page::Appearance))).push(button(logout_row).style(button::text).width(Length::Fill).on_press(Message::Logout));
     let nav=container(column![container(header).padding(8),scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence"}).size(28),text(&a.message).size(14)].spacing(14);
     body=match a.page {
         Page::Home=>pages::workspace::home(a,body),
         Page::Agenda=>pages::workspace::agenda(a,body),
@@ -60,6 +59,14 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         Page::MyAccount=>pages::system::my_account(a,body),
         Page::Accounts=>pages::system::accounts(a,body,user),
         Page::Settings=>pages::system::settings(a,body),
+        Page::Appearance=>pages::system::appearance(a,body),
     };
-    container(row![nav,scrollable(body.padding(24)).width(Length::Fill).height(Length::Fill)].spacing(0).height(Length::Fill)).into()
+    let content=scrollable(body.padding(24)).width(Length::Fill).height(Length::Fill);
+    if matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About){
+        let mut settings=column![text("Paramètres").size(21)].spacing(8).padding(12).width(190);
+        for (page,icon,label) in [(Page::Appearance,"sun","Apparence"),(Page::MyAccount,"user","Mon compte"),(Page::Accounts,"users","Comptes utilisateurs"),(Page::Settings,"settings","Général et données"),(Page::Audit,"audit","Journal"),(Page::About,"info","À propos")]{
+            if page_allowed(user.role,page){settings=settings.push(button(row![nav_icons::icon(icon,a.dark,a.page==page),text(label).size(14)].spacing(8).align_y(iced::Alignment::Center)).style(if a.page==page{button::primary}else{button::text}).width(Length::Fill).on_press(Message::Navigate(page)));}
+        }
+        container(row![nav,container(settings).style(theme::sidebar).height(Length::Fill),content].height(Length::Fill)).into()
+    }else{container(row![nav,content].height(Length::Fill)).into()}
 }

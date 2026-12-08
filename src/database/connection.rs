@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -238,6 +238,14 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
             snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
         );
         UPDATE schema_version SET version=14;")?;
+    }
+    if version<=14{
+        tx.execute_batch("ALTER TABLE dentists ADD COLUMN first_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN last_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN practice TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN email TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+        UPDATE schema_version SET version=15;")?;
     }
     tx.commit()?;
     Ok(())

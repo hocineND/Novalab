@@ -27,14 +27,18 @@ pub(crate) fn agenda<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
 }
 
 pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(row![text_input("Nom du dentiste",&a.name).on_input(Message::Name).padding(10),button("Ajouter").on_press(Message::AddDentist)].spacing(8));
-            body=body.push(text_input("Rechercher",&a.search).on_input(Message::Search));
-            for d in &a.dentists {if d.name.to_lowercase().contains(&a.search.to_lowercase()){body=body.push(text(format!("#{}  {}",d.id,d.name)));}}
+            body=body.push(text(if a.edit_dentist.is_some(){"Modifier le dentiste"}else{"Nouveau dentiste"}).size(20))
+                .push(row![text_input("Nom",&a.name).on_input(Message::Name),text_input("Prénom",&a.first_name).on_input(Message::FirstName)].spacing(8))
+                .push(text_input("Nom du cabinet",&a.practice).on_input(Message::Practice))
+                .push(row![text_input("Adresse e-mail",&a.email).on_input(Message::DentistEmail),text_input("Téléphone",&a.phone).on_input(Message::DentistPhone)].spacing(8))
+                .push(row![button("Enregistrer").on_press(Message::AddDentist),button("Annuler").style(button::text).on_press(Message::CancelDentistEdit)].spacing(8))
+                .push(text_input("Rechercher un dentiste ou cabinet",&a.search).on_input(Message::Search));
+            for d in &a.dentists{if format!("{} {} {} {}",d.name,d.practice,d.email,d.phone).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(row![text(format!("{} — {} | {} | {}",d.name,d.practice,d.email,d.phone)).width(Length::Fill),button("Modifier").on_press(Message::EditDentist(d.id))].spacing(8));}}
     body
 }
 
 pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Nouvelle commande").size(20)).push(text_input("Référence unique",&a.reference).on_input(Message::Reference)).push(text_input("Date de livraison (AAAA-MM-JJ)",&a.due).on_input(Message::Due)).push(text_input("Observations",&a.notes).on_input(Message::Notes));
+            body=body.push(text("Nouvelle commande").size(20)).push(row![text_input("Référence unique",&a.reference).on_input(Message::Reference),button("Générer").on_press(Message::GenerateReference)].spacing(8)).push(text_input("Date de livraison (JJ/MM/AAAA)",&a.due).on_input(Message::Due)).push(text_input("Observations",&a.notes).on_input(Message::Notes));
             body=body.push(text("Sélectionner un dentiste")).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery));
             body=body.push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist));
             body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
@@ -50,7 +54,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 body=body.push(text("Dossier numérique").size(20)).push(text("Ouvrir les fichiers de travail dans vos outils habituels.").size(13));
                 body=body.push(button("Ouvrir le dossier complet").on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)));
                 body=body.push(super::super::case_panel::panel(a,order_id));
-                body=body.push(row![text_input("Échéance AAAA-MM-JJ",&a.revised_due).on_input(Message::RevisedDue),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(8)).push(text("Ajouter une prothèse").size(20));
+                body=body.push(row![text_input("Échéance JJ/MM/AAAA",&a.revised_due).on_input(Message::RevisedDue),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(8)).push(text("Ajouter une prothèse").size(20));
                 body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery));
                 let selected=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material).map(|c|c.id);
                 body=body.push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} — {}",c.kind,c.material))).collect(),&a.catalogue_query,selected,Message::SelectCatalogue));

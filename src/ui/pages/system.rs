@@ -75,3 +75,11 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     body
 }
 
+
+pub(crate) fn appearance<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+    body=body.push(text("Mode d’affichage").size(20));
+    for (mode,label) in [("light","Clair"),("dark","Sombre"),("auto","Automatique (Windows)")]{body=body.push(button(label).style(if a.appearance_mode==mode{button::primary}else{button::secondary}).on_press(Message::AppearanceMode(mode.into())));}
+    body=body.push(text("Couleur d’accentuation").size(20));
+    for (accent,label) in [("teal","Turquoise Novalab"),("blue","Bleu"),("purple","Violet"),("green","Vert"),("slate","Ardoise")]{body=body.push(button(label).style(if a.accent==accent{button::primary}else{button::secondary}).on_press(Message::Accent(accent.into())));}
+    body.push(text("Le mode automatique suit le thème Windows au démarrage ou à la sélection.").size(13))
+}

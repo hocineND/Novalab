@@ -11,6 +11,7 @@ mod updates;
 mod migration;
 mod invoice_pdf;
 mod case_files;
+mod order_tools;
 use iced::Task;
 
 pub fn main() -> iced::Result {
@@ -22,7 +23,7 @@ pub fn main() -> iced::Result {
             }
         }),iced::event::listen_with(|event,_,_|match event{iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::DroppedCaseFile(path)),_=>None})]))
         .window(iced::window::Settings { icon: iced::window::icon::from_rgba(brand::rgba(64),64,64).ok(), ..Default::default() })
-        .theme(|a: &App| ui::theme::palette(a.dark))
+        .theme(|a: &App| ui::theme::palette(a.dark,&a.accent))
         .run_with(|| (start(), Task::none()))
 }
 
