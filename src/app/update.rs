@@ -126,11 +126,17 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if matches!(&msg,Message::ToothDragEnter(_))&&a.tooth_drag.is_none(){return;}
     let draft_only=a.rx_open&&matches!(&msg,Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::Shade(_)|Message::Teeth(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Technician(_)|Message::CustomKind|Message::CustomMaterial|Message::ToggleRxAdvanced|Message::ToggleRxUnits|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::ClientQuery(_)|Message::Dentist(_)|Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::ReviewPrescription|Message::BackPrescription);
     let account=if draft_only{a.account.as_ref().unwrap().clone()}else{match auth::current(p,id){Ok(u)=>u,Err(_)=>{*a=start();a.message="Session fermée.".into();return;}}};
-    if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version){*a=start();a.message="Session expirée.".into();return;}
+    if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version||u.role!=account.role){*a=start();a.message="Session expirée.".into();return;}
     let role=account.role;
     a.account=Some(account);
     if a.case_job.is_some() && matches!(&msg,Message::RestoreBackup|Message::SavePassword){a.message="Import en cours : opération indisponible.".into();return;}
-    if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
+    if !allowed(role,&msg)||!super::permissions::page_allowed(role,a.page)||!super::permissions::workspace_allowed(a.page,&msg){a.message="Accès refusé pour cette opération.".into();return;}
+    // Selected record checks apply equally to administrators and staff.
+    let target=match &msg{
+        Message::Advance(id,_)|Message::AssignStaff(id,_)|Message::SaveTrace(id,_)|Message::Approve(id)|Message::Rework(id,_,_)|Message::History(id)|Message::OpenCosting(id)=>Some(*id),
+        _=>None,
+    };
+    if target.is_some_and(|id|!a.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
         Message::PdfClose=>a.pdf=None,
         Message::PdfExpand=>{if let Some(v)=&mut a.pdf{v.expanded=!v.expanded;}},
@@ -242,7 +248,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::SavePrescription=>{
-            if !a.rx_open{return;}
+            if !a.rx_open||(a.rx_new_order&&a.page!=Page::Orders)||(!a.rx_new_order&&a.page!=Page::Production){return;}
+            if role==Role::Technician&&!a.agreed_price.trim().is_empty(){a.message="Prix réservé au personnel administratif.".into();return;}
             let current=current_prescription(a);
             let mut items=a.rx_queue.clone();
             if !a.rx_new_order||current_prescription_started(a){if !current.valid()||(!a.agreed_price.trim().is_empty()&&database::parse_price(&a.agreed_price).is_none()){a.message="Prescription incomplète.".into();return;}items.push(current);}
@@ -318,6 +325,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::CloseCase=>{a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
         Message::CaseSource(s)=>a.case_source=s,
         Message::BrowseCase(order,folder)=>{
+            if !case_order_selected(a,order){return;}
             a.case_order=Some(order);a.case_folder=Some(folder);a.case_entries.clear();a.case_source.clear();
             reload_case(a);
         },
@@ -325,6 +333,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::RevealCaseFile(name)=>{
             let result=(||->Result<Option<PathBuf>,String>{
                 let order=a.case_order.ok_or("Commande non sélectionnée")?;
+                if !case_order_selected(a,order){return Err("Commande non sélectionnée".into());}
                 let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
                 let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
                 if name.to_lowercase().ends_with(".pdf"){return crate::case_files::pdf_path(p,order,&reference,folder,&name).map(Some);}
@@ -333,6 +342,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             match result{Ok(Some(path))=>show_pdf(a,path),Ok(None)=>{},Err(e)=>a.message=e}
         },
         Message::OpenCaseFolder(order,folder)=>{
+            if !case_order_selected(a,order){return;}
             let result=(||->Result<(),String>{
                 let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
                 crate::case_files::open(p,order,&reference,folder)
@@ -421,6 +431,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::SelectStockItem(id)=>{a.stock_item=Some(id);a.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::SelectStockLot(id)=>{a.stock_lot=Some(id);a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::ExportInvoice(id)=>{
+            if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.invoices.iter().any(|i|i.id==id){return;}
             let result=(||->Result<PathBuf,String>{
                 let p=a.path.as_ref().ok_or("Base indisponible")?;
                 let invoice=database::load_invoices(p).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
@@ -632,6 +643,13 @@ fn reload_case(a:&mut App){
     match result{Ok(entries)=>a.case_entries=entries,Err(e)=>a.message=e}
 }
 
+fn case_order_selected(a:&App,order:i64)->bool{
+    match a.page{
+        Page::Orders=>a.inspected_order==Some(order),
+        Page::Production=>a.order==Some(order),
+        _=>false,
+    }
+}
 fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{
     use std::sync::atomic::{AtomicU64,Ordering};
     static NEXT:AtomicU64=AtomicU64::new(1);
@@ -639,7 +657,7 @@ fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{
     let Some((db,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
     let account_id=account.id;let session_version=account.session_version;
     let Some((order,folder))=a.case_order.zip(a.case_folder) else{a.message="Sélectionnez un dossier numérique.".into();return Task::none();};
-    if !matches!(a.page,Page::Orders|Page::Production)||folder==crate::case_files::Folder::Root{return Task::none();}
+    if !case_order_selected(a,order)||folder==crate::case_files::Folder::Root{return Task::none();}
     let Ok(current)=auth::current(&db,account_id) else{*a=start();return Task::none();};
     if current.session_version!=session_version||!allowed(current.role,&Message::ImportCaseFile){*a=start();return Task::none();}
     let Ok(reference)=database::order_reference(&db,order) else{a.message="Commande introuvable.".into();return Task::none();};

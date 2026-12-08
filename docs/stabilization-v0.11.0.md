@@ -22,3 +22,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P1 — payment consistency
 - Single-invoice and customer-account payments share one allocation/validation/transaction path, receipt and audit model, and one form. Both require preview and reject stale balances. Changed amount/method/reference and navigation invalidate the preview. Legacy reconciliation guard shared by both instead of blanket rejection for reconciled legacy invoices. Regression assertions cover invalid method, stale single and grouped previews and receipt counts. Existing compatibility wrappers retained for tests. No migration or build.
+
+## P1 — authorization context
+- Added centralized workspace checks for persistent operations, selected prosthesis guards for production operations, selected case guards for document browsing/import/opening, and invoice export scope validation. Session role changes now invalidate existing state; technician prescription saves reject explicit prices. Role model unchanged. Added permission regression tests. This is application-level authorization, not protection against direct access to local SQLite/files by a Windows user. No database or dependency changes. Windows tests pending.

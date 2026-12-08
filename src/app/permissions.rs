@@ -44,3 +44,40 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
         Message::SaveDue=>"Échéance modifiée",Message::SaveTrace(_,_)=>"Traçabilité modifiée",Message::Approve(_)=>"Contrôle qualité validé",Message::Rework(_,_,_)=>"Retouche",Message::Advance(_,_)=>"Étape avancée",_=>"Opération"
     }
 }
+
+ // Scope checks complement roles; draft-only messages cannot authorize writes.
+pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
+    match msg{
+        Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_)|Message::AssignStaff(_,_)|Message::AddProsthesis|Message::SaveDue|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::History(_)|Message::OpenCosting(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>page==Page::Production,
+        Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)|Message::SaveLotCost=>page==Page::Stock,
+        Message::AddStaff|Message::StaffActive(_,_)=>page==Page::Personnel,
+        Message::SavePrice|Message::RemovePrice(_,_)=>page==Page::Prices,
+        Message::AddCatalogue|Message::SaveWorkflow|Message::SaveReference|Message::ReferenceActive(_,_)=>page==Page::Catalogue,
+        Message::AddDentist=>page==Page::Dentists,
+        Message::AddOrder=>page==Page::Orders,
+        Message::AddAgenda|Message::CompleteAgenda(_,_)=>page==Page::Agenda,
+        Message::AddExpense=>page==Page::Expenses,
+        Message::IssueInvoice=>page==Page::Invoices,
+        Message::RecordPayment|Message::RecordCustomerPayment|Message::PreviewCustomerPayment=>page==Page::Payments,
+        Message::SaveIssuer|Message::SaveOrganization|Message::RestoreBackup|Message::BackupNow=>page==Page::Settings,
+        Message::CreateAccount|Message::AccountActive(_,_)=>page==Page::Accounts,
+        Message::SavePassword=>page==Page::MyAccount,
+        _=>true,
+    }
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn roles_and_workspaces(){
+        assert!(!allowed(Role::Technician,&Message::ExportInvoice(1)));
+        assert!(!allowed(Role::Secretary,&Message::Advance(1,"reception".into())));
+        assert!(!allowed(Role::Technician,&Message::SavePrice));
+        assert!(allowed(Role::Secretary,&Message::RecordCustomerPayment));
+        assert!(allowed(Role::Technician,&Message::AssignStaff(1,2)));
+        assert!(!workspace_allowed(Page::Orders,&Message::Advance(1,"reception".into())));
+        assert!(workspace_allowed(Page::Production,&Message::Advance(1,"reception".into())));
+        assert!(!workspace_allowed(Page::Invoices,&Message::RecordPayment));
+        assert!(workspace_allowed(Page::Payments,&Message::RecordPayment));
+        assert!(!workspace_allowed(Page::Home,&Message::RestoreBackup));
+    }
+}
