@@ -6,6 +6,7 @@ mod brand;
 mod appearance;
 mod teeth_art;
 mod nav_icons;
+mod raster_icons;
 mod updates;
 mod migration;
 use auth::Role;
@@ -633,7 +634,7 @@ fn odontogram(a: &App) -> Element<'_,Message> {
             if i==8{line=line.push(iced::widget::Space::with_width(8));}
             let active=selected.contains(&n);
             let shape=teeth_art::svg(n,active,label=="Mandibule");
-            let image=iced::widget::svg(iced::widget::svg::Handle::from_memory(shape.into_bytes())).width(Length::Fill).height(36);
+            let image=iced::widget::image(crate::raster_icons::handle(&shape,80,92)).width(Length::Fill).height(36);
             line=line.push(button(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
                 .style(move |theme,status|if active{button::primary(theme,status)}else{button::secondary(theme,status)})
                 .padding([4,2]).width(Length::Fill).on_press(Message::ToggleTooth(n)));
