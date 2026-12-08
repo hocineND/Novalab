@@ -3,9 +3,6 @@ name: Windows native build
 # Manual validation: hosted fallback or trusted repository-scoped Windows x64 runner.
 # Never add pull_request triggers to this personal-machine workflow.
 on:
-  push:
-    branches: ['refactor/v0.10.0']
-    paths: ['.github/workflows/windows.yml']
   workflow_dispatch:
     inputs:
       runner:
@@ -14,7 +11,7 @@ on:
         options:
           - github-hosted
           - self-hosted
-        default: github-hosted
+        default: self-hosted
         required: true
 
 jobs:
@@ -102,7 +99,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
   development:
-    if: github.ref == 'refs/heads/refactor/v0.10.0'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/refactor/v0.10.0'
     needs: build
     runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
