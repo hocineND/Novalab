@@ -66,3 +66,6 @@ Central neutral Windows-inspired surfaces, 4px control corners and common primar
 
 ## Fluent forms (uncompiled)
 Shared field and ComboBox styling applied to 89 text inputs and 13 dropdowns, with consistent padding and theme-aware borders. Settings role, currency, appearance and accent choices use real radio widgets instead of simulated button selections. Existing backup and update switches share dimensions. Existing input and selection messages unchanged. No new dependencies or database migrations. Local compilation pending.
+
+## Fluent compact actions (uncompiled)
+Shared 32px icon-only control with tooltip and disabled appearance, applied to non-destructive navigation, refresh, edit, inspection, file and workflow reorder actions. Invoice membership uses actual checkbox controls; payment method uses radio widgets. Destructive and final confirmation actions retain visible labels. No changes to database, dependencies or authorization. Contextual overflow menus and keyboard accessibility verification remain pending. Self-hosted manual compilation only.

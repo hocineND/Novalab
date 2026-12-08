@@ -21,7 +21,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         return container(container(column![text(action.label()).size(24),text(description).size(18),text(details),row![crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelRecordAction),button(if action.deletes(){"Confirmer la suppression"}else{"Confirmer"}).on_press(Message::ConfirmRecordAction)].spacing(12)].spacing(16).padding(24).width(460)).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     let nav_width=if a.compact_nav{56}else{210};
-    let mut header=row![button(nav_icons::icon("menu",a.dark,false)).style(crate::ui::theme::quiet).on_press(Message::ToggleNavigation)].spacing(8).align_y(iced::Alignment::Center);
+    let mut header=row![crate::ui::controls::icon_action("Afficher ou réduire la navigation","menu",a.dark,Some(Message::ToggleNavigation))].spacing(8).align_y(iced::Alignment::Center);
     if !a.compact_nav{header=header.push(text("Novalab").size(22));}
     let mut nav=column![].spacing(3).padding(8).width(nav_width);
     let groups:&[(&str,&[(Page,&str,&str)])]=&[
@@ -49,7 +49,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     footer=footer.push(button(theme_row).style(crate::ui::theme::quiet).width(Length::Fill).on_press(Message::Navigate(Page::Appearance))).push(button(logout_row).style(crate::ui::theme::quiet).width(Length::Fill).on_press(Message::Logout));
     let nav=container(column![container(header).padding(8),scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
     let page_title=match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence"};
-    let page_header=container(row![text(page_title).size(theme::TITLE).width(Length::Fill),button("Actualiser").style(crate::ui::theme::quiet).padding(theme::CONTROL_PADDING).on_press(Message::Refresh)].align_y(iced::Alignment::Center).spacing(theme::SPACE)).style(theme::chrome).padding([12,theme::PAGE_PADDING]).width(Length::Fill);
+    let page_header=container(row![text(page_title).size(theme::TITLE).width(Length::Fill),crate::ui::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh))].align_y(iced::Alignment::Center).spacing(theme::SPACE)).style(theme::chrome).padding([12,theme::PAGE_PADDING]).width(Length::Fill);
     let mut body=column![].spacing(theme::SECTION);
     body=match a.page {
         Page::Home=>pages::workspace::home(a,body),

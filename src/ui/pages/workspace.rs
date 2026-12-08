@@ -56,7 +56,7 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     let mut list=column![];
     if entries.is_empty(){list=list.push(text("Aucun dentiste correspondant.").size(theme::BODY));}
     for d in entries{
-        let mut actions=row![button("Modifier").style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::EditDentist(d.id))].spacing(theme::SPACE);
+        let mut actions=row![crate::ui::controls::icon_action("Modifier le dentiste","edit",a.dark,Some(Message::EditDentist(d.id)))].spacing(theme::SPACE);
         if admin{actions=actions.push(button(if d.active{"Archiver"}else{"Réactiver"}).style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(if d.active{database::RecordAction::ArchiveDentist(d.id)}else{database::RecordAction::RestoreDentist(d.id)}))).push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeleteDentist(d.id))));}
         list=list.push(column![management_row(row![column![text(&d.name).size(theme::BODY),text(&d.practice).size(theme::CAPTION),text(format!("{} · {}",d.email,d.phone)).size(theme::CAPTION)].width(Length::Fill),management_status(if d.active{"Actif"}else{"Archivé"},if d.active{Tone::Success}else{Tone::Neutral})]),actions].spacing(4));
     }
@@ -153,7 +153,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         let mut panel=column![row![text(format!("{} · {}",p.kind,p.material)).size(18).width(Length::Fill),text(format!("#{}",p.id)).size(theme::CAPTION)],text(format!("FDI : {}  ·  {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),timeline,
             text(format!("Technicien : {}  ·  Lot : {}",if p.technician.is_empty(){"Non affecté"}else{&p.technician},if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(theme::CAPTION),actions].spacing(theme::SECTION);
         if p.stage=="reception"{
-            let mut edit=row![button("Modifier prescription").style(crate::ui::theme::quiet).on_press(Message::EditPrescription(p.id))].spacing(theme::SPACE);
+            let mut edit=row![crate::ui::controls::icon_action("Modifier la prescription","edit",a.dark,Some(Message::EditPrescription(p.id)))].spacing(theme::SPACE);
             if admin{edit=edit.push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))));}
             panel=panel.push(edit);
         }

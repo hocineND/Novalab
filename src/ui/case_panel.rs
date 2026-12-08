@@ -12,11 +12,11 @@ pub(crate) fn panel(a:&App,order:i64)->Element<'_,Message>{
     }
     if a.case_order==Some(order){
         if let Some(folder)=a.case_folder{
-            panel=panel.push(row![text(folder.label()).size(18).width(Length::Fill),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press(Message::RefreshCase),crate::ui::controls::action("Explorateur","open",a.dark,false).on_press(Message::OpenCaseFolder(order,folder)),button("Fermer").style(crate::ui::theme::quiet).on_press(Message::CloseCase)].spacing(5));
+            panel=panel.push(row![text(folder.label()).size(18).width(Length::Fill),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press(Message::RefreshCase),crate::ui::controls::action("Explorateur","open",a.dark,false).on_press(Message::OpenCaseFolder(order,folder)),crate::ui::controls::icon_action("Fermer le dossier","close",a.dark,Some(Message::CloseCase))].spacing(5));
             let mut list=column![].spacing(4);
             for entry in &a.case_entries{
                 let size=if entry.directory{"Dossier".into()}else if entry.bytes>=1024*1024{format!("{:.1} Mio",entry.bytes as f64/1048576.0)}else{format!("{:.1} Kio",entry.bytes as f64/1024.0)};
-                list=list.push(row![text(&entry.name).size(14).width(Length::Fill),text(size).size(12),button("Afficher").style(crate::ui::theme::quiet).on_press(Message::RevealCaseFile(entry.name.clone()))].spacing(6));
+                list=list.push(row![text(&entry.name).size(14).width(Length::Fill),text(size).size(12),crate::ui::controls::icon_action("Afficher le fichier","open",a.dark,Some(Message::RevealCaseFile(entry.name.clone())))].spacing(6));
             }
             if a.case_entries.is_empty(){list=list.push(text("Aucun fichier").size(14));}
             panel=panel.push(scrollable(list).height(160)).push(text_input("Chemin du fichier à copier",&a.case_source).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CaseSource)).push(row![crate::ui::controls::action("Parcourir…","open",a.dark,false).on_press_maybe(a.case_job.is_none().then_some(Message::PickCaseFiles)),crate::ui::controls::action("Importer une copie","upload",a.dark,false).on_press_maybe((a.case_job.is_none()&&!a.case_source.trim().is_empty()).then_some(Message::ImportCaseFile))].spacing(8)).push(text(if a.case_job.is_some(){"Import en cours…"}else{"Glissez un fichier depuis l’Explorateur dans la fenêtre (catégorie sélectionnée)."}).size(12)).push(text("Le fichier original est conservé. Pour les projets CAD complets, utilisez l’Explorateur.").size(12));

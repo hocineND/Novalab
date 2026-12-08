@@ -111,7 +111,7 @@ pub(crate) fn prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
                 text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost))).size(theme::CAPTION),
                 text(format!("Frais fixes : {}",cost(c.fixed_cost))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
             management_status(if complete{"Coûts renseignés"}else{"Coûts incomplets"},if complete{Tone::Success}else{Tone::Warning}),
-            button("Modifier").style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::EditTariff(c.id))]));
+            crate::ui::controls::icon_action("Modifier le tarif","edit",a.dark,Some(Message::EditTariff(c.id)))]));
     }
     body=body.push(management_panel(list))
         .push(management_panel(column![text("Tarif spécifique par dentiste et prestation").size(18),
@@ -242,9 +242,9 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             let status=c.blocker.as_deref().unwrap_or("Prête à facturer");
             let amount=c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into());
             let checked=a.invoice_selection.contains(&c.order);
-            group=group.push(row![button(if checked{"✓"}else{"□"}).style(crate::ui::theme::secondary).on_press_maybe((checked||(same&&c.blocker.is_none()&&a.invoice_selection.len()<100)).then_some(Message::ToggleInvoiceOrder(c.order))),
+            group=group.push(row![iced::widget::checkbox("",checked).size(18).on_toggle_maybe((checked||(same&&c.blocker.is_none()&&a.invoice_selection.len()<100)).then_some({let order=c.order;move |_|Message::ToggleInvoiceOrder(order)})),
                 column![text(c.reference.clone()).size(15),text(status).size(12)].spacing(3).width(Length::Fill),text(amount),
-                button("Détails").style(crate::ui::theme::quiet).on_press(Message::InvoiceOrder(c.order))].spacing(8).align_y(iced::Alignment::Center));
+                crate::ui::controls::icon_action("Détails de la commande","eye",a.dark,Some(Message::InvoiceOrder(c.order)))].spacing(8).align_y(iced::Alignment::Center));
         }
         body=body.push(container(group).style(theme::panel).padding(10).width(Length::Fill));
     }
@@ -291,7 +291,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 body=body.push(text(format!("Solde restant : {}",database::money(i.total-i.paid,&a.money_mode))).size(20));
                 if i.paid<i.total{
                     body=body.push(text_input("Montant du règlement (DA)",&a.payment_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PaymentAmount));
-                    for method in ["Espèces","Virement","Chèque","Autre"]{body=body.push(button(text(format!("{} {}",if a.payment_method==method{"✓"}else{"○"},method))).on_press(Message::PaymentMethod(method.into())));}
+                    for method in ["Espèces","Virement","Chèque","Autre"]{body=body.push(iced::widget::radio(method,method,Some(a.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));}
                     body=body.push(text_input("Référence du règlement",&a.payment_reference).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PaymentReference))
                         .push(crate::ui::controls::action("Enregistrer le règlement","save",a.dark,true).on_press(Message::RecordPayment));
                 }
@@ -312,8 +312,8 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
             let movable=i>=2&&i<a.workflow_steps.len().saturating_sub(3);
             workflow=workflow.push(management_row(row![text(format!("{}. {}",i+1,database::stage_label(s))).width(Length::Fill),
                 management_status(if movable{"Modulable"}else{"Fixe"},Tone::Neutral),
-                button("↑").style(crate::ui::theme::secondary).on_press_maybe((movable&&i>2).then_some(Message::WorkflowMove(i,true))),
-                button("↓").style(crate::ui::theme::secondary).on_press_maybe((movable&&i+1<a.workflow_steps.len().saturating_sub(3)).then_some(Message::WorkflowMove(i,false)))]));
+                crate::ui::controls::icon_action("Monter l’étape","up",a.dark,(movable&&i>2).then_some(Message::WorkflowMove(i,true))),
+                crate::ui::controls::icon_action("Descendre l’étape","down",a.dark,(movable&&i+1<a.workflow_steps.len().saturating_sub(3)).then_some(Message::WorkflowMove(i,false)))]));
         }
         workflow=workflow.push(text("Ajouter / retirer une étape").size(16));
         for (code,label) in database::OPTIONAL{
@@ -336,7 +336,7 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
     for e in entries{
         list=list.push(management_row(row![column![text(&e.label).size(theme::BODY),text(&e.category).size(theme::CAPTION)].width(Length::Fill),
             management_status(if e.active{"Actif"}else{"Archivé"},if e.active{Tone::Success}else{Tone::Neutral}),
-            button("Modifier").style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::EditReference(e.id)),
+            crate::ui::controls::icon_action("Modifier le référentiel","edit",a.dark,Some(Message::EditReference(e.id))),
             button(if e.active{"Archiver"}else{"Réactiver"}).style(crate::ui::theme::quiet).on_press(Message::ReferenceActive(e.id,!e.active))]));
     }
     body.push(management_panel(list)).push(management_panel(column![text("Tarification").size(18),

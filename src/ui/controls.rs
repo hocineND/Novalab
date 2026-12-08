@@ -10,3 +10,12 @@ pub(crate) fn action<'a>(label:&'static str,icon:&str,dark:bool,primary:bool)->b
         .padding(theme::CONTROL_PADDING)
         .style(if primary{theme::primary}else{theme::secondary})
 }
+
+pub(crate) fn icon_action<'a>(label:&'static str,icon:&str,dark:bool,message:Option<Message>)->iced::Element<'a,Message>{
+    let color=if message.is_none(){if dark{"#777777"}else{"#999999"}}else if dark{"#e6e6e6"}else{"#323232"};
+    let symbol=image(crate::nav_icons::handle(icon,color)).width(16).height(16);
+    let control=button(iced::widget::container(symbol).center_x(iced::Length::Fill).center_y(iced::Length::Fill))
+        .width(32).height(32).padding(0).style(theme::quiet).on_press_maybe(message);
+    iced::widget::tooltip(control,text(label).size(theme::CAPTION),iced::widget::tooltip::Position::Top)
+        .style(theme::panel).padding(6).into()
+}
