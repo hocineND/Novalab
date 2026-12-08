@@ -65,7 +65,7 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if entries.is_empty(){list=list.push(text("Aucun dentiste correspondant.").size(theme::BODY));}
     for d in entries{
         let mut actions=row![crate::ui::controls::icon_action("Modifier le dentiste","edit",a.dark,Some(Message::EditDentist(d.id)))].spacing(theme::SPACE);
-        if let Some(b)=a.customer_balances.iter().find(|b|b.dentist_id==d.id){
+        if let Some(b)=a.billing.customer_balances.iter().find(|b|b.dentist_id==d.id){
             actions=actions.push(button(text(format!("Compte · {}",database::money(b.billed-b.paid,&a.money_mode)))).style(theme::secondary).on_press(Message::OpenCustomerAccount(d.id)));
         }
         if admin&&d.active{actions=actions.push(button("Tarifs personnalisés").style(theme::secondary).on_press(Message::OpenClientTariffs(d.id)));}
@@ -90,7 +90,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     if a.rx_open&&a.rx_new_order{return body.push(super::super::prescription::panel(a));}
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
-        let editable=o.status!="cancelled"&&o.delivered==0&&!a.invoiced_order_ids.contains(&o.id);
+        let editable=o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id);
         body=body.push(row![button("‹ Commandes").style(crate::ui::theme::quiet).on_press(Message::CloseOrderInspection),text(&o.reference).size(22).width(Length::Fill),crate::ui::controls::action("Modifier","edit",a.dark,false).on_press_maybe(editable.then_some(Message::EditOrderMetadata(o.id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
         let info=column![text(&o.dentist).size(18),text(format!("Patient : {}",if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})),text(format!("Réception : {}   ·   Livraison : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))),text(format!("État : {}",database::order_label(&o.status))),text("Observations").size(theme::CAPTION),text(if o.notes.is_empty(){"—"}else{&o.notes})].spacing(theme::SPACE);
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};
@@ -115,7 +115,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             if admin&&o.status!="cancelled"{iced::Element::from(button("Production").style(crate::ui::theme::secondary).on_press(Message::Order(o.id)))}else{iced::Element::from(iced::widget::Space::with_width(0))},
             if admin{iced::Element::from(button(if o.status=="cancelled"{"Réactiver la commande"}else{"Annuler la commande"}).style(crate::ui::theme::quiet).on_press_maybe((o.status=="cancelled"||editable).then_some(Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)}))))}else{iced::Element::from(iced::widget::Space::with_width(0))}
         ].spacing(theme::SPACE));
-        if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}
+        if a.documents.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}
         return body;
     }
     body=body.push(row![text("Registre des commandes").size(18).width(Length::Fill),crate::ui::controls::action(if a.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
@@ -145,7 +145,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     };
     let order_id=o.id;
     if a.rx_open&&!a.rx_new_order{return body.push(super::super::prescription::panel(a));}
-    body=body.push(row![button("‹ Commandes").style(crate::ui::theme::quiet).on_press_maybe(a.case_job.is_none().then_some(Message::CloseProductionOrder)),text(&o.reference).size(22).width(Length::Fill),crate::ui::controls::action("+ Prescription","add",a.dark,true).on_press(Message::OpenPrescription(false))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    body=body.push(row![button("‹ Commandes").style(crate::ui::theme::quiet).on_press_maybe(a.documents.case_job.is_none().then_some(Message::CloseProductionOrder)),text(&o.reference).size(22).width(Length::Fill),crate::ui::controls::action("+ Prescription","add",a.dark,true).on_press(Message::OpenPrescription(false))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     for p in &a.prostheses{
         let current=p.workflow.iter().position(|s|s==&p.stage);

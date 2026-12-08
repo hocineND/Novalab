@@ -34,3 +34,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — first extraction
 - Extract existing PDF scheduling, case import, navigation cleanup, prescription draft/FDI logic and commercial helpers into five application modules. No behavior changes intended; existing tests move with their logic. Dispatch remains in update.rs. Next group related state and replace primitive flags with enums. No new dependencies or schema changes.
+
+## P2 — grouped billing and document state
+- Moved 19 billing fields and eight document/preview fields into `BillingState` and `DocumentState`. Updated application and UI references explicitly; no aliasing through Deref, duplicated state, or heap allocation. Default values unchanged. This is a structural refactor, not a measured runtime improvement. Remaining domains and typed editor states follow in subsequent batches. No build triggered.

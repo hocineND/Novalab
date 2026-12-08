@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
-    pub(crate) pdf:Option<crate::pdf_viewer::Viewer>,
-    pub(crate) pdf_render_job:Option<u64>,pub(crate) pdf_io_job:Option<u64>,
+    pub(crate) documents:DocumentState,
+    pub(crate) billing:BillingState,
     pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
     pub(crate) order_metadata_edit:Option<i64>,
     pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
@@ -23,8 +23,7 @@ pub(crate) struct App {
     pub(crate) calendar:Option<crate::calendar::Calendar>,
     pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,
     pub(crate) appearance_mode:String,pub(crate) accent:String,
-    pub(crate) case_job:Option<u64>,
-    pub(crate) case_order:Option<i64>,pub(crate) case_folder:Option<crate::case_files::Folder>,pub(crate) case_entries:Vec<crate::case_files::CaseEntry>,pub(crate) case_source:String,
+
     pub(crate) compact_nav:bool, pub(crate) client_query:String, pub(crate) catalogue_query:String,
     pub(crate) update_advanced:bool,
     pub(crate) update_token:String,pub(crate) update_dev:bool,pub(crate) update_busy:bool,pub(crate) update_available:Option<crate::updates::Available>,pub(crate) update_downloaded:Option<crate::updates::Downloaded>,pub(crate) update_status:String,
@@ -41,16 +40,11 @@ pub(crate) struct App {
     pub(crate) kind: String, pub(crate) material: String, pub(crate) teeth: String, pub(crate) shade: String, pub(crate) technician: String,
     pub(crate) edit_id: Option<i64>, pub(crate) production_editor:u8, pub(crate) inspection_checks:std::collections::BTreeMap<i64,bool>, pub(crate) retouch_checks:std::collections::BTreeSet<i64>, pub(crate) rework_target:Option<String>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
     pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
-    pub(crate) invoices: Vec<database::Invoice>, pub(crate) invoice_id: Option<i64>, pub(crate) invoice_order: Option<i64>,
-    pub(crate) invoice_selection:Vec<i64>,
+
     pub(crate) issuer:database::InvoiceIdentity,pub(crate) organization:database::LabOrganization,
     pub(crate) finance_tab:u8,pub(crate) profit_dentist:Option<i64>,pub(crate) profit_order:Option<i64>,
-    pub(crate) invoice_discount:String,pub(crate) issued_discount:i64,pub(crate) payment_preview:Vec<database::PaymentAllocation>,
-    pub(crate) invoice_tab:u8,pub(crate) customer_balances:Vec<database::CustomerBalance>,pub(crate) payment_customer:Option<i64>,
-    pub(crate) invoiced_order_ids:Vec<i64>,
-    pub(crate) invoice_candidates:Vec<database::InvoiceCandidate>,
-    pub(crate) invoice_number: String,pub(crate) suggested_invoice_number:String, pub(crate) invoice_lines: Vec<database::InvoiceDetail>, pub(crate) payments: Vec<database::Payment>,
-    pub(crate) payment_amount:String, pub(crate) payment_method:String, pub(crate) payment_reference:String, pub(crate) money_mode:String,
+
+       pub(crate) money_mode:String,
     pub(crate) prices:Vec<database::ClientPrice>, pub(crate) price_dentist:Option<i64>, pub(crate) price_item:Option<i64>, pub(crate) custom_price:String,
     pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
     pub(crate) finance:database::Finance, pub(crate) finance_month:String,
@@ -72,4 +66,39 @@ pub(crate) struct OrderDraft{
     pub(crate) reference:String,pub(crate) due:String,pub(crate) notes:String,pub(crate) dentist:Option<i64>,pub(crate) client_query:String,
     pub(crate) kind:String,pub(crate) material:String,pub(crate) teeth:String,pub(crate) shade:String,pub(crate) technician:String,
     pub(crate) details:crate::dental_catalogue::Details,pub(crate) rx_personnel_id:Option<i64>,pub(crate) custom_kind:bool,pub(crate) custom_material:bool,pub(crate) advanced:bool,pub(crate) units_open:bool,
+}
+
+#[derive(Default)]
+pub(crate) struct BillingState {
+    pub(crate) invoices:Vec<database::Invoice>,
+    pub(crate) invoice_id:Option<i64>,
+    pub(crate) invoice_order:Option<i64>,
+    pub(crate) invoice_selection:Vec<i64>,
+    pub(crate) invoice_discount:String,
+    pub(crate) issued_discount:i64,
+    pub(crate) payment_preview:Vec<database::PaymentAllocation>,
+    pub(crate) invoice_tab:u8,
+    pub(crate) customer_balances:Vec<database::CustomerBalance>,
+    pub(crate) payment_customer:Option<i64>,
+    pub(crate) invoiced_order_ids:Vec<i64>,
+    pub(crate) invoice_candidates:Vec<database::InvoiceCandidate>,
+    pub(crate) invoice_number:String,
+    pub(crate) suggested_invoice_number:String,
+    pub(crate) invoice_lines:Vec<database::InvoiceDetail>,
+    pub(crate) payments:Vec<database::Payment>,
+    pub(crate) payment_amount:String,
+    pub(crate) payment_method:String,
+    pub(crate) payment_reference:String,
+}
+
+#[derive(Default)]
+pub(crate) struct DocumentState {
+    pub(crate) pdf:Option<crate::pdf_viewer::Viewer>,
+    pub(crate) pdf_render_job:Option<u64>,
+    pub(crate) pdf_io_job:Option<u64>,
+    pub(crate) case_job:Option<u64>,
+    pub(crate) case_order:Option<i64>,
+    pub(crate) case_folder:Option<crate::case_files::Folder>,
+    pub(crate) case_entries:Vec<crate::case_files::CaseEntry>,
+    pub(crate) case_source:String,
 }

@@ -26,20 +26,20 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.movements=match a.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
     }else{a.stock.clear();a.lots.clear();a.movements.clear();}
     if matches!(page,Page::Orders|Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
-        a.invoices=database::load_invoices(p)?;
-        a.issued_discount=match a.invoice_id{Some(id)=>database::invoice_discount(p,id)?,None=>0};
-        a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
-        a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
-    }else{a.invoices.clear();a.invoice_lines.clear();a.payments.clear();}
-    a.customer_balances=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Dentists|Page::Invoices|Page::Payments){database::customer_balances(p)?}else{vec![]};
-    a.invoiced_order_ids=if page==Page::Orders&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
-    a.invoice_candidates=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};
+        a.billing.invoices=database::load_invoices(p)?;
+        a.billing.issued_discount=match a.billing.invoice_id{Some(id)=>database::invoice_discount(p,id)?,None=>0};
+        a.billing.invoice_lines=match a.billing.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
+        a.billing.payments=match a.billing.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
+    }else{a.billing.invoices.clear();a.billing.invoice_lines.clear();a.billing.payments.clear();}
+    a.billing.customer_balances=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Dentists|Page::Invoices|Page::Payments){database::customer_balances(p)?}else{vec![]};
+    a.billing.invoiced_order_ids=if page==Page::Orders&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
+    a.billing.invoice_candidates=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};
     // Never silently change a selected invoice group when a candidate disappears.
-    if page!=Page::Invoices{a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();a.invoice_discount.clear();}
-    else if a.invoice_selection.iter().any(|id|!a.invoice_candidates.iter().any(|c|c.order==*id&&c.blocker.is_none())){
-        a.invoice_selection.clear();a.invoice_number.clear();a.invoice_discount.clear();a.message="Sélection devenue indisponible : sélectionner de nouveau.".into();
+    if page!=Page::Invoices{a.billing.invoice_selection.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.billing.invoice_discount.clear();}
+    else if a.billing.invoice_selection.iter().any(|id|!a.billing.invoice_candidates.iter().any(|c|c.order==*id&&c.blocker.is_none())){
+        a.billing.invoice_selection.clear();a.billing.invoice_number.clear();a.billing.invoice_discount.clear();a.message="Sélection devenue indisponible : sélectionner de nouveau.".into();
     }
-    a.suggested_invoice_number=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::next_invoice_number(p)?}else{String::new()};
+    a.billing.suggested_invoice_number=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::next_invoice_number(p)?}else{String::new()};
     if page==Page::Agenda{a.agenda=database::load_agenda(p)?;}else{a.agenda.clear();}
     if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Orders|Page::Production|Page::Prices|Page::Catalogue|Page::Dentists){a.prices=database::client_prices(p)?;}else{a.prices.clear();}
     a.organization=database::lab_organization(p)?;

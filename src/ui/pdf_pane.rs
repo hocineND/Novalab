@@ -3,7 +3,7 @@ use iced::{Element,Length,ContentFit,widget::{column,container,row,scrollable,te
 use super::{controls,theme};
 
 pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
-    let busy=a.pdf_io_job.is_some();
+    let busy=a.documents.pdf_io_job.is_some();
     let action=|label,icon,message|controls::icon_action(label,icon,a.dark,message);
     let filename=p.path.file_name().and_then(|s|s.to_str()).unwrap_or("PDF");
     let title=row![text(filename).size(15).width(Length::Fill),

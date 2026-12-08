@@ -15,16 +15,16 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     }
     match msg {
         // Pane resizing and zoom are pure layout operations, not database writes.
-        Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.pdf{v.layout.resize(split,ratio.clamp(0.25,0.75));}return Task::none();},
-        Message::PdfZoom(delta)=>{if let Some(v)=&mut a.pdf{v.zoom_delta(delta);}return Task::none();},
-        Message::PdfFit(width)=>{if let Some(v)=&mut a.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}return Task::none();},
+        Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.25,0.75));}return Task::none();},
+        Message::PdfZoom(delta)=>{if let Some(v)=&mut a.documents.pdf{v.zoom_delta(delta);}return Task::none();},
+        Message::PdfFit(width)=>{if let Some(v)=&mut a.documents.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}return Task::none();},
         Message::CheckUpdates|Message::DownloadUpdate|Message::InstallUpdate=>{
             let Some((p,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
             if !auth::current(&p,account.id).is_ok_and(|new|new.role==Role::Admin&&new.session_version==account.session_version)||a.update_busy{return Task::none();}
             match msg{
                 Message::CheckUpdates=>{a.update_busy=true;a.update_available=None;a.update_downloaded=None;a.update_status="Recherche des mises à jour…".into();let dev=a.update_dev;let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::check(dev));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},Message::UpdatesChecked);},
                 Message::DownloadUpdate=>{if let Some(release)=a.update_available.clone(){a.update_busy=true;a.update_status="Téléchargement et vérification…".into();let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::download(&p,release));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Téléchargement interrompu.".into()))},Message::UpdateDownloaded);}},
-                Message::InstallUpdate=>{if a.case_job.is_some()||a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e,}}},
+                Message::InstallUpdate=>{if a.documents.case_job.is_some()||a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e,}}},
                 _=>{}
             }
             return Task::none();
@@ -32,17 +32,17 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::UpdatesChecked(result)=>{a.update_busy=false;match result{Ok(Some(v))=>{a.update_status=format!("Build {} disponible",v.build);a.update_available=Some(v);},Ok(None)=>a.update_status="Aucune mise à jour disponible sur ce canal.".into(),Err(e)=>a.update_status=e}return Task::none();},
         Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
         Message::PickCaseFiles=>return start_case_job(a,None),
-        Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.case_source.trim().trim_matches('"'))])),
+        Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
         Message::DroppedCaseFile(path)=>{
-            if a.case_order.is_some() && matches!(a.page,Page::Orders|Page::Production){return start_case_job(a,Some(vec![path]));}
+            if a.documents.case_order.is_some() && matches!(a.page,Page::Orders|Page::Production){return start_case_job(a,Some(vec![path]));}
             return Task::none();
         },
         Message::CaseJobFinished(token,order,folder,result)=>{
-            if a.case_job!=Some(token){return Task::none();}
-            a.case_job=None;
+            if a.documents.case_job!=Some(token){return Task::none();}
+            a.documents.case_job=None;
             let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&allowed(new.role,&Message::ImportCaseFile)));
             if !authorized{*a=start();return Task::none();}
-            if a.case_order==Some(order)&&a.case_folder==Some(folder){reload_case(a);}
+            if a.documents.case_order==Some(order)&&a.documents.case_folder==Some(folder){reload_case(a);}
             a.message=match result{
                 Ok((0,errors)) if errors.is_empty()=>"Import annulé.".into(),
                 Ok((n,errors))=>format!("{n} fichier(s) copié(s). {}",errors.join(" | ")),
@@ -51,19 +51,19 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             return Task::none();
         },
         Message::PdfRendered(token,result)=>{
-            if a.pdf_render_job!=Some(token){return Task::none();}
-            a.pdf_render_job=None;
-            if !pdf_session_valid(a){a.pdf=None;return Task::none();}
-            if let Some(v)=a.pdf.as_mut().filter(|v|v.token==token){v.accept(result);}
+            if a.documents.pdf_render_job!=Some(token){return Task::none();}
+            a.documents.pdf_render_job=None;
+            if !pdf_session_valid(a){a.documents.pdf=None;return Task::none();}
+            if let Some(v)=a.documents.pdf.as_mut().filter(|v|v.token==token){v.accept(result);}
         },
         Message::PdfIoDone(token,result)=>{
-            if a.pdf_io_job!=Some(token){return Task::none();}
-            a.pdf_io_job=None;
-            if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.pdf{v.io_status=status.clone();}a.message=status;}
+            if a.documents.pdf_io_job!=Some(token){return Task::none();}
+            a.documents.pdf_io_job=None;
+            if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.documents.pdf{v.io_status=status.clone();}a.message=status;}
         },
         Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>{
-            if !pdf_session_valid(a)||a.pdf_io_job.is_some(){return Task::none();}
-            let Some(v)=&a.pdf else{return Task::none();};
+            if !pdf_session_valid(a)||a.documents.pdf_io_job.is_some(){return Task::none();}
+            let Some(v)=&a.documents.pdf else{return Task::none();};
             let path=v.path.clone();let actual=v.actual_size;let token=crate::pdf_viewer::next_token();
             let (tx,rx)=futures_channel::oneshot::channel();
             let worker=std::thread::Builder::new().name("novalab-pdf-action".into()).spawn(move||{
@@ -71,7 +71,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
                 let _=tx.send(result);
             });
             if let Err(e)=worker{a.message=e.to_string();return Task::none();}
-            a.pdf_io_job=Some(token);if let Some(v)=&mut a.pdf{v.io_status="Opération PDF en cours…".into();}
+            a.documents.pdf_io_job=Some(token);if let Some(v)=&mut a.documents.pdf{v.io_status="Opération PDF en cours…".into();}
             return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Opération PDF interrompue.".into()))},move|r|Message::PdfIoDone(token,r));
         },
         other=>update_state(a,other),
@@ -84,7 +84,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{a.login_name=s.clone();return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -114,7 +114,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version||u.role!=account.role){*a=start();a.message="Session expirée.".into();return;}
     let role=account.role;
     a.account=Some(account);
-    if a.case_job.is_some() && matches!(&msg,Message::RestoreBackup|Message::SavePassword){a.message="Import en cours : opération indisponible.".into();return;}
+    if a.documents.case_job.is_some() && matches!(&msg,Message::RestoreBackup|Message::SavePassword){a.message="Import en cours : opération indisponible.".into();return;}
     if !allowed(role,&msg)||!super::permissions::page_allowed(role,a.page)||!super::permissions::workspace_allowed(a.page,&msg){a.message="Accès refusé pour cette opération.".into();return;}
     // Selected record checks apply equally to administrators and staff.
     let target=match &msg{
@@ -123,22 +123,22 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     };
     if target.is_some_and(|id|!a.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
-        Message::PdfClose=>a.pdf=None,
-        Message::PdfExpand=>{if let Some(v)=&mut a.pdf{v.expanded=!v.expanded;}},
-        Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.pdf{v.layout.resize(split,ratio.clamp(0.20,0.80));}},
-        Message::PdfPage(delta)=>{if let Some(v)=&mut a.pdf{v.page_delta(delta);}},
-        Message::PdfZoom(delta)=>{if let Some(v)=&mut a.pdf{v.zoom_delta(delta);}},
-        Message::PdfFit(width)=>{if let Some(v)=&mut a.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}},
-        Message::PdfActualSize(value)=>{if let Some(v)=&mut a.pdf{v.actual_size=value;}},
+        Message::PdfClose=>a.documents.pdf=None,
+        Message::PdfExpand=>{if let Some(v)=&mut a.documents.pdf{v.expanded=!v.expanded;}},
+        Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.20,0.80));}},
+        Message::PdfPage(delta)=>{if let Some(v)=&mut a.documents.pdf{v.page_delta(delta);}},
+        Message::PdfZoom(delta)=>{if let Some(v)=&mut a.documents.pdf{v.zoom_delta(delta);}},
+        Message::PdfFit(width)=>{if let Some(v)=&mut a.documents.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}},
+        Message::PdfActualSize(value)=>{if let Some(v)=&mut a.documents.pdf{v.actual_size=value;}},
         Message::ShowArchivedDentists=>a.show_archived_dentists=!a.show_archived_dentists,
         Message::InspectOrder(id)=>{
-            if a.page!=Page::Orders||a.rx_open||a.order_metadata_edit.is_some()||a.case_job.is_some(){return;}
+            if a.page!=Page::Orders||a.rx_open||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
             if !a.orders.iter().any(|o|o.id==id){return;}
-            match database::load_prostheses(p,id){Ok(items)=>{if a.inspected_order!=Some(id){a.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},Err(e)=>a.message=e.to_string()}
+            match database::load_prostheses(p,id){Ok(items)=>{if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();},Err(e)=>a.message=e.to_string()}
         },
         Message::CloseOrderInspection=>{
-            if a.case_job.is_some(){a.message="Import en cours.".into();return;}
-            a.pdf=None;a.inspected_order=None;a.inspected_prostheses.clear();a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
+            if a.documents.case_job.is_some(){a.message="Import en cours.".into();return;}
+            a.documents.pdf=None;a.inspected_order=None;a.inspected_prostheses.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
         },
         Message::ShowCancelledOrders=>{a.show_cancelled_orders=!a.show_cancelled_orders;a.inspected_order=None;a.inspected_prostheses.clear();},
         Message::RequestRecordAction(action)=>{
@@ -198,7 +198,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 if a.received.is_empty(){a.received=crate::order_tools::today(p).unwrap_or_default();}
                 if a.reference.is_empty(){a.reference=crate::order_tools::reference(p).unwrap_or_default();}
                 if a.due.is_empty(){a.due=crate::order_tools::today(p).unwrap_or_default();}
-                a.inspected_order=None;a.inspected_prostheses.clear();a.pdf=None;
+                a.inspected_order=None;a.inspected_prostheses.clear();a.documents.pdf=None;
                 clear_case_selection(a);
             }
             clear_rx(a);a.rx_open=true;a.rx_new_order=new_order;a.prescription.shade_system="VITA Classical".into();
@@ -284,7 +284,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Ok(order)=>{
                     if a.orders.iter().any(|o|o.id==order&&o.status=="cancelled"){a.message="Commande annulée : réactivation requise.".into();return;}
                     leave_workspace(a);
-                    if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.inspected_order=Some(order);a.case_order=Some(order);a.case_folder=Some(crate::case_files::Folder::Scans);}
+                    if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.inspected_order=Some(order);a.documents.case_order=Some(order);a.documents.case_folder=Some(crate::case_files::Folder::Scans);}
                     else{a.page=Page::Production;a.order=Some(order);}
                     a.barcode_input.clear();
                     match refresh(a){Ok(())=>{if role==Role::Secretary{reload_case(a);}else{a.revised_due=a.orders.iter().find(|o|o.id==order).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();}a.message="Commande retrouvée.".into();},Err(e)=>a.message=e.to_string()}
@@ -315,19 +315,19 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::ShiftCalendar(delta)=>{if let Some(c)=&mut a.calendar{c.shift(delta);}},
         Message::CalendarDay(day)=>{if let Some(c)=a.calendar{if let Some(date)=c.date(day){set_calendar_date(a,c.target,date);}}},
         Message::CalendarToday=>{if let Some(c)=a.calendar{if let Ok(date)=crate::order_tools::today(p){set_calendar_date(a,c.target,date);}}},
-        Message::CloseCase=>{a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
-        Message::CaseSource(s)=>a.case_source=s,
+        Message::CloseCase=>{a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();},
+        Message::CaseSource(s)=>a.documents.case_source=s,
         Message::BrowseCase(order,folder)=>{
             if !case_order_selected(a,order){return;}
-            a.case_order=Some(order);a.case_folder=Some(folder);a.case_entries.clear();a.case_source.clear();
+            a.documents.case_order=Some(order);a.documents.case_folder=Some(folder);a.documents.case_entries.clear();a.documents.case_source.clear();
             reload_case(a);
         },
         Message::RefreshCase=>reload_case(a),
         Message::RevealCaseFile(name)=>{
             let result=(||->Result<Option<PathBuf>,String>{
-                let order=a.case_order.ok_or("Commande non sélectionnée")?;
+                let order=a.documents.case_order.ok_or("Commande non sélectionnée")?;
                 if !case_order_selected(a,order){return Err("Commande non sélectionnée".into());}
-                let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
+                let folder=a.documents.case_folder.ok_or("Catégorie non sélectionnée")?;
                 let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
                 if name.to_lowercase().ends_with(".pdf"){return crate::case_files::pdf_path(p,order,&reference,folder,&name).map(Some);}
                 crate::case_files::reveal(p,order,&reference,folder,&name).map(|_|None)
@@ -374,7 +374,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if role!=Role::Admin||a.page!=Page::Dentists||!a.dentists.iter().any(|d|d.id==id&&d.active){return;}
             if !can_leave_editor(a){return;}leave_workspace(a);
             a.price_dentist=Some(id);a.price_item=None;a.custom_price.clear();a.tariff_reason.clear();a.tariff_history_target=None;
-            a.page=Page::Prices;a.search.clear();a.client_query.clear();a.catalogue_query.clear();a.pdf=None;
+            a.page=Page::Prices;a.search.clear();a.client_query.clear();a.catalogue_query.clear();a.documents.pdf=None;
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::IssuerField(field,value)=>{match field{0=>a.issuer.name=value,1=>a.issuer.address=value,2=>a.issuer.contact=value,3=>a.issuer.legal=value,_=>{}}},
@@ -396,7 +396,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match result{Ok(p)=>format!("Sauvegarde vérifiée : {}",p.display()),Err(e)=>format!("Échec : {e}")};
         },
         Message::RestoreBackup=>{
-            if a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.case_job.is_some()||a.update_busy||a.pdf_io_job.is_some(){
+            if a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.update_busy||a.documents.pdf_io_job.is_some(){
                 a.message="Terminez les brouillons et les opérations en cours avant la restauration.".into();return;
             }
             let result=(||->Result<PathBuf,String>{
@@ -420,7 +420,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::Navigate(page)=>{
             if a.page==page{
-                if page==Page::Orders&&!a.rx_open&&a.order_metadata_edit.is_none()&&a.case_job.is_none(){restore_order_draft(a);}
+                if page==Page::Orders&&!a.rx_open&&a.order_metadata_edit.is_none()&&a.documents.case_job.is_none(){restore_order_draft(a);}
                 return;
             }
             if !can_leave_editor(a){return;}
@@ -444,7 +444,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::SelectStockItem(id)=>{a.stock_item=Some(id);a.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::SelectStockLot(id)=>{a.stock_lot=Some(id);a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::ExportInvoice(id)=>{
-            if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.invoices.iter().any(|i|i.id==id){return;}
+            if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.billing.invoices.iter().any(|i|i.id==id){return;}
             let result=(||->Result<PathBuf,String>{
                 let p=a.path.as_ref().ok_or("Base indisponible")?;
                 let invoice=database::load_invoices(p).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
@@ -455,74 +455,74 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match result{Ok(path)=>{let status=format!("PDF enregistré : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
         Message::InvoiceTab(tab)=>{
-            if a.page==Page::Invoices&&tab<=3{a.invoice_tab=tab;a.invoice_id=None;a.invoice_order=None;a.invoice_selection.clear();a.invoice_discount.clear();a.invoice_number.clear();a.pdf=None;}
+            if a.page==Page::Invoices&&tab<=3{a.billing.invoice_tab=tab;a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_number.clear();a.documents.pdf=None;}
         },
         Message::OpenCustomerAccount(id)=>{
-            if a.page!=Page::Dentists||!a.customer_balances.iter().any(|b|b.dentist_id==id){return;}
-            if !can_leave_editor(a){return;}leave_workspace(a);a.page=Page::Payments;a.payment_customer=Some(id);
+            if a.page!=Page::Dentists||!a.billing.customer_balances.iter().any(|b|b.dentist_id==id){return;}
+            if !can_leave_editor(a){return;}leave_workspace(a);a.page=Page::Payments;a.billing.payment_customer=Some(id);
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::SelectPaymentCustomer(id)=>{
-            if a.page==Page::Payments&&a.customer_balances.iter().any(|b|b.dentist_id==id){a.payment_customer=Some(id);a.invoice_id=None;a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.payment_method="Espèces".into();}
+            if a.page==Page::Payments&&a.billing.customer_balances.iter().any(|b|b.dentist_id==id){a.billing.payment_customer=Some(id);a.billing.invoice_id=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();}
         },
         Message::FinanceTab(tab)=>{if a.page==Page::Statistics&&tab<=2{a.finance_tab=tab;a.profit_dentist=None;a.profit_order=None;}},
         Message::ProfitDentist(id)=>{a.profit_dentist=if a.profit_dentist==Some(id){None}else{Some(id)};a.profit_order=None;},
         Message::ProfitOrder(id)=>{a.profit_order=if a.profit_order==Some(id){None}else{Some(id)};},
-        Message::InvoiceDiscount(v)=>a.invoice_discount=v,
+        Message::InvoiceDiscount(v)=>a.billing.invoice_discount=v,
         Message::PreviewCustomerPayment=>{
             if a.page!=Page::Payments{return;}
-            a.payment_preview.clear();
-            if let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.payment_amount)){
-                match database::preview_payment(p,target,amount){Ok(v)=>a.payment_preview=v,Err(e)=>a.message=format!("Répartition impossible : {e}")}
+            a.billing.payment_preview.clear();
+            if let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.billing.payment_amount)){
+                match database::preview_payment(p,target,amount){Ok(v)=>a.billing.payment_preview=v,Err(e)=>a.message=format!("Répartition impossible : {e}")}
             }
         },
         Message::RecordCustomerPayment|Message::RecordPayment=>{
             if a.page!=Page::Payments{return;}
-            let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.payment_amount))else{a.message="Sélectionner un compte ou une facture et saisir un montant valide.".into();return;};
-            if a.payment_preview.is_empty(){a.message="Vérifier le règlement avant confirmation.".into();return;}
-            match database::record_payment_checked(p,target,amount,&a.payment_method,&a.payment_reference,&a.account.as_ref().unwrap().username,&a.payment_preview){
-                Ok(())=>{a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.message="Règlement enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
-                Err(e)=>{a.payment_preview.clear();a.message=format!("Règlement refusé : vérifier de nouveau la répartition. {e}");}
+            let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.billing.payment_amount))else{a.message="Sélectionner un compte ou une facture et saisir un montant valide.".into();return;};
+            if a.billing.payment_preview.is_empty(){a.message="Vérifier le règlement avant confirmation.".into();return;}
+            match database::record_payment_checked(p,target,amount,&a.billing.payment_method,&a.billing.payment_reference,&a.account.as_ref().unwrap().username,&a.billing.payment_preview){
+                Ok(())=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.message="Règlement enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
+                Err(e)=>{a.billing.payment_preview.clear();a.message=format!("Règlement refusé : vérifier de nouveau la répartition. {e}");}
             }
         },
         Message::InvoiceOrder(id)=>{
-            if a.page==Page::Invoices&&a.invoice_candidates.iter().any(|c|c.order==id){
-                a.invoice_order=Some(id);a.invoice_id=None;
+            if a.page==Page::Invoices&&a.billing.invoice_candidates.iter().any(|c|c.order==id){
+                a.billing.invoice_order=Some(id);a.billing.invoice_id=None;
             }
         },
         Message::ToggleInvoiceOrder(id)=>{
             if a.page!=Page::Invoices{return;}
-            if a.invoice_selection.contains(&id){a.invoice_selection.retain(|v|*v!=id);a.invoice_discount.clear();return;}
-            let Some(c)=a.invoice_candidates.iter().find(|c|c.order==id&&c.blocker.is_none())else{return;};
-            if a.invoice_selection.len()>=100{a.message="Maximum 100 commandes par facture.".into();return;}
-            if a.invoice_selection.iter().any(|id|!a.invoice_candidates.iter().any(|v|v.order==*id&&v.dentist==c.dentist&&v.blocker.is_none())){a.message="Sélectionner uniquement les commandes du même dentiste.".into();return;}
-            a.invoice_selection.push(id);a.invoice_discount.clear();a.invoice_order=None;a.invoice_id=None;
+            if a.billing.invoice_selection.contains(&id){a.billing.invoice_selection.retain(|v|*v!=id);a.billing.invoice_discount.clear();return;}
+            let Some(c)=a.billing.invoice_candidates.iter().find(|c|c.order==id&&c.blocker.is_none())else{return;};
+            if a.billing.invoice_selection.len()>=100{a.message="Maximum 100 commandes par facture.".into();return;}
+            if a.billing.invoice_selection.iter().any(|id|!a.billing.invoice_candidates.iter().any(|v|v.order==*id&&v.dentist==c.dentist&&v.blocker.is_none())){a.message="Sélectionner uniquement les commandes du même dentiste.".into();return;}
+            a.billing.invoice_selection.push(id);a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_id=None;
         },
         Message::SelectInvoiceDentist(id)=>{
             if a.page!=Page::Invoices{return;}
-            let selected:Vec<i64>=a.invoice_candidates.iter().filter(|c|c.dentist==id&&c.blocker.is_none()).map(|c|c.order).collect();
+            let selected:Vec<i64>=a.billing.invoice_candidates.iter().filter(|c|c.dentist==id&&c.blocker.is_none()).map(|c|c.order).collect();
             if selected.len()>100{a.message="Plus de 100 commandes : sélectionner manuellement.".into();return;}
-            a.invoice_selection=selected;a.invoice_discount.clear();a.invoice_order=None;a.invoice_id=None;
+            a.billing.invoice_selection=selected;a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_id=None;
         },
         Message::ClearInvoiceSelection=>{
-            a.invoice_selection.clear();a.invoice_discount.clear();a.invoice_order=None;a.invoice_number.clear();
+            a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();
         },
         Message::IssueInvoice=>{
             if a.page!=Page::Invoices{return;}
-            let ids=a.invoice_selection.clone();
+            let ids=a.billing.invoice_selection.clone();
             if ids.is_empty(){a.message="Sélectionner les commandes à facturer.".into();return;}
-            let drafts:Option<Vec<_>>=ids.iter().map(|id|a.invoice_candidates.iter().find(|c|c.order==*id).cloned()).collect();
+            let drafts:Option<Vec<_>>=ids.iter().map(|id|a.billing.invoice_candidates.iter().find(|c|c.order==*id).cloned()).collect();
             let Some(drafts)=drafts else{a.message="Sélection périmée : actualiser.".into();return;};
-            let discount=if a.invoice_discount.trim().is_empty(){Some(0)}else{database::parse_price(&a.invoice_discount)};
+            let discount=if a.billing.invoice_discount.trim().is_empty(){Some(0)}else{database::parse_price(&a.billing.invoice_discount)};
             let Some(discount)=discount else{a.message="Remise invalide.".into();return;};
-            match database::issue_discounted_invoice_group(p,&ids,&a.invoice_number,Some(&drafts),discount){
-                Ok(number)=>{a.invoice_selection.clear();a.invoice_discount.clear();a.invoice_order=None;a.invoice_number.clear();a.message=format!("Facture {number} créée.");if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Facture créée",&number){a.message.push_str(&format!(" | Journal : {e}"));}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}else if let Some(i)=a.invoices.iter().find(|i|i.number==number){a.invoice_tab=1;a.invoice_id=Some(i.id);if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}},
+            match database::issue_discounted_invoice_group(p,&ids,&a.billing.invoice_number,Some(&drafts),discount){
+                Ok(number)=>{a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.message=format!("Facture {number} créée.");if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Facture créée",&number){a.message.push_str(&format!(" | Journal : {e}"));}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}else if let Some(i)=a.billing.invoices.iter().find(|i|i.number==number){a.billing.invoice_tab=1;a.billing.invoice_id=Some(i.id);if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}},
                 Err(e)=>a.message=format!("Facturation impossible : {e}")
             }
         },
-        Message::InvoiceNumber(s)=>a.invoice_number=s,
-        Message::OpenInvoice(id)=>{if !matches!(a.page,Page::Invoices|Page::Payments|Page::Orders)||!a.invoices.iter().any(|i|i.id==id){return;}let follow=a.page==Page::Invoices&&a.pdf.is_some()&&a.invoice_id!=Some(id);a.invoice_selection.clear();a.invoice_discount.clear();a.invoice_order=None;a.invoice_number.clear();a.invoice_id=Some(id);a.payment_customer=None;a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}else if follow{let result=a.path.as_ref().ok_or_else(||"Base indisponible.".to_owned()).and_then(|p|invoice_preview_path(p,id));match result{Ok(path)=>show_pdf(a,path),Err(e)=>{a.pdf=None;a.message=format!("Aperçu impossible : {e}");}}}},
-        Message::PaymentAmount(s)=>{a.payment_amount=s;a.payment_preview.clear();}, Message::PaymentMethod(s)=>{a.payment_method=s;a.payment_preview.clear();}, Message::PaymentReference(s)=>{a.payment_reference=s;a.payment_preview.clear();},
+        Message::InvoiceNumber(s)=>a.billing.invoice_number=s,
+        Message::OpenInvoice(id)=>{if !matches!(a.page,Page::Invoices|Page::Payments|Page::Orders)||!a.billing.invoices.iter().any(|i|i.id==id){return;}let follow=a.page==Page::Invoices&&a.documents.pdf.is_some()&&a.billing.invoice_id!=Some(id);a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.billing.invoice_id=Some(id);a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}else if follow{let result=a.path.as_ref().ok_or_else(||"Base indisponible.".to_owned()).and_then(|p|invoice_preview_path(p,id));match result{Ok(path)=>show_pdf(a,path),Err(e)=>{a.documents.pdf=None;a.message=format!("Aperçu impossible : {e}");}}}},
+        Message::PaymentAmount(s)=>{a.billing.payment_amount=s;a.billing.payment_preview.clear();}, Message::PaymentMethod(s)=>{a.billing.payment_method=s;a.billing.payment_preview.clear();}, Message::PaymentReference(s)=>{a.billing.payment_reference=s;a.billing.payment_preview.clear();},
         Message::CloseTraceEditor=>{a.production_editor=0;a.rework_target=None;a.edit_id=None;a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();},
         Message::LotCost(s)=>a.lot_cost=s,
         Message::SaveLotCost=>{if a.page!=Page::Stock||role!=Role::Admin{return;}if let (Some(lot),Some(rate))=(a.stock_lot,database::parse_price(&a.lot_cost)){match database::set_lot_cost(p,lot,rate,&a.account.as_ref().unwrap().username){Ok(())=>{a.lot_cost.clear();a.message="Coût du lot enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e.to_string()}}else{a.message="Saisir un coût unitaire valide.".into();}},
@@ -641,7 +641,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                         })().err()
                     }else{None};
                     let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice|Message::RemovePrice(_,_)=>{a.custom_price.clear();a.tariff_reason.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::SaveReference=>{a.ref_edit=None;a.ref_label.clear();},Message::AddCatalogue=>clear_tariff(a),Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.saved_order_draft=None;clear_rx(a);a.calendar=None;a.reference=crate::order_tools::reference(&p).unwrap_or_default();a.due=crate::order_tools::today(&p).unwrap_or_default();a.notes.clear();a.patient_ref.clear();a.received.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.rx_personnel_id=None;a.prescription=Default::default();},_=>{}}
+                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice|Message::RemovePrice(_,_)=>{a.custom_price.clear();a.tariff_reason.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.billing.invoice_order=None;a.billing.invoice_number.clear();},Message::RecordPayment=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::SaveReference=>{a.ref_edit=None;a.ref_label.clear();},Message::AddCatalogue=>clear_tariff(a),Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.saved_order_draft=None;clear_rx(a);a.calendar=None;a.reference=crate::order_tools::reference(&p).unwrap_or_default();a.due=crate::order_tools::today(&p).unwrap_or_default();a.notes.clear();a.patient_ref.clear();a.received.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.rx_personnel_id=None;a.prescription=Default::default();},_=>{}}
                     a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                     if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
                 },

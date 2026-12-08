@@ -6,15 +6,15 @@ use super::permissions::allowed;
 use iced::Task;
 
 pub(super) fn reload_case(a:&mut App){
-    a.case_entries.clear();
+    a.documents.case_entries.clear();
     let result=(||->Result<Vec<crate::case_files::CaseEntry>,String>{
         let p=a.path.as_ref().ok_or("Base indisponible")?;
-        let order=a.case_order.ok_or("Commande non sélectionnée")?;
-        let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
+        let order=a.documents.case_order.ok_or("Commande non sélectionnée")?;
+        let folder=a.documents.case_folder.ok_or("Catégorie non sélectionnée")?;
         let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
         crate::case_files::list(p,order,&reference,folder)
     })();
-    match result{Ok(entries)=>a.case_entries=entries,Err(e)=>a.message=e}
+    match result{Ok(entries)=>a.documents.case_entries=entries,Err(e)=>a.message=e}
 }
 
 pub(super) fn case_order_selected(a:&App,order:i64)->bool{
@@ -27,16 +27,16 @@ pub(super) fn case_order_selected(a:&App,order:i64)->bool{
 pub(super) fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{
     use std::sync::atomic::{AtomicU64,Ordering};
     static NEXT:AtomicU64=AtomicU64::new(1);
-    if a.case_job.is_some(){a.message="Un import est déjà en cours.".into();return Task::none();}
+    if a.documents.case_job.is_some(){a.message="Un import est déjà en cours.".into();return Task::none();}
     let Some((db,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
     let account_id=account.id;let session_version=account.session_version;
-    let Some((order,folder))=a.case_order.zip(a.case_folder) else{a.message="Sélectionnez un dossier numérique.".into();return Task::none();};
+    let Some((order,folder))=a.documents.case_order.zip(a.documents.case_folder) else{a.message="Sélectionnez un dossier numérique.".into();return Task::none();};
     if !case_order_selected(a,order)||folder==crate::case_files::Folder::Root{return Task::none();}
     let Ok(current)=auth::current(&db,account_id) else{*a=start();return Task::none();};
     if current.session_version!=session_version||!allowed(current.role,&Message::ImportCaseFile){*a=start();return Task::none();}
     let Ok(reference)=database::order_reference(&db,order) else{a.message="Commande introuvable.".into();return Task::none();};
     let token=NEXT.fetch_add(1,Ordering::Relaxed);
-    a.case_job=Some(token);a.message="Sélection ou copie des fichiers en cours…".into();
+    a.documents.case_job=Some(token);a.message="Sélection ou copie des fichiers en cours…".into();
     let (sender,receiver)=futures_channel::oneshot::channel();
     let spawned=std::thread::Builder::new().name("novalab-case-import".into()).spawn(move||{
         let selected=paths.unwrap_or_else(||rfd::FileDialog::new().set_title("Importer des fichiers dans Novalab").pick_files().unwrap_or_default());
@@ -52,7 +52,7 @@ pub(super) fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Messag
         }
         let _=sender.send((count,errors));
     });
-    if let Err(e)=spawned{a.case_job=None;a.message=e.to_string();return Task::none();}
+    if let Err(e)=spawned{a.documents.case_job=None;a.message=e.to_string();return Task::none();}
     Task::perform(async move{receiver.await.map_err(|_|"Le travailleur d’import a été interrompu.".to_string())},move|result|Message::CaseJobFinished(token,order,folder,result))
 }
 

@@ -81,7 +81,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             if page_allowed(user.role,page){settings=settings.push(super::controls::navigation(label,icon,a.dark,a.page==page,false,Message::Navigate(page)));}
         }
         container(row![nav,container(settings).style(theme::sidebar).height(Length::Fill),workspace()].height(Length::Fill)).into()
-    }else if let Some(pdf)=&a.pdf{
+    }else if let Some(pdf)=&a.documents.pdf{
         let right=||super::pdf_pane::pane(a,pdf);
         if pdf.expanded{
             container(row![nav,right()].height(Length::Fill)).into()

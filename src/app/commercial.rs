@@ -3,7 +3,7 @@ use crate::database;
 use super::App;
 
 pub(super) fn payment_target(a:&App)->Option<database::PaymentTarget>{
-    match (a.payment_customer,a.invoice_id){
+    match (a.billing.payment_customer,a.billing.invoice_id){
         (Some(id),None)=>Some(database::PaymentTarget::Customer(id)),
         (None,Some(id))=>Some(database::PaymentTarget::Invoice(id)),
         _=>None

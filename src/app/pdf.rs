@@ -13,14 +13,14 @@ pub(super) fn invoice_preview_path(db:&std::path::Path,id:i64)->Result<PathBuf,S
     let base=db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
     invoice_pdf::preview_export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
 }
-pub(super) fn show_pdf(a:&mut App,path:PathBuf){if let Some(v)=&mut a.pdf{v.replace(path);}else{a.pdf=Some(crate::pdf_viewer::Viewer::new(path));}}
+pub(super) fn show_pdf(a:&mut App,path:PathBuf){if let Some(v)=&mut a.documents.pdf{v.replace(path);}else{a.documents.pdf=Some(crate::pdf_viewer::Viewer::new(path));}}
 pub(super) fn schedule_pdf(a:&mut App)->Task<Message>{
-    if a.pdf_render_job.is_some(){return Task::none();}
-    let Some(v)=a.pdf.as_mut().filter(|v|v.pending)else{return Task::none();};
+    if a.documents.pdf_render_job.is_some(){return Task::none();}
+    let Some(v)=a.documents.pdf.as_mut().filter(|v|v.pending)else{return Task::none();};
     let (path,page,token)=(v.path.clone(),v.page,v.token);v.pending=false;
     let (tx,rx)=futures_channel::oneshot::channel();
     let worker=std::thread::Builder::new().name("novalab-pdf-render".into()).spawn(move||{let _=tx.send(crate::pdf_viewer::render(&path,page));});
     if let Err(e)=worker{v.accept(Err(e.to_string()));return Task::none();}
-    a.pdf_render_job=Some(token);
+    a.documents.pdf_render_job=Some(token);
     Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Rendu PDF interrompu.".into()))},move|r|Message::PdfRendered(token,r))
 }
