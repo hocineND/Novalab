@@ -82,7 +82,7 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     if a.rx_new_order{
         left=left.push(text("Référence").size(13)).push(row![text_input("Référence",&a.reference).on_input(Message::Reference),button("↻").on_press(Message::GenerateReference)].spacing(5))
             .push(text("Dentiste").size(14)).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery))
-            .push(super::components::selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist))
+            .push(super::components::selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist))
             .push(text("Réception : aujourd’hui (date locale à l’enregistrement)").size(13))
             .push(super::date_field::field(a,crate::calendar::Target::Order))
             .push(text_input("Observations administratives",&a.notes).on_input(Message::Notes));

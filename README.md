@@ -126,3 +126,5 @@ Remove-Item Env:ICED_BACKEND
 ```
 
 Aucune mesure de fluidité sur le poste utilisateur n’a encore été réalisée. Le rendu GPU peut augmenter la taille du binaire et les ressources au démarrage. Aucun changement de schéma ni de prescription.
+
+Gestion manuelle des suppressions (schéma 20) : administrateur uniquement, confirmation explicite, journal transactionnel. Dentistes archivables/réactivables, exclus des nouvelles commandes par déclencheur SQLite ; suppression uniquement sans commande, tarif ni lien historique. Événements non importés et prescriptions à la réception sans activité, lot, affectation, facture ou lien historique supprimables. Aucun effacement de fichiers, aucune suppression automatique. Annulation de commande et corbeille restent à réaliser.

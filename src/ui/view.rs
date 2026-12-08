@@ -10,6 +10,15 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
         return container(container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).padding(12).width(Length::Fill).on_press(Message::Login))).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     };
+    if let Some(action)=a.record_action{
+        let description=match action{
+            crate::database::RecordAction::DeleteDentist(id)|crate::database::RecordAction::ArchiveDentist(id)|crate::database::RecordAction::RestoreDentist(id)=>a.dentists.iter().find(|d|d.id==id).map(|d|d.name.clone()).unwrap_or_default(),
+            crate::database::RecordAction::DeleteAgenda(id)=>a.agenda.iter().find(|d|d.id==id).map(|d|d.title.clone()).unwrap_or_default(),
+            crate::database::RecordAction::DeletePrescription(id)=>a.prostheses.iter().find(|d|d.id==id).map(|d|format!("{} · {} · {}",d.kind,d.material,d.teeth)).unwrap_or_default()
+        };
+        let details=if action.deletes(){"Suppression définitive. Les dossiers liés ou déjà utilisés sont protégés. Aucun fichier numérique ne sera supprimé."}else{"L’historique, les commandes et les factures sont conservés."};
+        return container(container(column![text(action.label()).size(24),text(description).size(18),text(details),row![button("Annuler").on_press(Message::CancelRecordAction),button(if action.deletes(){"Confirmer la suppression"}else{"Confirmer"}).on_press(Message::ConfirmRecordAction)].spacing(12)].spacing(16).padding(24).width(460)).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+    }
     if a.rx_open{return super::prescription::screen(a);}
     let nav_width=if a.compact_nav{64}else{230};
     let mut header=row![button(nav_icons::icon("menu",a.dark,false)).style(button::text).on_press(Message::ToggleNavigation)].spacing(8).align_y(iced::Alignment::Center);

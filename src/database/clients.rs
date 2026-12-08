@@ -5,6 +5,7 @@ use super::open;
 #[derive(Debug, Clone)]
 pub struct Dentist {
     pub id: i64,
+    pub active:bool,
     pub name: String,
     pub first_name:String,pub last_name:String,pub practice:String,pub email:String,pub phone:String,
 }
@@ -17,9 +18,9 @@ pub fn add_dentist(path: &Path, name: &str) -> SqlResult<()> {
 
 pub fn load_dentists(path: &Path) -> SqlResult<Vec<Dentist>> {
     let connection = open(path)?;
-    let mut statement = connection.prepare("SELECT id, name, first_name,last_name,practice,email,phone FROM dentists ORDER BY name, id")?;
+    let mut statement = connection.prepare("SELECT id, name, first_name,last_name,practice,email,phone,active FROM dentists ORDER BY name, id")?;
     let rows = statement.query_map([], |row| {
-        Ok(Dentist { id: row.get(0)?, name: row.get(1)?,first_name:row.get(2)?,last_name:row.get(3)?,practice:row.get(4)?,email:row.get(5)?,phone:row.get(6)? })
+        Ok(Dentist { id: row.get(0)?, name: row.get(1)?,first_name:row.get(2)?,last_name:row.get(3)?,practice:row.get(4)?,email:row.get(5)?,phone:row.get(6)?,active:row.get(7)? })
     })?;
     let dentists = rows.collect::<SqlResult<Vec<Dentist>>>()?;
     Ok(dentists)

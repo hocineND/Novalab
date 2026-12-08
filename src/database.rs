@@ -5,6 +5,8 @@ mod agenda;
 pub use agenda::*;
 mod audit;
 pub use audit::*;
+mod lifecycle;
+pub use lifecycle::*;
 mod clients;
 pub use clients::*;
 mod production;

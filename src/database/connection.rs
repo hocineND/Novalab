@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -277,6 +277,11 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         tx.execute_batch("CREATE TABLE workflow_templates(kind TEXT PRIMARY KEY,steps TEXT NOT NULL);
         CREATE TABLE prosthesis_workflows(prosthesis_id INTEGER PRIMARY KEY REFERENCES prostheses(id) ON DELETE CASCADE,steps TEXT NOT NULL);
         UPDATE schema_version SET version=19;")?;
+    }
+    if version<=19{
+        tx.execute_batch("ALTER TABLE dentists ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1));
+        CREATE TRIGGER active_dentist_new_order BEFORE INSERT ON orders WHEN EXISTS(SELECT 1 FROM dentists WHERE id=NEW.dentist_id AND active=0) BEGIN SELECT RAISE(ABORT,'Dentiste archive'); END;
+        UPDATE schema_version SET version=20;")?;
     }
     tx.commit()?;
     Ok(())

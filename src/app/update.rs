@@ -69,6 +69,30 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if a.case_job.is_some() && matches!(&msg,Message::RestoreBackup|Message::SavePassword){a.message="Import en cours : opération indisponible.".into();return;}
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::ShowArchivedDentists=>a.show_archived_dentists=!a.show_archived_dentists,
+        Message::RequestRecordAction(action)=>{
+            if role!=Role::Admin{return;}
+            let valid=match action{
+                database::RecordAction::DeleteDentist(id)|database::RecordAction::ArchiveDentist(id)|database::RecordAction::RestoreDentist(id)=>a.page==Page::Dentists&&a.dentists.iter().any(|d|d.id==id),
+                database::RecordAction::DeleteAgenda(id)=>a.page==Page::Agenda&&a.agenda.iter().any(|e|e.id==id),
+                database::RecordAction::DeletePrescription(id)=>a.page==Page::Production&&a.prostheses.iter().any(|p|p.id==id)
+            };
+            if valid{a.record_action=Some(action);a.message.clear();}
+        },
+        Message::CancelRecordAction=>a.record_action=None,
+        Message::ConfirmRecordAction=>{
+            if role!=Role::Admin{return;}
+            if let Some(action)=a.record_action.take(){
+                match database::apply_record_action(p,action,&a.account.as_ref().unwrap().username){
+                    Ok(())=>{
+                        if matches!(action,database::RecordAction::DeleteDentist(_)|database::RecordAction::ArchiveDentist(_)){if a.dentist==Some(action.id()){a.dentist=None;}clear_dentist(a);}
+                        if matches!(action,database::RecordAction::DeletePrescription(_)){a.history_id=None;a.edit_id=None;}
+                        a.message="Opération enregistrée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}
+                    },
+                    Err(e)=>a.message=format!("Opération refusée : dossier lié, historique existant ou état incompatible. {e}")
+                }
+            }
+        },
         Message::OpenPrescription(new_order)=>{
             if (new_order&&a.page!=Page::Orders)||(!new_order&&(a.page!=Page::Production||a.order.is_none())){return;}
             clear_rx(a);a.rx_open=true;a.rx_new_order=new_order;a.prescription.shade_system="VITA Classical".into();
@@ -225,7 +249,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::Navigate(p) => {clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Navigate(p) => {a.record_action=None;clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},

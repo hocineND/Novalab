@@ -22,7 +22,7 @@ pub(crate) fn agenda<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
                 .push(text_input("Heure HH:MM (facultative)",&a.agenda_time).on_input(Message::AgendaTime))
                 .push(button("Ajouter").on_press(Message::AddAgenda));
             for e in &a.agenda {
-                body=body.push(row![text(format!("{} {} | {}",crate::order_tools::display_date(&e.date),e.time,e.title)).width(Length::Fill),button(if e.done{"Rouvrir"}else{"Terminer"}).on_press(Message::CompleteAgenda(e.id,!e.done))].spacing(8));
+                body=body.push(row![text(format!("{} {} | {}",crate::order_tools::display_date(&e.date),e.time,e.title)).width(Length::Fill),button(if e.done{"Rouvrir"}else{"Terminer"}).on_press(Message::CompleteAgenda(e.id,!e.done)),if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){iced::Element::from(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeleteAgenda(e.id))))}else{iced::Element::from(iced::widget::Space::with_width(0))}].spacing(8));
             }
     body
 }
@@ -34,7 +34,14 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 .push(row![text_input("Adresse e-mail",&a.email).on_input(Message::DentistEmail),text_input("Téléphone",&a.phone).on_input(Message::DentistPhone)].spacing(8))
                 .push(row![button("Enregistrer").on_press(Message::AddDentist),button("Annuler").style(button::text).on_press(Message::CancelDentistEdit)].spacing(8))
                 .push(text_input("Rechercher un dentiste ou cabinet",&a.search).on_input(Message::Search));
-            for d in &a.dentists{if format!("{} {} {} {}",d.name,d.practice,d.email,d.phone).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(row![text(format!("{} — {} | {} | {}",d.name,d.practice,d.email,d.phone)).width(Length::Fill),button("Modifier").on_press(Message::EditDentist(d.id))].spacing(8));}}
+            let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+            if admin{body=body.push(button(if a.show_archived_dentists{"Afficher les actifs"}else{"Afficher les archivés"}).on_press(Message::ShowArchivedDentists));}
+            for d in &a.dentists{
+                if d.active==a.show_archived_dentists||(!admin&&!d.active)||!format!("{} {} {} {}",d.name,d.practice,d.email,d.phone).to_lowercase().contains(&a.search.to_lowercase()){continue;}
+                let mut line=row![text(format!("{} — {} | {} | {}",d.name,d.practice,d.email,d.phone)).width(Length::Fill),button("Modifier").on_press(Message::EditDentist(d.id))].spacing(8);
+                if admin{line=line.push(button(if d.active{"Archiver"}else{"Réactiver"}).on_press(Message::RequestRecordAction(if d.active{database::RecordAction::ArchiveDentist(d.id)}else{database::RecordAction::RestoreDentist(d.id)}))).push(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeleteDentist(d.id))));}
+                body=body.push(line);
+            }
     body
 }
 
@@ -60,7 +67,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
                     if p.stage!="livree" && p.stage!="finition"{line=line.push(button(text(if p.stage=="prete"{"Confirmer livraison".to_string()}else{format!("Suivant : {}",p.workflow.iter().position(|s|s==&p.stage).and_then(|i|p.workflow.get(i+1)).map(|s|database::stage_label(s)).unwrap_or("—"))})).on_press(Message::Advance(p.id,p.stage.clone())));}
                     if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
-                    if p.stage=="reception"{line=line.push(button("Modifier prescription").on_press(Message::EditPrescription(p.id)));}
+                    if p.stage=="reception"{line=line.push(button("Modifier prescription").on_press(Message::EditPrescription(p.id)));if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){line=line.push(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))));}}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
                     body=body.push(text(p.workflow.iter().map(|s|if s==&p.stage{format!("[{}]",database::stage_label(s))}else{database::stage_label(s).to_string()}).collect::<Vec<_>>().join(" → ")).size(12));
                     if !p.details.shade_system.is_empty()||!p.details.brand.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){body=body.push(text(format!("{} {} | {} {} | {} | {} | {}",p.details.shade_system,p.shade,p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method,p.details.instructions)).size(13));}
