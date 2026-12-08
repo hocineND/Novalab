@@ -3,16 +3,18 @@ use rusqlite::{params,Result as SqlResult};
 use std::path::Path;
 use super::open;
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum RecordAction{DeleteDentist(i64),ArchiveDentist(i64),RestoreDentist(i64),DeleteAgenda(i64),DeletePrescription(i64)}
+pub enum RecordAction{CancelOrder(i64),RecoverOrder(i64),DeleteDentist(i64),ArchiveDentist(i64),RestoreDentist(i64),DeleteAgenda(i64),DeletePrescription(i64)}
 impl RecordAction{
-    pub fn label(self)->&'static str{match self{Self::DeleteDentist(_)=>"Supprimer le dentiste",Self::ArchiveDentist(_)=>"Archiver le dentiste",Self::RestoreDentist(_)=>"Réactiver le dentiste",Self::DeleteAgenda(_)=>"Supprimer l’événement",Self::DeletePrescription(_)=>"Supprimer la prescription"}}
-    pub fn id(self)->i64{match self{Self::DeleteDentist(id)|Self::ArchiveDentist(id)|Self::RestoreDentist(id)|Self::DeleteAgenda(id)|Self::DeletePrescription(id)=>id}}
+    pub fn label(self)->&'static str{match self{Self::CancelOrder(_)=>"Annuler la commande",Self::RecoverOrder(_)=>"Réactiver la commande",Self::DeleteDentist(_)=>"Supprimer le dentiste",Self::ArchiveDentist(_)=>"Archiver le dentiste",Self::RestoreDentist(_)=>"Réactiver le dentiste",Self::DeleteAgenda(_)=>"Supprimer l’événement",Self::DeletePrescription(_)=>"Supprimer la prescription"}}
+    pub fn id(self)->i64{match self{Self::CancelOrder(id)|Self::RecoverOrder(id)|Self::DeleteDentist(id)|Self::ArchiveDentist(id)|Self::RestoreDentist(id)|Self::DeleteAgenda(id)|Self::DeletePrescription(id)=>id}}
     pub fn deletes(self)->bool{matches!(self,Self::DeleteDentist(_)|Self::DeleteAgenda(_)|Self::DeletePrescription(_))}
 }
 pub fn apply_record_action(path:&Path,action:RecordAction,actor:&str)->SqlResult<()>{
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let id=action.id();
     let changed=match action{
+        RecordAction::CancelOrder(_)=>tx.execute("UPDATE orders SET cancelled=1 WHERE id=?1 AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?1 AND stage='livree')",[id])?,
+        RecordAction::RecoverOrder(_)=>tx.execute("UPDATE orders SET cancelled=0 WHERE id=?1 AND cancelled=1",[id])?,
         RecordAction::DeleteDentist(_)=>tx.execute("DELETE FROM dentists WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM orders WHERE dentist_id=?1) AND NOT EXISTS(SELECT 1 FROM client_prices WHERE dentist_id=?1) AND NOT EXISTS(SELECT 1 FROM legacy_client_map WHERE dentist_id=?1)",[id])?,
         RecordAction::ArchiveDentist(_)=>tx.execute("UPDATE dentists SET active=0 WHERE id=?1 AND active=1",[id])?,
         RecordAction::RestoreDentist(_)=>tx.execute("UPDATE dentists SET active=1 WHERE id=?1 AND active=0",[id])?,
@@ -31,6 +33,24 @@ pub fn apply_record_action(path:&Path,action:RecordAction,actor:&str)->SqlResult
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn cancellation_preserves_history(){
+        let path=std::env::temp_dir().join(format!("novalab-cancel-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        super::super::initialize(&path).unwrap();super::super::add_dentist(&path,"Test").unwrap();
+        let d=super::super::load_dentists(&path).unwrap()[0].id;
+        super::super::add_order(&path,"CANCEL",d,"","").unwrap();let id=super::super::load_orders(&path).unwrap()[0].id;
+        super::super::add_prosthesis(&path,id,"Couronne","Zircone","11","A2","").unwrap();let p=super::super::load_prostheses(&path,id).unwrap()[0].id;
+        apply_record_action(&path,RecordAction::CancelOrder(id),"admin").unwrap();
+        assert_eq!(super::super::load_orders(&path).unwrap()[0].status,"cancelled");
+        assert!(super::super::advance(&path,p,"reception").is_err());
+        assert!(super::super::add_prosthesis(&path,id,"Couronne","Zircone","12","A2","").is_err());
+        assert!(apply_record_action(&path,RecordAction::DeletePrescription(p),"admin").is_err());
+        assert_eq!(super::super::load_history(&path,p).unwrap().len(),1);
+        assert!(super::super::revise_due(&path,id,"2027-01-01").is_err());
+        apply_record_action(&path,RecordAction::RecoverOrder(id),"admin").unwrap();
+        super::super::advance(&path,p,"reception").unwrap();
+        assert_eq!(super::super::load_history(&path,p).unwrap().len(),2);
+        let _=std::fs::remove_file(path);
+    }
     #[test]fn manual_lifecycle(){
         let path=std::env::temp_dir().join(format!("novalab-delete-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         super::super::initialize(&path).unwrap();

@@ -85,10 +85,12 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
         Message::ShowArchivedDentists=>a.show_archived_dentists=!a.show_archived_dentists,
+        Message::ShowCancelledOrders=>a.show_cancelled_orders=!a.show_cancelled_orders,
         Message::RequestRecordAction(action)=>{
             if role!=Role::Admin{return;}
             let valid=match action{
                 database::RecordAction::DeleteDentist(id)|database::RecordAction::ArchiveDentist(id)|database::RecordAction::RestoreDentist(id)=>a.page==Page::Dentists&&a.dentists.iter().any(|d|d.id==id),
+                database::RecordAction::CancelOrder(id)|database::RecordAction::RecoverOrder(id)=>a.page==Page::Orders&&a.orders.iter().any(|o|o.id==id)&&!a.rx_open&&a.order_metadata_edit.is_none(),
                 database::RecordAction::DeleteAgenda(id)=>a.page==Page::Agenda&&a.agenda.iter().any(|e|e.id==id),
                 database::RecordAction::DeletePrescription(id)=>a.page==Page::Production&&a.prostheses.iter().any(|p|p.id==id)
             };
@@ -208,6 +210,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if reference.is_empty(){a.message="Scannez ou saisissez une référence.".into();return;}
             match database::order_id_by_reference(p,&reference){
                 Ok(order)=>{
+                    if a.orders.iter().any(|o|o.id==order&&o.status=="cancelled"){a.message="Commande annulée : réactivation requise.".into();return;}
                     stash_order_draft(a);clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
                     a.history_id=None;a.edit_id=None;a.reason.clear();a.search.clear();
                     if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.case_order=Some(order);a.case_folder=Some(crate::case_files::Folder::Scans);}
@@ -368,7 +371,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Received(s)=>a.received=s,Message::PatientRef(s)=>a.patient_ref=s,Message::AgreedPrice(s)=>a.agreed_price=s,
         Message::Dentist(id)=>a.dentist=Some(id),
-        Message::Order(id)=>{if a.order_metadata_edit.is_some(){return;}stash_order_draft(a);clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Order(id)=>{if a.order_metadata_edit.is_some()||a.orders.iter().any(|o|o.id==id&&o.status=="cancelled"){a.message="Commande annulée ou modification en cours.".into();return;}stash_order_draft(a);clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Kind(s)=>{if a.kind!=s{a.kind=s;a.material.clear();}}, Message::Material(s)=>a.material=s,
         Message::ShadeSystem(s)=>{a.prescription.shade_system=s;a.shade.clear();for unit in a.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.prescription.brand=s,Message::Manufacturer(s)=>a.prescription.manufacturer=s,Message::Translucency(s)=>a.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.prescription.method=s,Message::PrescriptionInstructions(s)=>a.prescription.instructions=s,
         Message::Teeth(s)=>{a.teeth=s;a.prescription.retain_teeth(&a.teeth);},Message::Shade(s)=>a.shade=s,

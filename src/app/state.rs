@@ -11,6 +11,7 @@ pub(crate) struct App {
     pub(crate) rx_queue:Vec<database::PrescriptionDraft>,
     pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
     pub(crate) tooth_drag:Option<(u8,bool)>,
+    pub(crate) show_cancelled_orders:bool,
     pub(crate) record_action:Option<database::RecordAction>,pub(crate) show_archived_dentists:bool,
     pub(crate) workflows:Vec<database::Workflow>,pub(crate) workflow_kind:String,pub(crate) workflow_steps:Vec<String>,
     pub(crate) dental_references:Vec<database::ReferenceEntry>,pub(crate) ref_category:String,pub(crate) ref_label:String,pub(crate) ref_edit:Option<i64>,

@@ -13,6 +13,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if let Some(action)=a.record_action{
         let description=match action{
             crate::database::RecordAction::DeleteDentist(id)|crate::database::RecordAction::ArchiveDentist(id)|crate::database::RecordAction::RestoreDentist(id)=>a.dentists.iter().find(|d|d.id==id).map(|d|d.name.clone()).unwrap_or_default(),
+            crate::database::RecordAction::CancelOrder(id)|crate::database::RecordAction::RecoverOrder(id)=>a.orders.iter().find(|o|o.id==id).map(|o|o.reference.clone()).unwrap_or_default(),
             crate::database::RecordAction::DeleteAgenda(id)=>a.agenda.iter().find(|d|d.id==id).map(|d|d.title.clone()).unwrap_or_default(),
             crate::database::RecordAction::DeletePrescription(id)=>a.prostheses.iter().find(|d|d.id==id).map(|d|format!("{} · {} · {}",d.kind,d.material,d.teeth)).unwrap_or_default()
         };

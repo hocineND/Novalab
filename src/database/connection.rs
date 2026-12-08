@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -288,6 +288,20 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         ALTER TABLE prostheses ADD COLUMN agreed_price_minor INTEGER CHECK(agreed_price_minor>=0);
         UPDATE schema_version SET version=21;")?;
     }
+    if version<=21{tx.execute_batch("ALTER TABLE orders ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0 CHECK(cancelled IN (0,1));
+CREATE TRIGGER cancelled_order_update BEFORE UPDATE ON orders WHEN OLD.cancelled=1 AND NEW.cancelled=1 BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_order_delete BEFORE DELETE ON orders WHEN OLD.cancelled=1 BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prostheses_insert BEFORE INSERT ON prostheses WHEN EXISTS(SELECT 1 FROM orders WHERE id=NEW.order_id AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prostheses_update BEFORE UPDATE ON prostheses WHEN EXISTS(SELECT 1 FROM orders WHERE id IN (OLD.order_id,NEW.order_id) AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prostheses_delete BEFORE DELETE ON prostheses WHEN EXISTS(SELECT 1 FROM orders WHERE id=OLD.order_id AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_invoices_insert BEFORE INSERT ON invoices WHEN EXISTS(SELECT 1 FROM orders WHERE id=NEW.order_id AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_stock_movements_insert BEFORE INSERT ON stock_movements WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_personnel_assignments_insert BEFORE INSERT ON personnel_assignments WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_trace_history_insert BEFORE INSERT ON trace_history WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_stage_history_insert BEFORE INSERT ON stage_history WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prescription_units_insert BEFORE INSERT ON prescription_units WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prosthesis_workflows_insert BEFORE INSERT ON prosthesis_workflows WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+UPDATE schema_version SET version=22;")?;}
     tx.commit()?;
     Ok(())
 }
