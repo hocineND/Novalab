@@ -16,6 +16,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)=>true,
         Message::OpenPrescription(true)=>role==Role::Secretary,
         Message::OpenPrescription(false)|Message::EditPrescription(_)=>role==Role::Technician,
+        Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)=>true,
         Message::ClosePrescription|Message::ToggleRxAdvanced|Message::ReviewPrescription|Message::BackPrescription|Message::SavePrescription|Message::CustomKind|Message::CustomMaterial=>true,
         Message::Order(_)=>role==Role::Technician,
         Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},

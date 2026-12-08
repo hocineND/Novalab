@@ -66,6 +66,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     if p.stage=="reception"{line=line.push(button("Modifier prescription").on_press(Message::EditPrescription(p.id)));}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
                     if !p.details.shade_system.is_empty()||!p.details.brand.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){body=body.push(text(format!("{} {} | {} {} | {} | {} | {}",p.details.shade_system,p.shade,p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method,p.details.instructions)).size(13));}
+                    for (n,unit) in &p.details.units{body=body.push(text(format!("Dent {} — {} | {} | {}",n,unit.role,if unit.shade.is_empty(){&p.shade}else{&unit.shade},unit.notes)).size(13));}
                     body=body.push(text(format!("Lot : {}",if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(13));
                     if a.edit_id==Some(p.id){
                         if p.stage!="prete" && p.stage!="livree"{

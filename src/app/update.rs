@@ -79,14 +79,17 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 a.rx_custom_material=!a.dental_references.iter().any(|e|e.active&&e.category=="Matériau"&&e.label==a.material);
             }
         },
+        Message::ToothRole(n,s)=>{if a.rx_open&&!a.rx_review&&crate::dental_catalogue::selected_teeth(&a.teeth).contains(&n)&&crate::dental_catalogue::UNIT_ROLES.contains(&s.as_str()){a.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).role=s;}},
+        Message::ToothShade(n,s)=>{if a.rx_open&&!a.rx_review&&crate::dental_catalogue::selected_teeth(&a.teeth).contains(&n){a.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).shade=s;}},
+        Message::ToothNotes(n,s)=>{if a.rx_open&&!a.rx_review&&crate::dental_catalogue::selected_teeth(&a.teeth).contains(&n){a.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).notes=s;}},
         Message::ClosePrescription=>clear_rx(a),
         Message::ToggleRxAdvanced=>a.rx_advanced=!a.rx_advanced,
         Message::CustomKind=>{a.rx_custom_kind=true;a.kind.clear();a.material.clear();},
         Message::CustomMaterial=>{a.rx_custom_material=true;a.material.clear();},
-        Message::ReviewPrescription=>{if a.rx_open&&!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade){a.rx_review=true;}else{a.message="Vérifiez le type, le matériau, les dents et la teinte.".into();}},
+        Message::ReviewPrescription=>{if a.rx_open&&!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth){a.rx_review=true;}else{a.message="Vérifiez le type, le matériau, les dents et la teinte.".into();}},
         Message::BackPrescription=>a.rx_review=false,
         Message::SavePrescription=>{
-            if !a.rx_open||!a.rx_review||a.kind.trim().is_empty()||a.material.trim().is_empty()||!database::fdi_valid(&a.teeth)||!a.prescription.valid(&a.shade){return;}
+            if !a.rx_open||!a.rx_review||a.kind.trim().is_empty()||a.material.trim().is_empty()||!database::fdi_valid(&a.teeth)||!a.prescription.valid(&a.shade)||!a.prescription.units_valid(&a.teeth){return;}
             if (a.rx_new_order&&role==Role::Technician)||(!a.rx_new_order&&role==Role::Secretary){return;}
             let result=(||->rusqlite::Result<i64>{
                 if a.rx_new_order{
@@ -260,16 +263,17 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Dentist(id)=>a.dentist=Some(id),
         Message::Order(id)=>{a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Kind(s)=>{if a.kind!=s{a.kind=s;a.material.clear();}}, Message::Material(s)=>a.material=s,
-        Message::ShadeSystem(s)=>{a.prescription.shade_system=s;a.shade.clear();},Message::MaterialBrand(s)=>a.prescription.brand=s,Message::Manufacturer(s)=>a.prescription.manufacturer=s,Message::Translucency(s)=>a.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.prescription.method=s,Message::PrescriptionInstructions(s)=>a.prescription.instructions=s,
-        Message::Teeth(s)=>a.teeth=s,Message::Shade(s)=>a.shade=s,
+        Message::ShadeSystem(s)=>{a.prescription.shade_system=s;a.shade.clear();for unit in a.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.prescription.brand=s,Message::Manufacturer(s)=>a.prescription.manufacturer=s,Message::Translucency(s)=>a.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.prescription.method=s,Message::PrescriptionInstructions(s)=>a.prescription.instructions=s,
+        Message::Teeth(s)=>{a.teeth=s;a.prescription.retain_teeth(&a.teeth);},Message::Shade(s)=>a.shade=s,
         Message::Technician(s)=>a.technician=s,Message::Search(s)=>a.search=s,
         Message::ReferenceCategory(s)=>a.ref_category=s,Message::ReferenceLabel(s)=>a.ref_label=s,
         Message::EditReference(id)=>{if let Some(e)=a.dental_references.iter().find(|e|e.id==id){a.ref_edit=Some(id);a.ref_category=e.category.clone();a.ref_label=e.label.clone();}},
         Message::CancelReference=>{a.ref_edit=None;a.ref_label.clear();},
         Message::CatKind(s)=>a.cat_kind=s, Message::CatMaterial(s)=>a.cat_material=s, Message::CatPrice(s)=>a.cat_price=s,
         Message::SelectCatalogue(id)=>{if let Some(c)=a.catalogue.iter().find(|c|c.id==id){a.kind=c.kind.clone();a.material=c.material.clone();}},
-        Message::ClearTeeth=>a.teeth.clear(),
+        Message::ClearTeeth=>{a.teeth.clear();a.prescription.units.clear();},
         Message::ToggleTooth(n)=>{
+            a.prescription.units.remove(&n);
             let mut selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
             if !selected.insert(n){selected.remove(&n);}
             a.teeth=selected.iter().map(|n|n.to_string()).collect::<Vec<_>>().join(" ");

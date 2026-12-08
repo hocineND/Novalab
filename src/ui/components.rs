@@ -5,24 +5,24 @@ use iced::widget::{button,column,container,row,scrollable,text};
 
 pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
     let selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
-    let mut chart=column![text("Odontogramme FDI").size(18),text("Dentition permanente").size(12),row![text("Droite du patient").size(12).width(Length::Fill),text("Gauche du patient").size(12)]].spacing(8);
+    let mut chart=column![row![text("Odontogramme FDI").size(19).width(Length::Fill),text("Dentition permanente").size(13)],row![text("Droite du patient").size(12).width(Length::Fill),text("Gauche du patient").size(12)]].spacing(8);
     for (label,arch) in [("Maxillaire",[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28]),("Mandibule",[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38])] {
         let mut line=row![].spacing(3);
         for (i,n) in arch.into_iter().enumerate() {
             if i==8{line=line.push(iced::widget::Space::with_width(8));}
             let active=selected.contains(&n);
             let shape=teeth_art::svg(n,active,label=="Mandibule");
-            let image=iced::widget::image(crate::raster_icons::handle(&shape,80,92)).width(Length::Fill).height(56);
+            let image=iced::widget::image(crate::raster_icons::handle(&shape,80,92)).width(Length::Fill).height(70);
             line=line.push(button(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
                 .style(move |theme,status|if active{button::primary(theme,status)}else{button::secondary(theme,status)})
                 .padding([4,2]).width(Length::Fill).on_press(Message::ToggleTooth(n)));
         }
-        chart=chart.push(text(label).size(12)).push(line);
+        chart=chart.push(line);if label=="Maxillaire"{chart=chart.push(iced::widget::horizontal_rule(1));}
     }
     chart=chart.push(iced::widget::horizontal_rule(1));
     for arch in [[18,17,16,15,14,13,12,11],[21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41],[31,32,33,34,35,36,37,38]]{
         let mut line=row![].spacing(5);
-        for n in arch{line=line.push(button(text(n.to_string()).size(14)).style(if selected.contains(&n){button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::ToggleTooth(n)));}
+        for n in arch{let active=selected.contains(&n);line=line.push(button(text(n.to_string()).size(14)).style(move|theme,status|{let mut s=if active{button::primary(theme,status)}else{button::secondary(theme,status)};s.border.radius=20.0.into();s}).width(Length::Fill).on_press(Message::ToggleTooth(n)));}
         chart=chart.push(line);
     }
     let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))};

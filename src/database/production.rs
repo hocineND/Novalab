@@ -66,11 +66,12 @@ pub fn add_prescription(path:&Path,order_id:i64,kind:&str,material:&str,teeth:&s
     tx.commit()
 }
 fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
-    if !details.valid(shade)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
+    if !details.valid(shade)||!details.units_valid(teeth)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1)",[order_id],|r|r.get(0))?;
     if invoiced{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim()])?;
     let id = tx.last_insert_rowid();
+    save_units(tx,id,details)?;
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
     Ok(())
 }
@@ -80,18 +81,29 @@ pub fn create_order_with_prescription(path:&Path,reference:&str,dentist:i64,due:
     let id=tx.last_insert_rowid();insert_prescription(&tx,id,kind,material,teeth,shade,technician,details)?;tx.commit()?;Ok(id)
 }
 pub fn edit_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&str,teeth:&str,shade:&str,details:&crate::dental_catalogue::Details,actor:&str)->SqlResult<()>{
-    if kind.trim().is_empty()||!fdi_valid(teeth)||!details.valid(shade){return Err(rusqlite::Error::InvalidQuery);}
+    if kind.trim().is_empty()||!fdi_valid(teeth)||!details.valid(shade)||!details.units_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     if tx.execute("UPDATE prostheses SET kind=?1,material=?2,tooth_numbers=?3,shade=?4,shade_system=?5,material_brand=?6,manufacturer=?7,translucency=?8,manufacturing_method=?9,instructions=?10 WHERE id=?11 AND order_id=?12 AND stage='reception' AND batch='' AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=?12) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=?11)",params![kind.trim(),material.trim(),teeth.trim(),shade.trim(),details.shade_system,details.brand,details.manufacturer,details.translucency,details.method,details.instructions,id,order])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    save_units(&tx,id,details)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Prescription modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
     let c = open(path)?;
     let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?}}))?;
-    let result = rows.collect();
-    result
+    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?,units:Default::default()}}))?;
+    let mut result=rows.collect::<SqlResult<Vec<Prosthesis>>>()?;
+    let mut units=c.prepare("SELECT tooth,role,shade,notes FROM prescription_units WHERE prosthesis_id=?1 ORDER BY tooth")?;
+    for p in &mut result{
+        let rows=units.query_map([p.id],|r|Ok((r.get::<_,u8>(0)?,crate::dental_catalogue::ToothUnit{role:r.get(1)?,shade:r.get(2)?,notes:r.get(3)?})))?;
+        p.details.units=rows.collect::<SqlResult<std::collections::BTreeMap<_,_>>>()?;
+    }
+    Ok(result)
+}
+fn save_units(tx:&rusqlite::Transaction<'_>,id:i64,details:&crate::dental_catalogue::Details)->SqlResult<()>{
+    tx.execute("DELETE FROM prescription_units WHERE prosthesis_id=?1",[id])?;
+    for (tooth,unit) in &details.units{tx.execute("INSERT INTO prescription_units(prosthesis_id,tooth,role,shade,notes) VALUES(?1,?2,?3,?4,?5)",params![id,tooth,unit.role,unit.shade,unit.notes])?;}
+    Ok(())
 }
 
 pub fn advance(path: &Path, id: i64, expected: &str) -> SqlResult<()> {

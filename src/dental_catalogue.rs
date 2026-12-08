@@ -20,6 +20,19 @@ pub fn shades(system:&str)->&'static [&'static str]{match system{"VITA Classical
 pub fn shade_valid(system:&str,shade:&str)->bool{shade.trim().is_empty()||shades(system).is_empty()||shades(system).contains(&shade.trim())}
 pub fn color(code:&str)->[u8;3]{match code{"A1"=>[238,226,201],"A2"=>[228,211,174],"A3"=>[217,195,155],"A3.5"=>[205,182,140],"A4"=>[188,162,123],"B1"=>[240,229,206],"B2"=>[230,217,182],"B3"=>[214,196,156],"B4"=>[203,182,139],"C1"=>[224,216,198],"C2"=>[212,203,180],"C3"=>[191,180,158],"C4"=>[175,164,142],"D2"=>[222,211,189],"D3"=>[205,189,168],"D4"=>[196,180,152],_=>[225,216,196]}}
 #[derive(Debug,Clone,Default)]
-pub struct Details{pub shade_system:String,pub brand:String,pub manufacturer:String,pub translucency:String,pub method:String,pub instructions:String}
+pub struct Details{pub units:std::collections::BTreeMap<u8,ToothUnit>,pub shade_system:String,pub brand:String,pub manufacturer:String,pub translucency:String,pub method:String,pub instructions:String}
 impl Details{pub fn valid(&self,shade:&str)->bool{shade_valid(&self.shade_system,shade)&&[&self.shade_system,&self.brand,&self.manufacturer,&self.translucency,&self.method].iter().all(|s|s.chars().count()<=250&&!s.chars().any(char::is_control))&&self.instructions.chars().count()<=4000}}
 #[cfg(test)]mod tests{#[test]fn shade_systems(){assert!(super::shade_valid("VITA Classical","A2"));assert!(!super::shade_valid("VITA Classical","2M2"));assert!(super::shade_valid("VITA 3D-Master","2M2"));assert!(super::shade_valid("Autre","Custom"));}}
+
+#[derive(Debug,Clone,Default)]
+pub struct ToothUnit{pub role:String,pub shade:String,pub notes:String}
+pub const UNIT_ROLES:&[&str]=&["Non précisé","Couronne","Pilier de bridge","Intermédiaire (pontic)","Pilier implantaire","Facette","Inlay / Onlay","Autre"];
+pub fn selected_teeth(teeth:&str)->std::collections::BTreeSet<u8>{teeth.split_whitespace().filter_map(|s|s.parse::<u8>().ok()).filter(|n|(1..=4).contains(&(n/10))&&(1..=8).contains(&(n%10))).collect()}
+impl Details{
+    pub fn units_valid(&self,teeth:&str)->bool{
+        let selected=selected_teeth(teeth);
+        self.units.iter().all(|(n,u)|selected.contains(n)&&UNIT_ROLES.contains(&u.role.as_str())&&shade_valid(&self.shade_system,&u.shade)&&u.shade.chars().count()<=40&&u.notes.chars().count()<=500&&!u.notes.chars().any(char::is_control))
+    }
+    pub fn retain_teeth(&mut self,teeth:&str){let selected=selected_teeth(teeth);self.units.retain(|n,_|selected.contains(n));}
+}
+#[cfg(test)]mod unit_tests{use super::*;#[test]fn tooth_details(){let mut d=Details::default();d.shade_system="VITA Classical".into();d.units.insert(12,ToothUnit{role:"Intermédiaire (pontic)".into(),shade:"A2".into(),notes:String::new()});assert!(d.units_valid("11 12 13"));assert!(!d.units_valid("11 13"));d.retain_teeth("11 13");assert!(d.units.is_empty());}}
