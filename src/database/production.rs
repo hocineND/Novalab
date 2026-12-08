@@ -67,6 +67,14 @@ pub fn add_prescription(path:&Path,order_id:i64,kind:&str,material:&str,teeth:&s
     insert_prescription(&tx,order_id,kind,material,teeth,shade,technician,details)?;
     tx.commit()
 }
+pub fn add_assigned_prescription(path:&Path,order_id:i64,item:&PrescriptionDraft)->SqlResult<()>{
+    if !item.valid(){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    insert_prescription(&tx,order_id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
+    let id:i64=tx.query_row("SELECT MAX(id) FROM prostheses WHERE order_id=?1",[order_id],|r|r.get(0))?;
+    if let Some(person)=item.personnel_id{super::personnel::assign_in_transaction(&tx,id,person)?;}
+    tx.commit()
+}
 fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
     if !details.valid(shade)||!details.units_valid(teeth)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?1)",[order_id],|r|r.get(0))?;
@@ -84,7 +92,7 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
 #[derive(Debug,Clone,Default)]
 pub struct PrescriptionDraft {
     pub kind:String,pub material:String,pub teeth:String,pub shade:String,pub technician:String,
-    pub details:crate::dental_catalogue::Details,pub agreed_price:Option<i64>,
+    pub details:crate::dental_catalogue::Details,pub agreed_price:Option<i64>,pub personnel_id:Option<i64>,
 }
 impl PrescriptionDraft {
     pub fn valid(&self)->bool{self.agreed_price.is_none_or(|p|p>=0)&&!self.kind.trim().is_empty()&&!self.material.trim().is_empty()&&fdi_valid(&self.teeth)&&self.details.valid(&self.shade)&&self.details.units_valid(&self.teeth)}
@@ -101,6 +109,9 @@ pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&s
     let id=tx.last_insert_rowid();
     for item in items{
         insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
+        // Use the inserted prosthesis ID, not a subsequent history row ID.
+        let prosthesis_id:i64=tx.query_row("SELECT MAX(id) FROM prostheses WHERE order_id=?1",[id],|r|r.get(0))?;
+        if let Some(person)=item.personnel_id{super::personnel::assign_in_transaction(&tx,prosthesis_id,person)?;}
         if let Some(price)=item.agreed_price{
             tx.execute("UPDATE prostheses SET agreed_price_minor=?1 WHERE id=(SELECT MAX(id) FROM prostheses WHERE order_id=?2)",params![price,id])?;
         }

@@ -24,10 +24,14 @@ pub fn set_personnel_active(path:&Path,id:i64,active:bool)->SqlResult<()> {
 pub fn assign_personnel(path:&Path,prosthesis:i64,person:i64)->SqlResult<()> {
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    assign_in_transaction(&tx,prosthesis,person)?;
+    tx.commit()
+}
+pub(super) fn assign_in_transaction(tx:&rusqlite::Transaction<'_>,prosthesis:i64,person:i64)->SqlResult<()> {
     let name:String=tx.query_row("SELECT name FROM personnel WHERE id=?1 AND active=1",[person],|r|r.get(0))?;
     if tx.execute("UPDATE prostheses SET personnel_id=?1,technician=?2 WHERE id=?3 AND stage NOT IN ('prete','livree')",params![person,name,prosthesis])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
     tx.execute("INSERT INTO personnel_assignments(prosthesis_id,personnel_id,assigned_name) VALUES(?1,?2,?3)",params![prosthesis,person,name])?;
-    tx.commit()
+    Ok(())
 }
 #[derive(Debug,Clone)]
 pub struct Assignment {pub name:String,pub date:String}

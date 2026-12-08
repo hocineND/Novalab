@@ -37,7 +37,7 @@ pub(crate) enum Message {
     BackupNow, BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
-    Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
+    Teeth(String), Shade(String), Technician(String), RxPersonnel(Option<i64>), AddProsthesis, Advance(i64,String),
     EditTrace(i64), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
     StaffName(String), StaffSpecialty(String), AddStaff, StaffActive(i64,bool), AssignStaff(i64,i64),

@@ -38,7 +38,7 @@ pub(crate) struct App {
     pub(crate) prostheses: Vec<Prosthesis>, pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
     pub(crate) name: String, pub(crate) reference: String, pub(crate) due: String, pub(crate) notes: String,
     pub(crate) dentist: Option<i64>, pub(crate) order: Option<i64>,
-    pub(crate) prescription:crate::dental_catalogue::Details,
+    pub(crate) prescription:crate::dental_catalogue::Details,pub(crate) rx_personnel_id:Option<i64>,
     pub(crate) kind: String, pub(crate) material: String, pub(crate) teeth: String, pub(crate) shade: String, pub(crate) technician: String,
     pub(crate) edit_id: Option<i64>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
     pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
@@ -66,5 +66,5 @@ pub(crate) struct OrderDraft{
     pub(crate) queue:Vec<database::PrescriptionDraft>,
     pub(crate) reference:String,pub(crate) due:String,pub(crate) notes:String,pub(crate) dentist:Option<i64>,pub(crate) client_query:String,
     pub(crate) kind:String,pub(crate) material:String,pub(crate) teeth:String,pub(crate) shade:String,pub(crate) technician:String,
-    pub(crate) details:crate::dental_catalogue::Details,pub(crate) custom_kind:bool,pub(crate) custom_material:bool,pub(crate) advanced:bool,pub(crate) units_open:bool,
+    pub(crate) details:crate::dental_catalogue::Details,pub(crate) rx_personnel_id:Option<i64>,pub(crate) custom_kind:bool,pub(crate) custom_material:bool,pub(crate) advanced:bool,pub(crate) units_open:bool,
 }
