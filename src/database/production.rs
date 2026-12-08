@@ -233,3 +233,10 @@ pub fn save_trace(path:&Path,id:i64,expected:&str,batch:&str,technician:&str)->S
     tx.execute("INSERT INTO trace_history(prosthesis_id,batch,technician) SELECT id,batch,technician FROM prostheses WHERE id=?1",params![id])?;
     tx.commit()
 }
+
+pub fn edit_order_metadata(path:&Path,id:i64,received:&str,due:&str,patient:&str,notes:&str,actor:&str)->SqlResult<()>{
+    if !crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if tx.execute("UPDATE orders SET received_on=?1,due_on=NULLIF(?2,''),patient_ref=?3,notes=?4 WHERE id=?5 AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=?5) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?5 AND stage='livree')",params![received,due,patient.trim(),notes.trim(),id])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Commande modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
+}

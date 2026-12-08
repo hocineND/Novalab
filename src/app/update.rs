@@ -15,7 +15,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             match msg{
                 Message::CheckUpdates=>{a.update_busy=true;a.update_available=None;a.update_downloaded=None;a.update_status="Recherche des mises à jour…".into();let dev=a.update_dev;let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::check(dev));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},Message::UpdatesChecked);},
                 Message::DownloadUpdate=>{if let Some(release)=a.update_available.clone(){a.update_busy=true;a.update_status="Téléchargement et vérification…".into();let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::download(&p,release));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Téléchargement interrompu.".into()))},Message::UpdateDownloaded);}},
-                Message::InstallUpdate=>{if a.case_job.is_some()||a.rx_open||a.saved_order_draft.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e,}}},
+                Message::InstallUpdate=>{if a.case_job.is_some()||a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e,}}},
                 _=>{}
             }
             return Task::none();
@@ -108,7 +108,33 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 }
             }
         },
-        Message::OpenPrescription(new_order)=>{
+        Message::EditOrderMetadata(id)=>{
+            if a.page!=Page::Orders||a.rx_open||a.saved_order_draft.is_some(){a.message="Terminez le brouillon en cours.".into();return;}
+            if let Some(o)=a.orders.iter().find(|o|o.id==id).cloned(){
+                a.order_metadata_edit=Some(id);a.received=crate::order_tools::display_date(&o.received);a.due=crate::order_tools::display_date(&o.due);a.patient_ref=o.patient_ref;a.notes=o.notes;a.calendar=None;
+            }
+        },
+        Message::CancelOrderMetadata=>{a.order_metadata_edit=None;a.received.clear();a.due.clear();a.patient_ref.clear();a.notes.clear();a.calendar=None;},
+        Message::SaveOrderMetadata=>{
+            if a.page!=Page::Orders{return;}
+            if let Some(id)=a.order_metadata_edit{
+                let result=(||->rusqlite::Result<()>{let received=crate::order_tools::iso_date(&a.received).ok_or(rusqlite::Error::InvalidQuery)?;let due=crate::order_tools::iso_date(&a.due).ok_or(rusqlite::Error::InvalidQuery)?;database::edit_order_metadata(p,id,&received,&due,&a.patient_ref,&a.notes,&a.account.as_ref().unwrap().username)})();
+                match result{Ok(())=>{a.order_metadata_edit=None;a.received.clear();a.due.clear();a.patient_ref.clear();a.notes.clear();a.calendar=None;a.message="Commande modifiée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Modification impossible (commande livrée, facturée ou données invalides) : {e}")}
+            }
+        },
+        Message::DuplicateOrder(id)=>{
+            if a.page!=Page::Orders||a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Terminez le brouillon ou la modification en cours.".into();return;}
+            let Some(o)=a.orders.iter().find(|o|o.id==id).cloned()else{return;};
+            if !a.dentists.iter().any(|d|d.id==o.dentist_id&&d.active){a.message="Dentiste archivé.".into();return;}
+            let result=(||->rusqlite::Result<_>{Ok((database::load_prostheses(p,id)?,crate::order_tools::reference(p)?,crate::order_tools::today(p)?))})();
+            match result{Ok((items,reference,today))=>{
+                if items.len()>100{a.message="Trop de prothèses pour un brouillon.".into();return;}
+                clear_rx(a);a.rx_open=true;a.rx_new_order=true;a.reference=reference;a.received=today.clone();a.due=today;a.dentist=Some(o.dentist_id);a.client_query.clear();a.patient_ref.clear();a.notes.clear();a.prescription.shade_system="VITA Classical".into();
+                a.rx_queue=items.into_iter().map(|p|database::PrescriptionDraft{kind:p.kind,material:p.material,teeth:p.teeth,shade:p.shade,technician:String::new(),details:crate::dental_catalogue::Details{instructions:String::new(),units:p.details.units.into_iter().map(|(n,mut v)|{v.notes.clear();(n,v)}).collect(),..p.details},agreed_price:None}).collect();
+                a.message="Copie technique préparée. Renseignez le nouveau patient et vérifiez les tarifs.".into();
+            },Err(e)=>a.message=e.to_string()}
+        },
+        Message::OpenPrescription(new_order)=>{if a.order_metadata_edit.is_some(){return;}
             if (new_order&&a.page!=Page::Orders)||(!new_order&&(a.page!=Page::Production||a.order.is_none())){return;}
             if new_order&&a.saved_order_draft.is_some(){restore_order_draft(a);return;}
             if new_order&&a.received.is_empty(){a.received=crate::order_tools::today(p).unwrap_or_default();}
@@ -177,7 +203,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }
         },
         Message::BarcodeInput(s)=>a.barcode_input=s,
-        Message::ScanOrder=>{
+        Message::ScanOrder=>{if a.order_metadata_edit.is_some(){a.message="Terminez la modification en cours.".into();return;}
             let reference=a.barcode_input.trim().to_string();
             if reference.is_empty(){a.message="Scannez ou saisissez une référence.".into();return;}
             match database::order_id_by_reference(p,&reference){
@@ -302,7 +328,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::Navigate(p) => {a.record_action=None;if a.page!=p{stash_order_draft(a);clear_rx(a);}else{return;}a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if p==Page::Orders{restore_order_draft(a);}if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Navigate(p) => {if a.order_metadata_edit.is_some()&&a.page!=p{a.message="Enregistrez ou annulez la modification.".into();return;}a.record_action=None;if a.page!=p{stash_order_draft(a);clear_rx(a);}else{return;}a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if p==Page::Orders{restore_order_draft(a);}if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
@@ -342,7 +368,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Received(s)=>a.received=s,Message::PatientRef(s)=>a.patient_ref=s,Message::AgreedPrice(s)=>a.agreed_price=s,
         Message::Dentist(id)=>a.dentist=Some(id),
-        Message::Order(id)=>{stash_order_draft(a);clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Order(id)=>{if a.order_metadata_edit.is_some(){return;}stash_order_draft(a);clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Kind(s)=>{if a.kind!=s{a.kind=s;a.material.clear();}}, Message::Material(s)=>a.material=s,
         Message::ShadeSystem(s)=>{a.prescription.shade_system=s;a.shade.clear();for unit in a.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.prescription.brand=s,Message::Manufacturer(s)=>a.prescription.manufacturer=s,Message::Translucency(s)=>a.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.prescription.method=s,Message::PrescriptionInstructions(s)=>a.prescription.instructions=s,
         Message::Teeth(s)=>{a.teeth=s;a.prescription.retain_teeth(&a.teeth);},Message::Shade(s)=>a.shade=s,

@@ -142,3 +142,5 @@ Correction du programme de mise à jour : suppression du contrôle de chemin fix
 
 ### Réception — évolution vers 0.10.0
 Nouvelle référence patient (code fourni par le cabinet, facultatif), réception modifiable, prix convenu par prothèse en centimes et bon de travail PDF interne non fiscal. Le tarif client/catalogue est enregistré au moment de la réception lorsqu'aucun prix explicite n'est saisi. Le projet historique ProLab reste une référence fonctionnelle uniquement : aucun import de ses données n'est requis. Migration SQLite 21 préserve les données Novalab ; restauration des sauvegardes limitée à la version 21. PDF WinAnsi uniquement à ce stade.
+
+Réception : modification des dates, code patient et observations avant livraison/facturation, avec journalisation ; duplication technique dans un nouveau brouillon sans code patient, notes libres, prix, affectation, fichiers ou historique repris. Total prévisionnel calculé en centimes. L'annulation/réactivation et la persistance des brouillons restent à faire.

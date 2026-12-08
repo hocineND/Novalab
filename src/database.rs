@@ -134,6 +134,9 @@ mod tests {
         let id=register_order(&path,"MULTI",dentist,"2026-12-01","2026-12-08","PAT-42","Notes communes",&[PrescriptionDraft{agreed_price:Some(12000),..a},b]).unwrap();
         let items=load_prostheses(&path,id).unwrap();assert_eq!(items.len(),2);assert_eq!(items[1].teeth,"21 22 23");
         assert_eq!(load_orders(&path).unwrap()[0].notes,"Notes communes");assert_eq!(load_orders(&path).unwrap()[0].patient_ref,"PAT-42");assert_eq!(load_orders(&path).unwrap()[0].received,"2026-12-01");assert_eq!(items[0].agreed_price,Some(12000));
+        edit_order_metadata(&path,id,"2026-12-02","2026-12-09","PAT-43","Notes modifiées","test").unwrap();
+        assert_eq!(load_orders(&path).unwrap()[0].patient_ref,"PAT-43");
+        assert!(edit_order_metadata(&path,id,"2026-12-10","2026-12-09","PAT-43","","test").is_err());
         for item in items{assert_eq!(load_history(&path,item.id).unwrap().len(),1);assert!(!item.workflow.is_empty());}
         std::fs::remove_file(path).unwrap();
     }

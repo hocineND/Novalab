@@ -47,11 +47,19 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 
 pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             body=body.push(scan_field(a));
+            if let Some(id)=a.order_metadata_edit{
+                body=body.push(text(format!("Modifier la commande #{}",id)).size(20))
+                    .push(text_input("Référence patient",&a.patient_ref).on_input(Message::PatientRef))
+                    .push(super::super::date_field::field(a,crate::calendar::Target::Reception))
+                    .push(super::super::date_field::field(a,crate::calendar::Target::Order))
+                    .push(text_input("Observations administratives",&a.notes).on_input(Message::Notes))
+                    .push(row![button("Enregistrer").on_press(Message::SaveOrderMetadata),button("Annuler").on_press(Message::CancelOrderMetadata)].spacing(8));
+            }
             body=body.push(button(if a.rx_open&&a.rx_new_order{"− Nouvelle commande"}else{"+ Nouvelle commande"}).padding(10).on_press(if a.rx_open&&a.rx_new_order{Message::ClosePrescription}else{Message::OpenPrescription(true)}));
             if a.rx_open&&a.rx_new_order{body=body.push(super::super::prescription::panel(a));}
-            body=body.push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            body=body.push(text("Commandes enregistrées").size(20)).push(text_input("Référence, patient ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
-            for o in &a.orders {if format!("{} {} {}",o.reference,o.dentist,o.patient_ref).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(text(format!("Patient : {}",o.patient_ref)).size(12)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id)),button("Bon de travail PDF").style(button::text).on_press(Message::ExportWorkOrder(o.id))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
+            for o in &a.orders {if format!("{} {} {}",o.reference,o.dentist,o.patient_ref).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(text(format!("Patient : {}",o.patient_ref)).size(12)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id)),button("Bon de travail PDF").style(button::text).on_press(Message::ExportWorkOrder(o.id)),button("Modifier").style(button::text).on_press_maybe((!a.rx_open&&a.order_metadata_edit.is_none()&&o.delivered==0&&!a.invoices.iter().any(|i|i.order_id==o.id)).then_some(Message::EditOrderMetadata(o.id))),button("Dupliquer").style(button::text).on_press_maybe((!a.rx_open&&a.order_metadata_edit.is_none()).then_some(Message::DuplicateOrder(o.id)))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
     body
 }
 

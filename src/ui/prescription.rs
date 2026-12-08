@@ -56,6 +56,11 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
                 .push(text(format!("FDI : {} | Teinte : {} | Prix : {}",p.teeth,p.shade,p.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))).size(12))
                 .push(row![button("Modifier").on_press_maybe((!started).then_some(Message::EditQueuedPrescription(i))),button("Retirer").style(button::text).on_press(Message::RemoveQueuedPrescription(i))].spacing(5));
         }
+        let price_for=|kind:&str,material:&str,explicit:Option<i64>|explicit.or_else(||a.catalogue.iter().find(|c|c.kind==kind&&c.material==material).map(|c|a.prices.iter().find(|p|Some(p.dentist_id)==a.dentist&&p.catalogue_id==c.id).map(|p|p.amount).unwrap_or(c.price_minor)));
+        let mut total=Some(0i64);let mut count=0;
+        for item in &a.rx_queue{count+=1;total=total.zip(price_for(&item.kind,&item.material,item.agreed_price)).and_then(|(a,b)|a.checked_add(b));}
+        if started{count+=1;total=total.zip(if current_valid{price_for(&a.kind,&a.material,crate::database::parse_price(&a.agreed_price))}else{None}).and_then(|(a,b)|a.checked_add(b));}
+        if count>0{left=left.push(iced::widget::horizontal_rule(1)).push(text("Total prévisionnel").size(17)).push(text(total.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(23));}
         if a.rx_queue.is_empty(){left=left.push(text("Ajoutez plusieurs prescriptions avant d’enregistrer la commande.").size(12));}
         body=body.push(text_input("Prix convenu (DA) — facultatif",&a.agreed_price).on_input(Message::AgreedPrice));
         body=body.push(button("+ Ajouter cette prothèse au brouillon").on_press_maybe((current_valid&&a.rx_queue.len()<99).then_some(Message::QueuePrescription)));
