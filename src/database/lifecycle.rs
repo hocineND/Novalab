@@ -47,6 +47,11 @@ mod tests{
         assert_eq!(super::super::load_history(&path,p).unwrap().len(),1);
         assert!(super::super::revise_due(&path,id,"2027-01-01").is_err());
         apply_record_action(&path,RecordAction::RecoverOrder(id),"admin").unwrap();
+        // Production requires an active, structured technician assignment.
+        assert!(super::super::advance(&path,p,"reception").is_err());
+        super::super::add_personnel(&path,"Technicien test","").unwrap();
+        let technician=super::super::load_personnel(&path).unwrap()[0].id;
+        super::super::assign_personnel(&path,p,technician).unwrap();
         super::super::advance(&path,p,"reception").unwrap();
         assert_eq!(super::super::load_history(&path,p).unwrap().len(),2);
         let _=std::fs::remove_file(path);
@@ -69,6 +74,11 @@ mod tests{
         assert!(super::super::load_prostheses(&path,order).unwrap().is_empty());
         super::super::add_prosthesis(&path,order,"Couronne","Zircone","11","A2","").unwrap();
         let p=super::super::load_prostheses(&path,order).unwrap()[0].id;
+        // Production requires an active, structured technician assignment.
+        assert!(super::super::advance(&path,p,"reception").is_err());
+        super::super::add_personnel(&path,"Technicien test","").unwrap();
+        let technician=super::super::load_personnel(&path).unwrap()[0].id;
+        super::super::assign_personnel(&path,p,technician).unwrap();
         super::super::advance(&path,p,"reception").unwrap();
         assert!(apply_record_action(&path,RecordAction::DeletePrescription(p),"admin").is_err());
         super::super::add_dentist(&path,"Unused").unwrap();
