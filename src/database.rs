@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -182,6 +182,19 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
             PRIMARY KEY(source,legacy_id)
         );
         UPDATE schema_version SET version=10;")?;
+    }
+    if version<=10 {
+        tx.execute_batch("CREATE TABLE legacy_product_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            catalogue_id INTEGER NOT NULL UNIQUE REFERENCES catalogue(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_order_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=11;")?;
     }
     tx.commit()?;
     Ok(())
@@ -412,6 +425,8 @@ pub fn issue_invoice(path:&Path,order_id:i64,number:&str)->SqlResult<()> {
     if number.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let legacy:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM legacy_order_map WHERE order_id=?1)",[order_id],|r|r.get(0))?;
+    if legacy{return Err(rusqlite::Error::InvalidQuery);}
     let (client,reference):(String,String)=tx.query_row("SELECT d.name,o.reference FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.id=?1",[order_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let lines:Vec<(i64,String,Option<i64>,String)>={
         let mut s=tx.prepare("SELECT p.id,p.kind||' / '||p.material||' / Dents: '||p.tooth_numbers,COALESCE(cp.price_minor,c.price_minor),p.stage FROM prostheses p JOIN orders o ON o.id=p.order_id LEFT JOIN catalogue c ON c.kind=p.kind AND c.material=p.material LEFT JOIN client_prices cp ON cp.catalogue_id=c.id AND cp.dentist_id=o.dentist_id WHERE p.order_id=?1 ORDER BY p.id")?;

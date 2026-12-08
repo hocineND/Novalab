@@ -9,3 +9,11 @@ legacy_id;name
 ```
 
 Dans Novalab, administrateur → Paramètres → Migration ProLab. Choisir le chemin et un identifiant stable de source, simuler, résoudre les conflits avant de confirmer IMPORTER. Un nom identique sans correspondance d'ID est traité comme conflit, jamais fusionné automatiquement. Toute erreur annule la transaction. L'import réel crée une sauvegarde au préalable. Tester sur une copie avec données fictives. Les autres tables, quantités, états et montants doivent être cartographiés à partir du schéma réel avant import. Aucun dump ni CSV réel dans GitHub.
+
+## Phase 2
+Importer dans l’ordre clients, produits, commandes, avec le même identifiant de source. En-têtes normalisés (pas les noms de colonnes MySQL supposés) :
+
+- `legacy_id;kind;material;price_dzd`
+- `legacy_id;client_id;product_id;received_on;due_on;quantity;stage`
+
+Dates ISO, quantité entière 1 à 1000, état explicitement vérifié parmi reception/preparation/fabrication/essayage/finition/prete/livree. Une unité devient une prothèse ; ne pas appliquer à des quantités représentant des unités de bridge sans validation métier. Aucune transition historique inventée. Les commandes historiques ne peuvent pas être facturées par le flux normal avant rapprochement financier. Les lignes importées identiques sont ignorées ; modifications de source ou références manquantes bloquent l’import. Ne pas utiliser un état arbitraire pour les valeurs inconnues.

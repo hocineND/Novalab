@@ -18,6 +18,7 @@ pub fn main() -> iced::Result {
 
 #[derive(Default)]
 struct App {
+    import_dataset:migration::Dataset,
     import_file:String, import_source:String, import_confirm:String,
     audit_entries:Vec<String>, daily_backup:bool, old_password:String, change_password:String, change_confirm:String,
     backup_source:String, backup_confirmation:String, backup_password:String,
@@ -49,7 +50,7 @@ enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 enum Message {
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
-    ImportFile(String), ImportSource(String), ImportConfirm(String), PreviewImport, ApplyImport,
+    ImportDataset(migration::Dataset), ImportFile(String), ImportSource(String), ImportConfirm(String), PreviewImport, ApplyImport,
     BackupNow, BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
@@ -148,6 +149,7 @@ fn update(a: &mut App, msg: Message) {
             let p=a.path.as_ref().unwrap();
             match database::set_daily_backup(p,enabled){Ok(())=>{a.daily_backup=enabled;a.message="Préférence enregistrée.".into();},Err(e)=>a.message=e.to_string()}
         },
+        Message::ImportDataset(dataset)=>{a.import_dataset=dataset;a.import_file.clear();a.import_confirm.clear();},
         Message::ImportFile(s)=>a.import_file=s,Message::ImportSource(s)=>a.import_source=s,Message::ImportConfirm(s)=>a.import_confirm=s,
         Message::PreviewImport|Message::ApplyImport=>{
             let apply=matches!(msg,Message::ApplyImport);
@@ -157,8 +159,8 @@ fn update(a: &mut App, msg: Message) {
                 if apply{
                     if a.import_confirm!="IMPORTER"{return Err("Saisissez IMPORTER pour confirmer.".into());}
                     let u=a.account.as_ref().ok_or("Session indisponible")?;
-                    migration::import(p,f,a.import_source.trim(),&u.username)
-                }else{migration::preview(p,f,a.import_source.trim())}
+                    migration::import_dataset(p,f,a.import_source.trim(),&u.username,a.import_dataset)
+                }else{migration::preview_dataset(p,f,a.import_source.trim(),a.import_dataset)}
             })();
             a.import_confirm.clear();
             a.message=match result{Ok(report)=>format!("{} : {}",if apply{"Import terminé"}else{"Simulation uniquement"},report.summary()),Err(e)=>format!("Import impossible : {e}")};
@@ -391,13 +393,15 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(text_input("Saisir RESTAURER",&a.backup_confirmation).on_input(Message::BackupConfirmation))
                 .push(text_input("Mot de passe administrateur",&a.backup_password).secure(true).on_input(Message::BackupPassword))
                 .push(button("Restaurer la sauvegarde").on_press(Message::RestoreBackup))
-                .push(text("Migration ProLab — clients uniquement").size(22))
-                .push(text("CSV UTF-8 séparé par des points-virgules : legacy_id;name. Utiliser une source stable par base historique."))
-                .push(text_input("Chemin du CSV clients",&a.import_file).on_input(Message::ImportFile))
+                .push(text("Migration ProLab").size(22))
+                .push(row![button("Clients").on_press(Message::ImportDataset(migration::Dataset::Clients)),button("Catalogue").on_press(Message::ImportDataset(migration::Dataset::Products)),button("Commandes").on_press(Message::ImportDataset(migration::Dataset::Orders))].spacing(8))
+                .push(text(format!("{} — CSV UTF-8 : {}",a.import_dataset.label(),a.import_dataset.header())))
+                .push(text("Importer clients, catalogue puis commandes. Facturation des commandes historiques bloquée jusqu’au rapprochement."))
+                .push(text_input("Chemin du CSV",&a.import_file).on_input(Message::ImportFile))
                 .push(text_input("Identifiant de source (ex. prolab)",&a.import_source).on_input(Message::ImportSource))
                 .push(button("Simuler l’import").on_press(Message::PreviewImport))
                 .push(text_input("Saisir IMPORTER",&a.import_confirm).on_input(Message::ImportConfirm))
-                .push(button("Importer les clients").on_press(Message::ApplyImport));
+                .push(button("Importer les données").on_press(Message::ApplyImport));
         },
         Page::Invoices=>{
             body=body.push(text("Nouvelle facture — commandes livrées").size(20))

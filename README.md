@@ -58,3 +58,5 @@ Journal des opérations métier réussies (écriture séparée, non inviolable),
 
 ### Migration ProLab (phase 1)
 Import administrateur de clients depuis CSV normalisé UTF-8 `legacy_id;name`, simulation transactionnelle sans modification, correspondance des IDs par source, détection de conflits et sauvegarde préalable. Aucun SQL historique exécuté. Les autres tables ne sont pas encore importées. Schéma 10 requis pour restauration.
+
+Phase 2 de migration : catalogue et commandes normalisés, IDs historiques, quantités entières, états explicitement mappés, facturation historique bloquée jusqu’au rapprochement. Schéma 11. Les détails de prothèses et finances historiques restent à importer.
