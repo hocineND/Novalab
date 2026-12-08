@@ -47,7 +47,23 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
 }
 
 pub(crate) fn prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Tarif spécifique par dentiste et prestation").size(20));
+            use iced::widget::{column,container,pick_list};
+            use super::super::theme;
+            let kinds=database::merge_reference(&a.dental_references,"Type de restauration",crate::dental_catalogue::TYPES);
+            let materials=database::merge_reference(&a.dental_references,"Matériau",crate::dental_catalogue::MATERIALS);
+            let identity:iced::Element<'_,Message>=if a.tariff_edit.is_some(){text(format!("{} / {}",a.cat_kind,a.cat_material)).size(17).into()}else{row![pick_list(kinds,(!a.cat_kind.is_empty()).then(||a.cat_kind.clone()),Message::CatKind).placeholder("Restauration").width(Length::Fill),pick_list(materials,(!a.cat_material.is_empty()).then(||a.cat_material.clone()),Message::CatMaterial).placeholder("Matériau").width(Length::Fill)].spacing(8).into()};
+            body=body.push(container(column![text(if a.tariff_edit.is_some(){"Modifier le tarif standard"}else{"Nouveau tarif standard"}).size(20),identity,
+                row![button("Par restauration").style(if !a.tariff_per_element{button::primary}else{button::secondary}).on_press(Message::TariffUnit(false)),button("Par élément FDI").style(if a.tariff_per_element{button::primary}else{button::secondary}).on_press(Message::TariffUnit(true))].spacing(8),
+                text_input("Prix de vente par unité choisie (DA)",&a.cat_price).on_input(Message::CatPrice),
+                text("Coût de production estimé — saisir 0 si aucun coût, laisser vide si inconnu").size(12),
+                text_input("Matière par unité (DA)",&a.tariff_material_cost).on_input(Message::TariffMaterialCost),
+                text_input("Main-d’œuvre par unité (DA)",&a.tariff_labour_cost).on_input(Message::TariffLabourCost),
+                text_input("Frais fixes par restauration (DA)",&a.tariff_fixed_cost).on_input(Message::TariffFixedCost),
+                row![button("Enregistrer le tarif").on_press(Message::AddCatalogue),button("Annuler").style(button::text).on_press(Message::CancelTariff)].spacing(8)
+            ].spacing(8)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+            body=body.push(text("Tarifs standards du laboratoire").size(20));
+            for c in &a.catalogue{body=body.push(row![text(format!("{} / {} · {} / {}",c.kind,c.material,database::money(c.price_minor,&a.money_mode),if c.per_element{"élément"}else{"restauration"})).width(Length::Fill),button("Modifier").style(button::secondary).on_press(Message::EditTariff(c.id))].spacing(8));}
+            body=body.push(iced::widget::horizontal_rule(1)).push(text("Tarif spécifique par dentiste et prestation").size(20)).push(text("Le tarif négocié utilise la même unité de facturation que le tarif standard.").size(12));
             body=body.push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery)).push(selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.price_dentist,Message::PriceDentist));
             body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery)).push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} / {}",c.kind,c.material))).collect(),&a.catalogue_query,a.price_item,Message::PriceItem));
             body=body.push(text_input("Tarif personnalisé (DA)",&a.custom_price).on_input(Message::CustomPrice)).push(button("Enregistrer le tarif").on_press(Message::SavePrice));
@@ -134,17 +150,7 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
                 }
             }
             body=body.push(iced::widget::horizontal_rule(1));
-            body=body.push(text("Nouvelle prestation").size(20))
-                .push(text_input("Type de prothèse",&a.cat_kind).on_input(Message::CatKind))
-                .push(text_input("Matériau",&a.cat_material).on_input(Message::CatMaterial))
-                .push(text_input("Prix unitaire (DZD)",&a.cat_price).on_input(Message::CatPrice))
-                .push(button("Ajouter au catalogue").on_press(Message::AddCatalogue))
-                .push(text_input("Rechercher",&a.search).on_input(Message::Search));
-            for c in &a.catalogue {
-                if format!("{} {}",c.kind,c.material).to_lowercase().contains(&a.search.to_lowercase()){
-                    body=body.push(text(format!("{} — {} | {}",c.kind,c.material,database::money(c.price_minor,&a.money_mode))));
-                }
-            }
+            body=body.push(text("Les prix standards et coûts sont configurés dans Tarifs clients.").size(14)).push(button("Ouvrir la tarification").on_press(Message::Navigate(crate::Page::Prices)));
     body
 }
 

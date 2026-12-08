@@ -28,7 +28,7 @@ pub struct Prosthesis {
     pub batch: String,
     pub personnel_id: Option<i64>,
     pub details:crate::dental_catalogue::Details,
-    pub workflow:Vec<String>,pub agreed_price:Option<i64>,
+    pub workflow:Vec<String>,pub agreed_price:Option<i64>,pub estimated_cost:Option<i64>,
 }
 
 pub const STAGES: [&str; 7] = ["reception", "preparation", "fabrication", "essayage", "finition", "prete", "livree"];
@@ -73,6 +73,9 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     if invoiced{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim()])?;
     let id = tx.last_insert_rowid();
+    let dentist:i64=tx.query_row("SELECT dentist_id FROM orders WHERE id=?1",[order_id],|r|r.get(0))?;
+    let e=super::pricing::estimate_db(tx,dentist,kind,material,teeth,None)?;
+    tx.execute("UPDATE prostheses SET agreed_price_minor=?1,estimated_cost_minor=?2 WHERE id=?3",params![e.sale,e.cost,id])?;
     super::snapshot(tx,id,kind.trim())?;
     save_units(tx,id,details)?;
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
@@ -98,10 +101,9 @@ pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&s
     let id=tx.last_insert_rowid();
     for item in items{
         insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
-        let pid=tx.last_insert_rowid();
-        // Initial stage history also inserts a row; identify the new prosthesis by order and latest ID.
-        tx.execute("UPDATE prostheses SET agreed_price_minor=COALESCE(?1,(SELECT COALESCE(cp.price_minor,c.price_minor) FROM catalogue c LEFT JOIN client_prices cp ON cp.catalogue_id=c.id AND cp.dentist_id=?2 WHERE c.kind=?3 AND c.material=?4)) WHERE id=(SELECT MAX(id) FROM prostheses WHERE order_id=?5)",params![item.agreed_price,dentist,item.kind.trim(),item.material.trim(),id])?;
-        let _=pid;
+        if let Some(price)=item.agreed_price{
+            tx.execute("UPDATE prostheses SET agreed_price_minor=?1 WHERE id=(SELECT MAX(id) FROM prostheses WHERE order_id=?2)",params![price,id])?;
+        }
     }
     tx.commit()?;Ok(id)
 }
@@ -120,8 +122,8 @@ pub fn edit_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&str,tee
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions,agreed_price_minor FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?,units:Default::default()},workflow:vec![],agreed_price:r.get(15)?}))?;
+    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions,agreed_price_minor,estimated_cost_minor FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?,units:Default::default()},workflow:vec![],agreed_price:r.get(15)?,estimated_cost:r.get(16)?}))?;
     let mut result=rows.collect::<SqlResult<Vec<Prosthesis>>>()?;
     let mut units=c.prepare("SELECT tooth,role,shade,notes FROM prescription_units WHERE prosthesis_id=?1 ORDER BY tooth")?;
     for p in &mut result{
@@ -156,11 +158,12 @@ pub struct CatalogueItem {
     pub kind: String,
     pub material: String,
     pub price_minor: i64,
+    pub per_element:bool,pub material_cost:Option<i64>,pub labour_cost:Option<i64>,pub fixed_cost:Option<i64>,
 }
 pub fn load_catalogue(path: &Path) -> SqlResult<Vec<CatalogueItem>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT id,kind,material,price_minor FROM catalogue ORDER BY kind,material")?;
-    let rows = s.query_map([], |r| Ok(CatalogueItem {id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,price_minor:r.get(3)?}))?;
+    let mut s = c.prepare("SELECT id,kind,material,price_minor,per_element,material_cost_minor,labour_cost_minor,fixed_cost_minor FROM catalogue ORDER BY kind,material")?;
+    let rows = s.query_map([], |r| Ok(CatalogueItem {id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,price_minor:r.get(3)?,per_element:r.get(4)?,material_cost:r.get(5)?,labour_cost:r.get(6)?,fixed_cost:r.get(7)?}))?;
     let result = rows.collect();
     result
 }

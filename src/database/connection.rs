@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -302,6 +302,14 @@ CREATE TRIGGER cancelled_stage_history_insert BEFORE INSERT ON stage_history WHE
 CREATE TRIGGER cancelled_prescription_units_insert BEFORE INSERT ON prescription_units WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
 CREATE TRIGGER cancelled_prosthesis_workflows_insert BEFORE INSERT ON prosthesis_workflows WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
 UPDATE schema_version SET version=22;")?;}
+    if version<=22{
+        tx.execute_batch("ALTER TABLE catalogue ADD COLUMN per_element INTEGER NOT NULL DEFAULT 0 CHECK(per_element IN (0,1));
+        ALTER TABLE catalogue ADD COLUMN material_cost_minor INTEGER CHECK(material_cost_minor>=0);
+        ALTER TABLE catalogue ADD COLUMN labour_cost_minor INTEGER CHECK(labour_cost_minor>=0);
+        ALTER TABLE catalogue ADD COLUMN fixed_cost_minor INTEGER CHECK(fixed_cost_minor>=0);
+        ALTER TABLE prostheses ADD COLUMN estimated_cost_minor INTEGER CHECK(estimated_cost_minor>=0);
+        UPDATE schema_version SET version=23;")?;
+    }
     tx.commit()?;
     Ok(())
 }

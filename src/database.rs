@@ -13,6 +13,8 @@ mod production;
 pub use production::*;
 mod finance;
 pub use finance::*;
+mod pricing;
+pub use pricing::*;
 mod inventory;
 pub use inventory::*;
 mod reference;

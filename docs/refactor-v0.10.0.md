@@ -30,3 +30,6 @@ After Windows feedback: compact intrinsic-width preview, aligned native tooth/FD
 
 ## Batch 4b — persistent update channel
 Native toggle for development updates; local preference outside SQLite and installation directory. Development binaries default to development if no explicit preference exists. Switching channel invalidates previous update candidates; disabled while checking/downloading. Explicit stable preference survives restart, logout and normal reinstall. No downgrade or automatic installation added.
+
+## Financial redesign — batch 1 (uncompiled)
+Standard tariffs editable in Tarifs clients, explicit per-restoration or per-FDI-element unit, material/labour per chosen unit plus fixed cost, checked centime estimates and new-prescription snapshots. Existing catalogue prices retain per-restoration semantics. Existing agreed prices are untouched. No real rates seeded. Schema 23 additive migration; backup restore currently requires matching schema. Manual compilation only. Invoice eligibility, legacy missing prices, negotiated tariff changes and finance UI still need follow-up.
