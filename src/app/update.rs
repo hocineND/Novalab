@@ -15,7 +15,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             match msg{
                 Message::CheckUpdates=>{a.update_busy=true;a.update_available=None;a.update_downloaded=None;a.update_status="Recherche des mises à jour…".into();let dev=a.update_dev;let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::check(dev));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},Message::UpdatesChecked);},
                 Message::DownloadUpdate=>{if let Some(release)=a.update_available.clone(){a.update_busy=true;a.update_status="Téléchargement et vérification…".into();let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::download(&p,release));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Téléchargement interrompu.".into()))},Message::UpdateDownloaded);}},
-                Message::InstallUpdate=>{if a.case_job.is_some()||a.rx_open||a.saved_order_draft.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e;}}},
+                Message::InstallUpdate=>{if a.case_job.is_some()||a.rx_open||a.saved_order_draft.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e,}}},
                 _=>{}
             }
             return Task::none();
