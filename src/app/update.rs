@@ -411,6 +411,9 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match result{Ok(p)=>format!("Sauvegarde vérifiée : {}",p.display()),Err(e)=>format!("Échec : {e}")};
         },
         Message::RestoreBackup=>{
+            if a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.case_job.is_some()||a.update_busy||a.pdf_io_job.is_some(){
+                a.message="Terminez les brouillons et les opérations en cours avant la restauration.".into();return;
+            }
             let result=(||->Result<PathBuf,String>{
                 let p=a.path.as_ref().ok_or("Base indisponible")?;
                 if a.backup_confirmation!="RESTAURER"{return Err("Saisissez RESTAURER pour confirmer.".into());}

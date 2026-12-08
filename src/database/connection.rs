@@ -17,12 +17,18 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
+pub const SCHEMA_VERSION:i64=29;
+
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|_| rusqlite::Error::InvalidPath(parent.to_path_buf()))?;
     }
-    let mut connection = open(path)?;
+    initialize_connection(&mut open(path)?)
+}
+
+/// Also used to upgrade a staged backup before replacing the live database.
+pub fn initialize_connection(connection:&mut Connection)->SqlResult<()>{
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.execute_batch(
         "BEGIN;
@@ -83,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 && version!=27 && version!=28 && version!=29 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if !(3..=SCHEMA_VERSION).contains(&version) {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),

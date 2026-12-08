@@ -8,7 +8,7 @@ Workflow first. Automate predictable tasks; expose exceptional actions. Keep nat
 
 ## Sequence
 - [x] Establish baseline, preserve history, create stabilization branch.
-- [ ] P1 behavior and integrity: prescription changes versus agreed price snapshots; payment allocation; role checks; navigation and draft lifecycle; safe backup restoration.
+- [x] P1 implementation (tests pending): prescription changes versus agreed price snapshots; payment allocation; role checks; navigation and draft lifecycle; safe backup restoration.
 - [ ] P2 architecture: group state by domain, replace contradictory flags with typed states, separate update handlers by responsibility, consolidate redundant entry points. Preserve public behavior and test each coherent batch.
 - [ ] P3 UI: shared input/action/tab/list/detail/confirmation/notification components; consistent spacing, typography, icons, focus, empty/error states. Simplify daily navigation around reception, production, delivery, billing. Preserve access to management functions and roles.
 - [ ] P4 reduction: retire unused ProLab import code after tracing references; keep native case file imports, historical Novalab upgrades and backup safety. Measure and reduce redundant database refreshes, startup and idle memory. Benchmark before renderer/dependency changes.
@@ -28,3 +28,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P1 — navigation and draft lifecycle
 - Shared workspace transition cleanup replaces duplicated navigation resets for direct navigation, barcode lookup, production selection and contextual financial links. Unsaved new-order drafts remain in session; production edits, metadata edits and ongoing case imports must finish or be explicitly cancelled before leaving. Logout blocked with unsaved prescription/metadata drafts. Clear stale selections, PDF, production editor, costing, invoice/payment and tariff state. New order cancellation clears administrative fields; resuming a parked draft is visible. Added state regression test. Session-only drafts, no disk persistence; Windows validation pending.
+
+## P1 — backup and restore safety
+- Schema compatibility derives from one current-version constant. Restore copies to staging, migrates there, checks required tables, columns and triggers against a fresh schema, and only then creates a safety backup and copies into the live database using SQLite's transactional backup API. No migration runs after replacing live contents. Copies have a bounded deadline. Restore refuses unfinished drafts or active imports/update/PDF I/O. Tests cover malformed schema, failed staged migration and successful recovery. Backup scope remains SQLite only; case files require separate backups. No new schema or dependencies. P1 implementation complete, regression and Windows testing pending.

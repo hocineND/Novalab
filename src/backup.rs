@@ -1,11 +1,13 @@
-use rusqlite::{Connection,OpenFlags,backup::Backup};
+use rusqlite::{Connection,OpenFlags,backup::{Backup,StepResult}};
 use std::path::{Path,PathBuf};
-use std::time::{Duration,SystemTime,UNIX_EPOCH};
+use std::time::{Duration,Instant,SystemTime,UNIX_EPOCH};
+const MIN_BACKUP_VERSION:i64=25;
 fn check(c:&Connection)->Result<(),String>{
     let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if integrity!="ok"{return Err("Base corrompue.".into());}
     let version:i64=c.query_row("SELECT version FROM schema_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    if !matches!(version,25|26|27|28|29){return Err("Version de sauvegarde incompatible (25 à 29 requise).".into());}
+    if !(MIN_BACKUP_VERSION..=crate::database::SCHEMA_VERSION).contains(&version){return Err(format!("Version de sauvegarde incompatible ({MIN_BACKUP_VERSION} à {} requise).",crate::database::SCHEMA_VERSION));}
+    if c.query_row("SELECT COUNT(*) FROM schema_version",[],|r|r.get::<_,i64>(0)).map_err(|e|e.to_string())?!=1{return Err("Version de base ambiguë.".into());}
     let admin:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE role='admin' AND active=1)",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if !admin{return Err("Aucun administrateur actif dans la sauvegarde.".into());}
     let mut s=c.prepare("PRAGMA foreign_key_check").map_err(|e|e.to_string())?;
@@ -14,7 +16,42 @@ fn check(c:&Connection)->Result<(),String>{
 }
 fn copy(src:&Connection,dst:&mut Connection)->Result<(),String>{
     let b=Backup::new(src,dst).map_err(|e|e.to_string())?;
-    b.run_to_completion(128,Duration::from_millis(20),None).map_err(|e|e.to_string())
+    let deadline=Instant::now()+Duration::from_secs(120);
+    loop{
+        match b.step(128).map_err(|e|e.to_string())?{
+            StepResult::Done=>return Ok(()),
+            StepResult::More=>{},
+            StepResult::Busy|StepResult::Locked=>std::thread::sleep(Duration::from_millis(50)),
+            _=>return Err("État de sauvegarde inattendu.".into()),
+        }
+        if Instant::now()>=deadline{return Err("Sauvegarde interrompue : base occupée ou copie trop longue.".into());}
+    }
+}
+// Verify all required tables and triggers against the application schema.
+// Older supported snapshots are checked after migration, not before.
+fn check_current(c:&Connection)->Result<(),String>{
+    check(c)?;
+    let version:i64=c.query_row("SELECT version FROM schema_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if version!=crate::database::SCHEMA_VERSION{return Err("Migration de sauvegarde incomplète.".into());}
+    let mut expected=Connection::open_in_memory().map_err(|e|e.to_string())?;
+    crate::database::initialize_connection(&mut expected).map_err(|e|e.to_string())?;
+    let mut q=expected.prepare("SELECT type,name FROM sqlite_schema WHERE type IN ('table','trigger') AND name NOT LIKE 'sqlite_%'").map_err(|e|e.to_string())?;
+    let rows=q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
+    for row in rows{
+        let (kind,name)=row.map_err(|e|e.to_string())?;
+        let exists:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type=?1 AND name=?2)",rusqlite::params![kind,name],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if !exists{return Err(format!("Schéma incomplet : {name}."));}
+        if kind=="table"{
+            let columns=|db:&Connection|->Result<Vec<String>,String>{
+                let mut stmt=db.prepare("SELECT name FROM pragma_table_info(?1) ORDER BY name").map_err(|e|e.to_string())?;
+                let rows=stmt.query_map([&name],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())?;
+                rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())
+            };
+            let actual=columns(c)?;
+            if columns(&expected)?.iter().any(|column|!actual.contains(column)){return Err(format!("Colonnes manquantes : {name}."));}
+        }
+    }
+    Ok(())
 }
 pub fn directory(db:&Path)->Result<PathBuf,String>{
     Ok(db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?.join("backups"))
@@ -28,7 +65,7 @@ pub fn create(db:&Path,dir:&Path)->Result<PathBuf,String>{
         let src=Connection::open_with_flags(db,OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;
         let mut dst=Connection::open(&path).map_err(|e|e.to_string())?;
         copy(&src,&mut dst)?;
-        check(&dst)
+        check_current(&dst)
     })();
     if let Err(e)=result{let _=std::fs::remove_file(&path);return Err(e);}
     Ok(path)
@@ -51,12 +88,13 @@ pub fn restore(db:&Path,source:&Path,dir:&Path)->Result<PathBuf,String>{
     let mut staged=Connection::open_in_memory().map_err(|e|e.to_string())?;
     copy(&src,&mut staged)?;
     check(&staged)?;
+    // All upgrades and structural validation happen off the live database.
+    // SQLite's backup API commits the destination only on completion.
+    crate::database::initialize_connection(&mut staged).map_err(|e|format!("Migration de la sauvegarde impossible : {e}"))?;
+    check_current(&staged)?;
     let safety=create(db,dir)?;
     let mut dst=crate::database::open(db).map_err(|e|e.to_string())?;
-    copy(&staged,&mut dst)?;
-    check(&dst)?;
-    drop(dst);
-    crate::database::initialize(db).map_err(|e|e.to_string())?;
+    copy(&staged,&mut dst).map_err(|e|format!("Restauration interrompue : {e}. Copie de sécurité : {}",safety.display()))?;
     Ok(safety)
 }
 #[cfg(test)]
@@ -75,6 +113,19 @@ mod tests{
         assert_eq!(crate::database::load_dentists(&db).unwrap().len(),2);
         let invalid=dir.join("invalid.sqlite");std::fs::write(&invalid,b"not sqlite").unwrap();
         assert!(restore(&db,&invalid,&dir).is_err());
+        assert_eq!(crate::database::load_dentists(&db).unwrap().len(),2);
+        let malformed=dir.join("malformed.sqlite");
+        std::fs::copy(&saved,&malformed).unwrap();
+        let bad=Connection::open(&malformed).unwrap();
+        bad.execute_batch("DROP TRIGGER tariff_history_no_delete;").unwrap();drop(bad);
+        assert!(restore(&db,&malformed,&dir).is_err());
+        assert_eq!(crate::database::load_dentists(&db).unwrap().len(),2);
+        // An older schema whose migration fails must never replace the live database.
+        let incompatible=dir.join("incompatible.sqlite");
+        std::fs::copy(&saved,&incompatible).unwrap();
+        let bad=Connection::open(&incompatible).unwrap();
+        bad.execute("UPDATE schema_version SET version=28",[]).unwrap();drop(bad);
+        assert!(restore(&db,&incompatible,&dir).is_err());
         assert_eq!(crate::database::load_dentists(&db).unwrap().len(),2);
         let safety=restore(&db,&saved,&dir).unwrap();
         assert_eq!(crate::database::load_dentists(&db).unwrap().len(),1);

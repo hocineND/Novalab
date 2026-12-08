@@ -82,6 +82,7 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             }
             body=body.push(crate::ui::controls::action("Enregistrer l’organisation","save",a.dark,true).on_press_maybe((!a.organization.automatic||a.organization.default_person.is_some()).then_some(Message::SaveOrganization)))
                 .push(text("Sauvegarde et restauration").size(22))
+                .push(text("La sauvegarde SQLite contient les données de gestion, pas les fichiers numériques des dossiers. Fermez les autres instances avant la restauration.").size(13))
                 .push(iced::widget::toggler(a.daily_backup).size(20).text_size(14).spacing(10).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup))
                 .push(crate::ui::controls::action("Créer une sauvegarde vérifiée","save",a.dark,false).on_press(Message::BackupNow))
                 .push(text("La restauration remplace les données et les comptes. Fermez les autres instances. Une copie de sécurité est créée avant restauration."))
