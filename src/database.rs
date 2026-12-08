@@ -161,6 +161,26 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
     #[test]
+    fn prescription_price_integrity(){
+        let path=std::env::temp_dir().join(format!("novalab-reprice-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        initialize(&path).unwrap();add_dentist(&path,"Dr Test").unwrap();let dentist=load_dentists(&path).unwrap()[0].id;
+        save_tariff(&path,None,"Bridge","Zircone",800000,true,Some(200000),Some(100000),Some(0)).unwrap();
+        let item=PrescriptionDraft{kind:"Bridge".into(),material:"Zircone".into(),teeth:"21 22 23".into(),..Default::default()};
+        let order=register_order(&path,"REPRICE",dentist,"2026-12-01","","","",&[item]).unwrap();
+        let id=load_prostheses(&path,order).unwrap()[0].id;
+        let details=crate::dental_catalogue::Details::default();
+        assert!(edit_prescription(&path,order,id,"Bridge","Zircone","21 22 23 24","",&details,"test").is_err());
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].agreed_price,Some(2400000));
+        edit_prescription(&path,order,id,"Bridge","Zircone","23 22 21","",&details,"test").unwrap();
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].agreed_price,Some(2400000));
+        edit_priced_prescription(&path,order,id,"Bridge","Zircone","21 22 23 24","",&details,"test",Some(3200000)).unwrap();
+        let p=load_prostheses(&path,order).unwrap().remove(0);
+        assert_eq!(p.agreed_price,Some(3200000));assert_eq!(p.estimated_cost,Some(1200000));
+        let c=open(&path).unwrap();
+        assert_eq!(c.query_row("SELECT agreed_quantity,agreed_unit_price_minor FROM prostheses WHERE id=?1",[id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).unwrap(),(1,3200000));
+        drop(c);std::fs::remove_file(path).unwrap();
+    }
+    #[test]
     fn optional_default_technician(){
         let path=std::env::temp_dir().join(format!("novalab-org-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         initialize(&path).unwrap();add_dentist(&path,"Dr Test").unwrap();let dentist=load_dentists(&path).unwrap()[0].id;

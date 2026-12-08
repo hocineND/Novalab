@@ -257,7 +257,14 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                     database::register_order(p,&a.reference,dentist,&received,&due,&a.patient_ref,&a.notes,&items)
                 }else{
                     let order=a.order.ok_or(rusqlite::Error::InvalidQuery)?;
-                    if let Some(id)=a.rx_edit{database::edit_prescription(p,order,id,&a.kind,&a.material,&a.teeth,&a.shade,&a.prescription,&a.account.as_ref().unwrap().username)?;}
+                    if let Some(id)=a.rx_edit{
+                        let changed=commercial_prescription_changed(a);
+                        let confirmed=if changed{
+                            if role!=Role::Admin{return Err(rusqlite::Error::InvalidQuery);}
+                            Some(database::parse_price(&a.agreed_price).ok_or(rusqlite::Error::InvalidQuery)?)
+                        }else{None};
+                        database::edit_priced_prescription(p,order,id,&a.kind,&a.material,&a.teeth,&a.shade,&a.prescription,&a.account.as_ref().unwrap().username,confirmed)?;
+                    }
                     else{database::add_assigned_prescription(p,order,&items[0])?;}Ok(order)
                 }
             })();
@@ -690,6 +697,9 @@ fn restore_order_draft(a:&mut App){
     }
 }
 
+pub(crate) fn commercial_prescription_changed(a:&App)->bool{
+    a.rx_edit.and_then(|id|a.prostheses.iter().find(|p|p.id==id)).is_some_and(|p|p.kind!=a.kind.trim()||p.material!=a.material.trim()||crate::dental_catalogue::selected_teeth(&p.teeth)!=crate::dental_catalogue::selected_teeth(&a.teeth))
+}
 pub(crate) fn current_prescription(a:&App)->database::PrescriptionDraft{database::PrescriptionDraft{kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),personnel_id:a.rx_personnel_id,details:a.prescription.clone(),agreed_price:database::parse_price(&a.agreed_price)}}
 pub(crate) fn current_prescription_started(a:&App)->bool{
     !a.agreed_price.is_empty()||!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||

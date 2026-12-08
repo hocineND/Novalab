@@ -45,10 +45,20 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         .push(pick_list(crate::database::merge_reference(&a.dental_references,"Translucidité",&[]),(!a.prescription.translucency.is_empty()).then(||a.prescription.translucency.clone()),Message::Translucency).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Translucidité").width(Length::Fill))
         .push(pick_list(crate::database::merge_reference(&a.dental_references,"Méthode",&[]),(!a.prescription.method.is_empty()).then(||a.prescription.method.clone()),Message::ManufacturingMethod).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Méthode de fabrication").width(Length::Fill))
         .push(text_input("Instructions du dentiste",&a.prescription.instructions).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PrescriptionInstructions));}
+    let commercial_change=a.rx_edit.and_then(|id|a.prostheses.iter().find(|p|p.id==id)).filter(|p|p.kind!=a.kind.trim()||p.material!=a.material.trim()||dc::selected_teeth(&p.teeth)!=dc::selected_teeth(&a.teeth));
+    let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    if let Some(original)=commercial_change{
+        if admin{
+            body=body.push(text(format!("Prix précédent : {}",original.agreed_price.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))).size(14))
+                .push(text("La prestation a changé. Confirmez le nouveau prix total convenu, même s’il reste identique.").size(14))
+                .push(text_input("Nouveau prix total convenu (DA)",&a.agreed_price).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::AgreedPrice));
+        }else{body=body.push(text("Modification commerciale : demander la validation d’un administrateur.").size(14));}
+    }
     let current_valid=(a.agreed_price.trim().is_empty()||crate::database::parse_price(&a.agreed_price).is_some())&&!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&crate::database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth);
     let started=!a.agreed_price.is_empty()||!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||!a.prescription.brand.is_empty()||!a.prescription.manufacturer.is_empty()||!a.prescription.translucency.is_empty()||!a.prescription.method.is_empty()||!a.prescription.instructions.is_empty()||!a.prescription.units.is_empty()||(!a.prescription.shade_system.is_empty()&&a.prescription.shade_system!="VITA Classical");
     let dates_valid=crate::order_tools::iso_date(&a.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.due).is_some_and(|d|d.is_empty()||d>=r));
-    let ready=if a.rx_new_order{(current_valid||(!started&&!a.rx_queue.is_empty()))&&a.dentist.is_some()&&!a.reference.trim().is_empty()&&dates_valid}else{current_valid};
+    let price_confirmed=commercial_change.is_none()||(admin&&crate::database::parse_price(&a.agreed_price).is_some());
+    let ready=price_confirmed&&if a.rx_new_order{(current_valid||(!started&&!a.rx_queue.is_empty()))&&a.dentist.is_some()&&!a.reference.trim().is_empty()&&dates_valid}else{current_valid};
     let mut left=administrative(a);
     if a.rx_new_order{
         left=left.push(iced::widget::horizontal_rule(1)).push(text(format!("Prothèses ajoutées ({})",a.rx_queue.len())).size(18));

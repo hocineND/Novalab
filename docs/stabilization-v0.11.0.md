@@ -16,3 +16,6 @@ Workflow first. Automate predictable tasks; expose exceptional actions. Keep nat
 
 ## Development discipline
 Work only on stabilization/v0.11.0; main remains the baseline until validation. Manual Windows builds, no automatic compilation on each commit. No stable release or real patient data until workflow, security, fiscal and backup validation. Keep changes reviewable and document outstanding limitations. Report measurements rather than inventing performance improvements.
+
+## P1 — prescription financial consistency
+- Reception edits that change restoration, material or selected FDI set require explicit administrator reconfirmation of the new total. Technical edits and reordered FDI tokens preserve original pricing. Database rejects unconfirmed commercial edits; updated total, billing snapshot (manual lump sum), cost estimate, audit and changed restoration workflow are transactional. Existing production/invoice restrictions remain. Added regression test. No build yet; payment, navigation, permissions and backup review still pending.
