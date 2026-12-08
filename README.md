@@ -64,3 +64,5 @@ Phase 2 de migration : catalogue et commandes normalisés, IDs historiques, quan
 Phase 3 : factures historiques et règlements normalisés, rapprochement des soldes d'origine, blocage des nouveaux règlements avant rapprochement. Import limité à une facture par commande, sans détails originaux ni avoirs. Schéma 12.
 
 Navigation clavier : Tab et Maj+Tab entre les champs dans toute l’application ; Entrée avance dans les formulaires de connexion et de changement de mot de passe, puis valide le dernier champ. La création de comptes secondaires conserve la validation explicite du rôle et du bouton.
+
+Phase 4 : dépenses et soldes initiaux de stock via CSV normalisés, lots vérifiés, dates et quantités conservées, simulation et sauvegarde. Schéma 13. Les stocks sans lot réel, détails de prothèses et agenda restent à traiter.

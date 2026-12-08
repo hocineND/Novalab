@@ -84,10 +84,10 @@ mod tests{
 }
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
-pub enum Dataset {#[default] Clients, Products, Orders, Invoices, Payments}
+pub enum Dataset {#[default] Clients, Products, Orders, Invoices, Payments, Expenses, Stock}
 impl Dataset{
-    pub fn label(self)->&'static str{match self{Self::Clients=>"Clients",Self::Products=>"Catalogue",Self::Orders=>"Commandes",Self::Invoices=>"Factures historiques",Self::Payments=>"Règlements historiques"}}
-    pub fn header(self)->&'static str{match self{Self::Clients=>"legacy_id;name",Self::Products=>"legacy_id;kind;material;price_dzd",Self::Orders=>"legacy_id;client_id;product_id;received_on;due_on;quantity;stage",Self::Invoices=>"legacy_id;order_id;number;issued_on;total_dzd;balance_dzd",Self::Payments=>"legacy_id;invoice_id;paid_on;amount_dzd;method;reference"}}
+    pub fn label(self)->&'static str{match self{Self::Clients=>"Clients",Self::Products=>"Catalogue",Self::Orders=>"Commandes",Self::Invoices=>"Factures historiques",Self::Payments=>"Règlements historiques",Self::Expenses=>"Dépenses historiques",Self::Stock=>"Stock historique"}}
+    pub fn header(self)->&'static str{match self{Self::Clients=>"legacy_id;name",Self::Products=>"legacy_id;kind;material;price_dzd",Self::Orders=>"legacy_id;client_id;product_id;received_on;due_on;quantity;stage",Self::Invoices=>"legacy_id;order_id;number;issued_on;total_dzd;balance_dzd",Self::Payments=>"legacy_id;invoice_id;paid_on;amount_dzd;method;reference",Self::Expenses=>"legacy_id;category;description;spent_on;amount_dzd",Self::Stock=>"legacy_id;name;unit;threshold;batch;expiry;quantity"}}
 }
 fn parse_id(s:&str)->Result<i64,String>{s.parse::<i64>().ok().filter(|n|*n>0).ok_or("ID invalide".into())}
 fn valid_date(s:&str)->bool{
@@ -125,6 +125,8 @@ fn process(db:&Path,file:&Path,source:&str,actor:&str,dataset:Dataset,apply:bool
             Dataset::Orders=>("SELECT snapshot FROM legacy_order_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_order_map(source,legacy_id,order_id,snapshot) VALUES(?1,?2,?3,?4)"),
             Dataset::Invoices=>("SELECT snapshot FROM legacy_invoice_map WHERE source=?1 AND legacy_id=?2",""),
             Dataset::Payments=>("SELECT snapshot FROM legacy_payment_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_payment_map(source,legacy_id,payment_id,snapshot) VALUES(?1,?2,?3,?4)"),
+            Dataset::Expenses=>("SELECT snapshot FROM legacy_expense_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_expense_map(source,legacy_id,expense_id,snapshot) VALUES(?1,?2,?3,?4)"),
+            Dataset::Stock=>("SELECT snapshot FROM legacy_stock_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_stock_map(source,legacy_id,lot_id,snapshot) VALUES(?1,?2,?3,?4)"),
             _=>unreachable!()
         };
         let existing:Option<String>=tx.query_row(lookup,params![source,id],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
@@ -183,6 +185,34 @@ fn process(db:&Path,file:&Path,source:&str,actor:&str,dataset:Dataset,apply:bool
                 if amount>remaining{report.conflicts+=1;continue;}
                 tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,paid_on) VALUES(?1,?2,?3,?4,?5)",params![invoice_id,amount,fields[4],fields[5],fields[2]]).map_err(|e|e.to_string())?;
                 let dest=tx.last_insert_rowid();
+                tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
+            },
+            Dataset::Expenses=>{
+                let amount=crate::database::parse_price(fields[4]).filter(|n|*n>0).ok_or("Montant de dépense invalide")?;
+                if fields[1].is_empty()||fields[2].is_empty()||!valid_date(fields[3]){return Err(format!("Dépense invalide : {id}"));}
+                let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM expenses WHERE category=?1 AND description=?2 AND spent_on=?3 AND amount_minor=?4)",params![fields[1],fields[2],fields[3],amount],|r|r.get(0)).map_err(|e|e.to_string())?;
+                if exists{report.conflicts+=1;continue;}
+                tx.execute("INSERT INTO expenses(category,description,spent_on,amount_minor) VALUES(?1,?2,?3,?4)",params![fields[1],fields[2],fields[3],amount]).map_err(|e|e.to_string())?;
+                let dest=tx.last_insert_rowid();
+                tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
+            },
+            Dataset::Stock=>{
+                let threshold=crate::quantity(fields[3]).ok_or("Seuil invalide")?;
+                let quantity=crate::quantity(fields[6]).ok_or("Quantité invalide")?;
+                if fields[1].is_empty()||fields[2].is_empty()||fields[4].is_empty()||(!fields[5].is_empty()&&!valid_date(fields[5])){return Err(format!("Stock invalide : {id} ; lot réel requis"));}
+                let existing:Option<(i64,i64)>=tx.query_row("SELECT id,threshold FROM stock_items WHERE name=?1 AND unit=?2",params![fields[1],fields[2]],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e|e.to_string())?;
+                let item=if let Some((item,old_threshold))=existing {
+                    if old_threshold!=threshold{report.conflicts+=1;continue;}
+                    item
+                }else{
+                    tx.execute("INSERT INTO stock_items(name,unit,threshold) VALUES(?1,?2,?3)",params![fields[1],fields[2],threshold]).map_err(|e|e.to_string())?;
+                    tx.last_insert_rowid()
+                };
+                let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_lots WHERE item_id=?1 AND batch=?2)",params![item,fields[4]],|r|r.get(0)).map_err(|e|e.to_string())?;
+                if exists{report.conflicts+=1;continue;}
+                tx.execute("INSERT INTO stock_lots(item_id,batch,expiry,balance) VALUES(?1,?2,?3,?4)",params![item,fields[4],fields[5],quantity]).map_err(|e|e.to_string())?;
+                let dest=tx.last_insert_rowid();
+                if quantity>0{tx.execute("INSERT INTO stock_movements(lot_id,delta,reason) VALUES(?1,?2,'Solde initial importé de ProLab')",params![dest,quantity]).map_err(|e|e.to_string())?;}
                 tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
             },
             _=>unreachable!()
@@ -250,4 +280,29 @@ pub fn reconciliation(db:&Path)->Result<Vec<String>,String>{
     let mut s=c.prepare("SELECT i.number,m.expected_balance,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p JOIN legacy_payment_map l ON l.payment_id=p.id WHERE p.invoice_id=i.id),0) FROM legacy_invoice_map m JOIN invoices i ON i.id=m.invoice_id ORDER BY i.id").map_err(|e|e.to_string())?;
     let rows=s.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?))).map_err(|e|e.to_string())?;
     rows.map(|row|{let (number,expected,actual)=row.map_err(|e|e.to_string())?;Ok(format!("{} | Solde historique attendu : {} | Reconstitué : {} | {}",number,crate::database::money(expected,"dzd"),crate::database::money(actual,"dzd"),if expected==actual{"OK"}else{"ÉCART"}))}).collect()
+}
+
+#[cfg(test)]
+mod stock_expense_tests {
+    use super::*;
+    #[test]fn stock_expense_import(){
+        let dir=std::env::temp_dir().join(format!("novalab-stock-import-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        let db=dir.join("data/test.sqlite");let f=dir.join("import.csv");
+        crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        std::fs::write(&f,"legacy_id;category;description;spent_on;amount_dzd\n1;Matériaux;Résine;2020-05-01;1200,50\n").unwrap();
+        assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Expenses).unwrap().new,1);
+        assert!(crate::database::load_expenses(&db).unwrap().is_empty());
+        import_dataset(&db,&f,"prolab","testadmin",Dataset::Expenses).unwrap();
+        assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Expenses).unwrap().unchanged,1);
+        std::fs::write(&f,"legacy_id;name;unit;threshold;batch;expiry;quantity\n1;Zircone;g;2;LOT-A;;10,125\n2;Zircone;g;2;LOT-B;2000-01-01;5\n").unwrap();
+        import_dataset(&db,&f,"prolab","testadmin",Dataset::Stock).unwrap();
+        let items=crate::database::stock_items(&db).unwrap();
+        assert_eq!(items.len(),1);assert_eq!(items[0].balance,10125);
+        assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Stock).unwrap().unchanged,2);
+        std::fs::write(&f,"legacy_id;name;unit;threshold;batch;expiry;quantity\n3;Zircone;g;2;LOT-A;;8\n").unwrap();
+        assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Stock).unwrap().conflicts,1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

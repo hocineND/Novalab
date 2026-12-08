@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -213,6 +213,19 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
             description TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>=0)
         );
         UPDATE schema_version SET version=12;")?;
+    }
+    if version<=12 {
+        tx.execute_batch("CREATE TABLE legacy_expense_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            expense_id INTEGER NOT NULL UNIQUE REFERENCES expenses(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_stock_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            lot_id INTEGER NOT NULL UNIQUE REFERENCES stock_lots(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=13;")?;
     }
     tx.commit()?;
     Ok(())
