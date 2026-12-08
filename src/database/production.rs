@@ -184,9 +184,7 @@ pub fn load_catalogue(path: &Path) -> SqlResult<Vec<CatalogueItem>> {
     result
 }
 pub fn add_catalogue(path: &Path, kind: &str, material: &str, price: i64) -> SqlResult<()> {
-    let c = open(path)?;
-    c.execute("INSERT INTO catalogue(kind,material,price_minor) VALUES(?1,?2,?3)",params![kind.trim(),material.trim(),price])?;
-    Ok(())
+    super::pricing::save_tariff(path,None,kind,material,price,false,None,None,None)
 }
 pub fn parse_price(value: &str) -> Option<i64> {
     let value=value.trim().replace(',', ".");

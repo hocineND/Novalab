@@ -1,4 +1,4 @@
-use crate::{auth::Role,migration};
+use crate::auth::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Agenda, About, Appearance }
@@ -36,7 +36,7 @@ pub(crate) enum Message {
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
-    ImportDataset(migration::Dataset), ImportFile(String), ImportSource(String), ImportConfirm(String), PreviewImport, ApplyImport,
+    TariffReason(String), ShowTariffHistory(i64,Option<i64>), CloseTariffHistory, OpenClientTariffs(i64),
     BackupNow, BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),

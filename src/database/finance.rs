@@ -173,15 +173,24 @@ pub fn client_prices(path:&Path)->SqlResult<Vec<ClientPrice>> {
     let rows=s.query_map([],|r|Ok(ClientPrice{dentist_id:r.get(0)?,catalogue_id:r.get(1)?,dentist:r.get(2)?,item:r.get(3)?,amount:r.get(4)?}))?;
     let result=rows.collect();result
 }
-pub fn save_client_price(path:&Path,dentist:i64,item:i64,amount:i64)->SqlResult<()> {
-    let c=open(path)?;
-    c.execute("INSERT INTO client_prices(dentist_id,catalogue_id,price_minor) VALUES(?1,?2,?3) ON CONFLICT(dentist_id,catalogue_id) DO UPDATE SET price_minor=excluded.price_minor",params![dentist,item,amount])?;
-    Ok(())
+pub fn save_client_price(path:&Path,dentist:i64,item:i64,amount:i64)->SqlResult<()>{
+    change_client_price(path,dentist,item,Some(amount),"","")
 }
-pub fn remove_client_price(path:&Path,dentist:i64,item:i64)->SqlResult<()> {
-    let c=open(path)?;
-    c.execute("DELETE FROM client_prices WHERE dentist_id=?1 AND catalogue_id=?2",params![dentist,item])?;
-    Ok(())
+pub fn remove_client_price(path:&Path,dentist:i64,item:i64)->SqlResult<()>{
+    change_client_price(path,dentist,item,None,"","")
+}
+pub fn change_client_price(path:&Path,dentist:i64,item:i64,amount:Option<i64>,actor:&str,reason:&str)->SqlResult<()>{
+    use rusqlite::OptionalExtension;
+    if amount.is_some_and(|v|v<0){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let (kind,material,unit,client):(String,String,bool,String)=tx.query_row("SELECT c.kind,c.material,c.per_element,d.name FROM catalogue c CROSS JOIN dentists d WHERE c.id=?1 AND d.id=?2",params![item,dentist],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    let old:Option<i64>=tx.query_row("SELECT price_minor FROM client_prices WHERE dentist_id=?1 AND catalogue_id=?2",params![dentist,item],|r|r.get(0)).optional()?;
+    if old==amount{return Ok(());}
+    super::pricing::freeze_unpriced(&tx,&kind,&material,Some(dentist))?;
+    if let Some(v)=amount{tx.execute("INSERT INTO client_prices(dentist_id,catalogue_id,price_minor) VALUES(?1,?2,?3) ON CONFLICT(dentist_id,catalogue_id) DO UPDATE SET price_minor=excluded.price_minor",params![dentist,item,v])?;}
+    else{tx.execute("DELETE FROM client_prices WHERE dentist_id=?1 AND catalogue_id=?2",params![dentist,item])?;}
+    tx.execute("INSERT INTO tariff_history(catalogue_id,dentist_id,service,client,old_price,new_price,old_unit,new_unit,actor,reason) VALUES(?1,?2,?3,?4,?5,?6,?7,?7,?8,?9)",params![item,dentist,format!("{kind} / {material}"),client,old,amount,unit,actor,reason.trim()])?;
+    tx.commit()
 }
 #[derive(Debug,Clone)]
 pub struct Expense {pub category:String,pub description:String,pub amount:i64,pub date:String}

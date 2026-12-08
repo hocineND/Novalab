@@ -26,7 +26,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let mut nav=column![].spacing(3).padding(8).width(nav_width);
     let groups:&[(&str,&[(Page,&str,&str)])]=&[
         ("ESPACE DE TRAVAIL",&[(Page::Home,"home","Accueil"),(Page::Agenda,"calendar","Agenda"),(Page::Dentists,"users","Dentistes"),(Page::Orders,"list","Commandes"),(Page::Production,"tooth","Suivi des prothèses"),(Page::Deliveries,"truck","Livraisons")]),
-        ("GESTION",&[(Page::Catalogue,"catalogue","Catalogue"),(Page::Stock,"stock","Stock"),(Page::Personnel,"users","Personnel"),(Page::Invoices,"invoice","Facturation"),(Page::Payments,"wallet","Règlements"),(Page::Prices,"price","Tarifs clients"),(Page::Expenses,"expense","Dépenses"),(Page::Statistics,"chart","Statistiques")])
+        ("GESTION",&[(Page::Catalogue,"catalogue","Catalogue"),(Page::Stock,"stock","Stock"),(Page::Personnel,"users","Personnel"),(Page::Invoices,"invoice","Facturation"),(Page::Payments,"wallet","Règlements"),(Page::Expenses,"expense","Dépenses"),(Page::Statistics,"chart","Statistiques")])
     ];
     for (heading,items) in groups {
         if !items.iter().any(|(page,_,_)|page_allowed(user.role,*page)){continue;}

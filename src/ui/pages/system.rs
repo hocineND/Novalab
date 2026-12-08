@@ -1,4 +1,4 @@
-use crate::{App,Message,database,migration,auth::Role};
+use crate::{App,Message,database,auth::Role};
 use iced::{Length,widget::{Column,button,row,text,text_input}};
 
 pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
@@ -70,21 +70,7 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 .push(text_input("Chemin complet du fichier SQLite",&a.backup_source).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::BackupSource))
                 .push(text_input("Saisir RESTAURER",&a.backup_confirmation).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::BackupConfirmation))
                 .push(text_input("Mot de passe administrateur",&a.backup_password).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::BackupPassword))
-                .push(crate::ui::controls::action("Restaurer la sauvegarde","upload",a.dark,false).on_press(Message::RestoreBackup))
-                .push(text("Migration ProLab").size(22))
-                .push(row![button("Clients").on_press(Message::ImportDataset(migration::Dataset::Clients)),button("Catalogue").on_press(Message::ImportDataset(migration::Dataset::Products)),button("Commandes").on_press(Message::ImportDataset(migration::Dataset::Orders))].spacing(8))
-                .push(row![button("Factures historiques").on_press(Message::ImportDataset(migration::Dataset::Invoices)),button("Règlements historiques").on_press(Message::ImportDataset(migration::Dataset::Payments))].spacing(8))
-                .push(row![button("Dépenses historiques").on_press(Message::ImportDataset(migration::Dataset::Expenses)),button("Stock historique").on_press(Message::ImportDataset(migration::Dataset::Stock))].spacing(8))
-                .push(row![button("Détails prothèses").on_press(Message::ImportDataset(migration::Dataset::Prostheses)),button("Agenda").on_press(Message::ImportDataset(migration::Dataset::Agenda))].spacing(8))
-                .push(text(format!("{} — CSV UTF-8 : {}",a.import_dataset.label(),a.import_dataset.header())))
-                .push(text("Importer clients, catalogue puis commandes. Facturation des commandes historiques bloquée jusqu’au rapprochement."))
-                .push(text_input("Chemin du CSV",&a.import_file).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::ImportFile))
-                .push(text_input("Identifiant de source (ex. prolab)",&a.import_source).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::ImportSource))
-                .push(crate::ui::controls::action("Simuler l’import","search",a.dark,false).on_press(Message::PreviewImport))
-                .push(text_input("Saisir IMPORTER",&a.import_confirm).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::ImportConfirm))
-                .push(crate::ui::controls::action("Importer les données","upload",a.dark,false).on_press(Message::ApplyImport))
-                .push(text("Rapprochement des soldes historiques").size(20));
-            for entry in &a.reconciliation{body=body.push(text(entry).size(13));}
+                .push(crate::ui::controls::action("Restaurer la sauvegarde","upload",a.dark,false).on_press(Message::RestoreBackup));
     body
 }
 

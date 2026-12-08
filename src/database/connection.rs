@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -355,6 +355,31 @@ UPDATE schema_version SET version=22;")?;}
             reviewed_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         UPDATE schema_version SET version=25;")?;
+    }
+    if version<=25{
+        tx.execute_batch("CREATE TABLE tariff_history(
+            id INTEGER PRIMARY KEY,
+            catalogue_id INTEGER NOT NULL,
+            dentist_id INTEGER,
+            service TEXT NOT NULL,
+            client TEXT,
+            old_price INTEGER,
+            new_price INTEGER,
+            old_unit INTEGER,
+            new_unit INTEGER,
+            actor TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '',
+            changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX tariff_history_lookup ON tariff_history(catalogue_id,dentist_id,id);
+        INSERT INTO tariff_history(catalogue_id,service,new_price,new_unit,reason)
+          SELECT id,kind||' / '||material,price_minor,per_element,'Tarif initial constaté' FROM catalogue;
+        INSERT INTO tariff_history(catalogue_id,dentist_id,service,client,new_price,new_unit,reason)
+          SELECT c.id,d.id,c.kind||' / '||c.material,d.name,p.price_minor,c.per_element,'Tarif initial constaté'
+          FROM client_prices p JOIN catalogue c ON c.id=p.catalogue_id JOIN dentists d ON d.id=p.dentist_id;
+        CREATE TRIGGER tariff_history_no_update BEFORE UPDATE ON tariff_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER tariff_history_no_delete BEFORE DELETE ON tariff_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        UPDATE schema_version SET version=26;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     tx.commit()?;

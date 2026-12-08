@@ -1,4 +1,4 @@
-use crate::{auth, database, migration};
+use crate::{auth, database};
 use crate::auth::Role;
 use crate::database::{Dentist,Order,Prosthesis,CatalogueItem};
 use super::messages::{Page,OrderFilter};
@@ -30,9 +30,6 @@ pub(crate) struct App {
     pub(crate) update_token:String,pub(crate) update_dev:bool,pub(crate) update_busy:bool,pub(crate) update_available:Option<crate::updates::Available>,pub(crate) update_downloaded:Option<crate::updates::Downloaded>,pub(crate) update_status:String,
     pub(crate) update_file:String, pub(crate) update_hash:String,
     pub(crate) agenda:Vec<database::AgendaEntry>, pub(crate) agenda_title:String, pub(crate) agenda_date:String, pub(crate) agenda_time:String,
-    pub(crate) reconciliation:Vec<String>,
-    pub(crate) import_dataset:migration::Dataset,
-    pub(crate) import_file:String, pub(crate) import_source:String, pub(crate) import_confirm:String,
     pub(crate) audit_entries:Vec<String>, pub(crate) daily_backup:bool, pub(crate) old_password:String, pub(crate) change_password:String, pub(crate) change_confirm:String,
     pub(crate) backup_source:String, pub(crate) backup_confirmation:String, pub(crate) backup_password:String,
     pub(crate) account:Option<auth::Account>, pub(crate) setup:bool, pub(crate) login_name:String, pub(crate) password:String, pub(crate) confirm:String, pub(crate) new_name:String, pub(crate) new_password:String, pub(crate) new_role:Option<Role>, pub(crate) accounts:Vec<auth::Account>, pub(crate) failed_until:Option<std::time::Instant>,
@@ -58,6 +55,7 @@ pub(crate) struct App {
     pub(crate) lot_batch:String, pub(crate) lot_expiry:String, pub(crate) stock_quantity:String, pub(crate) stock_reason:String, pub(crate) stock_prosthesis:String,
     pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_specialty:String, pub(crate) assignments:Vec<database::Assignment>,
     pub(crate) lot_cost:String,pub(crate) costing_id:Option<i64>,pub(crate) costing:database::RecordedCost,pub(crate) cost_description:String,pub(crate) cost_minutes:String,pub(crate) cost_amount:String,
+    pub(crate) tariff_reason:String,pub(crate) tariff_history:Vec<database::TariffHistory>,pub(crate) tariff_history_target:Option<(i64,Option<i64>)>,
     pub(crate) tariff_edit:Option<i64>,pub(crate) tariff_per_element:bool,pub(crate) tariff_material_cost:String,pub(crate) tariff_labour_cost:String,pub(crate) tariff_fixed_cost:String,
     pub(crate) search: String, pub(crate) catalogue: Vec<CatalogueItem>, pub(crate) cat_kind: String, pub(crate) cat_material: String, pub(crate) cat_price: String,
 }

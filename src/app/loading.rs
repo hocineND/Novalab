@@ -1,4 +1,4 @@
-use crate::{auth,auth::Role,database,migration,appearance};
+use crate::{auth,auth::Role,database,appearance};
 use super::{App,Page};
 
 pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
@@ -10,7 +10,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if (matches!(page,Page::Catalogue|Page::Production|Page::Orders|Page::Prices)||a.rx_open){a.dental_references=database::reference_entries(p)?;}else{a.dental_references.clear();}
     if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
-    if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
+    if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders|Page::Dentists){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
     a.inspected_prostheses=if page==Page::Orders{match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
     if page==Page::Production{
         a.prostheses=match a.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
@@ -38,11 +38,12 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     }
     a.suggested_invoice_number=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::next_invoice_number(p)?}else{String::new()};
     if page==Page::Agenda{a.agenda=database::load_agenda(p)?;}else{a.agenda.clear();}
-    if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Orders|Page::Production|Page::Prices){a.prices=database::client_prices(p)?;}else{a.prices.clear();}
+    if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Orders|Page::Production|Page::Prices|Page::Catalogue|Page::Dentists){a.prices=database::client_prices(p)?;}else{a.prices.clear();}
     if role==Some(Role::Admin){
         if page==Page::Accounts{if let Some(u)=&a.account{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}else{a.accounts.clear();}
         if page==Page::Audit{a.audit_entries=database::audit_entries(p)?;}else{a.audit_entries.clear();}
-        if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;a.reconciliation=migration::reconciliation(p).map_err(|_|rusqlite::Error::InvalidQuery)?;}else{a.reconciliation.clear();}
+        if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;}
+        if matches!(page,Page::Catalogue|Page::Prices|Page::Dentists){a.tariff_history=database::tariff_history(p)?;}else{a.tariff_history.clear();a.tariff_history_target=None;}
         if page==Page::Expenses{a.expenses=database::load_expenses(p)?;}else{a.expenses.clear();}
         if page==Page::Statistics{a.finance=database::finance(p,&a.finance_month)?;}else{a.finance=database::Finance::default();}
     }
