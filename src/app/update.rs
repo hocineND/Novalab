@@ -436,11 +436,12 @@ fn paint_teeth(a:&mut App,teeth:&[u8],add:bool){
 
 fn stash_order_draft(a:&mut App){
     if a.rx_open&&a.rx_new_order{
-        a.saved_order_draft=Some(super::state::OrderDraft{kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),details:a.prescription.clone(),custom_kind:a.rx_custom_kind,custom_material:a.rx_custom_material,advanced:a.rx_advanced,units_open:a.rx_units_open});
+        a.saved_order_draft=Some(super::state::OrderDraft{reference:a.reference.clone(),due:a.due.clone(),notes:a.notes.clone(),dentist:a.dentist,client_query:a.client_query.clone(),kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),details:a.prescription.clone(),custom_kind:a.rx_custom_kind,custom_material:a.rx_custom_material,advanced:a.rx_advanced,units_open:a.rx_units_open});
     }
 }
 fn restore_order_draft(a:&mut App){
     if let Some(d)=a.saved_order_draft.take(){
+        a.reference=d.reference;a.due=d.due;a.notes=d.notes;a.dentist=d.dentist;a.client_query=d.client_query;
         a.rx_open=true;a.rx_new_order=true;a.kind=d.kind;a.material=d.material;a.teeth=d.teeth;a.shade=d.shade;a.technician=d.technician;a.prescription=d.details;a.rx_custom_kind=d.custom_kind;a.rx_custom_material=d.custom_material;a.rx_advanced=d.advanced;a.rx_units_open=d.units_open;
     }
 }

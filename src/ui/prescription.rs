@@ -86,13 +86,18 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
             .push(super::date_field::field(a,crate::calendar::Target::Order))
             .push(text_input("Observations administratives",&a.notes).on_input(Message::Notes));
     }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.order){
-        left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due))));
+        left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }
-    left=left.push(iced::widget::horizontal_rule(1)).push(text("Facturation").size(18));
-    if let Some(item)=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material){
-        left=left.push(text(format!("Tarif catalogue : {}",crate::database::money(item.price_minor,"dzd")))).push(text("Indicatif, hors tarif personnalisé du client.").size(12));
-    }else{left=left.push(text("Tarif non renseigné pour cette prestation.").size(13));}
-    left=left.push(text("Facture émise après livraison.").size(12));
+    if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){
+        left=left.push(iced::widget::horizontal_rule(1)).push(text("Tarification prévisionnelle").size(18));
+        let dentist=if a.rx_new_order{a.dentist}else{a.orders.iter().find(|o|Some(o.id)==a.order).map(|o|o.dentist_id)};
+        if let Some(item)=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material){
+            let custom=a.prices.iter().find(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id);
+            let amount=custom.map(|p|p.amount).unwrap_or(item.price_minor);
+            left=left.push(text(crate::database::money(amount,&a.money_mode)).size(24)).push(text(if custom.is_some(){"Tarif personnalisé du dentiste"}else{"Tarif catalogue"}).size(12));
+        }else{left=left.push(text("Tarif non renseigné pour cette prestation.").size(13));}
+        left=left.push(text("Montant indicatif par prothèse ; ne constitue pas une facture.").size(12));
+    }
     if a.rx_new_order{left=left.push(button("Enregistrer sans prescription").style(button::secondary).on_press_maybe((a.dentist.is_some()&&!a.reference.trim().is_empty()&&crate::order_tools::iso_date(&a.due).is_some()).then_some(Message::AddOrder)));}
     left
 }
