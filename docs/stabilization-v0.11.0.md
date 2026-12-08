@@ -25,3 +25,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P1 — authorization context
 - Added centralized workspace checks for persistent operations, selected prosthesis guards for production operations, selected case guards for document browsing/import/opening, and invoice export scope validation. Session role changes now invalidate existing state; technician prescription saves reject explicit prices. Role model unchanged. Added permission regression tests. This is application-level authorization, not protection against direct access to local SQLite/files by a Windows user. No database or dependency changes. Windows tests pending.
+
+## P1 — navigation and draft lifecycle
+- Shared workspace transition cleanup replaces duplicated navigation resets for direct navigation, barcode lookup, production selection and contextual financial links. Unsaved new-order drafts remain in session; production edits, metadata edits and ongoing case imports must finish or be explicitly cancelled before leaving. Logout blocked with unsaved prescription/metadata drafts. Clear stale selections, PDF, production editor, costing, invoice/payment and tariff state. New order cancellation clears administrative fields; resuming a parked draft is visible. Added state regression test. Session-only drafts, no disk persistence; Windows validation pending.

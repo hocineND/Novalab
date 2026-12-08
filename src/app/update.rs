@@ -99,7 +99,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{a.login_name=s.clone();return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.rx_open||a.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -206,14 +206,20 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 a.message="Copie technique préparée. Renseignez le nouveau patient et vérifiez les tarifs.".into();
             },Err(e)=>a.message=e.to_string()}
         },
-        Message::OpenPrescription(new_order)=>{if a.order_metadata_edit.is_some(){return;}
+        Message::OpenPrescription(new_order)=>{if a.order_metadata_edit.is_some()||a.rx_open{return;}
             if (new_order&&a.page!=Page::Orders)||(!new_order&&(a.page!=Page::Production||a.order.is_none())){return;}
             if new_order&&a.saved_order_draft.is_some(){restore_order_draft(a);return;}
-            if new_order&&a.received.is_empty(){a.received=crate::order_tools::today(p).unwrap_or_default();}
+            if new_order{
+                if a.received.is_empty(){a.received=crate::order_tools::today(p).unwrap_or_default();}
+                if a.reference.is_empty(){a.reference=crate::order_tools::reference(p).unwrap_or_default();}
+                if a.due.is_empty(){a.due=crate::order_tools::today(p).unwrap_or_default();}
+                a.inspected_order=None;a.inspected_prostheses.clear();a.pdf=None;
+                clear_case_selection(a);
+            }
             clear_rx(a);a.rx_open=true;a.rx_new_order=new_order;a.prescription.shade_system="VITA Classical".into();
         },
         Message::EditPrescription(id)=>{
-            if a.page!=Page::Production{return;}
+            if a.page!=Page::Production||a.rx_open{return;}
             if let Some(item)=a.prostheses.iter().find(|x|x.id==id&&x.stage=="reception").cloned(){
                 clear_rx(a);a.rx_open=true;a.rx_edit=Some(id);a.kind=item.kind;a.material=item.material;a.teeth=item.teeth;a.shade=item.shade;a.technician=item.technician;a.rx_personnel_id=item.personnel_id;a.prescription=item.details;
                 a.rx_custom_kind=!a.dental_references.iter().any(|e|e.active&&e.category=="Type de restauration"&&e.label==a.kind);
@@ -223,7 +229,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::ToothRole(n,s)=>{if a.rx_open&&!a.rx_review&&crate::dental_catalogue::selected_teeth(&a.teeth).contains(&n)&&crate::dental_catalogue::UNIT_ROLES.contains(&s.as_str()){a.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).role=s;}},
         Message::ToothShade(n,s)=>{if a.rx_open&&!a.rx_review&&crate::dental_catalogue::selected_teeth(&a.teeth).contains(&n){a.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).shade=s;}},
         Message::ToothNotes(n,s)=>{if a.rx_open&&!a.rx_review&&crate::dental_catalogue::selected_teeth(&a.teeth).contains(&n){a.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).notes=s;}},
-        Message::ClosePrescription=>{if a.rx_new_order{a.saved_order_draft=None;}a.calendar=None;clear_rx(a);},
+        Message::ClosePrescription=>{
+            if a.rx_new_order{a.saved_order_draft=None;a.received.clear();a.patient_ref.clear();a.notes.clear();a.reference.clear();a.due.clear();a.dentist=None;a.client_query.clear();}
+            a.calendar=None;clear_rx(a);
+        },
         Message::ToggleRxUnits=>a.rx_units_open=!a.rx_units_open,
         Message::ToggleRxAdvanced=>a.rx_advanced=!a.rx_advanced,
         Message::CustomKind=>{a.rx_custom_kind=true;a.kind.clear();a.material.clear();},
@@ -283,14 +292,13 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }
         },
         Message::BarcodeInput(s)=>a.barcode_input=s,
-        Message::ScanOrder=>{if a.order_metadata_edit.is_some(){a.message="Terminez la modification en cours.".into();return;}
+        Message::ScanOrder=>{if !can_leave_editor(a){return;}
             let reference=a.barcode_input.trim().to_string();
             if reference.is_empty(){a.message="Scannez ou saisissez une référence.".into();return;}
             match database::order_id_by_reference(p,&reference){
                 Ok(order)=>{
                     if a.orders.iter().any(|o|o.id==order&&o.status=="cancelled"){a.message="Commande annulée : réactivation requise.".into();return;}
-                    stash_order_draft(a);clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
-                    a.history_id=None;a.edit_id=None;a.reason.clear();a.search.clear();
+                    leave_workspace(a);
                     if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.inspected_order=Some(order);a.case_order=Some(order);a.case_folder=Some(crate::case_files::Folder::Scans);}
                     else{a.page=Page::Production;a.order=Some(order);}
                     a.barcode_input.clear();
@@ -378,7 +386,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::ShowTariffHistory(id,d)=>a.tariff_history_target=Some((id,d)),
         Message::CloseTariffHistory=>a.tariff_history_target=None,
         Message::OpenClientTariffs(id)=>{
-            if role!=Role::Admin||!a.dentists.iter().any(|d|d.id==id&&d.active){return;}
+            if role!=Role::Admin||a.page!=Page::Dentists||!a.dentists.iter().any(|d|d.id==id&&d.active){return;}
+            if !can_leave_editor(a){return;}leave_workspace(a);
             a.price_dentist=Some(id);a.price_item=None;a.custom_price.clear();a.tariff_reason.clear();a.tariff_history_target=None;
             a.page=Page::Prices;a.search.clear();a.client_query.clear();a.catalogue_query.clear();a.pdf=None;
             if let Err(e)=refresh(a){a.message=e.to_string();}
@@ -421,7 +430,23 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::Navigate(p) => {if a.order_metadata_edit.is_some()&&a.page!=p{a.message="Enregistrez ou annulez la modification.".into();return;}a.record_action=None;if a.page!=p{a.pdf=None;stash_order_draft(a);clear_rx(a);}else{return;}a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p;a.payment_customer=None;a.invoice_id=None;a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.payment_method="Espèces".into();a.invoice_tab=0;a.tariff_history_target=None;a.tariff_reason.clear();a.inspected_order=None;a.inspected_prostheses.clear(); if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if p==Page::Orders{restore_order_draft(a);}if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Navigate(page)=>{
+            if a.page==page{
+                if page==Page::Orders&&!a.rx_open&&a.order_metadata_edit.is_none()&&a.case_job.is_none(){restore_order_draft(a);}
+                return;
+            }
+            if !can_leave_editor(a){return;}
+            leave_workspace(a);a.page=page;
+            if let Some(db)=a.path.as_ref(){
+                if page==Page::Agenda&&a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(db).unwrap_or_default();}
+                if page==Page::Orders{
+                    if a.reference.is_empty(){a.reference=crate::order_tools::reference(db).unwrap_or_default();}
+                    if a.due.is_empty(){a.due=crate::order_tools::today(db).unwrap_or_default();}
+                }
+            }
+            if page==Page::Orders{restore_order_draft(a);}
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
         Message::PriceDentist(id)=>{a.price_dentist=Some(id);a.custom_price.clear();a.tariff_reason.clear();}, Message::PriceItem(id)=>{a.price_item=Some(id);a.custom_price=a.price_dentist.and_then(|d|a.prices.iter().find(|p|p.dentist_id==d&&p.catalogue_id==id)).map(|p|price_input(Some(p.amount))).unwrap_or_default();a.tariff_reason.clear();}, Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
@@ -446,7 +471,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::OpenCustomerAccount(id)=>{
             if a.page!=Page::Dentists||!a.customer_balances.iter().any(|b|b.dentist_id==id){return;}
-            a.page=Page::Payments;a.payment_customer=Some(id);a.invoice_id=None;a.pdf=None;a.search.clear();a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.payment_method="Espèces".into();
+            if !can_leave_editor(a){return;}leave_workspace(a);a.page=Page::Payments;a.payment_customer=Some(id);
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::SelectPaymentCustomer(id)=>{
@@ -527,7 +552,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             };
             match result{Ok(())=>{a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();a.message="Coût de production mis à jour.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Coût non enregistré : {e}")}
         },
-        Message::CloseProductionOrder=>{if a.page!=Page::Production||a.case_job.is_some(){return;}a.pdf=None;clear_rx(a);a.order=None;a.costing_id=None;a.costing=Default::default();a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();a.edit_id=None;a.reason.clear();a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
+        Message::CloseProductionOrder=>{if a.page!=Page::Production||!can_leave_editor(a){return;}leave_workspace(a);},
         Message::EditTrace(id)=>{if !a.prostheses.iter().any(|p|p.id==id&&p.stage!="prete"&&p.stage!="livree"){return;}a.production_editor=0;a.rework_target=None;a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
         Message::OpenQuality(id)=>{if a.page==Page::Production&&a.prostheses.iter().any(|p|p.id==id&&p.stage=="finition"){a.edit_id=Some(id);a.production_editor=1;a.inspection_checks.clear();a.retouch_checks.clear();a.reason.clear();a.rework_target=None;}},
         Message::OpenRework(id)=>{if a.page==Page::Production&&a.prostheses.iter().any(|p|p.id==id&&p.stage!="livree"&&p.workflow.iter().position(|s|s==&p.stage).is_some_and(|i|i>1)){a.edit_id=Some(id);a.production_editor=2;a.inspection_checks.clear();a.retouch_checks.clear();a.reason.clear();a.rework_target=None;}},
@@ -551,7 +576,14 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Received(s)=>a.received=s,Message::PatientRef(s)=>a.patient_ref=s,Message::AgreedPrice(s)=>a.agreed_price=s,
         Message::Dentist(id)=>a.dentist=Some(id),
-        Message::Order(id)=>{if a.order_metadata_edit.is_some()||a.orders.iter().any(|o|o.id==id&&o.status=="cancelled"){a.message="Commande annulée ou modification en cours.".into();return;}stash_order_draft(a);clear_rx(a);if a.order!=Some(id){a.pdf=None;}a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Order(id)=>{
+            if a.page==Page::Production&&a.order==Some(id){return;}
+            if !matches!(a.page,Page::Orders|Page::Production|Page::Home)||!a.orders.iter().any(|o|o.id==id&&o.status!="cancelled"){a.message="Commande indisponible.".into();return;}
+            if !can_leave_editor(a){return;}
+            let due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();
+            leave_workspace(a);a.order=Some(id);a.revised_due=due;a.page=Page::Production;
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
         Message::Kind(s)=>{if a.kind!=s{a.kind=s;a.material.clear();}}, Message::Material(s)=>a.material=s,
         Message::ShadeSystem(s)=>{a.prescription.shade_system=s;a.shade.clear();for unit in a.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.prescription.brand=s,Message::Manufacturer(s)=>a.prescription.manufacturer=s,Message::Translucency(s)=>a.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.prescription.method=s,Message::PrescriptionInstructions(s)=>a.prescription.instructions=s,
         Message::Teeth(s)=>{a.teeth=s;a.prescription.retain_teeth(&a.teeth);},Message::Shade(s)=>a.shade=s,
@@ -686,6 +718,26 @@ fn clear_dentist(a:&mut App){a.edit_dentist=None;a.name.clear();a.first_name.cle
 
 fn set_calendar_date(a:&mut App,target:crate::calendar::Target,date:String){match target{crate::calendar::Target::Reception=>a.received=date,crate::calendar::Target::Order=>a.due=date,crate::calendar::Target::Revision=>a.revised_due=date,crate::calendar::Target::Agenda=>a.agenda_date=date};a.calendar=None;}
 
+fn can_leave_editor(a:&mut App)->bool{
+    if a.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx_open&&!a.rx_new_order)||a.edit_id.is_some(){
+        a.message="Terminez ou annulez la modification en cours avant de changer de dossier.".into();return false;
+    }
+    true
+}
+fn clear_case_selection(a:&mut App){
+    a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
+}
+fn leave_workspace(a:&mut App){
+    stash_order_draft(a);clear_rx(a);a.pdf=None;a.calendar=None;a.record_action=None;
+    clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();
+    a.order=None;a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();
+    a.edit_id=None;a.production_editor=0;a.rework_target=None;a.inspection_checks.clear();a.retouch_checks.clear();a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();a.revised_due.clear();
+    a.costing_id=None;a.costing=Default::default();a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();
+    a.invoice_id=None;a.invoice_order=None;a.invoice_selection.clear();a.invoice_number.clear();a.invoice_discount.clear();a.invoice_tab=0;
+    a.payment_customer=None;a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.payment_method="Espèces".into();
+    clear_tariff(a);a.tariff_history_target=None;a.price_dentist=None;a.price_item=None;a.custom_price.clear();
+    a.search.clear();a.client_query.clear();a.catalogue_query.clear();
+}
 fn clear_rx(a:&mut App){a.agreed_price.clear();a.rx_queue.clear();a.tooth_drag=None;a.rx_units_open=false;a.rx_open=false;a.rx_new_order=false;a.rx_edit=None;a.rx_advanced=false;a.rx_review=false;a.rx_custom_kind=false;a.rx_custom_material=false;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.rx_personnel_id=None;a.prescription=Default::default();}
 
 const UPPER:[u8;16]=[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
@@ -727,7 +779,7 @@ pub(crate) fn commercial_prescription_changed(a:&App)->bool{
 }
 pub(crate) fn current_prescription(a:&App)->database::PrescriptionDraft{database::PrescriptionDraft{kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),personnel_id:a.rx_personnel_id,details:a.prescription.clone(),agreed_price:database::parse_price(&a.agreed_price)}}
 pub(crate) fn current_prescription_started(a:&App)->bool{
-    !a.agreed_price.is_empty()||!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||
+    a.rx_personnel_id.is_some()||!a.agreed_price.is_empty()||!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||
     !a.prescription.brand.is_empty()||!a.prescription.manufacturer.is_empty()||!a.prescription.translucency.is_empty()||!a.prescription.method.is_empty()||!a.prescription.instructions.is_empty()||!a.prescription.units.is_empty()||
     (!a.prescription.shade_system.is_empty()&&a.prescription.shade_system!="VITA Classical")
 }
@@ -738,3 +790,15 @@ fn reset_current_prescription(a:&mut App){a.agreed_price.clear();
 
 fn price_input(v:Option<i64>)->String{v.map(|n|format!("{}.{:02}",n/100,n%100)).unwrap_or_default()}
 fn clear_tariff(a:&mut App){a.tariff_form=false;a.tariff_reason.clear();a.tariff_edit=None;a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();a.tariff_per_element=false;a.tariff_material_cost.clear();a.tariff_labour_cost.clear();a.tariff_fixed_cost.clear();}
+
+#[cfg(test)]
+mod navigation_tests{
+    use super::*;
+    #[test]fn preserves_new_order_and_clears_old_context(){
+        let mut a=App::default();a.rx_open=true;a.rx_new_order=true;a.kind="Bridge".into();a.patient_ref="TEST".into();a.rx_personnel_id=Some(2);a.order=Some(10);a.invoice_id=Some(5);
+        assert!(can_leave_editor(&mut a));leave_workspace(&mut a);
+        assert!(a.saved_order_draft.is_some());assert!(a.order.is_none());assert!(a.invoice_id.is_none());assert!(!a.rx_open);
+        restore_order_draft(&mut a);assert_eq!(a.kind,"Bridge");assert_eq!(a.patient_ref,"TEST");assert_eq!(a.rx_personnel_id,Some(2));assert!(a.rx_open);
+        a.rx_new_order=false;assert!(!can_leave_editor(&mut a));
+    }
+}

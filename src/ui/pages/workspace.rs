@@ -118,7 +118,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}
         return body;
     }
-    body=body.push(row![text("Registre des commandes").size(18).width(Length::Fill),crate::ui::controls::action("+ Nouvelle commande","add",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    body=body.push(row![text("Registre des commandes").size(18).width(Length::Fill),crate::ui::controls::action(if a.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(scan_field(a)).push(row![text_input("Référence, patient ou dentiste",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search).width(Length::Fill),iced::widget::toggler(a.show_cancelled_orders).label("Annulées").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowCancelledOrders)].spacing(theme::SPACE));
     body=body.push(order_header());
     let mut count=0;
