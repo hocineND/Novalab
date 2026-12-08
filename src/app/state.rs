@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
     pub(crate) tooth_drag:Option<(u8,bool)>,
     pub(crate) record_action:Option<database::RecordAction>,pub(crate) show_archived_dentists:bool,
     pub(crate) workflows:Vec<database::Workflow>,pub(crate) workflow_kind:String,pub(crate) workflow_steps:Vec<String>,
@@ -45,4 +46,10 @@ pub(crate) struct App {
     pub(crate) lot_batch:String, pub(crate) lot_expiry:String, pub(crate) stock_quantity:String, pub(crate) stock_reason:String, pub(crate) stock_prosthesis:String,
     pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_specialty:String, pub(crate) assignments:Vec<database::Assignment>,
     pub(crate) search: String, pub(crate) catalogue: Vec<CatalogueItem>, pub(crate) cat_kind: String, pub(crate) cat_material: String, pub(crate) cat_price: String,
+}
+
+#[derive(Default)]
+pub(crate) struct OrderDraft{
+    pub(crate) kind:String,pub(crate) material:String,pub(crate) teeth:String,pub(crate) shade:String,pub(crate) technician:String,
+    pub(crate) details:crate::dental_catalogue::Details,pub(crate) custom_kind:bool,pub(crate) custom_material:bool,pub(crate) advanced:bool,pub(crate) units_open:bool,
 }

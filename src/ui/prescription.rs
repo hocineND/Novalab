@@ -1,10 +1,9 @@
 use crate::{App,Message,dental_catalogue as dc};
 use iced::{Element,Length,Color,widget::{button,column,row,text,text_input,pick_list,container}};
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
-pub(crate) fn screen(a:&App)->Element<'_,Message>{
-    use iced::widget::scrollable;
-    let header=row![button("‹ Retour").style(button::text).on_press(Message::ClosePrescription),text(if a.rx_edit.is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(27).width(Length::Fill)].spacing(10);
-    if a.rx_review{let summary=column![header,text("Vérification avant enregistrement").size(22),text(&a.message),text(format!("Type : {}",a.kind)),text(format!("Matériau : {}",a.material)),text(format!("Dents FDI : {}",a.teeth)),text(format!("Teinte : {} {}",a.prescription.shade_system,a.shade)),text(format!("Marque / fabricant : {} {}",a.prescription.brand,a.prescription.manufacturer)),text(format!("Fabrication : {} / {}",a.prescription.method,a.prescription.translucency)),text(format!("Instructions : {}",a.prescription.instructions)),text(unit_summary(a)),row![button("Modifier").on_press(Message::BackPrescription),button("Confirmer et enregistrer").on_press(Message::SavePrescription)].spacing(10)].spacing(14).padding(24);return scrollable(summary).into();}
+pub(crate) fn panel(a:&App)->Element<'_,Message>{
+    let header=row![text(if a.rx_new_order{"Nouvelle commande"}else if a.rx_edit.is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(20).width(Length::Fill),button("Annuler").style(button::text).on_press(Message::ClosePrescription)].spacing(10);
+    if a.rx_review{let summary=column![header,text("Vérification avant enregistrement").size(22),text(&a.message),text(format!("Type : {}",a.kind)),text(format!("Matériau : {}",a.material)),text(format!("Dents FDI : {}",a.teeth)),text(format!("Teinte : {} {}",a.prescription.shade_system,a.shade)),text(format!("Marque / fabricant : {} {}",a.prescription.brand,a.prescription.manufacturer)),text(format!("Fabrication : {} / {}",a.prescription.method,a.prescription.translucency)),text(format!("Instructions : {}",a.prescription.instructions)),text(unit_summary(a)),row![button("Modifier").on_press(Message::BackPrescription),button("Confirmer et enregistrer").on_press(Message::SavePrescription)].spacing(10)].spacing(14).padding(24);return container(summary).style(super::theme::panel).width(Length::Fill).into();}
     let kinds=crate::database::merge_reference(&a.dental_references,"Type de restauration",&[]);
     let mut materials=crate::database::merge_reference(&a.dental_references,"Matériau",&[]);
     materials.sort_by_key(|m|!dc::suggestions(&a.kind).contains(&m.as_str()));
@@ -48,8 +47,8 @@ pub(crate) fn screen(a:&App)->Element<'_,Message>{
     let ready=!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&crate::database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth)&&(!a.rx_new_order||(a.dentist.is_some()&&!a.reference.trim().is_empty()&&crate::order_tools::iso_date(&a.due).is_some()));
     let left=administrative(a);
     let footer=row![text(format!("{} · {} · {} · {} {}",a.kind,a.material,a.teeth,a.prescription.shade_system,a.shade)).size(13).width(Length::Fill),button("Enregistrer").padding(12).on_press_maybe(ready.then_some(Message::SavePrescription))].spacing(10).align_y(iced::Alignment::Center);
-    let panes=row![container(scrollable(left).spacing(8).height(Length::Fill)).style(super::theme::panel).padding(12).width(Length::FillPortion(2)),container(scrollable(body).spacing(10).height(Length::Fill)).style(super::theme::panel).padding(12).width(Length::FillPortion(5))].spacing(12).height(Length::Fill);
-    container(column![header,text(&a.message).size(13),panes,footer].spacing(10).height(Length::Fill)).padding(16).width(Length::Fill).height(Length::Fill).into()
+    let panes=row![container(left).style(super::theme::panel).padding(12).width(Length::FillPortion(2)),container(body).style(super::theme::panel).padding(12).width(Length::FillPortion(5))].spacing(12).align_y(iced::Alignment::Start);
+    container(column![header,panes,footer].spacing(10)).style(super::theme::panel).padding(12).width(Length::Fill).into()
 }
 
 fn unit_summary(a:&App)->String{

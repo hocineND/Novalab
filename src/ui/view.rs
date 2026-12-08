@@ -19,7 +19,6 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let details=if action.deletes(){"Suppression définitive. Les dossiers liés ou déjà utilisés sont protégés. Aucun fichier numérique ne sera supprimé."}else{"L’historique, les commandes et les factures sont conservés."};
         return container(container(column![text(action.label()).size(24),text(description).size(18),text(details),row![button("Annuler").on_press(Message::CancelRecordAction),button(if action.deletes(){"Confirmer la suppression"}else{"Confirmer"}).on_press(Message::ConfirmRecordAction)].spacing(12)].spacing(16).padding(24).width(460)).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
-    if a.rx_open{return super::prescription::screen(a);}
     let nav_width=if a.compact_nav{64}else{230};
     let mut header=row![button(nav_icons::icon("menu",a.dark,false)).style(button::text).on_press(Message::ToggleNavigation)].spacing(8).align_y(iced::Alignment::Center);
     if !a.compact_nav{header=header.push(text("Novalab").size(24));}
@@ -71,7 +70,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         Page::Settings=>pages::system::settings(a,body),
         Page::Appearance=>pages::system::appearance(a,body),
     };
-    let content=scrollable(body.padding(24)).width(Length::Fill).height(Length::Fill);
+    let content=scrollable(body.padding(24)).spacing(8).width(Length::Fill).height(Length::Fill);
     if matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About){
         let mut settings=column![text("Paramètres").size(21)].spacing(8).padding(12).width(190);
         for (page,icon,label) in [(Page::Appearance,"sun","Apparence"),(Page::MyAccount,"user","Mon compte"),(Page::Accounts,"users","Comptes utilisateurs"),(Page::Settings,"settings","Général et données"),(Page::Audit,"audit","Journal"),(Page::About,"info","À propos")]{

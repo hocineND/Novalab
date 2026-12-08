@@ -47,7 +47,9 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 
 pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             body=body.push(scan_field(a));
-            body=body.push(button("Nouvelle commande").padding(12).on_press(Message::OpenPrescription(true))).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            body=body.push(button(if a.rx_open&&a.rx_new_order{"− Nouvelle commande"}else{"+ Nouvelle commande"}).padding(10).on_press(if a.rx_open&&a.rx_new_order{Message::ClosePrescription}else{Message::OpenPrescription(true)}));
+            if a.rx_open&&a.rx_new_order{body=body.push(super::super::prescription::panel(a));}
+            body=body.push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
             for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
     body
@@ -62,7 +64,8 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 body=body.push(text("Dossier numérique").size(20)).push(text("Ouvrir les fichiers de travail dans vos outils habituels.").size(13));
                 body=body.push(button("Ouvrir le dossier complet").on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)));
                 body=body.push(super::super::case_panel::panel(a,order_id));
-                if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=body.push(super::super::date_field::field(a,crate::calendar::Target::Revision)).push(button("Modifier l’échéance").on_press(Message::SaveDue));}body=body.push(button("Nouvelle prescription").on_press(Message::OpenPrescription(false)));
+                if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=body.push(super::super::date_field::field(a,crate::calendar::Target::Revision)).push(button("Modifier l’échéance").on_press(Message::SaveDue));}body=body.push(button(if a.rx_open&&!a.rx_new_order{"− Prescription"}else{"+ Nouvelle prescription"}).on_press(if a.rx_open&&!a.rx_new_order{Message::ClosePrescription}else{Message::OpenPrescription(false)}));
+                if a.rx_open&&!a.rx_new_order{body=body.push(super::super::prescription::panel(a));}
                 for p in &a.prostheses {
                     let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
                     if p.stage!="livree" && p.stage!="finition"{line=line.push(button(text(if p.stage=="prete"{"Confirmer livraison".to_string()}else{format!("Suivant : {}",p.workflow.iter().position(|s|s==&p.stage).and_then(|i|p.workflow.get(i+1)).map(|s|database::stage_label(s)).unwrap_or("—"))})).on_press(Message::Advance(p.id,p.stage.clone())));}
