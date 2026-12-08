@@ -79,3 +79,5 @@ Icône originale générée par Rust, ressources Windows intégrées via winreso
 Navigation groupée par fonction, sélection active, pied de barre latérale fixe, tableau de bord en cartes, formulaire de connexion en panneau, thème clair/sombre mémorisé localement (préférence Windows par utilisateur, sans donnée médicale). Interface native Iced ; validation visuelle Windows encore nécessaire.
 
 Interface v0.9 phase 2 : tableaux compacts commandes/factures, recherche factures/règlements/production et odontogramme SVG natif avec silhouettes simplifiées par catégorie de dent, sélection multiple et orientation FDI. Aucune valeur diagnostique ; dentition permanente uniquement. Validation visuelle Windows nécessaire.
+
+Interface v0.9 phase 3 : icônes SVG originales, barre latérale compacte manuelle, sélecteurs recherchables et à hauteur limitée (dentistes/prestations), chargement SQLite par page et rôle plutôt que global. Les opérations lourdes restent synchrones et aucun benchmark ni test visuel Windows n'a encore été réalisé.

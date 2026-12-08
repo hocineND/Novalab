@@ -5,6 +5,7 @@ mod backup;
 mod brand;
 mod appearance;
 mod teeth_art;
+mod nav_icons;
 mod updates;
 mod migration;
 use auth::Role;
@@ -29,6 +30,7 @@ pub fn main() -> iced::Result {
 
 #[derive(Default)]
 struct App {
+    compact_nav:bool, client_query:String, catalogue_query:String,
     update_file:String, update_hash:String,
     agenda:Vec<database::AgendaEntry>, agenda_title:String, agenda_date:String, agenda_time:String,
     reconciliation:Vec<String>,
@@ -63,6 +65,7 @@ enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 enum Message {
     FocusTab(bool),
+    ToggleNavigation, ClientQuery(String), CatalogueQuery(String),
     OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
@@ -81,29 +84,38 @@ enum Message {
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     Search(String), CatKind(String), CatMaterial(String), CatPrice(String), AddCatalogue, SelectCatalogue(i64), ToggleTooth(u8), ClearTeeth,
 }
-fn refresh(a: &mut App) -> rusqlite::Result<()> {
-    if let Some(p) = &a.path {
-        if let Some(u)=&a.account {if u.role==Role::Admin{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}
-        if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){a.audit_entries=database::audit_entries(p)?;a.daily_backup=database::daily_backup_enabled(p)?;}
-        if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){a.reconciliation=migration::reconciliation(p).map_err(|_|rusqlite::Error::InvalidQuery)?;}
-        a.agenda=database::load_agenda(p)?;
-        a.personnel=database::load_personnel(p)?;
+fn refresh(a:&mut App)->rusqlite::Result<()>{
+    let Some(p)=&a.path else{return Ok(());};
+    let page=a.page;
+    let role=a.account.as_ref().map(|u|u.role);
+    a.money_mode=database::get_money_mode(p)?;
+    if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
+    if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
+    if matches!(page,Page::Catalogue|Page::Production|Page::Prices){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
+    if page==Page::Production{
+        a.prostheses=match a.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
+        a.history=match a.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};
         a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
+    }else{a.prostheses.clear();a.history.clear();a.assignments.clear();}
+    if matches!(page,Page::Personnel|Page::Production){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
+    if page==Page::Stock{
         a.stock=database::stock_items(p)?;
         a.lots=match a.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
         a.movements=match a.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
-        a.prices=database::client_prices(p)?;
-        a.expenses=database::load_expenses(p)?;
-        a.finance=database::finance(p,&a.finance_month)?;
+    }else{a.stock.clear();a.lots.clear();a.movements.clear();}
+    if matches!(page,Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
         a.invoices=database::load_invoices(p)?;
-        a.money_mode=database::get_money_mode(p)?;
         a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
         a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
-        a.catalogue = database::load_catalogue(p)?;
-        a.dentists = database::load_dentists(p)?;
-        a.orders = database::load_orders(p)?;
-        a.prostheses = match a.order { Some(id) => database::load_prostheses(p,id)?, None => vec![] };
-        a.history = match a.history_id {Some(id)=>database::load_history(p,id)?,None=>vec![]};
+    }else{a.invoices.clear();a.invoice_lines.clear();a.payments.clear();}
+    if page==Page::Agenda{a.agenda=database::load_agenda(p)?;}else{a.agenda.clear();}
+    if role==Some(Role::Admin){
+        if page==Page::Accounts{if let Some(u)=&a.account{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}else{a.accounts.clear();}
+        if page==Page::Audit{a.audit_entries=database::audit_entries(p)?;}else{a.audit_entries.clear();}
+        if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;a.reconciliation=migration::reconciliation(p).map_err(|_|rusqlite::Error::InvalidQuery)?;}else{a.reconciliation.clear();}
+        if page==Page::Prices{a.prices=database::client_prices(p)?;}else{a.prices.clear();}
+        if page==Page::Expenses{a.expenses=database::load_expenses(p)?;}else{a.expenses.clear();}
+        if page==Page::Statistics{a.finance=database::finance(p,&a.finance_month)?;}else{a.finance=database::Finance::default();}
     }
     Ok(())
 }
@@ -136,6 +148,7 @@ fn update(a: &mut App, msg: Message) -> Task<Message> {
 }
 fn update_state(a: &mut App, msg: Message) {
     match &msg {
+        Message::ToggleNavigation=>{a.compact_nav=!a.compact_nav;return;},
         Message::LoginName(s)=>{a.login_name=s.clone();return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
@@ -166,6 +179,7 @@ fn update_state(a: &mut App, msg: Message) {
     a.account=Some(account);
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::ClientQuery(s)=>a.client_query=s,Message::CatalogueQuery(s)=>a.catalogue_query=s,
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
         Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
         Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},
@@ -224,7 +238,7 @@ fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::Navigate(p) => {a.page=p; a.search.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Navigate(p) => {a.page=p; a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
@@ -317,24 +331,34 @@ fn view(a: &App) -> Element<'_,Message> {
         let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
         return container(container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).padding(12).width(Length::Fill).on_press(Message::Login))).style(container::rounded_box)).center_x(Length::Fill).center_y(Length::Fill).into();
     };
-    let mut nav=column![text("Novalab").size(30),text("LABORATOIRE DENTAIRE").size(11)].spacing(5).padding(12).width(230);
+    let nav_width=if a.compact_nav{64}else{230};
+    let mut nav=column![button(nav_icons::icon("menu",a.dark,false)).style(button::text).on_press(Message::ToggleNavigation)].spacing(5).padding(8).width(nav_width);
+    if !a.compact_nav{nav=nav.push(text("Novalab").size(28)).push(text("LABORATOIRE DENTAIRE").size(11));}
     let groups:&[(&str,&[(Page,&str,&str)])]=&[
-        ("ESPACE DE TRAVAIL",&[(Page::Home,"⌂","Accueil"),(Page::Agenda,"▦","Agenda"),(Page::Dentists,"•","Dentistes"),(Page::Orders,"≡","Commandes"),(Page::Production,"◇","Suivi des prothèses"),(Page::Deliveries,"→","Livraisons")]),
-        ("GESTION",&[(Page::Catalogue,"▤","Catalogue"),(Page::Stock,"▣","Stock"),(Page::Personnel,"•","Personnel"),(Page::Invoices,"▧","Facturation"),(Page::Payments,"€","Règlements"),(Page::Prices,"≡","Tarifs clients"),(Page::Expenses,"−","Dépenses"),(Page::Statistics,"▥","Statistiques")]),
-        ("SYSTÈME",&[(Page::Settings,"⚙","Paramètres"),(Page::Accounts,"•","Comptes"),(Page::Audit,"≡","Journal"),(Page::MyAccount,"•","Mon compte"),(Page::About,"ⓘ","À propos")])
+        ("ESPACE DE TRAVAIL",&[(Page::Home,"home","Accueil"),(Page::Agenda,"calendar","Agenda"),(Page::Dentists,"users","Dentistes"),(Page::Orders,"list","Commandes"),(Page::Production,"tooth","Suivi des prothèses"),(Page::Deliveries,"truck","Livraisons")]),
+        ("GESTION",&[(Page::Catalogue,"catalogue","Catalogue"),(Page::Stock,"stock","Stock"),(Page::Personnel,"users","Personnel"),(Page::Invoices,"invoice","Facturation"),(Page::Payments,"wallet","Règlements"),(Page::Prices,"price","Tarifs clients"),(Page::Expenses,"expense","Dépenses"),(Page::Statistics,"chart","Statistiques")]),
+        ("SYSTÈME",&[(Page::Settings,"settings","Paramètres"),(Page::Accounts,"users","Comptes"),(Page::Audit,"audit","Journal"),(Page::MyAccount,"user","Mon compte"),(Page::About,"info","À propos")])
     ];
     for (heading,items) in groups {
         if !items.iter().any(|(page,_,_)|page_allowed(user.role,*page)){continue;}
-        nav=nav.push(iced::widget::Space::with_height(8)).push(text(*heading).size(11));
+        nav=nav.push(iced::widget::Space::with_height(8));
+        if !a.compact_nav{nav=nav.push(text(*heading).size(11));}
         for (page,icon,label) in *items {
             if page_allowed(user.role,*page){
-                nav=nav.push(button(row![text(*icon).size(17).width(24),text(*label).size(14)].spacing(8).align_y(iced::Alignment::Center))
+                let mut content=row![nav_icons::icon(icon,a.dark,a.page==*page)].spacing(8).align_y(iced::Alignment::Center);
+                if !a.compact_nav{content=content.push(text(*label).size(14));}
+                nav=nav.push(button(content)
                     .style(if a.page==*page{button::primary}else{button::text}).padding([8,10]).width(Length::Fill).on_press(Message::Navigate(*page)));
             }
         }
     }
-    let footer=column![iced::widget::horizontal_rule(1),text(&user.username).size(14),text(user.role.label()).size(12),button(if a.dark{"Mode clair"}else{"Mode sombre"}).style(button::secondary).width(Length::Fill).on_press(Message::Theme),button("Déconnexion").style(button::text).width(Length::Fill).on_press(Message::Logout)].spacing(6).padding(12);
-    let nav=container(column![scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(container::rounded_box).width(230).height(Length::Fill);
+    let mut footer=column![iced::widget::horizontal_rule(1)].spacing(6).padding(8);
+    if !a.compact_nav{footer=footer.push(text(&user.username).size(14)).push(text(user.role.label()).size(12));}
+    let mut theme_row=row![nav_icons::icon(if a.dark{"sun"}else{"moon"},a.dark,false)].spacing(8);
+    let mut logout_row=row![nav_icons::icon("logout",a.dark,false)].spacing(8);
+    if !a.compact_nav{theme_row=theme_row.push(text(if a.dark{"Mode clair"}else{"Mode sombre"}).size(14));logout_row=logout_row.push(text("Déconnexion").size(14));}
+    footer=footer.push(button(theme_row).style(button::text).width(Length::Fill).on_press(Message::Theme)).push(button(logout_row).style(button::text).width(Length::Fill).on_press(Message::Logout));
+    let nav=container(column![scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(container::rounded_box).width(nav_width).height(Length::Fill);
     let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
@@ -430,8 +454,8 @@ fn view(a: &App) -> Element<'_,Message> {
         },
         Page::Prices=>{
             body=body.push(text("Tarif spécifique par dentiste et prestation").size(20));
-            for d in &a.dentists{body=body.push(button(text(format!("{} {}",if a.price_dentist==Some(d.id){"✓"}else{"○"},d.name))).on_press(Message::PriceDentist(d.id)));}
-            for c in &a.catalogue{body=body.push(button(text(format!("{} {} / {}",if a.price_item==Some(c.id){"✓"}else{"○"},c.kind,c.material))).on_press(Message::PriceItem(c.id)));}
+            body=body.push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery)).push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.price_dentist,Message::PriceDentist));
+            body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery)).push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} / {}",c.kind,c.material))).collect(),&a.catalogue_query,a.price_item,Message::PriceItem));
             body=body.push(text_input("Tarif personnalisé (DA)",&a.custom_price).on_input(Message::CustomPrice)).push(button("Enregistrer le tarif").on_press(Message::SavePrice));
             for p in &a.prices{body=body.push(row![text(format!("{} | {} | {}",p.dentist,p.item,database::money(p.amount,&a.money_mode))).width(Length::Fill),button("Revenir au tarif catalogue").on_press(Message::RemovePrice(p.dentist_id,p.catalogue_id))].spacing(8));}
         },
@@ -531,8 +555,8 @@ fn view(a: &App) -> Element<'_,Message> {
         },
         Page::Orders=>{
             body=body.push(text("Nouvelle commande").size(20)).push(text_input("Référence unique",&a.reference).on_input(Message::Reference)).push(text_input("Date de livraison (AAAA-MM-JJ)",&a.due).on_input(Message::Due)).push(text_input("Observations",&a.notes).on_input(Message::Notes));
-            body=body.push(text("Sélectionner un dentiste"));
-            for d in &a.dentists {body=body.push(button(text(format!("{} {}",if a.dentist==Some(d.id){"✓"}else{"○"},d.name))).on_press(Message::Dentist(d.id)));}
+            body=body.push(text("Sélectionner un dentiste")).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery));
+            body=body.push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist));
             body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
             for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}}
@@ -555,7 +579,9 @@ fn view(a: &App) -> Element<'_,Message> {
             for o in &a.orders {if a.order==Some(o.id)||format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).style(if a.order==Some(o.id){button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::Order(o.id)));}}
             if a.order.is_some(){
                 body=body.push(row![text_input("Échéance AAAA-MM-JJ",&a.revised_due).on_input(Message::RevisedDue),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(8)).push(text("Ajouter une prothèse").size(20));
-                for c in &a.catalogue {body=body.push(button(text(format!("{} — {}",c.kind,c.material))).on_press(Message::SelectCatalogue(c.id)));}
+                body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery));
+                let selected=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material).map(|c|c.id);
+                body=body.push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} — {}",c.kind,c.material))).collect(),&a.catalogue_query,selected,Message::SelectCatalogue));
                 body=body
                     .push(text_input("Type (couronne, bridge…)",&a.kind).on_input(Message::Kind))
                     .push(text_input("Matériau",&a.material).on_input(Message::Material))
@@ -663,7 +689,7 @@ fn allowed(role:Role,msg:&Message)->bool{
     if let Message::Navigate(page)=msg{return page_allowed(role,*page);}
     if role==Role::Admin{return true;}
     match msg {
-        Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
+        Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
         Message::Order(_)=>role==Role::Technician,
         Message::AgendaTitle(_)|Message::AgendaDate(_)|Message::AgendaTime(_)|Message::AddAgenda|Message::CompleteAgenda(_,_)|Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::RecordPayment|Message::ExportInvoice(_)=>role==Role::Secretary,
         Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::AddProsthesis|Message::Advance(_,_)|Message::EditTrace(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::AssignStaff(_,_)|Message::History(_)|Message::SelectCatalogue(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::MoveStock(false)=>role==Role::Technician,
@@ -687,4 +713,17 @@ fn valid_time(s:&str)->bool{
     let b=s.as_bytes();
     if b.len()!=5||b[2]!=b':'||!b.iter().enumerate().all(|(i,c)|i==2||c.is_ascii_digit()){return false;}
     s[..2].parse::<u8>().is_ok_and(|h|h<24)&&s[3..].parse::<u8>().is_ok_and(|m|m<60)
+}
+
+fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
+    let query=query.trim().to_lowercase();
+    let mut list=column![].spacing(3);
+    let mut count=0usize;
+    for (id,label) in items{
+        if selected!=Some(id)&&!label.to_lowercase().contains(&query){continue;}
+        count+=1;
+        list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){button::primary}else{button::text}).width(Length::Fill).padding(6).on_press(message(id)));
+    }
+    if count==0{list=list.push(text("Aucun résultat").size(13));}
+    container(scrollable(list).height(144)).style(container::rounded_box).padding(5).width(Length::Fill).into()
 }
