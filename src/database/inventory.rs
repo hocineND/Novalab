@@ -5,7 +5,7 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct StockItem {pub id:i64,pub name:String,pub unit:String,pub threshold:i64,pub balance:i64}
 #[derive(Debug,Clone)]
-pub struct StockLot {pub id:i64,pub item_id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool}
+pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool}
 #[derive(Debug,Clone)]
 pub struct StockMovement {pub delta:i64,pub reason:String,pub date:String,pub prosthesis:Option<i64>}
 pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
@@ -17,7 +17,7 @@ pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
 pub fn stock_lots(path:&Path,item:i64)->SqlResult<Vec<StockLot>>{
     let c=open(path)?;
     let mut s=c.prepare("SELECT id,item_id,batch,expiry,balance,expiry<>'' AND expiry<date('now','localtime') FROM stock_lots WHERE item_id=?1 ORDER BY expiry='',expiry,id")?;
-    let rows=s.query_map([item],|r|Ok(StockLot{id:r.get(0)?,item_id:r.get(1)?,batch:r.get(2)?,expiry:r.get(3)?,balance:r.get(4)?,expired:r.get(5)?}))?;
+    let rows=s.query_map([item],|r|Ok(StockLot{id:r.get(0)?,batch:r.get(2)?,expiry:r.get(3)?,balance:r.get(4)?,expired:r.get(5)?}))?;
     let result=rows.collect();result
 }
 pub fn stock_movements(path:&Path,lot:i64)->SqlResult<Vec<StockMovement>>{

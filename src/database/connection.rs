@@ -1,4 +1,4 @@
-use rusqlite::{params,Connection,Result as SqlResult};
+use rusqlite::{Connection,Result as SqlResult};
 use std::path::{Path,PathBuf};
 
 pub fn database_path() -> Result<PathBuf, String> {

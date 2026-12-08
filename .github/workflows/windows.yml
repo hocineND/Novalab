@@ -16,6 +16,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Generate dependency lockfile
         run: cargo generate-lockfile
+      - name: Clippy diagnostics
+        run: cargo clippy --locked --all-targets
+        continue-on-error: true
       - name: Test
         run: cargo test --locked
       - name: Release build

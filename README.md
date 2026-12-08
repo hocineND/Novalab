@@ -86,3 +86,5 @@ Interface v0.9 phase 3 : icônes SVG originales, barre latérale compacte manuel
 Séparation du point d’entrée, de l’état, des messages, du chargement, des permissions, de la logique événementielle, de la vue et des composants. Aucun changement de schéma ni de comportement prévu. Branche de refactorisation isolée ; validation CI avant intégration.
 
 Refactorisation phase 2 : pages séparées par domaine et dépôts SQLite spécialisés derrière la même API ; palette Novalab claire/sombre, fond neutre, panneaux et navigation cohérents, en-tête latéral fixe. Aucun changement de schéma. Validation visuelle nécessaire.
+
+Refactorisation phase 3 : moteur d’import transactionnel séparé des modules clients, production, finances, stock, agenda et validation. Les tests de migration existants sont conservés. Nettoyage des avertissements d’import et diagnostic Clippy en CI (non bloquant à ce stade). Aucun changement de schéma ni de format CSV.

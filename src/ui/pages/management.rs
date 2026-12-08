@@ -1,6 +1,6 @@
-use crate::{App,Message,database,migration,auth::Role,OrderFilter};
+use crate::{App,Message,database};
 use crate::validation::quantity_label;
-use iced::{Length,widget::{Column,button,column,row,text,text_input,container,scrollable}};
+use iced::{Length,widget::{Column,button,row,text,text_input}};
 use super::super::components::*;
 
 pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
