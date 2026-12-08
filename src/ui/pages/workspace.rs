@@ -134,7 +134,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let order_id=o.id;
     if a.rx_open&&!a.rx_new_order{return body.push(super::super::prescription::panel(a));}
     body=body.push(row![button("‹ Commandes").style(crate::ui::theme::quiet).on_press_maybe(a.case_job.is_none().then_some(Message::CloseProductionOrder)),text(&o.reference).size(22).width(Length::Fill),crate::ui::controls::action("+ Prescription","add",a.dark,true).on_press(Message::OpenPrescription(false))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
-    body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(if o.notes.is_empty(){"Aucune observation administrative"}else{&o.notes}).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     for p in &a.prostheses{
         let current=p.workflow.iter().position(|s|s==&p.stage);
         let mut steps=row![].spacing(0).align_y(iced::Alignment::Start);
@@ -159,10 +159,18 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             }
         }
         if p.stage=="finition"{actions=actions.push(crate::ui::controls::action("Contrôle qualité","check",a.dark,true).on_press(Message::OpenQuality(p.id)));}
-        if p.stage!="prete"&&p.stage!="livree"{actions=actions.push(crate::ui::controls::action("Traçabilité","edit",a.dark,false).on_press(Message::EditTrace(p.id)));}
-        if p.stage!="livree"&&current.is_some_and(|i|i>1){actions=actions.push(crate::ui::controls::action("Retouche","back",a.dark,false).on_press(Message::OpenRework(p.id)));}
-        actions=actions.push(crate::ui::controls::icon_action("Historique","audit",a.dark,Some(Message::History(p.id))));
-        let mut responsible=column![text("Technicien responsable").size(theme::CAPTION),text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)].spacing(4).width(Length::Fill);
+        // Keep the primary next-stage action visible; secondary operations depend on the stage and role.
+        if p.stage=="fabrication"{actions=actions.push(crate::ui::controls::action("Traçabilité","stock",a.dark,false).on_press(Message::EditTrace(p.id)));}
+        if p.stage=="finition"&&current.is_some_and(|i|i>1){actions=actions.push(crate::ui::controls::action("Retouche","back",a.dark,false).on_press(Message::OpenRework(p.id)));}
+        let mut menu=vec![ProductionAction{label:if a.history_id==Some(p.id){"Masquer l’historique"}else{"Historique"},message:Message::History(p.id)}];
+        if p.stage!="prete"&&p.stage!="livree"&&p.stage!="fabrication"{menu.push(ProductionAction{label:"Traçabilité matière",message:Message::EditTrace(p.id)});}
+        if p.stage!="livree"&&p.stage!="finition"&&current.is_some_and(|i|i>1){menu.push(ProductionAction{label:"Demander une retouche",message:Message::OpenRework(p.id)});}
+        if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
+        if admin{menu.push(ProductionAction{label:if a.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"},message:if a.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}});}
+        if admin&&p.stage=="reception"{menu.push(ProductionAction{label:"Supprimer la prescription…",message:Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))});}
+        let more=iced::widget::pick_list(menu,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding([7,10]).text_size(14).style(theme::dropdown);
+        actions=actions.push(iced::widget::Space::with_width(Length::Fill)).push(more);
+        let mut responsible=column![text("Technicien responsable").size(theme::CAPTION)].spacing(4).width(Length::Fill);
         if p.stage!="prete"&&p.stage!="livree"{
             let people:Vec<(i64,String)>=a.personnel.iter().filter(|x|x.active).map(|x|(x.id,x.name.clone())).collect();
             // The index disambiguates identical names without relying on name lookup.
@@ -174,19 +182,15 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     let id=people.iter().find(|(id,name)|format!("{name} · #{id}")==choice).map(|(id,_)|*id).unwrap_or(0);
                     Message::AssignStaff(pid,id)
                 }).placeholder("Affecter un technicien").padding([7,10]).text_size(14).style(theme::dropdown));
-            }else{responsible=responsible.push(text("Aucun collaborateur actif.").size(theme::CAPTION));}
-        }
+            }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)).push(text("Aucun collaborateur actif.").size(theme::CAPTION));}
+            if p.personnel_id.is_none()&&!p.technician.is_empty(){responsible=responsible.push(text(format!("Ancienne affectation : {}",p.technician)).size(theme::CAPTION));}
+            else if p.personnel_id.is_some()&&!a.personnel.iter().any(|person|person.active&&Some(person.id)==p.personnel_id){responsible=responsible.push(text(format!("Affectation inactive : {}",p.technician)).size(theme::CAPTION));}
+        }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17));}
         let mut panel=column![row![text(format!("{} · {}",p.kind,p.material)).size(18).width(Length::Fill),management_status(database::stage_label(&p.stage),if p.stage=="livree"{theme::Tone::Success}else{theme::Tone::Neutral})].spacing(theme::SPACE),text(format!("FDI : {}  ·  {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
             row![responsible,column![text("Livraison prévue").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(17)].spacing(4).width(Length::Fill)].spacing(theme::SECTION),
-            timeline,super::super::prosthesis_preview::position(p),actions].spacing(theme::SECTION);
+            timeline,actions,super::super::prosthesis_preview::position(p)].spacing(theme::SECTION);
         if !can_start{panel=panel.push(text("Affectez un technicien actif pour commencer la préparation.").size(theme::BODY));}
-        if p.stage=="reception"{
-            let mut edit=row![crate::ui::controls::icon_action("Modifier la prescription","edit",a.dark,Some(Message::EditPrescription(p.id)))].spacing(theme::SPACE);
-            if admin{edit=edit.push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))));}
-            panel=panel.push(edit);
-        }
         if admin{
-            panel=panel.push(button(if a.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"}).style(crate::ui::theme::secondary).on_press(if a.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}));
             if a.costing_id==Some(p.id){
                 let c=&a.costing;
                 let fmt=|v:Option<i64>|v.map(|n|database::money(n,&a.money_mode)).unwrap_or_else(||"Non renseigné".into());
@@ -284,3 +288,9 @@ fn scan_field(a:&App)->iced::Element<'_,Message>{
 #[derive(Debug,Clone,PartialEq,Eq)]
 struct ReworkChoice{code:String,label:String}
 impl std::fmt::Display for ReworkChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
+
+#[derive(Debug,Clone)]
+struct ProductionAction{label:&'static str,message:Message}
+impl PartialEq for ProductionAction{fn eq(&self,other:&Self)->bool{self.label==other.label}}
+impl Eq for ProductionAction{}
+impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}}
