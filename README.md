@@ -146,3 +146,6 @@ Nouvelle référence patient (code fourni par le cabinet, facultatif), réceptio
 Réception : modification des dates, code patient et observations avant livraison/facturation, avec journalisation ; duplication technique dans un nouveau brouillon sans code patient, notes libres, prix, affectation, fichiers ou historique repris. Total prévisionnel calculé en centimes. L'annulation/réactivation et la persistance des brouillons restent à faire.
 
 Schéma 22 : annulation/réactivation manuelle par administrateur, confirmation et audit, historique conservé. Commandes annulées exclues de la production et des livraisons ; déclencheurs SQLite bloquent les modifications de prothèses, la facturation et les nouveaux mouvements liés. Aucune suppression automatique. Annulation interdite après livraison partielle ou facturation. Les dossiers numériques restent consultables ; aucune restauration physique du stock automatique.
+
+## Current development milestone: v0.10.0
+The tested v0.9.1 native baseline (Windows build 93, SQLite schema 22) is consolidated into main. All active UI/UX refactoring is on `refactor/v0.10.0`. Feature expansion is frozen until the refactor is validated. See [refactor plan](docs/refactor-v0.10.0.md). Old ProLab data is reference only; importing it is not required.

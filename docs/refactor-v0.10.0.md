@@ -1,0 +1,14 @@
+# Novalab v0.10.0 — Refactoring and UX
+Baseline: Windows build 93, SQLite schema 22, native Rust/Iced/wgpu. Existing functionality and user data must be preserved. No production certification implied.
+
+## Ordered work
+1. Establish reusable design tokens and components (spacing, typography, compact buttons, fields, surfaces, status indicators; light/dark and accent).
+2. Refactor app shell: stable collapsible navigation, consistent page header, contextual actions, status feedback.
+3. Rebuild reception workspace: searchable compact order table, selection/detail panel, dedicated new-order view, shared administrative fields, technical prescription queue, visible total and documents. Preserve notes, calendars, FDI selection, all prices and permissions.
+4. Production workspace: compact selection, coherent stage timeline, contextual trace/quality controls and case files; no new Kanban feature until after refactor.
+5. Apply components across dentists, catalogue, stock, personnel, finance, agenda and settings. Hide legacy import from active workflow without removing stored data or compatibility.
+6. Split oversized update handlers and state into domain modules; maintain authorization and session checks. Avoid database work for pure UI changes. Reduce unnecessary rendering and queries.
+7. Test existing workflows, schema migration, cancellation guards, price snapshots, updater, backup and installer. Manual Windows testing of keyboard, mouse, DPI, narrow/wide windows, dark/light and real workflow before release.
+
+## Constraints
+No new dependencies unless explicitly justified, no webview, no database rewrite, no automatic record deletion, no real patient data, no stable release until validated. Persistent drafts, direct label printing, complete case backups, Kanban and CAD remain future feature work. Keep main as development baseline; do not merge automatically.
