@@ -16,7 +16,7 @@ pub fn database_path() -> Result<PathBuf, String> {
         .join("novalab.db"))
 }
 
-fn open(path: &Path) -> SqlResult<Connection> {
+pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     let c = Connection::open(path)?;
     c.pragma_update(None, "foreign_keys", "ON")?;
     c.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -159,6 +159,14 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
             changed_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         UPDATE schema_version SET version=7;")?;
+    }
+    if version<=7 {
+        tx.execute_batch("CREATE TABLE accounts (
+            id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','secretary','technician')),
+            active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
+        );
+        UPDATE schema_version SET version=8;")?;
     }
     tx.commit()?;
     Ok(())

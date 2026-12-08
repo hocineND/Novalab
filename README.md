@@ -47,3 +47,6 @@ Articles et unités, seuils d’alerte, lots avec expiration, mouvements motivé
 
 ### Personnel
 Annuaire des collaborateurs, spécialités, activation/désactivation et affectation relationnelle aux prothèses en production avec historique. Les anciens noms libres sont conservés sans association automatique. Un collaborateur n’est pas encore un compte utilisateur ; authentification et permissions restent à développer.
+
+### Authentification locale
+Premier compte administrateur obligatoire, Argon2id avec sel aléatoire, comptes administrateur/secrétaire/technicien, activation et déconnexion. Contrôle des messages et navigation par rôle dans l’application. Les techniciens peuvent enregistrer des sorties de stock mais pas créer des articles ni des entrées. Le fichier SQLite et les PDF ne sont pas chiffrés : les permissions Windows restent indispensables. Pas encore d’audit des opérations par compte, de réinitialisation de mot de passe ni de verrouillage persistant. Données fictives uniquement.
