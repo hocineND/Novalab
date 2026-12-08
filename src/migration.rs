@@ -84,10 +84,10 @@ mod tests{
 }
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
-pub enum Dataset {#[default] Clients, Products, Orders}
+pub enum Dataset {#[default] Clients, Products, Orders, Invoices, Payments}
 impl Dataset{
-    pub fn label(self)->&'static str{match self{Self::Clients=>"Clients",Self::Products=>"Catalogue",Self::Orders=>"Commandes"}}
-    pub fn header(self)->&'static str{match self{Self::Clients=>"legacy_id;name",Self::Products=>"legacy_id;kind;material;price_dzd",Self::Orders=>"legacy_id;client_id;product_id;received_on;due_on;quantity;stage"}}
+    pub fn label(self)->&'static str{match self{Self::Clients=>"Clients",Self::Products=>"Catalogue",Self::Orders=>"Commandes",Self::Invoices=>"Factures historiques",Self::Payments=>"Règlements historiques"}}
+    pub fn header(self)->&'static str{match self{Self::Clients=>"legacy_id;name",Self::Products=>"legacy_id;kind;material;price_dzd",Self::Orders=>"legacy_id;client_id;product_id;received_on;due_on;quantity;stage",Self::Invoices=>"legacy_id;order_id;number;issued_on;total_dzd;balance_dzd",Self::Payments=>"legacy_id;invoice_id;paid_on;amount_dzd;method;reference"}}
 }
 fn parse_id(s:&str)->Result<i64,String>{s.parse::<i64>().ok().filter(|n|*n>0).ok_or("ID invalide".into())}
 fn valid_date(s:&str)->bool{
@@ -123,6 +123,8 @@ fn process(db:&Path,file:&Path,source:&str,actor:&str,dataset:Dataset,apply:bool
         let (lookup,insert)=match dataset{
             Dataset::Products=>("SELECT snapshot FROM legacy_product_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_product_map(source,legacy_id,catalogue_id,snapshot) VALUES(?1,?2,?3,?4)"),
             Dataset::Orders=>("SELECT snapshot FROM legacy_order_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_order_map(source,legacy_id,order_id,snapshot) VALUES(?1,?2,?3,?4)"),
+            Dataset::Invoices=>("SELECT snapshot FROM legacy_invoice_map WHERE source=?1 AND legacy_id=?2",""),
+            Dataset::Payments=>("SELECT snapshot FROM legacy_payment_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_payment_map(source,legacy_id,payment_id,snapshot) VALUES(?1,?2,?3,?4)"),
             _=>unreachable!()
         };
         let existing:Option<String>=tx.query_row(lookup,params![source,id],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
@@ -156,6 +158,31 @@ fn process(db:&Path,file:&Path,source:&str,actor:&str,dataset:Dataset,apply:bool
                     tx.execute("INSERT INTO prostheses(order_id,kind,material,stage) VALUES(?1,?2,?3,?4)",params![dest,kind,material,fields[6]]).map_err(|e|e.to_string())?;
                     // No invented historical transitions or quality-control records.
                 }
+                tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
+            },
+            Dataset::Invoices=>{
+                let order=parse_id(fields[1])?;
+                let total=crate::database::parse_price(fields[4]).ok_or("Total invalide")?;
+                let balance=crate::database::parse_price(fields[5]).ok_or("Solde invalide")?;
+                if fields[2].is_empty()||!valid_date(fields[3])||balance>total{return Err(format!("Facture invalide : {id}"));}
+                let target:Option<(i64,String,String)>=tx.query_row("SELECT o.id,o.reference,d.name FROM legacy_order_map m JOIN orders o ON o.id=m.order_id JOIN dentists d ON d.id=o.dentist_id WHERE m.source=?1 AND m.legacy_id=?2",params![source,order],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e|e.to_string())?;
+                let Some((order_id,reference,client))=target else{report.conflicts+=1;continue;};
+                let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE number=?1 OR order_id=?2)",params![fields[2],order_id],|r|r.get(0)).map_err(|e|e.to_string())?;
+                if exists{report.conflicts+=1;continue;}
+                tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor) VALUES(?1,?2,?3,?4,?5,?6)",params![order_id,fields[2],client,reference,fields[3],total]).map_err(|e|e.to_string())?;
+                let dest=tx.last_insert_rowid();
+                tx.execute("INSERT INTO legacy_invoice_map(source,legacy_id,invoice_id,snapshot,expected_balance) VALUES(?1,?2,?3,?4,?5)",params![source,id,dest,snapshot,balance]).map_err(|e|e.to_string())?;
+                tx.execute("INSERT INTO legacy_invoice_details(invoice_id,description,amount_minor) VALUES(?1,'Total historique importé — détails originaux à conserver',?2)",params![dest,total]).map_err(|e|e.to_string())?;
+            },
+            Dataset::Payments=>{
+                let invoice=parse_id(fields[1])?;
+                let amount=crate::database::parse_price(fields[3]).filter(|n|*n>0).ok_or("Montant de règlement invalide")?;
+                if !valid_date(fields[2])||!["Espèces","Virement","Chèque","Autre"].contains(&fields[4]){return Err(format!("Date ou mode de règlement invalide : {id}"));}
+                let target:Option<(i64,i64)>=tx.query_row("SELECT i.id,i.total_minor-m.expected_balance-COALESCE((SELECT SUM(p.amount_minor) FROM payments p JOIN legacy_payment_map l ON l.payment_id=p.id WHERE p.invoice_id=i.id),0) FROM legacy_invoice_map m JOIN invoices i ON i.id=m.invoice_id WHERE m.source=?1 AND m.legacy_id=?2 AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM legacy_payment_map l WHERE l.payment_id=p.id))",params![source,invoice],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e|e.to_string())?;
+                let Some((invoice_id,remaining))=target else{report.conflicts+=1;continue;};
+                if amount>remaining{report.conflicts+=1;continue;}
+                tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,paid_on) VALUES(?1,?2,?3,?4,?5)",params![invoice_id,amount,fields[4],fields[5],fields[2]]).map_err(|e|e.to_string())?;
+                let dest=tx.last_insert_rowid();
                 tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
             },
             _=>unreachable!()
@@ -200,9 +227,27 @@ mod dataset_tests{
         assert_eq!(order.total,2);assert_eq!(order.status,"delivered");
         assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Orders).unwrap().unchanged,1);
         assert!(crate::database::issue_invoice(&db,order.id,"TEST").is_err());
+        std::fs::write(&f,"legacy_id;order_id;number;issued_on;total_dzd;balance_dzd\n20;8;OLD-20;2020-01-11;20000;5000\n").unwrap();
+        import_dataset(&db,&f,"prolab","testadmin",Dataset::Invoices).unwrap();
+        let invoice=crate::database::load_invoices(&db).unwrap().remove(0);
+        assert_eq!(invoice.total,2000000);
+        assert!(crate::database::record_payment(&db,invoice.id,100,"Espèces","").is_err());
+        assert!(reconciliation(&db).unwrap()[0].contains("ÉCART"));
+        std::fs::write(&f,"legacy_id;invoice_id;paid_on;amount_dzd;method;reference\n30;20;2020-01-12;15000;Espèces;OLD-P\n").unwrap();
+        import_dataset(&db,&f,"prolab","testadmin",Dataset::Payments).unwrap();
+        assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Payments).unwrap().unchanged,1);
+        assert!(reconciliation(&db).unwrap()[0].ends_with("OK"));
+        crate::database::record_payment(&db,invoice.id,100,"Espèces","").unwrap();
         std::fs::write(&f,"legacy_id;client_id;product_id;received_on;due_on;quantity;stage\n9;99;5;2020-01-01;;1;reception\n").unwrap();
         assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Orders).unwrap().conflicts,1);
         assert_eq!(crate::database::load_orders(&db).unwrap().len(),1);
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+pub fn reconciliation(db:&Path)->Result<Vec<String>,String>{
+    let c=crate::database::open(db).map_err(|e|e.to_string())?;
+    let mut s=c.prepare("SELECT i.number,m.expected_balance,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p JOIN legacy_payment_map l ON l.payment_id=p.id WHERE p.invoice_id=i.id),0) FROM legacy_invoice_map m JOIN invoices i ON i.id=m.invoice_id ORDER BY i.id").map_err(|e|e.to_string())?;
+    let rows=s.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?))).map_err(|e|e.to_string())?;
+    rows.map(|row|{let (number,expected,actual)=row.map_err(|e|e.to_string())?;Ok(format!("{} | Solde historique attendu : {} | Reconstitué : {} | {}",number,crate::database::money(expected,"dzd"),crate::database::money(actual,"dzd"),if expected==actual{"OK"}else{"ÉCART"}))}).collect()
 }

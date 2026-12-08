@@ -18,6 +18,7 @@ pub fn main() -> iced::Result {
 
 #[derive(Default)]
 struct App {
+    reconciliation:Vec<String>,
     import_dataset:migration::Dataset,
     import_file:String, import_source:String, import_confirm:String,
     audit_entries:Vec<String>, daily_backup:bool, old_password:String, change_password:String, change_confirm:String,
@@ -68,6 +69,7 @@ fn refresh(a: &mut App) -> rusqlite::Result<()> {
     if let Some(p) = &a.path {
         if let Some(u)=&a.account {if u.role==Role::Admin{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}
         if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){a.audit_entries=database::audit_entries(p)?;a.daily_backup=database::daily_backup_enabled(p)?;}
+        if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){a.reconciliation=migration::reconciliation(p).map_err(|_|rusqlite::Error::InvalidQuery)?;}
         a.personnel=database::load_personnel(p)?;
         a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
         a.stock=database::stock_items(p)?;
@@ -395,13 +397,16 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Restaurer la sauvegarde").on_press(Message::RestoreBackup))
                 .push(text("Migration ProLab").size(22))
                 .push(row![button("Clients").on_press(Message::ImportDataset(migration::Dataset::Clients)),button("Catalogue").on_press(Message::ImportDataset(migration::Dataset::Products)),button("Commandes").on_press(Message::ImportDataset(migration::Dataset::Orders))].spacing(8))
+                .push(row![button("Factures historiques").on_press(Message::ImportDataset(migration::Dataset::Invoices)),button("Règlements historiques").on_press(Message::ImportDataset(migration::Dataset::Payments))].spacing(8))
                 .push(text(format!("{} — CSV UTF-8 : {}",a.import_dataset.label(),a.import_dataset.header())))
                 .push(text("Importer clients, catalogue puis commandes. Facturation des commandes historiques bloquée jusqu’au rapprochement."))
                 .push(text_input("Chemin du CSV",&a.import_file).on_input(Message::ImportFile))
                 .push(text_input("Identifiant de source (ex. prolab)",&a.import_source).on_input(Message::ImportSource))
                 .push(button("Simuler l’import").on_press(Message::PreviewImport))
                 .push(text_input("Saisir IMPORTER",&a.import_confirm).on_input(Message::ImportConfirm))
-                .push(button("Importer les données").on_press(Message::ApplyImport));
+                .push(button("Importer les données").on_press(Message::ApplyImport))
+                .push(text("Rapprochement des soldes historiques").size(20));
+            for entry in &a.reconciliation{body=body.push(text(entry).size(13));}
         },
         Page::Invoices=>{
             body=body.push(text("Nouvelle facture — commandes livrées").size(20))

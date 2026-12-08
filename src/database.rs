@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -195,6 +195,24 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
             snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
         );
         UPDATE schema_version SET version=11;")?;
+    }
+    if version<=11 {
+        tx.execute_batch("CREATE TABLE legacy_invoice_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            invoice_id INTEGER NOT NULL UNIQUE REFERENCES invoices(id),
+            snapshot TEXT NOT NULL, expected_balance INTEGER NOT NULL CHECK(expected_balance>=0),
+            PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_payment_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            payment_id INTEGER NOT NULL UNIQUE REFERENCES payments(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_invoice_details (
+            invoice_id INTEGER PRIMARY KEY REFERENCES invoices(id),
+            description TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>=0)
+        );
+        UPDATE schema_version SET version=12;")?;
     }
     tx.commit()?;
     Ok(())
@@ -411,13 +429,13 @@ pub fn load_invoices(path:&Path)->SqlResult<Vec<Invoice>> {
 }
 pub fn invoice_details(path:&Path,id:i64)->SqlResult<Vec<InvoiceDetail>> {
     let c=open(path)?;
-    let mut s=c.prepare("SELECT description,amount_minor FROM invoice_lines WHERE invoice_id=?1 ORDER BY id")?;
+    let mut s=c.prepare("SELECT description,amount_minor FROM invoice_lines WHERE invoice_id=?1 UNION ALL SELECT description,amount_minor FROM legacy_invoice_details WHERE invoice_id=?1")?;
     let rows=s.query_map([id],|r|Ok(InvoiceDetail{description:r.get(0)?,amount:r.get(1)?}))?;
     let result=rows.collect();result
 }
 pub fn load_payments(path:&Path,id:i64)->SqlResult<Vec<Payment>> {
     let c=open(path)?;
-    let mut s=c.prepare("SELECT amount_minor,method,reference,datetime(paid_on,'localtime') FROM payments WHERE invoice_id=?1 ORDER BY id DESC")?;
+    let mut s=c.prepare("SELECT amount_minor,method,reference,CASE WHEN length(paid_on)=10 THEN paid_on ELSE datetime(paid_on,'localtime') END FROM payments WHERE invoice_id=?1 ORDER BY id DESC")?;
     let rows=s.query_map([id],|r|Ok(Payment{amount:r.get(0)?,method:r.get(1)?,reference:r.get(2)?,date:r.get(3)?}))?;
     let result=rows.collect();result
 }
@@ -446,6 +464,8 @@ pub fn record_payment(path:&Path,invoice:i64,amount:i64,method:&str,reference:&s
     if amount<=0 || !["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM legacy_invoice_map m JOIN invoices i ON i.id=m.invoice_id WHERE i.id=?1 AND i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)<>m.expected_balance AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM legacy_payment_map l WHERE l.payment_id=p.id)))",[invoice],|r|r.get(0))?;
+    if pending{return Err(rusqlite::Error::InvalidQuery);}
     let remaining:i64=tx.query_row("SELECT i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) FROM invoices i WHERE i.id=?1",[invoice],|r|r.get(0))?;
     if amount>remaining{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference) VALUES(?1,?2,?3,?4)",params![invoice,amount,method,reference.trim()])?;
@@ -511,7 +531,7 @@ pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expe
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let c=open(path)?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
-    let received:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM payments WHERE ?1='' OR strftime('%Y-%m',paid_on,'localtime')=?1",[month],|r|r.get(0))?;
+    let received:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM payments WHERE ?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1",[month],|r|r.get(0))?;
     let outstanding:i64=c.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
     Ok(Finance{billed,received,outstanding,expenses})
