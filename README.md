@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.7.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.8.0-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -17,9 +17,9 @@ cargo test
 cargo build --release
 ```
 
-Le premier lancement crée automatiquement la base de données. Le prototype comprend les dentistes, commandes, prothèses, étapes de fabrication, un catalogue de prestations et un sélecteur FDI permanent. Facturation, sauvegardes et migration ProLab restent à développer. Les prix du catalogue sont enregistrés en centimes de DZD, sans calcul flottant.
+Le premier lancement crée automatiquement la base de données. Le prototype comprend les dentistes, commandes, prothèses, étapes de fabrication, un catalogue de prestations et un sélecteur FDI permanent. Facturation, sauvegardes et import CSV normalisé sont implémentés, avec limites documentées. Les prix du catalogue sont enregistrés en centimes de DZD, sans calcul flottant.
 
-**Sécurité :** ne pas importer de données réelles de patients ou de clients dans ce prototype. La gestion des comptes, des autorisations, des sauvegardes et l'audit ne sont pas encore implémentés. Ne jamais committer de base SQLite, de fichiers médicaux ou de sauvegardes.
+**Sécurité :** ne pas importer de données réelles de patients ou de clients dans ce prototype. Les comptes, autorisations, sauvegardes et un audit partiel sont implémentés ; la sécurité et la conformité restent à valider. Ne jamais committer de base SQLite, de fichiers médicaux ou de sauvegardes.
 
 ## Architecture / priorité
 
@@ -68,3 +68,6 @@ Navigation clavier : Tab et Maj+Tab entre les champs dans toute l’application 
 Phase 4 : dépenses et soldes initiaux de stock via CSV normalisés, lots vérifiés, dates et quantités conservées, simulation et sauvegarde. Schéma 13. Les stocks sans lot réel, détails de prothèses et agenda restent à traiter.
 
 Phase 5 : détails de prothèses par correspondance explicite d’unité, agenda natif et import d’événements. Schéma 14. Migration CSV normalisée, non validée sur une base réelle. Factures groupées et détails financiers originaux restent hors périmètre actuel.
+
+## Installation Windows
+Le workflow Windows compile un EXE portable et un installateur Inno Setup x64, avec test d’installation/réinstallation/désinstallation et sommes SHA-256. Installation par utilisateur dans `%LOCALAPPDATA%/Programs/Novalab`, sans modification du dossier de données `%LOCALAPPDATA%/Novalab/data`. Les tags `v<version Cargo>` produisent une publication privée en brouillon prérelease, à vérifier avant publication. Aucune mise à jour automatique ni signature Authenticode pour le moment. Les utilisateurs doivent avoir accès à la publication privée ou recevoir l’installateur par un canal fiable. Vérifier la licence Inno Setup applicable avant distribution professionnelle.

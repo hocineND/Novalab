@@ -412,7 +412,10 @@ fn view(a: &App) -> Element<'_,Message> {
             body=body.push(text("Flux net = encaissements − dépenses enregistrées. Ce n’est pas le bénéfice comptable.").size(13));
         },
         Page::Settings=>{
-            body=body.push(text("Affichage monétaire").size(20));
+            body=body.push(text(format!("Novalab — version {}",env!("CARGO_PKG_VERSION"))).size(20))
+                .push(text("Application native Windows x64 · Rust / SQLite"))
+                .push(text("Mises à jour : télécharger un installateur approuvé depuis les publications GitHub privées."))
+                .push(text("Affichage monétaire").size(20));
             for (mode,label) in [("dzd","Dinars uniquement"),("centimes","Centimes uniquement"),("both","Dinars + centimes")] {
                 body=body.push(button(text(format!("{} {}",if a.money_mode==mode{"✓"}else{"○"},label))).on_press(Message::MoneyMode(mode.into())));
             }
