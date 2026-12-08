@@ -259,3 +259,39 @@ pub fn edit_order_metadata(path:&Path,id:i64,received:&str,due:&str,patient:&str
     if tx.execute("UPDATE orders SET received_on=?1,due_on=NULLIF(?2,''),patient_ref=?3,notes=?4 WHERE id=?5 AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?5) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?5 AND stage='livree')",params![received,due,patient.trim(),notes.trim(),id])?!=1{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Commande modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }
+
+fn current_inspection(tx:&rusqlite::Transaction<'_>,id:i64,shown:&[super::ReferenceEntry],quality:bool)->SqlResult<Vec<super::ReferenceEntry>>{
+    let kind:String=tx.query_row("SELECT kind FROM prostheses WHERE id=?1",[id],|r|r.get(0))?;
+    let mut stmt=tx.prepare("SELECT id,category,label,active FROM dental_reference WHERE active=1 ORDER BY category,label COLLATE NOCASE,id")?;
+    let rows=stmt.query_map([],|r|Ok(super::ReferenceEntry{id:r.get(0)?,category:r.get(1)?,label:r.get(2)?,active:r.get(3)?}))?;
+    let live=rows.collect::<SqlResult<Vec<_>>>()?.into_iter().filter(|e|super::inspection_category_applies(&e.category,&kind,quality)).collect::<Vec<_>>();
+    let expected=super::inspection_options(shown,&kind,quality);
+    if expected.len()!=live.len()||live.iter().any(|e|!expected.iter().any(|v|v.id==e.id&&v.label==e.label&&v.category==e.category)){return Err(rusqlite::Error::InvalidQuery);}
+    Ok(live)
+}
+pub fn quality_approve_checked(path:&Path,id:i64,shown:&[super::ReferenceEntry],answers:&std::collections::BTreeMap<i64,bool>,note:&str,actor:&str)->SqlResult<()>{
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let live=current_inspection(&tx,id,shown,true)?;
+    if answers.len()!=live.len()||live.iter().any(|e|!answers.contains_key(&e.id))||((live.is_empty()||answers.values().any(|v|!*v))&&note.trim().is_empty()){return Err(rusqlite::Error::InvalidQuery);}
+    let mut lines=vec![format!("Contrôle qualité — {}",actor)];
+    for e in live{lines.push(format!("{} : {}",e.label,if answers[&e.id]{"Conforme"}else{"Non applicable"}));}
+    if !note.trim().is_empty(){lines.push(format!("Observations : {}",note.trim()));}
+    if tx.execute("UPDATE prostheses SET stage='prete' WHERE id=?1 AND stage='finition'",[id])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO stage_history(prosthesis_id,previous_stage,new_stage,reason) VALUES(?1,'finition','prete',?2)",params![id,lines.join("\n")])?;
+    tx.commit()
+}
+pub fn rework_checked(path:&Path,id:i64,from:&str,to:&str,shown:&[super::ReferenceEntry],answers:&std::collections::BTreeSet<i64>,note:&str,actor:&str)->SqlResult<()>{
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let live=current_inspection(&tx,id,shown,false)?;
+    if answers.iter().any(|id|!live.iter().any(|e|e.id==*id))||(answers.is_empty()&&note.trim().is_empty()){return Err(rusqlite::Error::InvalidQuery);}
+    let steps=super::steps_for(&tx,id)?;
+    let current=steps.iter().position(|s|s==from).ok_or(rusqlite::Error::InvalidQuery)?;
+    let target=steps.iter().position(|s|s==to).ok_or(rusqlite::Error::InvalidQuery)?;
+    if from=="livree"||target>=current||target==0{return Err(rusqlite::Error::InvalidQuery);}
+    let mut lines=vec![format!("Retouche — {}",actor)];
+    for e in live.iter().filter(|e|answers.contains(&e.id)){lines.push(e.label.clone());}
+    if !note.trim().is_empty(){lines.push(format!("Observations : {}",note.trim()));}
+    if tx.execute("UPDATE prostheses SET stage=?1 WHERE id=?2 AND stage=?3",params![to,id,from])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO stage_history(prosthesis_id,previous_stage,new_stage,reason) VALUES(?1,?2,?3,?4)",params![id,from,to,lines.join("\n")])?;
+    tx.commit()
+}

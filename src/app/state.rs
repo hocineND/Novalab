@@ -40,7 +40,7 @@ pub(crate) struct App {
     pub(crate) dentist: Option<i64>, pub(crate) order: Option<i64>,
     pub(crate) prescription:crate::dental_catalogue::Details,pub(crate) rx_personnel_id:Option<i64>,
     pub(crate) kind: String, pub(crate) material: String, pub(crate) teeth: String, pub(crate) shade: String, pub(crate) technician: String,
-    pub(crate) edit_id: Option<i64>, pub(crate) production_editor:u8, pub(crate) rework_target:Option<String>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
+    pub(crate) edit_id: Option<i64>, pub(crate) production_editor:u8, pub(crate) inspection_checks:std::collections::BTreeMap<i64,bool>, pub(crate) retouch_checks:std::collections::BTreeSet<i64>, pub(crate) rework_target:Option<String>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
     pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
     pub(crate) invoices: Vec<database::Invoice>, pub(crate) invoice_id: Option<i64>, pub(crate) invoice_order: Option<i64>,
     pub(crate) invoice_selection:Vec<i64>,

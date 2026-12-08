@@ -55,6 +55,8 @@ pub fn restore(db:&Path,source:&Path,dir:&Path)->Result<PathBuf,String>{
     let mut dst=crate::database::open(db).map_err(|e|e.to_string())?;
     copy(&staged,&mut dst)?;
     check(&dst)?;
+    drop(dst);
+    crate::database::initialize(db).map_err(|e|e.to_string())?;
     Ok(safety)
 }
 #[cfg(test)]

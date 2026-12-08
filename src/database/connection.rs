@@ -356,6 +356,7 @@ UPDATE schema_version SET version=22;")?;}
         );
         UPDATE schema_version SET version=25;")?;
     }
+    super::reference::seed_inspection_templates(&tx)?;
     tx.commit()?;
     Ok(())
 }

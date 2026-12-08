@@ -220,10 +220,18 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     controls=controls.push(crate::ui::controls::action("Enregistrer la traçabilité","save",a.dark,true).on_press(Message::SaveTrace(p.id,p.stage.clone())));
                 },
                 1 if p.stage=="finition"=>{
+                    let options=database::inspection_options(&a.dental_references,&p.kind,true);
+                    let ready=(!options.is_empty()&&options.iter().all(|e|a.inspection_checks.contains_key(&e.id))&&(!options.iter().any(|e|a.inspection_checks.get(&e.id)==Some(&false))||!a.reason.trim().is_empty()))||(options.is_empty()&&!a.reason.trim().is_empty());
                     controls=controls.push(text("Contrôle qualité").size(17))
-                        .push(text("Vérifiez la conformité à la prescription, l’adaptation, la teinte et la finition selon le type de prothèse.").size(theme::BODY))
-                        .push(text_input("Résultat du contrôle (obligatoire)",&a.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
-                        .push(crate::ui::controls::action("Valider — prête à livrer","check",a.dark,true).on_press_maybe((!a.reason.trim().is_empty()).then_some(Message::Approve(p.id))));
+                        .push(text("Confirmez uniquement les contrôles effectivement réalisés au laboratoire. Justifiez les critères non applicables.").size(theme::CAPTION));
+                    if !options.is_empty(){controls=controls.push(crate::ui::controls::action("Tout conforme — contrôles réalisés","check",a.dark,false).on_press(Message::QualityAll));}
+                    for e in options{
+                        let id=e.id;
+                        let value=a.inspection_checks.get(&id).copied();
+                        controls=controls.push(row![text(&e.label).width(Length::Fill),iced::widget::radio("Conforme",true,value,move|v|Message::QualityCheck(id,Some(v))).size(17).text_size(13),iced::widget::radio("N/A",false,value,move|v|Message::QualityCheck(id,Some(v))).size(17).text_size(13),crate::ui::controls::icon_action("Effacer le choix","close",a.dark,value.map(|_|Message::QualityCheck(id,None)))].spacing(8).align_y(iced::Alignment::Center));
+                    }
+                    controls=controls.push(text_input("Observations complémentaires / justification N/A",&a.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
+                        .push(crate::ui::controls::action("Valider — prête à livrer","check",a.dark,true).on_press_maybe(ready.then_some(Message::Approve(p.id))));
                 },
                 2 if p.stage!="livree"&&current.is_some_and(|i|i>1)=>{
                     let choices:Vec<ReworkChoice>=p.workflow.iter().take(current.unwrap_or(0)).skip(1).map(|s|ReworkChoice{code:s.clone(),label:database::stage_label(s).to_owned()}).collect();
@@ -231,8 +239,13 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     controls=controls.push(text("Demander une retouche").size(17))
                         .push(text("Retour à une étape précédente").size(theme::CAPTION))
                         .push(iced::widget::pick_list(choices,selected,|c:ReworkChoice|Message::ReworkTarget(c.code)).placeholder("Choisir une étape").padding([7,10]).text_size(14).style(theme::dropdown))
-                        .push(text_input("Motif de la retouche (obligatoire)",&a.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
-                        .push(crate::ui::controls::action("Confirmer la retouche","back",a.dark,true).on_press_maybe(a.rework_target.as_ref().filter(|_|!a.reason.trim().is_empty()).map(|to|Message::Rework(p.id,p.stage.clone(),to.clone()))));
+                        .push(text("Motifs prédéfinis").size(theme::CAPTION));
+                    for e in database::inspection_options(&a.dental_references,&p.kind,false){
+                        let id=e.id;
+                        controls=controls.push(iced::widget::checkbox(&e.label,a.retouch_checks.contains(&id)).size(18).on_toggle(move|v|Message::RetouchCheck(id,v)));
+                    }
+                    controls=controls.push(text_input("Autre motif / précisions",&a.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
+                        .push(crate::ui::controls::action("Confirmer la retouche","back",a.dark,true).on_press_maybe(a.rework_target.as_ref().filter(|_|!a.reason.trim().is_empty()||!a.retouch_checks.is_empty()).map(|to|Message::Rework(p.id,p.stage.clone(),to.clone()))));
                 },
                 _=>{controls=controls.push(text("Cette opération n’est plus disponible."));}
             }
