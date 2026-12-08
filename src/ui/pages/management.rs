@@ -182,7 +182,12 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let f=&a.finance;
     let money=|v|database::money(v,&a.money_mode);
     let metric=|label:&'static str,value:String|container(column![text(label).size(13),text(value).size(23)].spacing(5)).style(theme::panel).padding(12).width(Length::Fill);
-    body=body.push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FinanceMonth),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press(Message::Refresh)].spacing(8))
+    let mut tabs=row![].spacing(6);
+    for (tab,label) in [(0,"Vue d’ensemble"),(1,"Rentabilité"),(2,"Détail clients")]{
+        tabs=tabs.push(button(label).style(if a.finance_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::FinanceTab(tab)));
+    }
+    body=body.push(tabs).push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FinanceMonth),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press(Message::Refresh)].spacing(8));
+    if a.finance_tab==0{return body
         .push(text("Facturation et trésorerie — période sélectionnée").size(20))
         .push(row![metric("Facturé",money(f.billed)),metric("Encaissé",money(f.received))].spacing(8))
         .push(row![metric("Solde actuel des factures",money(f.outstanding)),metric("Dépenses enregistrées",money(f.expenses))].spacing(8))
@@ -190,7 +195,8 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(text("Flux net = encaissements − dépenses enregistrées. Ce n’est pas le bénéfice comptable.").size(12))
         .push(text("Commandes livrées — situation actuelle").size(20))
         .push(row![metric("Prêtes à facturer",money(f.pending_billing)),metric("Commandes à régulariser",f.blocked_orders.to_string())].spacing(8))
-        .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)))
+        .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)));}
+    if a.finance_tab==1{body=body
         .push(text("Rentabilité estimée — lignes facturées avec coût connu").size(20))
         .push(row![metric("Ventes correspondantes",money(f.matched_sales)),metric("Coûts estimés",money(f.known_cost))].spacing(8))
         .push(metric("Marge brute estimée",if f.costed_lines==0{"Non disponible".into()}else{f.matched_sales.checked_sub(f.known_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
@@ -199,18 +205,18 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(text("Rentabilité sur coûts enregistrés et vérifiés").size(20))
         .push(row![metric("Ventes correspondantes",money(f.reviewed_actual_sales)),metric("Coûts vérifiés",money(f.reviewed_actual_cost))].spacing(8))
         .push(metric("Marge sur coûts vérifiés",if f.reviewed_actual_lines==0{"Non disponible".into()}else{f.reviewed_actual_sales.checked_sub(f.reviewed_actual_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
-        .push(text(format!("{} lignes facturées avec coût complet confirmé. Ne constitue pas un bénéfice comptable.",f.reviewed_actual_lines)).size(12));
+        .push(text(format!("{} lignes facturées avec coût complet confirmé. Ne constitue pas un bénéfice comptable.",f.reviewed_actual_lines)).size(12));}
     let optional=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non disponible".into());
     let summary=|g:&database::ProfitGroup|format!(
         "{} / {} prothèses vérifiées · Facturé : {} · Marge vérifiée : {} · Écart comparable : {}",
         g.verified,g.lines,money(g.sale),optional(g.margin()),optional(g.variance()));
     let g=&f.comparison;
-    body=body.push(text("Écart de production — mêmes prothèses facturées").size(20))
+    if a.finance_tab==1{return body.push(text("Écart de production — mêmes prothèses facturées").size(20))
         .push(row![metric("Prévision comparable",if g.comparable==0{"Non disponible".into()}else{money(g.comparable_estimated)}),
             metric("Réel comparable",if g.comparable==0{"Non disponible".into()}else{money(g.comparable_actual)})].spacing(8))
         .push(metric("Écart réel − prévision",optional(g.variance())))
-        .push(text(format!("{} / {} prothèses avec prévision et coût vérifié. Écart positif = surcoût.",g.comparable,g.lines)).size(12))
-        .push(text("Détail par dentiste et commande").size(20))
+        .push(text(format!("{} / {} prothèses avec prévision et coût vérifié. Écart positif = surcoût.",g.comparable,g.lines)).size(12));}
+    body=body.push(text("Détail par dentiste et commande").size(20))
         .push(text("Période de facturation sélectionnée. Les coûts partiels ne participent pas aux marges. Hors détails historiques sans lien prothétique.").size(12));
     let mut dentists=std::collections::BTreeMap::<(String,i64),std::collections::BTreeMap<(String,i64),Vec<&database::ProfitLine>>>::new();
     for l in &f.profitability {
@@ -218,17 +224,18 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             .entry((l.reference.clone(),l.order_id)).or_default().push(l);
     }
     if dentists.is_empty(){body=body.push(text("Aucune ligne de facture prothétique pour cette période."));}
-    for ((dentist,_),orders) in dentists {
+    for ((dentist,dentist_id),orders) in dentists {
         let mut group=database::ProfitGroup::default();
         let valid=orders.values().flatten().all(|l|group.add(l).is_some());
-        let mut panel=column![text(dentist).size(18),text(if valid{summary(&group)}else{"Total hors limites".into()}).size(13)].spacing(8);
-        for ((reference,_),lines) in orders {
+        let expanded=a.profit_dentist==Some(dentist_id);
+        let mut panel=column![row![text(dentist).size(18).width(Length::Fill),button(if expanded{"Réduire"}else{"Détails"}).style(theme::quiet).on_press(Message::ProfitDentist(dentist_id))],text(if valid{summary(&group)}else{"Total hors limites".into()}).size(13)].spacing(8);
+        if expanded{for ((reference,order_id),lines) in orders {
             let mut subtotal=database::ProfitGroup::default();
             let valid=lines.iter().all(|l|subtotal.add(l).is_some());
             panel=panel.push(iced::widget::horizontal_rule(1))
-                .push(text(reference).size(16))
+                .push(row![text(reference).size(16).width(Length::Fill),button(if a.profit_order==Some(order_id){"Réduire"}else{"Prothèses"}).style(theme::quiet).on_press(Message::ProfitOrder(order_id))])
                 .push(text(if valid{summary(&subtotal)}else{"Total hors limites".into()}).size(12));
-            for l in lines {
+            if a.profit_order==Some(order_id){for l in lines {
                 let status=if l.actual.is_some(){"Vérifié".to_owned()}else if l.unknown_material>0{
                     format!("Incomplet · {} sortie(s) sans coût",l.unknown_material)
                 }else{"À vérifier".into()};
@@ -237,8 +244,8 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     text(format!("Facturé : {} · Prévu : {} · Enregistré : {}",money(l.sale),optional(l.estimated),money(l.recorded))).size(12),
                     text(format!("{} · Réel vérifié : {} · Écart : {} · Marge : {}",status,optional(l.actual),optional(l.variance()),optional(l.margin()))).size(12)
                 ].spacing(3));
-            }
-        }
+            }}
+        }}
         body=body.push(container(panel).style(theme::panel).padding(10).width(Length::Fill));
     }
     body

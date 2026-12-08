@@ -29,7 +29,7 @@ fn wrap(s:&str,limit:usize)->Vec<String>{
     if chars.is_empty(){return vec![String::new()];}
     chars.chunks(limit).map(|p|p.iter().collect()).collect()
 }
-fn header(invoice:&Invoice,doc:&crate::database::InvoiceDocument,page:usize)->io::Result<String>{
+fn header(invoice:&Invoice,doc:&crate::database::InvoiceDocument,page:usize)->io::Result<(String,i32)>{
     let mut s=String::from("0.12 0.19 0.29 rg 0 744 595 98 re f\n1 1 1 rg\n");
     line(&mut s,42,807,24,true,"NOVALAB")?;
     line(&mut s,42,785,10,false,"Laboratoire de prothèses dentaires")?;
@@ -47,13 +47,14 @@ fn header(invoice:&Invoice,doc:&crate::database::InvoiceDocument,page:usize)->io
     }
     if y<390{return Err(io::Error::new(io::ErrorKind::InvalidInput,"Coordonnées trop longues pour la facture."));}
     line(&mut s,42,35,9,false,&format!("Novalab | Facture {} | Page {page}",invoice.number))?;
-    Ok(s)
+    Ok((s,y-22))
 }
 fn table_head(s:&mut String,y:i32,gross:bool)->io::Result<()>{
     use std::fmt::Write as _;
     writeln!(s,"0.08 0.42 0.43 rg 42 {} 511 24 re f\n1 1 1 rg",y-6).unwrap();
     line(s,48,y+2,10,true,"Désignation / FDI")?;
-    line(s,360,y+2,9,true,"Qté / PU")?;
+    line(s,305,y+2,9,true,"Qté")?;
+    line(s,350,y+2,9,true,"Prix unitaire")?;
     line(s,465,y+2,9,true,if gross{"Montant brut"}else{"Montant net"})?;
     s.push_str("0.12 0.19 0.29 rg\n");Ok(())
 }
@@ -64,38 +65,51 @@ pub fn render(invoice:&Invoice,items:&[InvoiceDetail])->io::Result<Vec<u8>>{
 pub fn render_document(invoice:&Invoice,doc:&crate::database::InvoiceDocument)->io::Result<Vec<u8>>{
     use std::fmt::Write as _;
     let gross=doc.lines.iter().all(|l|l.gross.is_some());
-    let mut pages=vec![header(invoice,doc,1)?];
-    // Reserve fixed space for identification so repeating page headers never overlap the table.
-    let top=380;
+    let sum=doc.lines.iter().try_fold(0i64,|acc,l|acc.checked_add(l.net));
+    if sum!=Some(invoice.total)||doc.discount<0||invoice.paid<0||invoice.paid>invoice.total{return Err(io::Error::new(io::ErrorKind::InvalidData,"Montants incohérents dans la facture."));}
+    let subtotal=invoice.total.checked_add(doc.discount).ok_or_else(||io::Error::new(io::ErrorKind::InvalidData,"Total hors limites"))?;
+    if gross&&doc.lines.iter().try_fold(0i64,|acc,l|acc.checked_add(l.gross?))!=Some(subtotal){return Err(io::Error::new(io::ErrorKind::InvalidData,"Sous-total incohérent."));}
+    let (page,top)=header(invoice,doc,1)?;
+    let mut pages=vec![page];
     table_head(pages.last_mut().unwrap(),top,gross)?;
     let mut y=top-29;
-    for item in &doc.lines{
-        let wrapped=wrap(&item.description,45);
+    for (index,item) in doc.lines.iter().enumerate(){
+        let wrapped=wrap(&item.description,43);
         for (i,part) in wrapped.iter().enumerate(){
-            if y<76{pages.push(header(invoice,doc,pages.len()+1)?);table_head(pages.last_mut().unwrap(),top,gross)?;y=top-29;}
+            if y<76{
+                let (page,next_top)=header(invoice,doc,pages.len()+1)?;
+                pages.push(page);table_head(pages.last_mut().unwrap(),next_top,gross)?;y=next_top-29;
+            }
             let s=pages.last_mut().unwrap();
+            if index%2==1{writeln!(s,"0.95 0.97 0.97 rg 42 {} 511 18 re f 0.12 0.19 0.29 rg",y-6).unwrap();}
             line(s,48,y,9,false,part)?;
             if i==0{
-                let q=item.quantity.map(|v|v.to_string()).unwrap_or_else(||"-".into());
-                line(s,360,y,9,false,&q)?;
-                if let Some(v)=item.unit_price{line(s,360,y-12,8,false,&money(v,"dzd"))?;}
+                line(s,305,y,9,false,&item.quantity.map(|v|v.to_string()).unwrap_or_else(||"-".into()))?;
+                if let Some(v)=item.unit_price{line(s,350,y,8,false,&money(v,"dzd"))?;}
                 line(s,455,y,8,false,&money(if gross{item.gross.unwrap_or(item.net)}else{item.net},"dzd"))?;
             }
             y-=18;
         }
-        y-=8;
+        y-=4;
     }
-    if y<195{pages.push(header(invoice,doc,pages.len()+1)?);y=top;}
+    if y<222{let (page,next_top)=header(invoice,doc,pages.len()+1)?;pages.push(page);y=next_top;}
     let s=pages.last_mut().unwrap();
     writeln!(s,"0.75 0.80 0.83 RG 42 {y} m 553 {y} l S").unwrap();
-    let subtotal=invoice.total.checked_add(doc.discount).ok_or_else(||io::Error::new(io::ErrorKind::InvalidData,"Total hors limites"))?;
-    for (label,value) in [("Sous-total brut",subtotal),("Remise",doc.discount),("Total net facture",invoice.total),("Versements sur cette facture",invoice.paid),("Reste sur cette facture",invoice.total-invoice.paid)]{
-        y-=19;line(s,240,y,10,label=="Total net facture",label)?;line(s,435,y,10,true,&money(value,"dzd"))?;
+    for (label,value) in [("Sous-total brut",subtotal),("Remise",doc.discount)]{
+        y-=19;line(s,240,y,10,false,label)?;line(s,435,y,10,true,&money(value,"dzd"))?;
     }
-    y-=20;
+    y-=23;
+    writeln!(s,"0.08 0.42 0.43 rg 42 {} 511 25 re f 1 1 1 rg",y-7).unwrap();
+    line(s,52,y,12,true,"TOTAL NET FACTURE")?;line(s,420,y,11,true,&money(invoice.total,"dzd"))?;
+    s.push_str("0.12 0.19 0.29 rg\n");
+    for (label,value) in [("Versements sur cette facture",invoice.paid),("Reste sur cette facture",invoice.total-invoice.paid)]{
+        y-=20;line(s,240,y,10,false,label)?;line(s,435,y,10,true,&money(value,"dzd"))?;
+    }
+    y-=22;
     if let Some(prior)=doc.prior{line(s,42,y,9,false,&format!("Ancien solde à l'émission : {}",money(prior,"dzd")))?;}
     else{line(s,42,y,9,false,"Ancien solde à l'émission : non enregistré")?;}
-    line(s,42,y-14,9,false,"Le solde du compte client est consultable dans Novalab.")?;
+    line(s,42,y-14,9,false,"Ancien solde historique, non ajouté au total de cette facture.")?;
+    line(s,42,y-28,9,false,"Consulter le compte client pour le solde global actuel.")?;
     encode_pages(pages)
 }
 fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
@@ -151,7 +165,7 @@ mod tests{
     use super::*;
     fn invoice()->Invoice{Invoice{id:1,order_id:2,number:"FA-(1)".into(),client:"Dr André".into(),reference:"CMD-1".into(),date:"2026-01-01".into(),total:12000,paid:0}}
     #[test]fn pdf_structure_and_pagination(){
-        let i=invoice();
+        let mut i=invoice();i.total=480000;
         let items=vec![InvoiceDetail{description:"Couronne céramique (21)".into(),amount:12000};40];
         let bytes=render(&i,&items).unwrap();
         assert!(bytes.starts_with(b"%PDF-1.4"));
@@ -163,6 +177,7 @@ mod tests{
         // Header contains non-UTF8 marker: check actual byte offset.
         assert_eq!(&bytes[xref..xref+4],b"xref");
         assert!(literal("سلام").is_err());
+        i.total-=1;assert!(render(&i,&items).is_err());
     }
 }
 

@@ -118,3 +118,6 @@ PDF API compatibility source review: removed unsupported Iced 0.13 pane-grid min
 
 ### Documents and profitability — historical billing units
 - Schema 29 snapshots actual quantity and unit rate when a prosthesis is priced, with manual lump sums recorded as quantity one. Invoice issuance copies the snapshot and validates multiplication against gross amount; old unknown quantities are not inferred. Legacy unpriced rows capture the rule when frozen. Added end-to-end commercial regression test for tariff changes, discount, opening balance, stale receipt preview, overpayment, net revenue and immutable history. Existing schema 25–28 backups accepted. Compilation and visual validation pending.
+
+### Documents and profitability — presentation pass
+- Statistics divided into overview, matched-cost profitability and expandable dentist/order/prosthesis detail, preserving existing financial definitions. PDF uses adaptive table height, distinct quantity and unit-price columns, alternating rows and highlighted net total; validates gross/net sums before rendering. Historic prior balance explicitly not added to invoice total. Existing Latin/WinAnsi font limitation remains. Windows compilation, visual and fiscal verification pending. No schema or dependency changes.

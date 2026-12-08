@@ -423,6 +423,9 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::SelectPaymentCustomer(id)=>{
             if a.page==Page::Payments&&a.customer_balances.iter().any(|b|b.dentist_id==id){a.payment_customer=Some(id);a.invoice_id=None;a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.payment_method="Espèces".into();}
         },
+        Message::FinanceTab(tab)=>{if a.page==Page::Statistics&&tab<=2{a.finance_tab=tab;a.profit_dentist=None;a.profit_order=None;}},
+        Message::ProfitDentist(id)=>{a.profit_dentist=if a.profit_dentist==Some(id){None}else{Some(id)};a.profit_order=None;},
+        Message::ProfitOrder(id)=>{a.profit_order=if a.profit_order==Some(id){None}else{Some(id)};},
         Message::InvoiceDiscount(v)=>a.invoice_discount=v,
         Message::PreviewCustomerPayment=>{
             if a.page!=Page::Payments{return;}
