@@ -61,7 +61,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=body.push(super::super::date_field::field(a,crate::calendar::Target::Revision)).push(button("Modifier l’échéance").on_press(Message::SaveDue));}body=body.push(button("Nouvelle prescription").on_press(Message::OpenPrescription(false)));
                 for p in &a.prostheses {
                     let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
-                    if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison".to_string()}else{format!("Suivant : {}",p.workflow.iter().position(|s|s==&p.stage).and_then(|i|p.workflow.get(i+1)).map(|s|database::stage_label(s)).unwrap_or("—"))}).on_press(Message::Advance(p.id,p.stage.clone())));}
+                    if p.stage!="livree" && p.stage!="finition"{line=line.push(button(text(if p.stage=="prete"{"Confirmer livraison".to_string()}else{format!("Suivant : {}",p.workflow.iter().position(|s|s==&p.stage).and_then(|i|p.workflow.get(i+1)).map(|s|database::stage_label(s)).unwrap_or("—"))})).on_press(Message::Advance(p.id,p.stage.clone())));}
                     if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
                     if p.stage=="reception"{line=line.push(button("Modifier prescription").on_press(Message::EditPrescription(p.id)));}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));

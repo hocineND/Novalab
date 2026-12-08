@@ -119,7 +119,7 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
             if !a.workflow_kind.is_empty(){
                 for (i,s) in a.workflow_steps.iter().enumerate(){let movable=i>=2&&i<a.workflow_steps.len().saturating_sub(3);body=body.push(row![text(format!("{}. {}",i+1,database::stage_label(s))).width(Length::Fill),button("↑").on_press_maybe((movable&&i>2).then_some(Message::WorkflowMove(i,true))),button("↓").on_press_maybe((movable&&i+1<a.workflow_steps.len().saturating_sub(3)).then_some(Message::WorkflowMove(i,false)))].spacing(6));}
                 body=body.push(text("Ajouter / retirer une étape").size(16));
-                for (code,label) in database::OPTIONAL{body=body.push(button(format!("{} {}",if a.workflow_steps.iter().any(|x|x==code){"✓"}else{"+"},label)).style(button::secondary).on_press(Message::WorkflowToggle(code.to_string())));}
+                for (code,label) in database::OPTIONAL{body=body.push(button(text(format!("{} {}",if a.workflow_steps.iter().any(|x|x==code){"✓"}else{"+"},label))).style(button::secondary).on_press(Message::WorkflowToggle(code.to_string())));}
                 body=body.push(row![button("Enregistrer le circuit").on_press_maybe(database::valid_steps(&a.workflow_steps).then_some(Message::SaveWorkflow)),button("Circuit standard").on_press(Message::WorkflowReset)].spacing(8));
             }
             body=body.push(iced::widget::horizontal_rule(1));
