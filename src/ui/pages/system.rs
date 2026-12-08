@@ -70,6 +70,17 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 .push(text_input("Téléphone / e-mail",&a.issuer.contact).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(2,v)))
                 .push(text_input("Identifiants légaux et fiscaux",&a.issuer.legal).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(3,v)))
                 .push(crate::ui::controls::action("Enregistrer l’identité","save",a.dark,true).on_press(Message::SaveIssuer))
+                .push(text("Organisation du laboratoire").size(22))
+                .push(iced::widget::radio("Affectation manuelle — équipe",false,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(14))
+                .push(iced::widget::radio("Affectation automatique — technicien habituel",true,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(14));
+            if a.organization.automatic{
+                body=body.push(text("Les nouvelles prothèses sans choix explicite sont affectées à ce technicien. Les dossiers existants restent inchangés.").size(13));
+                for person in a.personnel.iter().filter(|v|v.active){
+                    body=body.push(iced::widget::radio(person.name.clone(),person.id,a.organization.default_person,Message::DefaultTechnician).size(18).text_size(14));
+                }
+                if !a.personnel.iter().any(|v|v.active){body=body.push(text("Créer d’abord un technicien dans Personnel.")).push(button("Ouvrir Personnel").on_press(Message::Navigate(crate::Page::Personnel)));}
+            }
+            body=body.push(crate::ui::controls::action("Enregistrer l’organisation","save",a.dark,true).on_press_maybe((!a.organization.automatic||a.organization.default_person.is_some()).then_some(Message::SaveOrganization)))
                 .push(text("Sauvegarde et restauration").size(22))
                 .push(iced::widget::toggler(a.daily_backup).size(20).text_size(14).spacing(10).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup))
                 .push(crate::ui::controls::action("Créer une sauvegarde vérifiée","save",a.dark,false).on_press(Message::BackupNow))

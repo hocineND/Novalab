@@ -44,7 +44,7 @@ pub(crate) enum Message {
     EditTrace(i64), OpenQuality(i64), OpenRework(i64), QualityCheck(i64,Option<bool>), QualityAll, RetouchCheck(i64,bool), ReworkTarget(String), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
     StaffName(String), StaffSpecialty(String), AddStaff, StaffActive(i64,bool), AssignStaff(i64,i64),
-    IssuerField(u8,String), SaveIssuer,
+    IssuerField(u8,String), SaveIssuer, OrganizationMode(bool), DefaultTechnician(i64), SaveOrganization,
     ExportInvoice(i64), InvoiceTab(u8), InvoiceDiscount(String), PreviewCustomerPayment, OpenCustomerAccount(i64), SelectPaymentCustomer(i64), RecordCustomerPayment,
     InvoiceOrder(i64), ToggleInvoiceOrder(i64), SelectInvoiceDentist(i64), ClearInvoiceSelection, InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
     PriceDentist(i64), PriceItem(i64), CustomPrice(String), SavePrice, RemovePrice(i64,i64), ExpenseCategory(String), ExpenseDescription(String), ExpenseAmount(String), ExpenseDate(String), AddExpense, FinanceMonth(String), FinanceTab(u8), ProfitDentist(i64), ProfitOrder(i64),

@@ -21,6 +21,30 @@ pub fn set_personnel_active(path:&Path,id:i64,active:bool)->SqlResult<()> {
     if c.execute("UPDATE personnel SET active=?1 WHERE id=?2",params![active,id])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
     Ok(())
 }
+/// Manual assignment is the default until the administrator explicitly enables automation.
+#[derive(Debug,Clone,Default)]
+pub struct LabOrganization{pub automatic:bool,pub default_person:Option<i64>}
+pub(crate) fn organization_on(c:&rusqlite::Connection)->SqlResult<LabOrganization>{
+    let automatic=c.query_row("SELECT COALESCE((SELECT value FROM preferences WHERE key='automatic_assignment'),'0')='1'",[],|r|r.get(0))?;
+    let default_person=c.query_row("SELECT (SELECT id FROM personnel WHERE active=1 AND CAST(id AS TEXT)=(SELECT value FROM preferences WHERE key='default_technician'))",[],|r|r.get(0))?;
+    Ok(LabOrganization{automatic,default_person})
+}
+pub fn lab_organization(path:&Path)->SqlResult<LabOrganization>{organization_on(&open(path)?)}
+pub fn save_lab_organization(path:&Path,automatic:bool,person:Option<i64>)->SqlResult<()>{
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if let Some(id)=person{if !tx.query_row("SELECT EXISTS(SELECT 1 FROM personnel WHERE id=?1 AND active=1)",[id],|r|r.get::<_,bool>(0))?{return Err(rusqlite::Error::InvalidQuery);}}
+    if automatic&&person.is_none(){return Err(rusqlite::Error::InvalidQuery);}
+    for (key,value) in [("automatic_assignment",if automatic{"1".into()}else{"0".into()}),("default_technician",person.map(|v|v.to_string()).unwrap_or_default())]{
+        tx.execute("INSERT INTO preferences(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value])?;
+    }
+    tx.commit()
+}
+pub(super) fn assign_new(tx:&rusqlite::Transaction<'_>,prosthesis:i64,explicit:Option<i64>)->SqlResult<()>{
+    let settings=organization_on(tx)?;
+    let person=explicit.or_else(||if settings.automatic{settings.default_person}else{None});
+    if let Some(person)=person{assign_in_transaction(tx,prosthesis,person)?;}
+    Ok(())
+}
 pub fn assign_personnel(path:&Path,prosthesis:i64,person:i64)->SqlResult<()> {
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

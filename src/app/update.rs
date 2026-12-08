@@ -365,6 +365,15 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::IssuerField(field,value)=>{match field{0=>a.issuer.name=value,1=>a.issuer.address=value,2=>a.issuer.contact=value,3=>a.issuer.legal=value,_=>{}}},
+        Message::OrganizationMode(value)=>{if role==Role::Admin&&a.page==Page::Settings{a.organization.automatic=value;}},
+        Message::DefaultTechnician(id)=>{if role==Role::Admin&&a.page==Page::Settings&&a.personnel.iter().any(|v|v.id==id&&v.active){a.organization.default_person=Some(id);}},
+        Message::SaveOrganization=>{
+            if role!=Role::Admin||a.page!=Page::Settings{return;}
+            match database::save_lab_organization(p,a.organization.automatic,a.organization.default_person){
+                Ok(())=>{a.message="Organisation du laboratoire enregistrée.".into();},
+                Err(e)=>a.message=format!("Sélectionner un technicien actif avant d’activer l’affectation automatique : {e}")
+            }
+        },
         Message::SaveIssuer=>{if a.page==Page::Settings&&role==Role::Admin{match database::save_invoice_identity(p,&a.issuer){Ok(())=>a.message="Identité du laboratoire enregistrée.".into(),Err(e)=>a.message=e.to_string()}}},
         Message::BackupSource(s)=>a.backup_source=s,
         Message::BackupConfirmation(s)=>a.backup_confirmation=s,

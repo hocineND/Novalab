@@ -72,7 +72,7 @@ pub fn add_assigned_prescription(path:&Path,order_id:i64,item:&PrescriptionDraft
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     insert_prescription(&tx,order_id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
     let id:i64=tx.query_row("SELECT MAX(id) FROM prostheses WHERE order_id=?1",[order_id],|r|r.get(0))?;
-    if let Some(person)=item.personnel_id{super::personnel::assign_in_transaction(&tx,id,person)?;}
+    super::personnel::assign_new(&tx,id,item.personnel_id)?;
     if let Some(price)=item.agreed_price{tx.execute("UPDATE prostheses SET agreed_price_minor=?1,agreed_quantity=1,agreed_unit_price_minor=?1 WHERE id=?2",params![price,id])?;}
     tx.commit()
 }
@@ -113,7 +113,7 @@ pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&s
         insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
         // Use the inserted prosthesis ID, not a subsequent history row ID.
         let prosthesis_id:i64=tx.query_row("SELECT MAX(id) FROM prostheses WHERE order_id=?1",[id],|r|r.get(0))?;
-        if let Some(person)=item.personnel_id{super::personnel::assign_in_transaction(&tx,prosthesis_id,person)?;}
+        super::personnel::assign_new(&tx,prosthesis_id,item.personnel_id)?;
         if let Some(price)=item.agreed_price{
             tx.execute("UPDATE prostheses SET agreed_price_minor=?1,agreed_quantity=1,agreed_unit_price_minor=?1 WHERE id=?2",params![price,prosthesis_id])?;
         }

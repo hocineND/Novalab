@@ -3,6 +3,14 @@ use iced::{Length,widget::{Column,button,row,text,text_input}};
 use super::super::components::*;
 
 pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&(a.issuer.name.is_empty()||!a.personnel.iter().any(|p|p.active)||a.dentists.is_empty()){
+                let mut setup=iced::widget::column![text("Bienvenue dans Novalab").size(22),text("Préparez votre laboratoire en quelques étapes.").size(14)].spacing(8);
+                if a.issuer.name.is_empty(){setup=setup.push(button("Configurer les coordonnées du laboratoire").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Settings)));}
+                if !a.personnel.iter().any(|p|p.active){setup=setup.push(button("Ajouter le premier technicien").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
+                if a.dentists.is_empty(){setup=setup.push(button("Ajouter un dentiste").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Dentists)));}
+                setup=setup.push(button("Configurer le catalogue et les tarifs").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Catalogue)));
+                body=body.push(management_panel(setup));
+            }
             body=body.push(scan_field(a));
             body=body.push(text("Vue d’ensemble du laboratoire").size(17))
                 .push(row![metric("En cours",a.orders.iter().filter(|o|o.status=="active" || o.status=="empty").count()),metric("Prêtes",a.orders.iter().filter(|o|o.status=="ready").count()),metric("En retard",a.orders.iter().filter(|o|o.overdue).count())].spacing(12))

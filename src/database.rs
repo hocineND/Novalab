@@ -161,6 +161,24 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
     #[test]
+    fn optional_default_technician(){
+        let path=std::env::temp_dir().join(format!("novalab-org-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        initialize(&path).unwrap();add_dentist(&path,"Dr Test").unwrap();let dentist=load_dentists(&path).unwrap()[0].id;
+        add_personnel(&path,"Technicien A","").unwrap();add_personnel(&path,"Technicien B","").unwrap();
+        let people=load_personnel(&path).unwrap();let a=people[0].id;let b=people[1].id;
+        let item=PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"21".into(),..Default::default()};
+        assert!(save_lab_organization(&path,true,None).is_err());
+        save_lab_organization(&path,true,Some(a)).unwrap();
+        let first=register_order(&path,"ORG-A",dentist,"2026-12-01","","","",&[item.clone(),PrescriptionDraft{personnel_id:Some(b),..item.clone()}]).unwrap();
+        let p=load_prostheses(&path,first).unwrap();assert_eq!(p[0].personnel_id,Some(a));assert_eq!(p[1].personnel_id,Some(b));
+        set_personnel_active(&path,a,false).unwrap();
+        let second=register_order(&path,"ORG-B",dentist,"2026-12-01","","","",&[item.clone()]).unwrap();assert_eq!(load_prostheses(&path,second).unwrap()[0].personnel_id,None);
+        save_lab_organization(&path,false,None).unwrap();
+        let third=register_order(&path,"ORG-C",dentist,"2026-12-01","","","",&[item]).unwrap();assert_eq!(load_prostheses(&path,third).unwrap()[0].personnel_id,None);
+        assert_eq!(load_prostheses(&path,first).unwrap()[0].personnel_id,Some(a));
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
     fn commercial_snapshots_and_receipts(){
         let path=std::env::temp_dir().join(format!("novalab-commercial-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         initialize(&path).unwrap();

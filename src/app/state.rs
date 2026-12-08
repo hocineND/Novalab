@@ -43,7 +43,7 @@ pub(crate) struct App {
     pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
     pub(crate) invoices: Vec<database::Invoice>, pub(crate) invoice_id: Option<i64>, pub(crate) invoice_order: Option<i64>,
     pub(crate) invoice_selection:Vec<i64>,
-    pub(crate) issuer:database::InvoiceIdentity,
+    pub(crate) issuer:database::InvoiceIdentity,pub(crate) organization:database::LabOrganization,
     pub(crate) finance_tab:u8,pub(crate) profit_dentist:Option<i64>,pub(crate) profit_order:Option<i64>,
     pub(crate) invoice_discount:String,pub(crate) issued_discount:i64,pub(crate) payment_preview:Vec<database::PaymentAllocation>,
     pub(crate) invoice_tab:u8,pub(crate) customer_balances:Vec<database::CustomerBalance>,pub(crate) payment_customer:Option<i64>,

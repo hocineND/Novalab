@@ -18,7 +18,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
     }else{a.prostheses.clear();a.history.clear();a.assignments.clear();}
     if page==Page::Production&&role==Some(Role::Admin)&&a.costing_id.is_some_and(|id|a.prostheses.iter().any(|p|p.id==id)){a.costing=database::recorded_cost(p,a.costing_id.unwrap())?;}else{a.costing_id=None;a.costing=Default::default();a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();}
-    if matches!(page,Page::Personnel|Page::Production|Page::Orders){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
+    if matches!(page,Page::Personnel|Page::Production|Page::Orders|Page::Settings|Page::Home){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
     if page==Page::Stock{
         a.stock=database::stock_items(p)?;
         a.lots=match a.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
@@ -41,7 +41,9 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     a.suggested_invoice_number=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::next_invoice_number(p)?}else{String::new()};
     if page==Page::Agenda{a.agenda=database::load_agenda(p)?;}else{a.agenda.clear();}
     if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Orders|Page::Production|Page::Prices|Page::Catalogue|Page::Dentists){a.prices=database::client_prices(p)?;}else{a.prices.clear();}
+    a.organization=database::lab_organization(p)?;
     if role==Some(Role::Admin){
+        if page==Page::Home{a.issuer=database::invoice_identity(p)?;}
         if page==Page::Accounts{if let Some(u)=&a.account{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}else{a.accounts.clear();}
         if page==Page::Audit{a.audit_entries=database::audit_entries(p)?;}else{a.audit_entries.clear();}
         if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;a.issuer=database::invoice_identity(p)?;}

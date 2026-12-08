@@ -132,10 +132,11 @@ impl std::fmt::Display for StaffChoice{
 }
 fn responsible_field(a:&App)->Element<'_,Message>{
     if a.rx_edit.is_some(){return text(if a.technician.is_empty(){"Non affecté"}else{&a.technician}).size(14).into();}
-    let mut choices=vec![StaffChoice{id:None,label:"À affecter ultérieurement".into()}];
+    let default=a.organization.default_person.filter(|_|a.organization.automatic).and_then(|id|a.personnel.iter().find(|p|p.id==id&&p.active));
+    let mut choices=vec![StaffChoice{id:None,label:default.map(|p|format!("Automatique : {}",p.name)).unwrap_or_else(||"À affecter ultérieurement".into())}];
     choices.extend(a.personnel.iter().filter(|p|p.active).map(|p|StaffChoice{id:Some(p.id),label:format!("{} · #{}",p.name,p.id)}));
     let selected=choices.iter().find(|p|p.id==a.rx_personnel_id).cloned();
     let mut field=column![pick_list(choices,selected,|p:StaffChoice|Message::RxPersonnel(p.id)).placeholder("Technicien indisponible — choisir de nouveau").padding([7,10]).text_size(14).style(super::theme::dropdown).width(Length::Fill)].spacing(4);
-    if a.rx_personnel_id.is_none(){field=field.push(text("Affectation possible à la réception ou avant la préparation.").size(12));}
+    if a.rx_personnel_id.is_none(){field=field.push(text(if default.is_some(){"Le technicien habituel sera affecté à l’enregistrement."}else{"Affectation possible à la réception ou avant la préparation."}).size(12));}
     field.into()
 }

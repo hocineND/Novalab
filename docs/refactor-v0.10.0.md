@@ -121,3 +121,6 @@ PDF API compatibility source review: removed unsupported Iced 0.13 pane-grid min
 
 ### Documents and profitability — presentation pass
 - Statistics divided into overview, matched-cost profitability and expandable dentist/order/prosthesis detail, preserving existing financial definitions. PDF uses adaptive table height, distinct quantity and unit-price columns, alternating rows and highlighted net total; validates gross/net sums before rendering. Historic prior balance explicitly not added to invoice total. Existing Latin/WinAnsi font limitation remains. Windows compilation, visual and fiscal verification pending. No schema or dependency changes.
+
+### Batch 4 — laboratory organization
+- Fresh-start home checklist links to identity, first technician, dentist and catalogue. Manual team assignment remains default; administrator may opt into an active default technician in Settings. Explicit assignment overrides default, inactive defaults fall back to unassigned, existing dossiers never reassigned. Applied transactionally in register_order and add_assigned_prescription; other legacy entry points remain manual. Regression coverage added. Preferences reuse existing schema 29. No build triggered.
