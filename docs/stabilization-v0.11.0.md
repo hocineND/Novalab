@@ -31,3 +31,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P1 — backup and restore safety
 - Schema compatibility derives from one current-version constant. Restore copies to staging, migrates there, checks required tables, columns and triggers against a fresh schema, and only then creates a safety backup and copies into the live database using SQLite's transactional backup API. No migration runs after replacing live contents. Copies have a bounded deadline. Restore refuses unfinished drafts or active imports/update/PDF I/O. Tests cover malformed schema, failed staged migration and successful recovery. Backup scope remains SQLite only; case files require separate backups. No new schema or dependencies. P1 implementation complete, regression and Windows testing pending.
+
+## P2 — first extraction
+- Extract existing PDF scheduling, case import, navigation cleanup, prescription draft/FDI logic and commercial helpers into five application modules. No behavior changes intended; existing tests move with their logic. Dispatch remains in update.rs. Next group related state and replace primitive flags with enums. No new dependencies or schema changes.

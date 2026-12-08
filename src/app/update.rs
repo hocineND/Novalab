@@ -3,6 +3,11 @@ use crate::{auth,auth::Role,database,appearance,backup,updates,invoice_pdf,date_
 use super::{App,Message,Page,refresh,start};
 use super::permissions::{allowed,audit_action};
 use iced::Task;
+use super::pdf::*;
+use super::documents::*;
+use super::navigation::*;
+use super::prescription::*;
+use super::commercial::*;
 
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::FocusTab(backwards) = msg {
@@ -72,26 +77,6 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         other=>update_state(a,other),
     }
     schedule_pdf(a)
-}
-fn pdf_session_valid(a:&App)->bool{
-    a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role&&super::permissions::page_allowed(new.role,a.page)))
-}
-fn invoice_preview_path(db:&std::path::Path,id:i64)->Result<PathBuf,String>{
-    let invoice=database::load_invoices(db).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
-    let lines=database::invoice_document(db,id).map_err(|e|e.to_string())?;
-    let base=db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
-    invoice_pdf::preview_export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
-}
-fn show_pdf(a:&mut App,path:PathBuf){if let Some(v)=&mut a.pdf{v.replace(path);}else{a.pdf=Some(crate::pdf_viewer::Viewer::new(path));}}
-fn schedule_pdf(a:&mut App)->Task<Message>{
-    if a.pdf_render_job.is_some(){return Task::none();}
-    let Some(v)=a.pdf.as_mut().filter(|v|v.pending)else{return Task::none();};
-    let (path,page,token)=(v.path.clone(),v.page,v.token);v.pending=false;
-    let (tx,rx)=futures_channel::oneshot::channel();
-    let worker=std::thread::Builder::new().name("novalab-pdf-render".into()).spawn(move||{let _=tx.send(crate::pdf_viewer::render(&path,page));});
-    if let Err(e)=worker{v.accept(Err(e.to_string()));return Task::none();}
-    a.pdf_render_job=Some(token);
-    Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Rendu PDF interrompu.".into()))},move|r|Message::PdfRendered(token,r))
 }
 pub(crate) fn update_state(a: &mut App, msg: Message) {
     match &msg {
@@ -666,142 +651,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     }
 }
 
-fn reload_case(a:&mut App){
-    a.case_entries.clear();
-    let result=(||->Result<Vec<crate::case_files::CaseEntry>,String>{
-        let p=a.path.as_ref().ok_or("Base indisponible")?;
-        let order=a.case_order.ok_or("Commande non sélectionnée")?;
-        let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
-        let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
-        crate::case_files::list(p,order,&reference,folder)
-    })();
-    match result{Ok(entries)=>a.case_entries=entries,Err(e)=>a.message=e}
-}
-
-fn case_order_selected(a:&App,order:i64)->bool{
-    match a.page{
-        Page::Orders=>a.inspected_order==Some(order),
-        Page::Production=>a.order==Some(order),
-        _=>false,
-    }
-}
-fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{
-    use std::sync::atomic::{AtomicU64,Ordering};
-    static NEXT:AtomicU64=AtomicU64::new(1);
-    if a.case_job.is_some(){a.message="Un import est déjà en cours.".into();return Task::none();}
-    let Some((db,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
-    let account_id=account.id;let session_version=account.session_version;
-    let Some((order,folder))=a.case_order.zip(a.case_folder) else{a.message="Sélectionnez un dossier numérique.".into();return Task::none();};
-    if !case_order_selected(a,order)||folder==crate::case_files::Folder::Root{return Task::none();}
-    let Ok(current)=auth::current(&db,account_id) else{*a=start();return Task::none();};
-    if current.session_version!=session_version||!allowed(current.role,&Message::ImportCaseFile){*a=start();return Task::none();}
-    let Ok(reference)=database::order_reference(&db,order) else{a.message="Commande introuvable.".into();return Task::none();};
-    let token=NEXT.fetch_add(1,Ordering::Relaxed);
-    a.case_job=Some(token);a.message="Sélection ou copie des fichiers en cours…".into();
-    let (sender,receiver)=futures_channel::oneshot::channel();
-    let spawned=std::thread::Builder::new().name("novalab-case-import".into()).spawn(move||{
-        let selected=paths.unwrap_or_else(||rfd::FileDialog::new().set_title("Importer des fichiers dans Novalab").pick_files().unwrap_or_default());
-        let mut count=0;let mut errors=Vec::new();
-        for path in selected{
-            let authorized=auth::current(&db,account_id).is_ok_and(|new|new.session_version==session_version&&allowed(new.role,&Message::ImportCaseFile));
-            if !authorized{errors.push("Session expirée : import interrompu.".into());break;}
-            if database::order_reference(&db,order).ok().as_deref()!=Some(reference.as_str()){errors.push("Commande modifiée : import interrompu.".into());break;}
-            match crate::case_files::import_file(&db,order,&reference,folder,&path){
-                Ok(_)=>{count+=1;},
-                Err(e)=>errors.push(format!("{} : {e}",path.file_name().unwrap_or_default().to_string_lossy()))
-            }
-        }
-        let _=sender.send((count,errors));
-    });
-    if let Err(e)=spawned{a.case_job=None;a.message=e.to_string();return Task::none();}
-    Task::perform(async move{receiver.await.map_err(|_|"Le travailleur d’import a été interrompu.".to_string())},move|result|Message::CaseJobFinished(token,order,folder,result))
-}
-
 fn clear_dentist(a:&mut App){a.edit_dentist=None;a.name.clear();a.first_name.clear();a.practice.clear();a.email.clear();a.phone.clear();}
 
 fn set_calendar_date(a:&mut App,target:crate::calendar::Target,date:String){match target{crate::calendar::Target::Reception=>a.received=date,crate::calendar::Target::Order=>a.due=date,crate::calendar::Target::Revision=>a.revised_due=date,crate::calendar::Target::Agenda=>a.agenda_date=date};a.calendar=None;}
 
-fn can_leave_editor(a:&mut App)->bool{
-    if a.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx_open&&!a.rx_new_order)||a.edit_id.is_some(){
-        a.message="Terminez ou annulez la modification en cours avant de changer de dossier.".into();return false;
-    }
-    true
-}
-fn clear_case_selection(a:&mut App){
-    a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
-}
-fn leave_workspace(a:&mut App){
-    stash_order_draft(a);clear_rx(a);a.pdf=None;a.calendar=None;a.record_action=None;
-    clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();
-    a.order=None;a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();
-    a.edit_id=None;a.production_editor=0;a.rework_target=None;a.inspection_checks.clear();a.retouch_checks.clear();a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();a.revised_due.clear();
-    a.costing_id=None;a.costing=Default::default();a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();
-    a.invoice_id=None;a.invoice_order=None;a.invoice_selection.clear();a.invoice_number.clear();a.invoice_discount.clear();a.invoice_tab=0;
-    a.payment_customer=None;a.payment_amount.clear();a.payment_preview.clear();a.payment_reference.clear();a.payment_method="Espèces".into();
-    clear_tariff(a);a.tariff_history_target=None;a.price_dentist=None;a.price_item=None;a.custom_price.clear();
-    a.search.clear();a.client_query.clear();a.catalogue_query.clear();
-}
-fn clear_rx(a:&mut App){a.agreed_price.clear();a.rx_queue.clear();a.tooth_drag=None;a.rx_units_open=false;a.rx_open=false;a.rx_new_order=false;a.rx_edit=None;a.rx_advanced=false;a.rx_review=false;a.rx_custom_kind=false;a.rx_custom_material=false;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.rx_personnel_id=None;a.prescription=Default::default();}
-
-const UPPER:[u8;16]=[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
-const LOWER:[u8;16]=[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
-fn drag_range(from:u8,to:u8)->Vec<u8>{
-    for arch in [UPPER,LOWER]{
-        if let (Some(a),Some(b))=(arch.iter().position(|n|*n==from),arch.iter().position(|n|*n==to)){return arch[a.min(b)..=a.max(b)].to_vec();}
-    }
-    if UPPER.contains(&to)||LOWER.contains(&to){vec![to]}else{vec![]}
-}
-fn paint_teeth(a:&mut App,teeth:&[u8],add:bool){
-    let mut selected=crate::dental_catalogue::selected_teeth(&a.teeth);
-    for n in teeth{if add{selected.insert(*n);}else{selected.remove(n);a.prescription.units.remove(n);}}
-    a.teeth=selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
-}
-#[cfg(test)]mod drag_tests{use super::*;#[test]fn ranges(){assert_eq!(drag_range(13,22),vec![13,12,11,21,22]);assert_eq!(drag_range(34,42),vec![42,41,31,32,33,34]);assert_eq!(drag_range(11,31),vec![31]);assert!(drag_range(11,99).is_empty());}}
-
-fn stash_order_draft(a:&mut App){
-    if a.rx_open&&a.rx_new_order{
-        a.saved_order_draft=Some(super::state::OrderDraft{received:a.received.clone(),patient_ref:a.patient_ref.clone(),agreed_price:a.agreed_price.clone(),queue:a.rx_queue.clone(),reference:a.reference.clone(),due:a.due.clone(),notes:a.notes.clone(),dentist:a.dentist,client_query:a.client_query.clone(),kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),rx_personnel_id:a.rx_personnel_id,details:a.prescription.clone(),custom_kind:a.rx_custom_kind,custom_material:a.rx_custom_material,advanced:a.rx_advanced,units_open:a.rx_units_open});
-    }
-}
-fn restore_order_draft(a:&mut App){
-    if let Some(d)=a.saved_order_draft.take(){
-        a.received=d.received;a.patient_ref=d.patient_ref;a.agreed_price=d.agreed_price;a.rx_queue=d.queue;a.reference=d.reference;a.due=d.due;a.notes=d.notes;a.dentist=d.dentist;a.client_query=d.client_query;
-        a.rx_open=true;a.rx_new_order=true;a.kind=d.kind;a.material=d.material;a.teeth=d.teeth;a.shade=d.shade;a.technician=d.technician;a.rx_personnel_id=d.rx_personnel_id;a.prescription=d.details;a.rx_custom_kind=d.custom_kind;a.rx_custom_material=d.custom_material;a.rx_advanced=d.advanced;a.rx_units_open=d.units_open;
-    }
-}
-
-fn payment_target(a:&App)->Option<database::PaymentTarget>{
-    match (a.payment_customer,a.invoice_id){
-        (Some(id),None)=>Some(database::PaymentTarget::Customer(id)),
-        (None,Some(id))=>Some(database::PaymentTarget::Invoice(id)),
-        _=>None
-    }
-}
-pub(crate) fn commercial_prescription_changed(a:&App)->bool{
-    a.rx_edit.and_then(|id|a.prostheses.iter().find(|p|p.id==id)).is_some_and(|p|p.kind!=a.kind.trim()||p.material!=a.material.trim()||crate::dental_catalogue::selected_teeth(&p.teeth)!=crate::dental_catalogue::selected_teeth(&a.teeth))
-}
-pub(crate) fn current_prescription(a:&App)->database::PrescriptionDraft{database::PrescriptionDraft{kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),personnel_id:a.rx_personnel_id,details:a.prescription.clone(),agreed_price:database::parse_price(&a.agreed_price)}}
-pub(crate) fn current_prescription_started(a:&App)->bool{
-    a.rx_personnel_id.is_some()||!a.agreed_price.is_empty()||!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||
-    !a.prescription.brand.is_empty()||!a.prescription.manufacturer.is_empty()||!a.prescription.translucency.is_empty()||!a.prescription.method.is_empty()||!a.prescription.instructions.is_empty()||!a.prescription.units.is_empty()||
-    (!a.prescription.shade_system.is_empty()&&a.prescription.shade_system!="VITA Classical")
-}
-fn reset_current_prescription(a:&mut App){a.agreed_price.clear();
-    a.tooth_drag=None;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.rx_personnel_id=None;a.prescription=Default::default();a.prescription.shade_system="VITA Classical".into();
-    a.rx_custom_kind=false;a.rx_custom_material=false;a.rx_advanced=false;a.rx_units_open=false;a.rx_review=false;
-}
-
-fn price_input(v:Option<i64>)->String{v.map(|n|format!("{}.{:02}",n/100,n%100)).unwrap_or_default()}
-fn clear_tariff(a:&mut App){a.tariff_form=false;a.tariff_reason.clear();a.tariff_edit=None;a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();a.tariff_per_element=false;a.tariff_material_cost.clear();a.tariff_labour_cost.clear();a.tariff_fixed_cost.clear();}
-
-#[cfg(test)]
-mod navigation_tests{
-    use super::*;
-    #[test]fn preserves_new_order_and_clears_old_context(){
-        let mut a=App::default();a.rx_open=true;a.rx_new_order=true;a.kind="Bridge".into();a.patient_ref="TEST".into();a.rx_personnel_id=Some(2);a.order=Some(10);a.invoice_id=Some(5);
-        assert!(can_leave_editor(&mut a));leave_workspace(&mut a);
-        assert!(a.saved_order_draft.is_some());assert!(a.order.is_none());assert!(a.invoice_id.is_none());assert!(!a.rx_open);
-        restore_order_draft(&mut a);assert_eq!(a.kind,"Bridge");assert_eq!(a.patient_ref,"TEST");assert_eq!(a.rx_personnel_id,Some(2));assert!(a.rx_open);
-        a.rx_new_order=false;assert!(!can_leave_editor(&mut a));
-    }
-}

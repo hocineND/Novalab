@@ -1,0 +1,26 @@
+//! PDF preview lifecycle and background rendering.
+use std::path::PathBuf;
+use crate::{auth,database,invoice_pdf};
+use super::{App,Message};
+use iced::Task;
+
+pub(super) fn pdf_session_valid(a:&App)->bool{
+    a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role&&super::permissions::page_allowed(new.role,a.page)))
+}
+pub(super) fn invoice_preview_path(db:&std::path::Path,id:i64)->Result<PathBuf,String>{
+    let invoice=database::load_invoices(db).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
+    let lines=database::invoice_document(db,id).map_err(|e|e.to_string())?;
+    let base=db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
+    invoice_pdf::preview_export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
+}
+pub(super) fn show_pdf(a:&mut App,path:PathBuf){if let Some(v)=&mut a.pdf{v.replace(path);}else{a.pdf=Some(crate::pdf_viewer::Viewer::new(path));}}
+pub(super) fn schedule_pdf(a:&mut App)->Task<Message>{
+    if a.pdf_render_job.is_some(){return Task::none();}
+    let Some(v)=a.pdf.as_mut().filter(|v|v.pending)else{return Task::none();};
+    let (path,page,token)=(v.path.clone(),v.page,v.token);v.pending=false;
+    let (tx,rx)=futures_channel::oneshot::channel();
+    let worker=std::thread::Builder::new().name("novalab-pdf-render".into()).spawn(move||{let _=tx.send(crate::pdf_viewer::render(&path,page));});
+    if let Err(e)=worker{v.accept(Err(e.to_string()));return Task::none();}
+    a.pdf_render_job=Some(token);
+    Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Rendu PDF interrompu.".into()))},move|r|Message::PdfRendered(token,r))
+}
