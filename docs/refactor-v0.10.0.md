@@ -12,3 +12,6 @@ Baseline: Windows build 93, SQLite schema 22, native Rust/Iced/wgpu. Existing fu
 
 ## Constraints
 No new dependencies unless explicitly justified, no webview, no database rewrite, no automatic record deletion, no real patient data, no stable release until validated. Persistent drafts, direct label printing, complete case backups, Kanban and CAD remain future feature work. Keep main as development baseline; do not merge automatically.
+
+## Batch 1 — shared visual foundation
+Neutral light/dark palette, shared spacing and typography tokens, compact sidebar and table actions, semantic order statuses, fixed page header and independent status footer. Existing messages and database schema unchanged. This is the first slice of the design system, not a complete restyling of every form. Validate CI and physical Windows layout before continuing.

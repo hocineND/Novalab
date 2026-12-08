@@ -1,5 +1,6 @@
 use crate::{App,Message,database};
 use crate::database::Order;
+use super::theme::{self,Tone};
 use iced::{Element,Length};
 use iced::widget::{button,column,container,row,scrollable,text};
 
@@ -29,24 +30,25 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
 }
 
 pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {
-    container(column![text(label).size(13),text(count.to_string()).size(32)].spacing(7)).style(super::theme::panel).padding(16).width(Length::Fill).into()
+    container(column![text(label).size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}),text(count.to_string()).size(26)].spacing(4)).style(theme::panel).padding(theme::SECTION).width(Length::Fill).into()
 }
 pub(crate) fn order_header()->Element<'static,Message>{
-    container(row![text("Référence / Dentiste").size(12).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(super::theme::panel).padding(8).into()
+    container(row![text("Référence / Dentiste").size(theme::CAPTION).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn order_line(o: &Order) -> Element<'_,Message> {
     let urgency=if o.overdue {"En retard"}else if o.today {"Aujourd’hui"}else{database::order_label(&o.status)};
-    let color=if o.overdue{iced::Color::from_rgb8(210,62,62)}else if o.today{iced::Color::from_rgb8(190,126,30)}else{iced::Color::from_rgb8(40,140,130)};
-    column![row![column![text(&o.reference).size(14),text(&o.dentist).size(12)].width(Length::FillPortion(3)),
+    let tone=if o.overdue||o.status=="cancelled"{Tone::Danger}else if o.today{Tone::Warning}else if matches!(o.status.as_str(),"ready"|"delivered"){Tone::Success}else{Tone::Neutral};
+    let status=container(text(urgency).size(theme::CAPTION)).padding([3,6]).style(move|t|theme::status_surface(t,tone));
+    column![row![column![text(&o.reference).size(theme::BODY),text(&o.dentist).size(12)].width(Length::FillPortion(3)),
         text(if o.due.is_empty(){"—".into()}else{crate::order_tools::display_date(&o.due)}).size(13).width(100),
-        column![text(urgency).size(13).color(color),text(format!("{}/{}",o.delivered,o.total)).size(12)].width(Length::FillPortion(2)),
-        button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::Order(o.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+        column![status,text(format!("{}/{}",o.delivered,o.total)).size(theme::CAPTION)].spacing(3).width(Length::FillPortion(2)),
+        button("Ouvrir").style(button::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(Message::Order(o.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 pub(crate) fn invoice_header()->Element<'static,Message>{
-    container(row![text("Facture / Client").size(12).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(super::theme::panel).padding(8).into()
+    container(row![text("Facture / Client").size(theme::CAPTION).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
-    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(button::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 
 pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
