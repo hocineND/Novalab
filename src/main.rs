@@ -12,6 +12,7 @@ mod migration;
 mod invoice_pdf;
 mod case_files;
 mod order_tools;
+mod calendar;
 mod dental_catalogue;
 use iced::Task;
 

@@ -66,6 +66,15 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if a.case_job.is_some() && matches!(&msg,Message::RestoreBackup|Message::SavePassword){a.message="Import en cours : opération indisponible.".into();return;}
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::ToggleCalendar(target)=>{
+            if a.calendar.is_some_and(|c|c.target==target){a.calendar=None;}else{
+                let value=match target{crate::calendar::Target::Order=>&a.due,crate::calendar::Target::Revision=>&a.revised_due,crate::calendar::Target::Agenda=>&a.agenda_date};
+                a.calendar=crate::calendar::Calendar::from_date(target,value).or_else(||crate::order_tools::today(p).ok().and_then(|today|crate::calendar::Calendar::from_date(target,&today)));
+            }
+        },
+        Message::ShiftCalendar(delta)=>{if let Some(c)=&mut a.calendar{c.shift(delta);}},
+        Message::CalendarDay(day)=>{if let Some(c)=a.calendar{if let Some(date)=c.date(day){set_calendar_date(a,c.target,date);}}},
+        Message::CalendarToday=>{if let Some(c)=a.calendar{if let Ok(date)=crate::order_tools::today(p){set_calendar_date(a,c.target,date);}}},
         Message::CloseCase=>{a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
         Message::CaseSource(s)=>a.case_source=s,
         Message::BrowseCase(order,folder)=>{
@@ -148,7 +157,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::Navigate(p) => {a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Navigate(p) => {a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
@@ -187,7 +196,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Name(s)=>a.name=s, Message::Reference(s)=>a.reference=s,
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Dentist(id)=>a.dentist=Some(id),
-        Message::Order(id)=>{a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Order(id)=>{a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Kind(s)=>{if a.kind!=s{a.kind=s;a.material.clear();}}, Message::Material(s)=>a.material=s,
         Message::ShadeSystem(s)=>{a.prescription.shade_system=s;a.shade.clear();},Message::MaterialBrand(s)=>a.prescription.brand=s,Message::Manufacturer(s)=>a.prescription.manufacturer=s,Message::Translucency(s)=>a.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.prescription.method=s,Message::PrescriptionInstructions(s)=>a.prescription.instructions=s,
         Message::Teeth(s)=>a.teeth=s,Message::Shade(s)=>a.shade=s,
@@ -203,7 +212,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
-                Message::AddAgenda=>database::add_agenda(&p,&a.agenda_title,&a.agenda_date,&a.agenda_time),
+                Message::AddAgenda if crate::order_tools::iso_date(&a.agenda_date).is_some_and(|d|!d.is_empty())=>database::add_agenda(&p,&a.agenda_title,&crate::order_tools::iso_date(&a.agenda_date).unwrap(),&a.agenda_time),
                 Message::CompleteAgenda(id,done)=>database::complete_agenda(&p,*id,*done),
                 Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
@@ -240,7 +249,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                         })().err()
                     }else{None};
                     let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.reference=crate::order_tools::reference(&p).unwrap_or_default();a.due=crate::order_tools::today(&p).unwrap_or_default();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.prescription=Default::default();},_=>{}}
+                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.calendar=None;a.reference=crate::order_tools::reference(&p).unwrap_or_default();a.due=crate::order_tools::today(&p).unwrap_or_default();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.prescription=Default::default();},_=>{}}
                     a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                     if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
                 },
@@ -295,3 +304,5 @@ fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{
 }
 
 fn clear_dentist(a:&mut App){a.edit_dentist=None;a.name.clear();a.first_name.clear();a.practice.clear();a.email.clear();a.phone.clear();}
+
+fn set_calendar_date(a:&mut App,target:crate::calendar::Target,date:String){match target{crate::calendar::Target::Order=>a.due=date,crate::calendar::Target::Revision=>a.revised_due=date,crate::calendar::Target::Agenda=>a.agenda_date=date};a.calendar=None;}

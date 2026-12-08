@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) calendar:Option<crate::calendar::Calendar>,
     pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,
     pub(crate) appearance_mode:String,pub(crate) accent:String,
     pub(crate) case_job:Option<u64>,
