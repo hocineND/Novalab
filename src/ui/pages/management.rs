@@ -113,6 +113,47 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(row![metric("Ventes correspondantes",money(f.reviewed_actual_sales)),metric("Coûts vérifiés",money(f.reviewed_actual_cost))].spacing(8))
         .push(metric("Marge sur coûts vérifiés",if f.reviewed_actual_lines==0{"Non disponible".into()}else{f.reviewed_actual_sales.checked_sub(f.reviewed_actual_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
         .push(text(format!("{} lignes facturées avec coût complet confirmé. Ne constitue pas un bénéfice comptable.",f.reviewed_actual_lines)).size(12));
+    let optional=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non disponible".into());
+    let summary=|g:&database::ProfitGroup|format!(
+        "{} / {} prothèses vérifiées · Facturé : {} · Marge vérifiée : {} · Écart comparable : {}",
+        g.verified,g.lines,money(g.sale),optional(g.margin()),optional(g.variance()));
+    let g=&f.comparison;
+    body=body.push(text("Écart de production — mêmes prothèses facturées").size(20))
+        .push(row![metric("Prévision comparable",if g.comparable==0{"Non disponible".into()}else{money(g.comparable_estimated)}),
+            metric("Réel comparable",if g.comparable==0{"Non disponible".into()}else{money(g.comparable_actual)})].spacing(8))
+        .push(metric("Écart réel − prévision",optional(g.variance())))
+        .push(text(format!("{} / {} prothèses avec prévision et coût vérifié. Écart positif = surcoût.",g.comparable,g.lines)).size(12))
+        .push(text("Détail par dentiste et commande").size(20))
+        .push(text("Période de facturation sélectionnée. Les coûts partiels ne participent pas aux marges. Hors détails historiques sans lien prothétique.").size(12));
+    let mut dentists=std::collections::BTreeMap::<(String,i64),std::collections::BTreeMap<(String,i64),Vec<&database::ProfitLine>>>::new();
+    for l in &f.profitability {
+        dentists.entry((l.dentist.clone(),l.dentist_id)).or_default()
+            .entry((l.reference.clone(),l.order_id)).or_default().push(l);
+    }
+    if dentists.is_empty(){body=body.push(text("Aucune ligne de facture prothétique pour cette période."));}
+    for ((dentist,_),orders) in dentists {
+        let mut group=database::ProfitGroup::default();
+        let valid=orders.values().flatten().all(|l|group.add(l).is_some());
+        let mut panel=column![text(dentist).size(18),text(if valid{summary(&group)}else{"Total hors limites".into()}).size(13)].spacing(8);
+        for ((reference,_),lines) in orders {
+            let mut subtotal=database::ProfitGroup::default();
+            let valid=lines.iter().all(|l|subtotal.add(l).is_some());
+            panel=panel.push(iced::widget::horizontal_rule(1))
+                .push(text(reference).size(16))
+                .push(text(if valid{summary(&subtotal)}else{"Total hors limites".into()}).size(12));
+            for l in lines {
+                let status=if l.actual.is_some(){"Vérifié".to_owned()}else if l.unknown_material>0{
+                    format!("Incomplet · {} sortie(s) sans coût",l.unknown_material)
+                }else{"À vérifier".into()};
+                panel=panel.push(column![
+                    text(l.description.clone()).size(14),
+                    text(format!("Facturé : {} · Prévu : {} · Enregistré : {}",money(l.sale),optional(l.estimated),money(l.recorded))).size(12),
+                    text(format!("{} · Réel vérifié : {} · Écart : {} · Marge : {}",status,optional(l.actual),optional(l.variance()),optional(l.margin()))).size(12)
+                ].spacing(3));
+            }
+        }
+        body=body.push(container(panel).style(theme::panel).padding(10).width(Length::Fill));
+    }
     body
 }
 

@@ -48,3 +48,6 @@ Group eligible delivered orders by dentist ID, select one or several orders (max
 
 ## Production costing — recorded costs (uncompiled)
 Schema 25 stores prospective lot purchase cost snapshots per linked stock consumption, explicit labour minutes/hourly rate and other cost entries, audit-backed voiding, administrator review after delivery, and separately matched verified cost margins. Missing historical material valuation remains unknown and blocks complete-cost review. No automatic payroll integration, retroactive valuation, time clock or invented rates. Cost review invalidates on new consumption or cost changes. Backup restore currently requires matching schema 25. Arithmetic tests added, not run.
+
+## Production profitability — matched analysis (uncompiled)
+Invoice-period native prosthesis lines show recorded partial costs separately from verified costs, historical estimates, signed variance and verified margins. Grouped by dentist and order with matched-cohort coverage and checked integer arithmetic. Aggregates each stock and manual cost source separately to avoid join duplication; no new dependencies or schema changes. Historical invoice details without a prosthesis link remain excluded. No automatic payroll, net profit or invented cost assumptions. Added cohort arithmetic tests, not run; Windows layout and SQL integration still require validation.
