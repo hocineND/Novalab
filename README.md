@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.8.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.9.0-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -74,3 +74,6 @@ Le workflow Windows compile un EXE portable et un installateur Inno Setup x64, a
 
 ### Identité et mises à jour assistées
 Icône originale générée par Rust, ressources Windows intégrées via winresource, page À propos et lien vers les publications privées. Vérification SHA-256 locale par l’administrateur avec somme obtenue depuis une source authentifiée. Aucun téléchargement ni exécution automatique, aucun jeton GitHub embarqué. Signature Authenticode et distribution publique éventuelle restent à décider.
+
+### Interface v0.9
+Navigation groupée par fonction, sélection active, pied de barre latérale fixe, tableau de bord en cartes, formulaire de connexion en panneau, thème clair/sombre mémorisé localement (préférence Windows par utilisateur, sans donnée médicale). Interface native Iced ; validation visuelle Windows encore nécessaire.

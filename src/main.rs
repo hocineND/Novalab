@@ -3,6 +3,7 @@ mod database;
 mod auth;
 mod backup;
 mod brand;
+mod appearance;
 mod updates;
 mod migration;
 use auth::Role;
@@ -107,6 +108,7 @@ fn refresh(a: &mut App) -> rusqlite::Result<()> {
 }
 fn start() -> App {
     let mut a = App { path: database::database_path().ok(), ..App::default() };
+    a.dark=appearance::load(a.path.as_deref());
     let result = match &a.path {
         Some(p) => database::initialize(p).map_err(|e|e.to_string()).and_then(|_|auth::needs_setup(p)).map(|setup|a.setup=setup),
         None => Err("Dossier LOCALAPPDATA introuvable".into()),
@@ -250,7 +252,7 @@ fn update_state(a: &mut App, msg: Message) {
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::History(id)=>{a.history_id=if a.history_id==Some(id){None}else{Some(id)};if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::RevisedDue(s)=>a.revised_due=s,
-        Message::Theme => a.dark=!a.dark,
+        Message::Theme=>{a.dark=!a.dark; if let Err(e)=appearance::save(a.path.as_deref(),a.dark){a.message=e;}},
         Message::Name(s)=>a.name=s, Message::Reference(s)=>a.reference=s,
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Dentist(id)=>a.dentist=Some(id),
@@ -312,21 +314,35 @@ fn view(a: &App) -> Element<'_,Message> {
     let Some(user)=&a.account else{
         let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),text_input("Identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),text_input("Mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
         let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
-        return container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).on_press(Message::Login))).center_x(Length::Fill).center_y(Length::Fill).into();
+        return container(container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).padding(12).width(Length::Fill).on_press(Message::Login))).style(container::rounded_box)).center_x(Length::Fill).center_y(Length::Fill).into();
     };
-    let mut nav=column![text("Novalab").size(30),text(format!("{} · {}",user.username,user.role.label())).size(13)].spacing(8).padding(14).width(210);
-    for (page,label) in [(Page::Home,"Accueil"),(Page::Dentists,"Dentistes"),(Page::Orders,"Commandes"),(Page::Production,"Suivi des prothèses"),(Page::Deliveries,"Livraisons"),(Page::Agenda,"Agenda"),(Page::Catalogue,"Catalogue"),(Page::Invoices,"Facturation"),(Page::Payments,"Règlements"),(Page::Prices,"Tarifs clients"),(Page::Expenses,"Dépenses"),(Page::Statistics,"Statistiques"),(Page::Stock,"Stock"),(Page::Personnel,"Personnel"),(Page::Settings,"Paramètres"),(Page::Accounts,"Comptes"),(Page::Audit,"Journal"),(Page::MyAccount,"Mon compte"),(Page::About,"À propos")] {
-        if page_allowed(user.role,page){nav=nav.push(button(label).on_press(Message::Navigate(page)).width(Length::Fill));}
+    let mut nav=column![text("Novalab").size(30),text("LABORATOIRE DENTAIRE").size(11)].spacing(5).padding(12).width(230);
+    let groups:&[(&str,&[(Page,&str,&str)])]=&[
+        ("ESPACE DE TRAVAIL",&[(Page::Home,"⌂","Accueil"),(Page::Agenda,"▦","Agenda"),(Page::Dentists,"•","Dentistes"),(Page::Orders,"≡","Commandes"),(Page::Production,"◇","Suivi des prothèses"),(Page::Deliveries,"→","Livraisons")]),
+        ("GESTION",&[(Page::Catalogue,"▤","Catalogue"),(Page::Stock,"▣","Stock"),(Page::Personnel,"•","Personnel"),(Page::Invoices,"▧","Facturation"),(Page::Payments,"€","Règlements"),(Page::Prices,"≡","Tarifs clients"),(Page::Expenses,"−","Dépenses"),(Page::Statistics,"▥","Statistiques")]),
+        ("SYSTÈME",&[(Page::Settings,"⚙","Paramètres"),(Page::Accounts,"•","Comptes"),(Page::Audit,"≡","Journal"),(Page::MyAccount,"•","Mon compte"),(Page::About,"ⓘ","À propos")])
+    ];
+    for (heading,items) in groups {
+        if !items.iter().any(|(page,_,_)|page_allowed(user.role,*page)){continue;}
+        nav=nav.push(iced::widget::Space::with_height(8)).push(text(*heading).size(11));
+        for (page,icon,label) in *items {
+            if page_allowed(user.role,*page){
+                nav=nav.push(button(row![text(*icon).size(17).width(24),text(*label).size(14)].spacing(8).align_y(iced::Alignment::Center))
+                    .style(if a.page==*page{button::primary}else{button::text}).padding([8,10]).width(Length::Fill).on_press(Message::Navigate(*page)));
+            }
+        }
     }
-    let nav=scrollable(nav.push(button(if a.dark{"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme)).push(button("Déconnexion").on_press(Message::Logout))).height(Length::Fill);
+    let footer=column![iced::widget::horizontal_rule(1),text(&user.username).size(14),text(user.role.label()).size(12),button(if a.dark{"Mode clair"}else{"Mode sombre"}).style(button::secondary).width(Length::Fill).on_press(Message::Theme),button("Déconnexion").style(button::text).width(Length::Fill).on_press(Message::Logout)].spacing(6).padding(12);
+    let nav=container(column![scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(container::rounded_box).width(230).height(Length::Fill);
     let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
-            body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
+            body=body.push(text("Vue d’ensemble du laboratoire").size(17))
                 .push(row![metric("En cours",a.orders.iter().filter(|o|o.status=="active" || o.status=="empty").count()),metric("Prêtes",a.orders.iter().filter(|o|o.status=="ready").count()),metric("En retard",a.orders.iter().filter(|o|o.overdue).count())].spacing(12))
-                .push(row![metric("Échéances du jour",a.orders.iter().filter(|o|o.today).count()),metric("Livrées",a.orders.iter().filter(|o|o.status=="delivered").count())].spacing(12))
+                .push(row![metric("Échéances du jour",a.orders.iter().filter(|o|o.today).count()),metric("Livrées",a.orders.iter().filter(|o|o.status=="delivered").count()),metric("Dentistes",a.dentists.len())].spacing(12))
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
+            if !a.orders.iter().any(|o|o.overdue||o.today){body=body.push(text("Aucune commande prioritaire.").size(14));}
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
         },
         Page::Agenda=>{
@@ -573,7 +589,7 @@ fn view(a: &App) -> Element<'_,Message> {
             }else{body=body.push(text("Sélectionnez une commande."));}
         }
     }
-    container(row![nav,scrollable(body.padding(24)).width(Length::Fill).height(Length::Fill)].height(Length::Fill)).into()
+    container(row![nav,scrollable(body.padding(24)).width(Length::Fill).height(Length::Fill)].spacing(8).height(Length::Fill)).padding(8).into()
 }
 
 fn odontogram(a: &App) -> Element<'_,Message> {
@@ -594,7 +610,7 @@ fn odontogram(a: &App) -> Element<'_,Message> {
 }
 
 fn metric(label: &str, count: usize) -> Element<'_,Message> {
-    container(column![text(count.to_string()).size(30),text(label).size(14)].spacing(5)).padding(14).width(Length::Fill).into()
+    container(column![text(label).size(13),text(count.to_string()).size(32)].spacing(7)).style(container::rounded_box).padding(16).width(Length::Fill).into()
 }
 fn order_line(o: &Order) -> Element<'_,Message> {
     let urgency=if o.overdue {"EN RETARD"}else if o.today {"AUJOURD’HUI"}else{""};
