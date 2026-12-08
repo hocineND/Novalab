@@ -1,4 +1,4 @@
-use iced::{Element,widget::svg};
+use iced::{Element,widget::image};
 use crate::Message;
 pub fn icon(key:&str,dark:bool,active:bool)->Element<'static,Message>{
     let path=match key{
@@ -26,5 +26,5 @@ pub fn icon(key:&str,dark:bool,active:bool)->Element<'static,Message>{
     };
     let color=if active{"#ffffff"}else if dark{"#d5e0e7"}else{"#435563"};
     let data=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{path}' fill='none' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-    svg(svg::Handle::from_memory(data.into_bytes())).width(20).height(20).into()
+    image(crate::raster_icons::handle(&data,64,64)).width(20).height(20).into()
 }

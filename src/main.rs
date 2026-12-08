@@ -6,6 +6,7 @@ mod brand;
 mod appearance;
 mod teeth_art;
 mod nav_icons;
+mod raster_icons;
 mod updates;
 mod migration;
 mod invoice_pdf;
