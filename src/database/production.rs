@@ -7,7 +7,7 @@ pub struct Order {
     pub id: i64,
     pub reference: String,
     pub dentist: String,
-    pub dentist_id:i64,pub received:String,pub notes:String,
+    pub dentist_id:i64,pub received:String,pub notes:String,pub patient_ref:String,
     pub due: String,
     pub status: String,
     pub overdue: bool,
@@ -28,7 +28,7 @@ pub struct Prosthesis {
     pub batch: String,
     pub personnel_id: Option<i64>,
     pub details:crate::dental_catalogue::Details,
-    pub workflow:Vec<String>,
+    pub workflow:Vec<String>,pub agreed_price:Option<i64>,
 }
 
 pub const STAGES: [&str; 7] = ["reception", "preparation", "fabrication", "essayage", "finition", "prete", "livree"];
@@ -52,8 +52,8 @@ pub fn order_id_by_reference(path:&Path,reference:&str)->SqlResult<i64>{open(pat
 
 pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0),o.dentist_id,o.received_on,o.notes FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
-    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?,dentist_id:r.get(9)?,received:r.get(10)?,notes:r.get(11)?}))?;
+    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0),o.dentist_id,o.received_on,o.notes,o.patient_ref FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
+    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?,dentist_id:r.get(9)?,received:r.get(10)?,notes:r.get(11)?,patient_ref:r.get(12)?}))?;
     let result = rows.collect();
     result
 }
@@ -81,17 +81,28 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
 #[derive(Debug,Clone,Default)]
 pub struct PrescriptionDraft {
     pub kind:String,pub material:String,pub teeth:String,pub shade:String,pub technician:String,
-    pub details:crate::dental_catalogue::Details,
+    pub details:crate::dental_catalogue::Details,pub agreed_price:Option<i64>,
 }
 impl PrescriptionDraft {
-    pub fn valid(&self)->bool{!self.kind.trim().is_empty()&&!self.material.trim().is_empty()&&fdi_valid(&self.teeth)&&self.details.valid(&self.shade)&&self.details.units_valid(&self.teeth)}
+    pub fn valid(&self)->bool{self.agreed_price.is_none_or(|p|p>=0)&&!self.kind.trim().is_empty()&&!self.material.trim().is_empty()&&fdi_valid(&self.teeth)&&self.details.valid(&self.shade)&&self.details.units_valid(&self.teeth)}
 }
 pub fn create_order_with_prescriptions(path:&Path,reference:&str,dentist:i64,due:&str,notes:&str,items:&[PrescriptionDraft])->SqlResult<i64>{
-    if reference.trim().is_empty()||items.is_empty()||items.len()>100||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
+    let received=crate::order_tools::today(path).ok().and_then(|d|crate::order_tools::iso_date(&d)).ok_or(rusqlite::Error::InvalidQuery)?;
+    if items.is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    register_order(path,reference,dentist,&received,due,"",notes,items)
+}
+pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient:&str,notes:&str,items:&[PrescriptionDraft])->SqlResult<i64>{
+    if reference.trim().is_empty()||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control)||items.len()>100||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes) VALUES(?1,?2,date('now','localtime'),NULLIF(?3,''),?4)",params![reference.trim(),dentist,due,notes.trim()])?;
+    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6)",params![reference.trim(),dentist,received,due,notes.trim(),patient.trim()])?;
     let id=tx.last_insert_rowid();
-    for item in items{insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;}
+    for item in items{
+        insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
+        let pid=tx.last_insert_rowid();
+        // Initial stage history also inserts a row; identify the new prosthesis by order and latest ID.
+        tx.execute("UPDATE prostheses SET agreed_price_minor=COALESCE(?1,(SELECT COALESCE(cp.price_minor,c.price_minor) FROM catalogue c LEFT JOIN client_prices cp ON cp.catalogue_id=c.id AND cp.dentist_id=?2 WHERE c.kind=?3 AND c.material=?4)) WHERE id=(SELECT MAX(id) FROM prostheses WHERE order_id=?5)",params![item.agreed_price,dentist,item.kind.trim(),item.material.trim(),id])?;
+        let _=pid;
+    }
     tx.commit()?;Ok(id)
 }
 pub fn create_order_with_prescription(path:&Path,reference:&str,dentist:i64,due:&str,notes:&str,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<i64>{
@@ -109,8 +120,8 @@ pub fn edit_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&str,tee
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?,units:Default::default()},workflow:vec![]}))?;
+    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions,agreed_price_minor FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?,units:Default::default()},workflow:vec![],agreed_price:r.get(15)?}))?;
     let mut result=rows.collect::<SqlResult<Vec<Prosthesis>>>()?;
     let mut units=c.prepare("SELECT tooth,role,shade,notes FROM prescription_units WHERE prosthesis_id=?1 ORDER BY tooth")?;
     for p in &mut result{

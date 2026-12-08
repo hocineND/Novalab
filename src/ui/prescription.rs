@@ -44,18 +44,20 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         .push(pick_list(crate::database::merge_reference(&a.dental_references,"Méthode",&[]),(!a.prescription.method.is_empty()).then(||a.prescription.method.clone()),Message::ManufacturingMethod).placeholder("Méthode de fabrication").width(Length::Fill))
         .push(text_input("Instructions du dentiste",&a.prescription.instructions).on_input(Message::PrescriptionInstructions))
         .push(text_input("Technicien",&a.technician).on_input(Message::Technician));}
-    let current_valid=!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&crate::database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth);
-    let started=!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||!a.prescription.brand.is_empty()||!a.prescription.manufacturer.is_empty()||!a.prescription.translucency.is_empty()||!a.prescription.method.is_empty()||!a.prescription.instructions.is_empty()||!a.prescription.units.is_empty()||(!a.prescription.shade_system.is_empty()&&a.prescription.shade_system!="VITA Classical");
-    let ready=if a.rx_new_order{(current_valid||(!started&&!a.rx_queue.is_empty()))&&a.dentist.is_some()&&!a.reference.trim().is_empty()&&crate::order_tools::iso_date(&a.due).is_some()}else{current_valid};
+    let current_valid=(a.agreed_price.trim().is_empty()||crate::database::parse_price(&a.agreed_price).is_some())&&!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&crate::database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth);
+    let started=!a.agreed_price.is_empty()||!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||!a.prescription.brand.is_empty()||!a.prescription.manufacturer.is_empty()||!a.prescription.translucency.is_empty()||!a.prescription.method.is_empty()||!a.prescription.instructions.is_empty()||!a.prescription.units.is_empty()||(!a.prescription.shade_system.is_empty()&&a.prescription.shade_system!="VITA Classical");
+    let dates_valid=crate::order_tools::iso_date(&a.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.due).is_some_and(|d|d.is_empty()||d>=r));
+    let ready=if a.rx_new_order{(current_valid||(!started&&!a.rx_queue.is_empty()))&&a.dentist.is_some()&&!a.reference.trim().is_empty()&&dates_valid}else{current_valid};
     let mut left=administrative(a);
     if a.rx_new_order{
         left=left.push(iced::widget::horizontal_rule(1)).push(text(format!("Prothèses ajoutées ({})",a.rx_queue.len())).size(18));
         for (i,p) in a.rx_queue.iter().enumerate(){
             left=left.push(text(format!("{}. {} · {}",i+1,p.kind,p.material)).size(15))
-                .push(text(format!("FDI : {} | Teinte : {}",p.teeth,p.shade)).size(12))
+                .push(text(format!("FDI : {} | Teinte : {} | Prix : {}",p.teeth,p.shade,p.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))).size(12))
                 .push(row![button("Modifier").on_press_maybe((!started).then_some(Message::EditQueuedPrescription(i))),button("Retirer").style(button::text).on_press(Message::RemoveQueuedPrescription(i))].spacing(5));
         }
         if a.rx_queue.is_empty(){left=left.push(text("Ajoutez plusieurs prescriptions avant d’enregistrer la commande.").size(12));}
+        body=body.push(text_input("Prix convenu (DA) — facultatif",&a.agreed_price).on_input(Message::AgreedPrice));
         body=body.push(button("+ Ajouter cette prothèse au brouillon").on_press_maybe((current_valid&&a.rx_queue.len()<99).then_some(Message::QueuePrescription)));
     }
     let footer=row![text(format!("{} · {} · {} · {} {}",a.kind,a.material,a.teeth,a.prescription.shade_system,a.shade)).size(13).width(Length::Fill),button(if a.rx_new_order{"Enregistrer la commande"}else{"Enregistrer"}).padding(12).on_press_maybe(ready.then_some(Message::SavePrescription))].spacing(10).align_y(iced::Alignment::Center);
@@ -94,11 +96,12 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
         left=left.push(text("Référence").size(13)).push(row![text_input("Référence",&a.reference).on_input(Message::Reference),button("↻").on_press(Message::GenerateReference)].spacing(5))
             .push(text("Dentiste").size(14)).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery))
             .push(super::components::selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist))
-            .push(text("Réception : aujourd’hui (date locale à l’enregistrement)").size(13))
+            .push(text_input("Référence patient (code du cabinet)",&a.patient_ref).on_input(Message::PatientRef))
+            .push(super::date_field::field(a,crate::calendar::Target::Reception))
             .push(super::date_field::field(a,crate::calendar::Target::Order))
             .push(text_input("Observations administratives",&a.notes).on_input(Message::Notes));
     }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.order){
-        left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
+        left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Référence patient : {}",o.patient_ref))).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }
     if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){
         left=left.push(iced::widget::horizontal_rule(1)).push(text("Tarification prévisionnelle").size(18));
@@ -110,6 +113,6 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
         }else{left=left.push(text("Tarif non renseigné pour cette prestation.").size(13));}
         left=left.push(text("Montant indicatif par prothèse ; ne constitue pas une facture.").size(12));
     }
-    if a.rx_new_order&&a.rx_queue.is_empty(){left=left.push(button("Enregistrer sans prescription").style(button::secondary).on_press_maybe((a.dentist.is_some()&&!a.reference.trim().is_empty()&&crate::order_tools::iso_date(&a.due).is_some()).then_some(Message::AddOrder)));}
+    if a.rx_new_order&&a.rx_queue.is_empty(){left=left.push(button("Enregistrer sans prescription").style(button::secondary).on_press_maybe((a.dentist.is_some()&&!a.reference.trim().is_empty()&&a.kind.is_empty()&&a.material.is_empty()&&a.teeth.is_empty()&&a.shade.is_empty()&&a.agreed_price.is_empty()&&crate::order_tools::iso_date(&a.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.due).is_some_and(|d|d.is_empty()||d>=r))).then_some(Message::AddOrder)));}
     left
 }

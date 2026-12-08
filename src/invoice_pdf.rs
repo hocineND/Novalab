@@ -75,6 +75,9 @@ pub fn render(invoice:&Invoice,items:&[InvoiceDetail])->io::Result<Vec<u8>> {
     writeln!(s,"0.7 0.73 0.78 RG 42 {} m 553 {} l S",y,y).unwrap();
     line(s,48,y-25,13,true,"TOTAL")?;
     line(s,320,y-25,13,true,&money(invoice.total,"dzd"))?;
+    encode_pages(pages)
+}
+fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
     let mut objects=vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         Vec::new(),
@@ -140,4 +143,31 @@ mod tests{
         assert_eq!(&bytes[xref..xref+4],b"xref");
         assert!(literal("سلام").is_err());
     }
+}
+
+pub fn export_work_order(dir:&Path,o:&crate::database::Order,items:&[crate::database::Prosthesis])->io::Result<PathBuf>{
+    let mut pages=Vec::new();let mut y=0;
+    let mut rows=vec![
+        format!("Commande : {}",o.reference),format!("Dentiste : {}",o.dentist),format!("Référence patient : {}",o.patient_ref),
+        format!("Réception : {}   Livraison : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due)),
+        format!("Observations : {}",o.notes),String::new()];
+    let mut total=Some(0i64);
+    for (i,p) in items.iter().enumerate(){
+        rows.push(format!("{}. {} / {} / Dents : {}",i+1,p.kind,p.material,p.teeth));
+        rows.push(format!("Teinte : {} {} | {}",p.details.shade_system,p.shade,p.details.method));
+        rows.push(format!("Instructions : {}",p.details.instructions));
+        rows.push(format!("Prix convenu : {}",p.agreed_price.map(|v|money(v,"dzd")).unwrap_or_else(||"Non renseigné".into())));
+        total=total.zip(p.agreed_price).and_then(|(a,b)|a.checked_add(b));rows.push(String::new());
+    }
+    rows.push(format!("Total convenu : {}",total.map(|n|money(n,"dzd")).unwrap_or_else(||"Incomplet".into())));
+    for row in rows{for part in wrap(&row,75){
+        if y<65{let mut page=String::new();line(&mut page,42,795,25,true,"NOVALAB")?;line(&mut page,42,760,19,true,"BON DE TRAVAIL")?;line(&mut page,42,735,11,false,"Document interne - ne constitue pas une facture")?;line(&mut page,42,35,9,false,&format!("Page {}",pages.len()+1))?;pages.push(page);y=700;}
+        line(pages.last_mut().unwrap(),42,y,10,false,&part)?;y-=18;
+    }}
+    let bytes=encode_pages(pages)?;std::fs::create_dir_all(dir)?;
+    for n in 0..10000{let path=dir.join(format!("Bon-de-travail-{}-{}.pdf",o.id,n));match std::fs::OpenOptions::new().write(true).create_new(true).open(&path){
+        Ok(mut f)=>{if let Err(e)=f.write_all(&bytes).and_then(|_|f.sync_all()){drop(f);let _=std::fs::remove_file(&path);return Err(e);}return Ok(path);},
+        Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>continue,Err(e)=>return Err(e),
+    }}
+    Err(io::Error::new(io::ErrorKind::AlreadyExists,"Trop de bons de travail"))
 }

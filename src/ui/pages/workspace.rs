@@ -51,7 +51,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             if a.rx_open&&a.rx_new_order{body=body.push(super::super::prescription::panel(a));}
             body=body.push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
-            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
+            for o in &a.orders {if format!("{} {} {}",o.reference,o.dentist,o.patient_ref).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(text(format!("Patient : {}",o.patient_ref)).size(12)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id)),button("Bon de travail PDF").style(button::text).on_press(Message::ExportWorkOrder(o.id))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
     body
 }
 

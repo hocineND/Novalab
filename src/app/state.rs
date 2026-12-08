@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
     pub(crate) rx_queue:Vec<database::PrescriptionDraft>,
     pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
     pub(crate) tooth_drag:Option<(u8,bool)>,
@@ -53,6 +54,7 @@ pub(crate) struct App {
 
 #[derive(Default)]
 pub(crate) struct OrderDraft{
+    pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
     pub(crate) queue:Vec<database::PrescriptionDraft>,
     pub(crate) reference:String,pub(crate) due:String,pub(crate) notes:String,pub(crate) dentist:Option<i64>,pub(crate) client_query:String,
     pub(crate) kind:String,pub(crate) material:String,pub(crate) teeth:String,pub(crate) shade:String,pub(crate) technician:String,

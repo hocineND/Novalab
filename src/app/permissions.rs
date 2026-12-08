@@ -14,6 +14,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     match msg {
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
         Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)=>true,
+        Message::Received(_)|Message::PatientRef(_)|Message::AgreedPrice(_)|Message::ExportWorkOrder(_)=>role==Role::Secretary,
         Message::QueuePrescription|Message::RemoveQueuedPrescription(_)|Message::EditQueuedPrescription(_)=>role==Role::Secretary,
         Message::OpenPrescription(true)=>role==Role::Secretary,
         Message::OpenPrescription(false)|Message::EditPrescription(_)=>role==Role::Technician,
@@ -21,7 +22,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)=>true,
         Message::ToggleRxUnits|Message::ClosePrescription|Message::ToggleRxAdvanced|Message::ReviewPrescription|Message::BackPrescription|Message::SavePrescription|Message::CustomKind|Message::CustomMaterial=>true,
         Message::Order(_)=>role==Role::Technician,
-        Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},
+        Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Reception|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},
         Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::CalendarToday=>role==Role::Secretary,
         Message::OpenCaseFolder(_,_)|Message::BrowseCase(_,_)|Message::CaseSource(_)|Message::ImportCaseFile|Message::RevealCaseFile(_)|Message::CloseCase|Message::RefreshCase=>matches!(role,Role::Technician|Role::Secretary),
         Message::AgendaTitle(_)|Message::AgendaDate(_)|Message::AgendaTime(_)|Message::AddAgenda|Message::CompleteAgenda(_,_)|Message::FirstName(_)|Message::Practice(_)|Message::DentistEmail(_)|Message::DentistPhone(_)|Message::EditDentist(_)|Message::CancelDentistEdit|Message::GenerateReference|Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::RecordPayment|Message::ExportInvoice(_)=>role==Role::Secretary,

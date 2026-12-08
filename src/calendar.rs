@@ -1,6 +1,6 @@
 //! Gregorian calendar, French presentation, ISO persistence.
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum Target{Order,Revision,Agenda}
+pub enum Target{Order,Reception,Revision,Agenda}
 #[derive(Debug,Clone,Copy)]
 pub struct Calendar{pub target:Target,pub year:i32,pub month:u32}
 pub const MONTHS:[&str;12]=["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
