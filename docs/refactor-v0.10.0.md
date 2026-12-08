@@ -27,3 +27,6 @@ Separate production registry and selected order view; per-prosthesis panels with
 
 ## Batch 4a — preview usability correction
 After Windows feedback: compact intrinsic-width preview, aligned native tooth/FDI cells, separate localization and cropped restoration levels; only nonredundant individual details are shown. Existing role data remains authoritative. No invented implant sites or bridge connectors. Validate at narrow and wide Windows DPI settings.
+
+## Batch 4b — persistent update channel
+Native toggle for development updates; local preference outside SQLite and installation directory. Development binaries default to development if no explicit preference exists. Switching channel invalidates previous update candidates; disabled while checking/downloading. Explicit stable preference survives restart, logout and normal reinstall. No downgrade or automatic installation added.

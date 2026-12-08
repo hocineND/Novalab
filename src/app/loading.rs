@@ -41,6 +41,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
 }
 pub(crate) fn start() -> App {
     let mut a = App { path: database::database_path().ok(), ..App::default() };
+    a.update_dev=crate::updates::development_channel(a.path.as_deref());
     let (mode,accent)=appearance::preferences(a.path.as_deref());a.dark=appearance::is_dark(&mode);a.appearance_mode=mode;a.accent=accent;
     let result = match &a.path {
         Some(p) => database::initialize(p).map_err(|e|e.to_string()).and_then(|_|auth::needs_setup(p)).map(|setup|a.setup=setup),

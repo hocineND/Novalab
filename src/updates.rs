@@ -31,6 +31,35 @@ mod tests{
 }
 
 pub const BUILD:&str=env!("NOVALAB_BUILD");
+
+// Local installation preference, deliberately outside the database and installer directory.
+fn channel_file(db:Option<&Path>)->Option<std::path::PathBuf>{Some(db?.parent()?.parent()?.join("update-channel.txt"))}
+fn parse_channel(raw:&str,default:bool)->bool{match raw.trim(){"development"=>true,"stable"=>false,_=>default}}
+pub fn development_channel(db:Option<&Path>)->bool{
+    let default=env!("CARGO_PKG_VERSION").ends_with("-dev");
+    channel_file(db).and_then(|p|std::fs::read_to_string(p).ok()).map_or(default,|raw|parse_channel(&raw,default))
+}
+pub fn save_channel(db:Option<&Path>,dev:bool)->Result<(),String>{
+    let p=channel_file(db).ok_or("Dossier de préférences indisponible.")?;
+    std::fs::write(p,if dev{"development\n"}else{"stable\n"}).map_err(|e|format!("Enregistrement du canal impossible : {e}"))
+}
+#[cfg(test)]mod channel_tests{
+    use super::*;
+    #[test]fn explicit_preference_overrides_build_default(){
+        assert!(!parse_channel("stable\n",true));
+        assert!(parse_channel("development\n",false));
+        assert!(parse_channel("",true));
+        assert!(!parse_channel("invalid",false));
+    }
+    #[test]fn preference_survives_reload(){
+        let root=std::env::temp_dir().join(format!("novalab-channel-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let db=root.join("data").join("novalab.db");
+        save_channel(Some(&db),true).unwrap();assert!(development_channel(Some(&db)));
+        save_channel(Some(&db),false).unwrap();assert!(!development_channel(Some(&db)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
 const API:&str="https://api.github.com/repos/hocineND/Novalab";
 #[derive(Debug,Clone)]
 pub struct Available{pub build:u64,pub tag:String,pub name:String,pub installer:u64,pub checksums:u64,pub size:u64}

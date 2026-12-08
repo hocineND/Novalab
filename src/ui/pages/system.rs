@@ -9,7 +9,8 @@ pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::au
                 .push(button("Consulter les versions GitHub").on_press(Message::OpenReleases));
             if user.role==Role::Admin{
                 body=body.push(text("Mises à jour").size(23)).push(text(format!("Build installé : {}",crate::updates::BUILD)))
-                    .push(row![button("Stable").style(if !a.update_dev{button::primary}else{button::secondary}).on_press_maybe((!a.update_busy).then_some(Message::UpdateChannel(false))),button("Développement").style(if a.update_dev{button::primary}else{button::secondary}).on_press_maybe((!a.update_busy).then_some(Message::UpdateChannel(true)))].spacing(8))
+                    .push(iced::widget::toggler(a.update_dev).label("Recevoir les versions de développement").on_toggle_maybe((!a.update_busy).then_some(Message::UpdateChannel)))
+                    .push(text(if a.update_dev{"Canal : développement — préférence conservée après mise à jour."}else{"Canal : stable — préférence conservée après mise à jour."}).size(13))
                     .push(button("Rechercher les mises à jour").on_press_maybe((!a.update_busy).then_some(Message::CheckUpdates)))
                     .push(text(&a.update_status));
                 if let Some(v)=&a.update_available{body=body.push(text(format!("{} · {:.1} Mio",v.tag,v.size as f64/1048576.0)));if a.update_downloaded.is_none(){body=body.push(button("Télécharger et vérifier").on_press_maybe((!a.update_busy).then_some(Message::DownloadUpdate)));}}

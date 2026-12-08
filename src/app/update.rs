@@ -281,7 +281,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::UpdateToken(s)=>a.update_token=s,
         Message::StoreUpdateToken=>{a.update_status=match updates::store_token(&a.update_token){Ok(())=>{a.update_advanced=false;"Jeton enregistré dans le Gestionnaire d’identifiants Windows.".into()},Err(e)=>e};a.update_token.clear();},
         Message::ForgetUpdateToken=>{if !a.update_busy{a.update_status=match updates::forget_token(){Ok(())=>"Jeton supprimé.".into(),Err(e)=>e};a.update_available=None;a.update_downloaded=None;a.update_token.clear();}},
-        Message::UpdateChannel(dev)=>{if !a.update_busy{a.update_dev=dev;a.update_available=None;a.update_downloaded=None;a.update_status.clear();}},
+        Message::UpdateChannel(dev)=>{if !a.update_busy&&dev!=a.update_dev{match updates::save_channel(Some(p),dev){
+            Ok(())=>{a.update_dev=dev;a.update_available=None;a.update_downloaded=None;a.update_status=if dev{"Canal développement enregistré."}else{"Canal stable enregistré."}.into();},
+            Err(e)=>a.update_status=e,
+        }}},
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
         Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
         Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},
