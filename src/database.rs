@@ -58,12 +58,17 @@ mod tests {
         let p=load_prostheses(&path,order).unwrap()[0].id;
         add_personnel(&path,"Technicien A","Céramique").unwrap();
         let person=load_personnel(&path).unwrap()[0].id;
+        assert!(advance(&path,p,"reception").is_err());
+        assert_eq!(load_history(&path,p).unwrap().len(),1);
         assign_personnel(&path,p,person).unwrap();
         assert_eq!(load_prostheses(&path,order).unwrap()[0].personnel_id,Some(person));
         assert_eq!(load_assignments(&path,p).unwrap().len(),1);
         set_personnel_active(&path,person,false).unwrap();
         assert!(assign_personnel(&path,p,person).is_err());
         assert_eq!(load_prostheses(&path,order).unwrap()[0].technician,"Technicien A");
+        assert!(advance(&path,p,"reception").is_err());
+        assert_eq!(load_history(&path,p).unwrap().len(),1);
+        set_personnel_active(&path,person,true).unwrap();
         advance(&path,p,"reception").unwrap();
         assert!(advance(&path,p,"reception").is_err());
         assert_eq!(load_history(&path,p).unwrap().len(),2);

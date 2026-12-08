@@ -81,3 +81,6 @@ Continuous horizontally scrollable stepper follows the saved circuit, with compl
 
 ## Production ownership — creation-time assignment (uncompiled)
 New prescription forms show a responsible-technician selector before technical fields. Reception loads personnel; active personnel IDs persist in queued prescriptions and in-memory drafts. Registration and standalone prescription creation link personnel and append assignment history inside the same SQLite transaction; inactive or missing IDs roll back creation. Existing prescription edits retain assigned staff and use production reassignment separately. Duplicated orders clear responsibility. No schema change; mandatory preparation gate and structured quality controls deferred. Manual Windows build pending.
+
+## Preparation ownership gate (uncompiled)
+Reception remains optional for assignment, but leaving reception requires a linked active personnel record. Enforced in the same immediate SQLite transaction as the stage transition, and reflected in the disabled next-stage action and explanatory text. Existing in-progress and delivered cases are not retroactively blocked. Workflow regression test covers missing assignment, inactive assignment and successful transition after reactivation; rejected transitions leave history unchanged. Manual local Windows build pending.

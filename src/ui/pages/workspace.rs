@@ -151,10 +151,11 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             steps=steps.push(column![row![connector(i>0,past||active),marker,connector(i+1<p.workflow.len(),past)].align_y(iced::Alignment::Center),container(text(database::stage_label(stage)).size(theme::CAPTION)).center_x(Length::Fill)].spacing(6).width(Length::Fill));
         }
         let timeline=column![text("Circuit de production").size(theme::CAPTION),iced::widget::scrollable(steps.width((p.workflow.len().max(1)*100) as f32)).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default()))].spacing(8);
+        let can_start=p.stage!="reception"||a.personnel.iter().any(|person|person.active&&Some(person.id)==p.personnel_id);
         let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         if p.stage!="livree"&&p.stage!="finition"{
             if let Some(next)=current.and_then(|i|p.workflow.get(i+1)){
-                actions=actions.push(button(text(if p.stage=="prete"{"Confirmer la livraison".into()}else{format!("Suivant : {}",database::stage_label(next))})).style(theme::primary).padding(theme::CONTROL_PADDING).on_press(Message::Advance(p.id,p.stage.clone())));
+                actions=actions.push(button(text(if p.stage=="prete"{"Confirmer la livraison".into()}else{format!("Suivant : {}",database::stage_label(next))})).style(theme::primary).padding(theme::CONTROL_PADDING).on_press_maybe(can_start.then_some(Message::Advance(p.id,p.stage.clone()))));
             }
         }
         if p.stage!="livree"{
@@ -179,6 +180,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         let mut panel=column![row![text(format!("{} · {}",p.kind,p.material)).size(18).width(Length::Fill),management_status(database::stage_label(&p.stage),if p.stage=="livree"{theme::Tone::Success}else{theme::Tone::Neutral})].spacing(theme::SPACE),text(format!("FDI : {}  ·  {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
             row![responsible,column![text("Livraison prévue").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(17)].spacing(4).width(Length::Fill)].spacing(theme::SECTION),
             timeline,super::super::prosthesis_preview::position(p),actions].spacing(theme::SECTION);
+        if !can_start{panel=panel.push(text("Affectez un technicien actif pour commencer la préparation.").size(theme::BODY));}
         if p.stage=="reception"{
             let mut edit=row![crate::ui::controls::icon_action("Modifier la prescription","edit",a.dark,Some(Message::EditPrescription(p.id)))].spacing(theme::SPACE);
             if admin{edit=edit.push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))));}

@@ -154,6 +154,11 @@ pub fn advance(path: &Path, id: i64, expected: &str) -> SqlResult<()> {
     if expected=="finition" {return Err(rusqlite::Error::InvalidQuery);}
     let mut c = open(path)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // Reception may be recorded without a technician; starting production requires an active assignment.
+    if expected=="reception"{
+        let assigned:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses p JOIN personnel s ON s.id=p.personnel_id AND s.active=1 WHERE p.id=?1 AND p.stage='reception')",[id],|r|r.get(0))?;
+        if !assigned{return Err(rusqlite::Error::InvalidQuery);}
+    }
     let steps=super::steps_for(&tx,id)?;
     let next=steps.iter().position(|s|s==expected).and_then(|i|steps.get(i+1)).ok_or(rusqlite::Error::InvalidQuery)?;
     if tx.execute("UPDATE prostheses SET stage=?1 WHERE id=?2 AND stage=?3", params![next,id,expected])? != 1 {
