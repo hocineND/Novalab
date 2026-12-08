@@ -23,3 +23,6 @@ Factures : `legacy_id;order_id;number;issued_on;total_dzd;balance_dzd`. Règleme
 
 ## Phase 4 — dépenses et stock
 Dépenses : `legacy_id;category;description;spent_on;amount_dzd`. Stock : `legacy_id;name;unit;threshold;batch;expiry;quantity`. Quantités et seuils décimaux à trois chiffres maximum, lot réel obligatoire, expiration facultative si inconnue. Les soldes sont enregistrés comme mouvements d’ouverture à la date d’import, pas comme achats historiques. Vérifier les unités et les lots physiquement. Les stocks sans numéro de lot vérifiable doivent être traités séparément ; aucune traçabilité fictive. Les doublons potentiels de dépenses bloquent l’import. Schéma 13.
+
+## Phase 5 — détails et agenda
+Détails : `legacy_id;order_id;unit_index;teeth;shade;technician;batch`. L'indice 1-based doit être établi par vérification manuelle de la correspondance avec les unités créées lors de l'import de commande. Importer avant toute modification en production ; aucun écrasement de détails existants. Dents FDI permanentes séparées par espaces. Agenda : `legacy_id;title;date;time;done`, date ISO, heure HH:MM facultative, 0/1 pour l'état. Exclure les données cliniques et les identifiants patients des intitulés. Schéma 14. Les correspondances réelles ProLab restent à valider.

@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -227,7 +227,42 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         );
         UPDATE schema_version SET version=13;")?;
     }
+    if version<=13 {
+        tx.execute_batch("CREATE TABLE legacy_prosthesis_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            prosthesis_id INTEGER NOT NULL UNIQUE REFERENCES prostheses(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE agenda (
+            id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+            event_date TEXT NOT NULL, event_time TEXT NOT NULL DEFAULT '',
+            done INTEGER NOT NULL DEFAULT 0 CHECK(done IN (0,1))
+        );
+        CREATE TABLE legacy_agenda_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            agenda_id INTEGER NOT NULL UNIQUE REFERENCES agenda(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=14;")?;
+    }
     tx.commit()?;
+    Ok(())
+}
+#[derive(Debug,Clone)]
+pub struct AgendaEntry {pub id:i64,pub title:String,pub date:String,pub time:String,pub done:bool}
+pub fn load_agenda(path:&Path)->SqlResult<Vec<AgendaEntry>>{
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT id,title,event_date,event_time,done FROM agenda ORDER BY done,event_date,event_time,id")?;
+    let rows=s.query_map([],|r|Ok(AgendaEntry{id:r.get(0)?,title:r.get(1)?,date:r.get(2)?,time:r.get(3)?,done:r.get(4)?}))?;
+    rows.collect()
+}
+pub fn add_agenda(path:&Path,title:&str,date:&str,time:&str)->SqlResult<()>{
+    if title.trim().is_empty()||date.is_empty()||!crate::date_valid(date)||!crate::valid_time(time){return Err(rusqlite::Error::InvalidQuery);}
+    open(path)?.execute("INSERT INTO agenda(title,event_date,event_time) VALUES(?1,?2,?3)",params![title.trim(),date,time])?;
+    Ok(())
+}
+pub fn complete_agenda(path:&Path,id:i64,done:bool)->SqlResult<()>{
+    if open(path)?.execute("UPDATE agenda SET done=?1 WHERE id=?2",params![done,id])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
     Ok(())
 }
 pub fn audit(path:&Path,actor:&str,action:&str,target:&str)->SqlResult<()> {

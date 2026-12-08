@@ -24,6 +24,7 @@ pub fn main() -> iced::Result {
 
 #[derive(Default)]
 struct App {
+    agenda:Vec<database::AgendaEntry>, agenda_title:String, agenda_date:String, agenda_time:String,
     reconciliation:Vec<String>,
     import_dataset:migration::Dataset,
     import_file:String, import_source:String, import_confirm:String,
@@ -50,12 +51,13 @@ struct App {
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Agenda }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 enum Message {
     FocusTab(bool),
+    AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
     ImportDataset(migration::Dataset), ImportFile(String), ImportSource(String), ImportConfirm(String), PreviewImport, ApplyImport,
@@ -77,6 +79,7 @@ fn refresh(a: &mut App) -> rusqlite::Result<()> {
         if let Some(u)=&a.account {if u.role==Role::Admin{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}
         if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){a.audit_entries=database::audit_entries(p)?;a.daily_backup=database::daily_backup_enabled(p)?;}
         if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){a.reconciliation=migration::reconciliation(p).map_err(|_|rusqlite::Error::InvalidQuery)?;}
+        a.agenda=database::load_agenda(p)?;
         a.personnel=database::load_personnel(p)?;
         a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
         a.stock=database::stock_items(p)?;
@@ -165,6 +168,7 @@ fn update_state(a: &mut App, msg: Message) {
             let p=a.path.as_ref().unwrap();
             match database::set_daily_backup(p,enabled){Ok(())=>{a.daily_backup=enabled;a.message="Préférence enregistrée.".into();},Err(e)=>a.message=e.to_string()}
         },
+        Message::AgendaTitle(s)=>a.agenda_title=s,Message::AgendaDate(s)=>a.agenda_date=s,Message::AgendaTime(s)=>a.agenda_time=s,
         Message::ImportDataset(dataset)=>{a.import_dataset=dataset;a.import_file.clear();a.import_confirm.clear();},
         Message::ImportFile(s)=>a.import_file=s,Message::ImportSource(s)=>a.import_source=s,Message::ImportConfirm(s)=>a.import_confirm=s,
         Message::PreviewImport|Message::ApplyImport=>{
@@ -257,6 +261,8 @@ fn update_state(a: &mut App, msg: Message) {
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
+                Message::AddAgenda=>database::add_agenda(&p,&a.agenda_title,&a.agenda_date,&a.agenda_time),
+                Message::CompleteAgenda(id,done)=>database::complete_agenda(&p,*id,*done),
                 Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
                 Message::AssignStaff(prosthesis,person)=>database::assign_personnel(&p,*prosthesis,*person),
@@ -286,7 +292,7 @@ fn update_state(a: &mut App, msg: Message) {
             match result {
                 Ok(())=>{
                     let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action {Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
@@ -301,11 +307,11 @@ fn view(a: &App) -> Element<'_,Message> {
         return container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).on_press(Message::Login))).center_x(Length::Fill).center_y(Length::Fill).into();
     };
     let mut nav=column![text("Novalab").size(30),text(format!("{} · {}",user.username,user.role.label())).size(13)].spacing(8).padding(14).width(210);
-    for (page,label) in [(Page::Home,"Accueil"),(Page::Dentists,"Dentistes"),(Page::Orders,"Commandes"),(Page::Production,"Suivi des prothèses"),(Page::Deliveries,"Livraisons"),(Page::Catalogue,"Catalogue"),(Page::Invoices,"Facturation"),(Page::Payments,"Règlements"),(Page::Prices,"Tarifs clients"),(Page::Expenses,"Dépenses"),(Page::Statistics,"Statistiques"),(Page::Stock,"Stock"),(Page::Personnel,"Personnel"),(Page::Settings,"Paramètres"),(Page::Accounts,"Comptes"),(Page::Audit,"Journal"),(Page::MyAccount,"Mon compte")] {
+    for (page,label) in [(Page::Home,"Accueil"),(Page::Dentists,"Dentistes"),(Page::Orders,"Commandes"),(Page::Production,"Suivi des prothèses"),(Page::Deliveries,"Livraisons"),(Page::Agenda,"Agenda"),(Page::Catalogue,"Catalogue"),(Page::Invoices,"Facturation"),(Page::Payments,"Règlements"),(Page::Prices,"Tarifs clients"),(Page::Expenses,"Dépenses"),(Page::Statistics,"Statistiques"),(Page::Stock,"Stock"),(Page::Personnel,"Personnel"),(Page::Settings,"Paramètres"),(Page::Accounts,"Comptes"),(Page::Audit,"Journal"),(Page::MyAccount,"Mon compte")] {
         if page_allowed(user.role,page){nav=nav.push(button(label).on_press(Message::Navigate(page)).width(Length::Fill));}
     }
     let nav=scrollable(nav.push(button(if a.dark{"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme)).push(button("Déconnexion").on_press(Message::Logout))).height(Length::Fill);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
             body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
@@ -314,6 +320,16 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+        },
+        Page::Agenda=>{
+            body=body.push(text("Nouvel événement").size(20))
+                .push(text_input("Intitulé (sans données patient)",&a.agenda_title).on_input(Message::AgendaTitle))
+                .push(text_input("Date AAAA-MM-JJ",&a.agenda_date).on_input(Message::AgendaDate))
+                .push(text_input("Heure HH:MM (facultative)",&a.agenda_time).on_input(Message::AgendaTime))
+                .push(button("Ajouter").on_press(Message::AddAgenda));
+            for e in &a.agenda {
+                body=body.push(row![text(format!("{} {} | {}",e.date,e.time,e.title)).width(Length::Fill),button(if e.done{"Rouvrir"}else{"Terminer"}).on_press(Message::CompleteAgenda(e.id,!e.done))].spacing(8));
+            }
         },
         Page::Audit=>{
             body=body.push(text("200 dernières opérations").size(20)).push(button("Actualiser").on_press(Message::Refresh));
@@ -413,6 +429,7 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(row![button("Clients").on_press(Message::ImportDataset(migration::Dataset::Clients)),button("Catalogue").on_press(Message::ImportDataset(migration::Dataset::Products)),button("Commandes").on_press(Message::ImportDataset(migration::Dataset::Orders))].spacing(8))
                 .push(row![button("Factures historiques").on_press(Message::ImportDataset(migration::Dataset::Invoices)),button("Règlements historiques").on_press(Message::ImportDataset(migration::Dataset::Payments))].spacing(8))
                 .push(row![button("Dépenses historiques").on_press(Message::ImportDataset(migration::Dataset::Expenses)),button("Stock historique").on_press(Message::ImportDataset(migration::Dataset::Stock))].spacing(8))
+                .push(row![button("Détails prothèses").on_press(Message::ImportDataset(migration::Dataset::Prostheses)),button("Agenda").on_press(Message::ImportDataset(migration::Dataset::Agenda))].spacing(8))
                 .push(text(format!("{} — CSV UTF-8 : {}",a.import_dataset.label(),a.import_dataset.header())))
                 .push(text("Importer clients, catalogue puis commandes. Facturation des commandes historiques bloquée jusqu’au rapprochement."))
                 .push(text_input("Chemin du CSV",&a.import_file).on_input(Message::ImportFile))
@@ -580,7 +597,7 @@ fn quantity_label(n:i64)->String{
 
 fn page_allowed(role:Role,page:Page)->bool {
     role==Role::Admin || page==Page::MyAccount || match role {
-        Role::Secretary=>matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments),
+        Role::Secretary=>matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments|Page::Agenda),
         Role::Technician=>matches!(page,Page::Home|Page::Production|Page::Stock),
         Role::Admin=>true
     }
@@ -591,7 +608,7 @@ fn allowed(role:Role,msg:&Message)->bool{
     match msg {
         Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
         Message::Order(_)=>role==Role::Technician,
-        Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::RecordPayment|Message::ExportInvoice(_)=>role==Role::Secretary,
+        Message::AgendaTitle(_)|Message::AgendaDate(_)|Message::AgendaTime(_)|Message::AddAgenda|Message::CompleteAgenda(_,_)|Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::RecordPayment|Message::ExportInvoice(_)=>role==Role::Secretary,
         Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::AddProsthesis|Message::Advance(_,_)|Message::EditTrace(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::AssignStaff(_,_)|Message::History(_)|Message::SelectCatalogue(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::MoveStock(false)=>role==Role::Technician,
         _=>false
     }
@@ -599,11 +616,18 @@ fn allowed(role:Role,msg:&Message)->bool{
 
 fn audit_action(msg:&Message)->&'static str {
     match msg{
-        Message::AddStaff=>"Personnel créé",Message::StaffActive(_,_)=>"Statut personnel modifié",Message::AssignStaff(_,_)=>"Affectation technicien",
+        Message::AddAgenda=>"Événement créé",Message::CompleteAgenda(_,_)=>"État agenda modifié",Message::AddStaff=>"Personnel créé",Message::StaffActive(_,_)=>"Statut personnel modifié",Message::AssignStaff(_,_)=>"Affectation technicien",
         Message::AddStockItem=>"Article créé",Message::AddStockLot=>"Lot créé",Message::MoveStock(_)=>"Mouvement stock",
         Message::SavePrice=>"Tarif client enregistré",Message::RemovePrice(_,_)=>"Tarif client retiré",Message::AddExpense=>"Dépense enregistrée",
         Message::IssueInvoice=>"Facture créée",Message::RecordPayment=>"Règlement enregistré",Message::MoneyMode(_)=>"Affichage monétaire modifié",
         Message::AddDentist=>"Dentiste créé",Message::AddOrder=>"Commande créée",Message::AddProsthesis=>"Prothèse créée",Message::AddCatalogue=>"Prestation créée",
         Message::SaveDue=>"Échéance modifiée",Message::SaveTrace(_,_)=>"Traçabilité modifiée",Message::Approve(_)=>"Contrôle qualité validé",Message::Rework(_,_,_)=>"Retouche",Message::Advance(_,_)=>"Étape avancée",_=>"Opération"
     }
+}
+
+fn valid_time(s:&str)->bool{
+    if s.is_empty(){return true;}
+    let b=s.as_bytes();
+    if b.len()!=5||b[2]!=b':'||!b.iter().enumerate().all(|(i,c)|i==2||c.is_ascii_digit()){return false;}
+    s[..2].parse::<u8>().is_ok_and(|h|h<24)&&s[3..].parse::<u8>().is_ok_and(|m|m<60)
 }

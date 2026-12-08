@@ -84,10 +84,10 @@ mod tests{
 }
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
-pub enum Dataset {#[default] Clients, Products, Orders, Invoices, Payments, Expenses, Stock}
+pub enum Dataset {#[default] Clients, Products, Orders, Invoices, Payments, Expenses, Stock, Prostheses, Agenda}
 impl Dataset{
-    pub fn label(self)->&'static str{match self{Self::Clients=>"Clients",Self::Products=>"Catalogue",Self::Orders=>"Commandes",Self::Invoices=>"Factures historiques",Self::Payments=>"Règlements historiques",Self::Expenses=>"Dépenses historiques",Self::Stock=>"Stock historique"}}
-    pub fn header(self)->&'static str{match self{Self::Clients=>"legacy_id;name",Self::Products=>"legacy_id;kind;material;price_dzd",Self::Orders=>"legacy_id;client_id;product_id;received_on;due_on;quantity;stage",Self::Invoices=>"legacy_id;order_id;number;issued_on;total_dzd;balance_dzd",Self::Payments=>"legacy_id;invoice_id;paid_on;amount_dzd;method;reference",Self::Expenses=>"legacy_id;category;description;spent_on;amount_dzd",Self::Stock=>"legacy_id;name;unit;threshold;batch;expiry;quantity"}}
+    pub fn label(self)->&'static str{match self{Self::Clients=>"Clients",Self::Products=>"Catalogue",Self::Orders=>"Commandes",Self::Invoices=>"Factures historiques",Self::Payments=>"Règlements historiques",Self::Expenses=>"Dépenses historiques",Self::Stock=>"Stock historique",Self::Prostheses=>"Détails prothèses",Self::Agenda=>"Agenda"}}
+    pub fn header(self)->&'static str{match self{Self::Clients=>"legacy_id;name",Self::Products=>"legacy_id;kind;material;price_dzd",Self::Orders=>"legacy_id;client_id;product_id;received_on;due_on;quantity;stage",Self::Invoices=>"legacy_id;order_id;number;issued_on;total_dzd;balance_dzd",Self::Payments=>"legacy_id;invoice_id;paid_on;amount_dzd;method;reference",Self::Expenses=>"legacy_id;category;description;spent_on;amount_dzd",Self::Stock=>"legacy_id;name;unit;threshold;batch;expiry;quantity",Self::Prostheses=>"legacy_id;order_id;unit_index;teeth;shade;technician;batch",Self::Agenda=>"legacy_id;title;date;time;done"}}
 }
 fn parse_id(s:&str)->Result<i64,String>{s.parse::<i64>().ok().filter(|n|*n>0).ok_or("ID invalide".into())}
 fn valid_date(s:&str)->bool{
@@ -127,6 +127,8 @@ fn process(db:&Path,file:&Path,source:&str,actor:&str,dataset:Dataset,apply:bool
             Dataset::Payments=>("SELECT snapshot FROM legacy_payment_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_payment_map(source,legacy_id,payment_id,snapshot) VALUES(?1,?2,?3,?4)"),
             Dataset::Expenses=>("SELECT snapshot FROM legacy_expense_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_expense_map(source,legacy_id,expense_id,snapshot) VALUES(?1,?2,?3,?4)"),
             Dataset::Stock=>("SELECT snapshot FROM legacy_stock_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_stock_map(source,legacy_id,lot_id,snapshot) VALUES(?1,?2,?3,?4)"),
+            Dataset::Prostheses=>("SELECT snapshot FROM legacy_prosthesis_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_prosthesis_map(source,legacy_id,prosthesis_id,snapshot) VALUES(?1,?2,?3,?4)"),
+            Dataset::Agenda=>("SELECT snapshot FROM legacy_agenda_map WHERE source=?1 AND legacy_id=?2","INSERT INTO legacy_agenda_map(source,legacy_id,agenda_id,snapshot) VALUES(?1,?2,?3,?4)"),
             _=>unreachable!()
         };
         let existing:Option<String>=tx.query_row(lookup,params![source,id],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
@@ -213,6 +215,27 @@ fn process(db:&Path,file:&Path,source:&str,actor:&str,dataset:Dataset,apply:bool
                 tx.execute("INSERT INTO stock_lots(item_id,batch,expiry,balance) VALUES(?1,?2,?3,?4)",params![item,fields[4],fields[5],quantity]).map_err(|e|e.to_string())?;
                 let dest=tx.last_insert_rowid();
                 if quantity>0{tx.execute("INSERT INTO stock_movements(lot_id,delta,reason) VALUES(?1,?2,'Solde initial importé de ProLab')",params![dest,quantity]).map_err(|e|e.to_string())?;}
+                tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
+            },
+            Dataset::Prostheses=>{
+                let order=parse_id(fields[1])?;
+                let index=parse_id(fields[2])?;
+                if index>1000||!crate::database::fdi_valid(fields[3]){return Err(format!("Indice ou dents FDI invalides : {id}"));}
+                let target:Option<(i64,String,String,String,String,Option<i64>)>=tx.query_row("SELECT p.id,p.tooth_numbers,p.shade,p.technician,p.batch,p.personnel_id FROM legacy_order_map m JOIN prostheses p ON p.order_id=m.order_id WHERE m.source=?1 AND m.legacy_id=?2 ORDER BY p.id LIMIT 1 OFFSET ?3",params![source,order,index-1],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional().map_err(|e|e.to_string())?;
+                let Some((dest,teeth,shade,tech,batch,person))=target else{report.conflicts+=1;continue;};
+                let mapped:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM legacy_prosthesis_map WHERE prosthesis_id=?1)",[dest],|r|r.get(0)).map_err(|e|e.to_string())?;
+                let touched:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM stage_history WHERE prosthesis_id=?1) OR EXISTS(SELECT 1 FROM trace_history WHERE prosthesis_id=?1)",[dest],|r|r.get(0)).map_err(|e|e.to_string())?;
+                if mapped||touched||person.is_some()||!teeth.is_empty()||!shade.is_empty()||!tech.is_empty()||!batch.is_empty(){report.conflicts+=1;continue;}
+                tx.execute("UPDATE prostheses SET tooth_numbers=?1,shade=?2,technician=?3,batch=?4 WHERE id=?5",params![fields[3],fields[4],fields[5],fields[6],dest]).map_err(|e|e.to_string())?;
+                tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
+            },
+            Dataset::Agenda=>{
+                let done=match fields[4]{"0"=>false,"1"=>true,_=>return Err("État agenda : 0 ou 1 requis".into())};
+                if fields[1].is_empty()||!valid_date(fields[2])||!crate::valid_time(fields[3]){return Err(format!("Événement invalide : {id}"));}
+                let duplicate:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM agenda WHERE title=?1 AND event_date=?2 AND event_time=?3)",params![fields[1],fields[2],fields[3]],|r|r.get(0)).map_err(|e|e.to_string())?;
+                if duplicate{report.conflicts+=1;continue;}
+                tx.execute("INSERT INTO agenda(title,event_date,event_time,done) VALUES(?1,?2,?3,?4)",params![fields[1],fields[2],fields[3],done]).map_err(|e|e.to_string())?;
+                let dest=tx.last_insert_rowid();
                 tx.execute(insert,params![source,id,dest,snapshot]).map_err(|e|e.to_string())?;
             },
             _=>unreachable!()
@@ -303,6 +326,37 @@ mod stock_expense_tests {
         assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Stock).unwrap().unchanged,2);
         std::fs::write(&f,"legacy_id;name;unit;threshold;batch;expiry;quantity\n3;Zircone;g;2;LOT-A;;8\n").unwrap();
         assert_eq!(preview_dataset(&db,&f,"prolab",Dataset::Stock).unwrap().conflicts,1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod detail_agenda_tests{
+    use super::*;
+    #[test]fn detail_and_agenda(){
+        let dir=std::env::temp_dir().join(format!("novalab-details-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        let db=dir.join("data/test.sqlite");let f=dir.join("import.csv");
+        crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        for (dataset,content) in [
+            (Dataset::Clients,"legacy_id;name\n1;Dr Exemple\n"),
+            (Dataset::Products,"legacy_id;kind;material;price_dzd\n1;Couronne;Zircone;1000\n"),
+            (Dataset::Orders,"legacy_id;client_id;product_id;received_on;due_on;quantity;stage\n1;1;1;2020-01-01;;2;livree\n"),
+            (Dataset::Prostheses,"legacy_id;order_id;unit_index;teeth;shade;technician;batch\n5;1;2;21;A2;Technicien A;LOT-A\n"),
+            (Dataset::Agenda,"legacy_id;title;date;time;done\n1;Livraison laboratoire;2020-01-02;09:30;1\n")
+        ]{
+            std::fs::write(&f,content).unwrap();
+            assert_eq!(preview_dataset(&db,&f,"prolab",dataset).unwrap().new,1);
+            import_dataset(&db,&f,"prolab","testadmin",dataset).unwrap();
+            assert_eq!(preview_dataset(&db,&f,"prolab",dataset).unwrap().unchanged,1);
+        }
+        let order=crate::database::load_orders(&db).unwrap().remove(0);
+        let p=crate::database::load_prostheses(&db,order.id).unwrap();
+        assert_eq!(p.len(),2);assert_eq!(p.iter().filter(|x|x.teeth=="21").count(),1);
+        assert!(crate::database::load_agenda(&db).unwrap()[0].done);
+        std::fs::write(&f,"legacy_id;order_id;unit_index;teeth;shade;technician;batch\n6;1;2;22;;;;\n").unwrap();
+        assert!(preview_dataset(&db,&f,"prolab",Dataset::Prostheses).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

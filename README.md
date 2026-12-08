@@ -66,3 +66,5 @@ Phase 3 : factures historiques et règlements normalisés, rapprochement des sol
 Navigation clavier : Tab et Maj+Tab entre les champs dans toute l’application ; Entrée avance dans les formulaires de connexion et de changement de mot de passe, puis valide le dernier champ. La création de comptes secondaires conserve la validation explicite du rôle et du bouton.
 
 Phase 4 : dépenses et soldes initiaux de stock via CSV normalisés, lots vérifiés, dates et quantités conservées, simulation et sauvegarde. Schéma 13. Les stocks sans lot réel, détails de prothèses et agenda restent à traiter.
+
+Phase 5 : détails de prothèses par correspondance explicite d’unité, agenda natif et import d’événements. Schéma 14. Migration CSV normalisée, non validée sur une base réelle. Factures groupées et détails financiers originaux restent hors périmètre actuel.
