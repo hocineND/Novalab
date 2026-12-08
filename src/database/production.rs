@@ -1,0 +1,165 @@
+use rusqlite::{params,Result as SqlResult};
+use std::path::Path;
+use super::open;
+
+#[derive(Debug, Clone)]
+pub struct Order {
+    pub id: i64,
+    pub reference: String,
+    pub dentist: String,
+    pub due: String,
+    pub status: String,
+    pub overdue: bool,
+    pub today: bool,
+    pub total: i64,
+    pub delivered: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Prosthesis {
+    pub id: i64,
+    pub kind: String,
+    pub material: String,
+    pub teeth: String,
+    pub shade: String,
+    pub technician: String,
+    pub stage: String,
+    pub batch: String,
+    pub personnel_id: Option<i64>,
+}
+
+pub const STAGES: [&str; 7] = ["reception", "preparation", "fabrication", "essayage", "finition", "prete", "livree"];
+pub fn stage_label(stage: &str) -> &str {
+    match stage {
+        "reception" => "Réception", "preparation" => "Préparation",
+        "fabrication" => "Fabrication", "essayage" => "Essayage",
+        "finition" => "Finition / contrôle", "prete" => "Prête à livrer",
+        "livree" => "Livrée", _ => "Inconnu",
+    }
+}
+
+pub fn add_order(path: &Path, reference: &str, dentist_id: i64, due: &str, notes: &str) -> SqlResult<()> {
+    let c = open(path)?;
+    c.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes) VALUES(?1,?2,date('now','localtime'),NULLIF(?3,''),?4)", params![reference.trim(),dentist_id,due.trim(),notes.trim()])?;
+    Ok(())
+}
+
+pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
+    let c = open(path)?;
+    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0) FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
+    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?}))?;
+    let result = rows.collect();
+    result
+}
+
+pub fn add_prosthesis(path: &Path, order_id: i64, kind: &str, material: &str, teeth: &str, shade: &str, technician: &str) -> SqlResult<()> {
+    let mut c = open(path)?;
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1)",[order_id],|r|r.get(0))?;
+    if invoiced{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician) VALUES(?1,?2,?3,?4,?5,?6)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim()])?;
+    let id = tx.last_insert_rowid();
+    tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
+    tx.commit()
+}
+
+pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
+    let c = open(path)?;
+    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?}))?;
+    let result = rows.collect();
+    result
+}
+
+pub fn advance(path: &Path, id: i64, expected: &str) -> SqlResult<()> {
+    if expected=="finition" {return Err(rusqlite::Error::InvalidQuery);}
+    let next = STAGES.iter().position(|s| *s == expected).and_then(|i| STAGES.get(i+1)).ok_or(rusqlite::Error::InvalidQuery)?;
+    let mut c = open(path)?;
+    let tx = c.transaction()?;
+    if tx.execute("UPDATE prostheses SET stage=?1 WHERE id=?2 AND stage=?3", params![next,id,expected])? != 1 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+    tx.execute("INSERT INTO stage_history(prosthesis_id,previous_stage,new_stage) VALUES(?1,?2,?3)",params![id,expected,next])?;
+    tx.commit()
+}
+
+#[derive(Debug, Clone)]
+pub struct CatalogueItem {
+    pub id: i64,
+    pub kind: String,
+    pub material: String,
+    pub price_minor: i64,
+}
+pub fn load_catalogue(path: &Path) -> SqlResult<Vec<CatalogueItem>> {
+    let c = open(path)?;
+    let mut s = c.prepare("SELECT id,kind,material,price_minor FROM catalogue ORDER BY kind,material")?;
+    let rows = s.query_map([], |r| Ok(CatalogueItem {id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,price_minor:r.get(3)?}))?;
+    let result = rows.collect();
+    result
+}
+pub fn add_catalogue(path: &Path, kind: &str, material: &str, price: i64) -> SqlResult<()> {
+    let c = open(path)?;
+    c.execute("INSERT INTO catalogue(kind,material,price_minor) VALUES(?1,?2,?3)",params![kind.trim(),material.trim(),price])?;
+    Ok(())
+}
+pub fn parse_price(value: &str) -> Option<i64> {
+    let value=value.trim().replace(',', ".");
+    let (whole,frac)=value.split_once('.').unwrap_or((&value,""));
+    if whole.is_empty() || !whole.bytes().all(|b|b.is_ascii_digit()) || frac.len()>2 || !frac.bytes().all(|b|b.is_ascii_digit()) {return None;}
+    let whole=whole.parse::<i64>().ok()?;
+    let cents=match frac.len(){0=>0,1=>frac.parse::<i64>().ok()?.checked_mul(10)?,_=>frac.parse::<i64>().ok()?};
+    whole.checked_mul(100)?.checked_add(cents)
+}
+pub fn fdi_valid(teeth: &str) -> bool {
+    let mut seen=std::collections::BTreeSet::new();
+    teeth.split_whitespace().all(|s| {
+        let b=s.as_bytes();
+        b.len()==2 && (b'1'..=b'4').contains(&b[0]) && (b'1'..=b'8').contains(&b[1]) && seen.insert(s)
+    })
+}
+#[derive(Debug, Clone)]
+pub struct HistoryEntry {
+    pub previous: Option<String>,
+    pub next: String,
+    pub changed_at: String,
+    pub reason: String,
+}
+pub fn load_history(path: &Path, id: i64) -> SqlResult<Vec<HistoryEntry>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT previous_stage,new_stage,datetime(changed_at,'localtime'),reason FROM stage_history WHERE prosthesis_id=?1 ORDER BY id DESC")?;
+    let rows=s.query_map([id],|r|Ok(HistoryEntry{previous:r.get(0)?,next:r.get(1)?,changed_at:r.get(2)?,reason:r.get(3)?}))?;
+    let result=rows.collect();
+    result
+}
+pub fn revise_due(path: &Path,id: i64,due: &str) -> SqlResult<()> {
+    let c=open(path)?;
+    if c.execute("UPDATE orders SET due_on=NULLIF(?1,'') WHERE id=?2",params![due.trim(),id])?!=1 {return Err(rusqlite::Error::QueryReturnedNoRows);}
+    Ok(())
+}
+pub fn order_label(status: &str) -> &str {
+    match status {"empty"=>"Sans prothèse","delivered"=>"Livrée","ready"=>"Prête à livrer",_=>"En cours"}
+}
+pub fn quality_approve(path:&Path,id:i64,reason:&str)->SqlResult<()> {
+    if reason.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    transition(path,id,"finition","prete",reason)
+}
+fn transition(path:&Path,id:i64,from:&str,to:&str,reason:&str)->SqlResult<()> {
+    let mut c=open(path)?;
+    let tx=c.transaction()?;
+    if tx.execute("UPDATE prostheses SET stage=?1 WHERE id=?2 AND stage=?3",params![to,id,from])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO stage_history(prosthesis_id,previous_stage,new_stage,reason) VALUES(?1,?2,?3,?4)",params![id,from,to,reason.trim()])?;
+    tx.commit()
+}
+pub fn rework(path:&Path,id:i64,from:&str,to:&str,reason:&str)->SqlResult<()> {
+    let current=STAGES.iter().position(|s|*s==from).ok_or(rusqlite::Error::InvalidQuery)?;
+    let target=STAGES.iter().position(|s|*s==to).ok_or(rusqlite::Error::InvalidQuery)?;
+    if reason.trim().is_empty() || current>=6 || target>=current || target==0 {return Err(rusqlite::Error::InvalidQuery);}
+    transition(path,id,from,to,reason)
+}
+pub fn save_trace(path:&Path,id:i64,expected:&str,batch:&str,technician:&str)->SqlResult<()> {
+    let mut c=open(path)?;
+    let tx=c.transaction()?;
+    if tx.execute("UPDATE prostheses SET batch=?1,technician=CASE WHEN personnel_id IS NULL THEN ?2 ELSE technician END WHERE id=?3 AND stage=?4 AND stage NOT IN ('prete','livree')",params![batch.trim(),technician.trim(),id,expected])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO trace_history(prosthesis_id,batch,technician) SELECT id,batch,technician FROM prostheses WHERE id=?1",params![id])?;
+    tx.commit()
+}

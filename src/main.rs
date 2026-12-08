@@ -10,7 +10,7 @@ mod raster_icons;
 mod updates;
 mod migration;
 mod invoice_pdf;
-use iced::{Task, Theme};
+use iced::Task;
 
 pub fn main() -> iced::Result {
     iced::application("Novalab — Laboratoire dentaire", update, view)
@@ -21,7 +21,7 @@ pub fn main() -> iced::Result {
             }
         }))
         .window(iced::window::Settings { icon: iced::window::icon::from_rgba(brand::rgba(64),64,64).ok(), ..Default::default() })
-        .theme(|a: &App| if a.dark { Theme::Dark } else { Theme::Light })
+        .theme(|a: &App| ui::theme::palette(a.dark))
         .run_with(|| (start(), Task::none()))
 }
 

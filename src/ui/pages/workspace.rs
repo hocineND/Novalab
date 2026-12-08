@@ -1,0 +1,104 @@
+use crate::{App,Message,database,migration,auth::Role,OrderFilter};
+use crate::validation::quantity_label;
+use iced::{Length,widget::{Column,button,column,row,text,text_input,container,scrollable}};
+use super::super::components::*;
+
+pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Vue d’ensemble du laboratoire").size(17))
+                .push(row![metric("En cours",a.orders.iter().filter(|o|o.status=="active" || o.status=="empty").count()),metric("Prêtes",a.orders.iter().filter(|o|o.status=="ready").count()),metric("En retard",a.orders.iter().filter(|o|o.overdue).count())].spacing(12))
+                .push(row![metric("Échéances du jour",a.orders.iter().filter(|o|o.today).count()),metric("Livrées",a.orders.iter().filter(|o|o.status=="delivered").count()),metric("Dentistes",a.dentists.len())].spacing(12))
+                .push(button("Actualiser").on_press(Message::Refresh))
+                .push(text("Commandes prioritaires").size(20));
+            if !a.orders.iter().any(|o|o.overdue||o.today){body=body.push(text("Aucune commande prioritaire.").size(14));}
+            if a.orders.iter().any(|o|o.overdue||o.today){body=body.push(order_header());}
+            for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+    body
+}
+
+pub(crate) fn agenda<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Nouvel événement").size(20))
+                .push(text_input("Intitulé (sans données patient)",&a.agenda_title).on_input(Message::AgendaTitle))
+                .push(text_input("Date AAAA-MM-JJ",&a.agenda_date).on_input(Message::AgendaDate))
+                .push(text_input("Heure HH:MM (facultative)",&a.agenda_time).on_input(Message::AgendaTime))
+                .push(button("Ajouter").on_press(Message::AddAgenda));
+            for e in &a.agenda {
+                body=body.push(row![text(format!("{} {} | {}",e.date,e.time,e.title)).width(Length::Fill),button(if e.done{"Rouvrir"}else{"Terminer"}).on_press(Message::CompleteAgenda(e.id,!e.done))].spacing(8));
+            }
+    body
+}
+
+pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(row![text_input("Nom du dentiste",&a.name).on_input(Message::Name).padding(10),button("Ajouter").on_press(Message::AddDentist)].spacing(8));
+            body=body.push(text_input("Rechercher",&a.search).on_input(Message::Search));
+            for d in &a.dentists {if d.name.to_lowercase().contains(&a.search.to_lowercase()){body=body.push(text(format!("#{}  {}",d.id,d.name)));}}
+    body
+}
+
+pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Nouvelle commande").size(20)).push(text_input("Référence unique",&a.reference).on_input(Message::Reference)).push(text_input("Date de livraison (AAAA-MM-JJ)",&a.due).on_input(Message::Due)).push(text_input("Observations",&a.notes).on_input(Message::Notes));
+            body=body.push(text("Sélectionner un dentiste")).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery));
+            body=body.push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist));
+            body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            body=body.push(order_header());
+            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}}
+    body
+}
+
+pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text_input("Rechercher une commande",&a.search).on_input(Message::Search));
+            for o in &a.orders {if a.order==Some(o.id)||format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).style(if a.order==Some(o.id){button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::Order(o.id)));}}
+            if a.order.is_some(){
+                body=body.push(row![text_input("Échéance AAAA-MM-JJ",&a.revised_due).on_input(Message::RevisedDue),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(8)).push(text("Ajouter une prothèse").size(20));
+                body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery));
+                let selected=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material).map(|c|c.id);
+                body=body.push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} — {}",c.kind,c.material))).collect(),&a.catalogue_query,selected,Message::SelectCatalogue));
+                body=body
+                    .push(text_input("Type (couronne, bridge…)",&a.kind).on_input(Message::Kind))
+                    .push(text_input("Matériau",&a.material).on_input(Message::Material))
+                    .push(odontogram(a))
+                    .push(text_input("Dents FDI séparées par des espaces",&a.teeth).on_input(Message::Teeth))
+                    .push(text_input("Teinte",&a.shade).on_input(Message::Shade))
+                    .push(text_input("Technicien",&a.technician).on_input(Message::Technician))
+                    .push(button("Ajouter la prothèse").on_press(Message::AddProsthesis));
+                for p in &a.prostheses {
+                    let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
+                    if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison"}else{"Étape suivante"}).on_press(Message::Advance(p.id,p.stage.clone())));}
+                    if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
+                    body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
+                    body=body.push(text(format!("Lot : {}",if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(13));
+                    if a.edit_id==Some(p.id){
+                        if p.stage!="prete" && p.stage!="livree"{
+                            body=body.push(text_input("Lot matière",&a.edit_batch).on_input(Message::EditBatch))
+                                 .push(if p.personnel_id.is_none(){text_input("Technicien (ancien champ)",&a.edit_tech).on_input(Message::EditTech)}else{text_input("Technicien affecté",&p.technician)})
+                                .push(button("Enregistrer la traçabilité").on_press(Message::SaveTrace(p.id,p.stage.clone())));
+                        }
+                        if p.stage!="prete" && p.stage!="livree"{
+                            body=body.push(text("Affectation du technicien").size(16));
+                            for person in a.personnel.iter().filter(|x|x.active){
+                                body=body.push(button(text(format!("{} {}",if p.personnel_id==Some(person.id){"✓"}else{"○"},person.name))).on_press(Message::AssignStaff(p.id,person.id)));
+                            }
+                        }
+                        body=body.push(text_input("Motif de retouche / résultat du contrôle",&a.reason).on_input(Message::Reason));
+                        if p.stage=="finition"{body=body.push(button("Valider le contrôle qualité").on_press(Message::Approve(p.id)));}
+                        if let Some(i)=database::STAGES.iter().position(|s|*s==p.stage){
+                            if i<6 {for target in database::STAGES.iter().take(i).skip(1){
+                                body=body.push(button(text(format!("Retour : {}",database::stage_label(target)))).on_press(Message::Rework(p.id,p.stage.clone(),target.to_string())));
+                            }}
+                        }
+                    }
+                    if a.history_id==Some(p.id){for x in &a.assignments{body=body.push(text(format!("{} : affectation à {}",x.date,x.name)).size(13));} for h in &a.history{body=body.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(13));}}
+                }
+            }else{body=body.push(text("Sélectionnez une commande."));}
+    body
+}
+
+pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(row![button("Toutes").on_press(Message::Filter(OrderFilter::All)),button("Retards").on_press(Message::Filter(OrderFilter::Overdue)),button("Aujourd’hui").on_press(Message::Filter(OrderFilter::Today)),button("Prêtes").on_press(Message::Filter(OrderFilter::Ready)),button("Livrées").on_press(Message::Filter(OrderFilter::Delivered))].spacing(6))
+                .push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            for o in &a.orders {
+                let show=match a.filter {OrderFilter::All=>true,OrderFilter::Overdue=>o.overdue,OrderFilter::Today=>o.today,OrderFilter::Ready=>o.status=="ready",OrderFilter::Delivered=>o.status=="delivered"};
+                if show && format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}
+            }
+    body
+}
+

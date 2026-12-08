@@ -84,3 +84,5 @@ Interface v0.9 phase 3 : icônes SVG originales, barre latérale compacte manuel
 
 ### Refactorisation v0.9.1
 Séparation du point d’entrée, de l’état, des messages, du chargement, des permissions, de la logique événementielle, de la vue et des composants. Aucun changement de schéma ni de comportement prévu. Branche de refactorisation isolée ; validation CI avant intégration.
+
+Refactorisation phase 2 : pages séparées par domaine et dépôts SQLite spécialisés derrière la même API ; palette Novalab claire/sombre, fond neutre, panneaux et navigation cohérents, en-tête latéral fixe. Aucun changement de schéma. Validation visuelle nécessaire.

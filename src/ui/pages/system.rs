@@ -1,0 +1,79 @@
+use crate::{App,Message,database,migration,auth::Role,OrderFilter};
+use crate::validation::quantity_label;
+use iced::{Length,widget::{Column,button,column,row,text,text_input,container,scrollable}};
+use super::super::components::*;
+
+pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
+            body=body.push(text("Novalab").size(34))
+                .push(text(format!("Version {}",env!("CARGO_PKG_VERSION"))).size(20))
+                .push(text("Windows x64 • Rust • Iced • SQLite"))
+                .push(text("Prototype — données fictives uniquement"))
+                .push(button("Consulter les versions GitHub").on_press(Message::OpenReleases));
+            if user.role==Role::Admin{
+                body=body.push(text("Vérifier un installateur téléchargé").size(20))
+                    .push(text("Copier le SHA-256 depuis la publication GitHub authentifiée. Une somme identique ne remplace pas une signature numérique."))
+                    .push(text_input("Chemin de l’installateur",&a.update_file).on_input(Message::UpdateFile))
+                    .push(text_input("SHA-256 attendu",&a.update_hash).on_input(Message::UpdateHash))
+                    .push(button("Vérifier le fichier").on_press(Message::VerifyUpdate));
+            }
+    body
+}
+
+pub(crate) fn audit<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("200 dernières opérations").size(20)).push(button("Actualiser").on_press(Message::Refresh));
+            for entry in &a.audit_entries{body=body.push(text(entry).size(14));}
+    body
+}
+
+pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Modifier mon mot de passe").size(20))
+                .push(text_input("Mot de passe actuel",&a.old_password).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false)))
+                .push(text_input("Nouveau mot de passe",&a.change_password).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false)))
+                .push(text_input("Confirmer",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm).on_submit(Message::SavePassword))
+                .push(button("Modifier").on_press(Message::SavePassword));
+    body
+}
+
+pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
+            body=body.push(text("Nouveau compte").size(20)).push(text_input("Identifiant",&a.new_name).on_input(Message::NewName).on_submit(Message::FocusTab(false))).push(text_input("Mot de passe initial",&a.new_password).secure(true).on_input(Message::NewPassword));
+            for r in [Role::Admin,Role::Secretary,Role::Technician]{body=body.push(button(text(format!("{} {}",if a.new_role.unwrap_or(Role::Technician)==r{"✓"}else{"○"},r.label()))).on_press(Message::NewRole(r)));}
+            body=body.push(button("Créer le compte").on_press(Message::CreateAccount));
+            for u in &a.accounts{let mut line=row![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})).width(Length::Fill)].spacing(8);
+                if u.id!=user.id{line=line.push(button(if u.active{"Désactiver"}else{"Réactiver"}).on_press(Message::AccountActive(u.id,!u.active)));}body=body.push(line);}
+    body
+}
+
+pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text(format!("Novalab — version {}",env!("CARGO_PKG_VERSION"))).size(20))
+                .push(text("Application native Windows x64 · Rust / SQLite"))
+                .push(text("Mises à jour : télécharger un installateur approuvé depuis les publications GitHub privées."))
+                .push(text("Affichage monétaire").size(20));
+            for (mode,label) in [("dzd","Dinars uniquement"),("centimes","Centimes uniquement"),("both","Dinars + centimes")] {
+                body=body.push(button(text(format!("{} {}",if a.money_mode==mode{"✓"}else{"○"},label))).on_press(Message::MoneyMode(mode.into())));
+            }
+            body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."))
+                .push(text("Sauvegarde et restauration").size(22))
+                .push(button(if a.daily_backup{"Sauvegarde quotidienne : activée"}else{"Sauvegarde quotidienne : désactivée"}).on_press(Message::DailyBackup(!a.daily_backup)))
+                .push(button("Créer une sauvegarde vérifiée").on_press(Message::BackupNow))
+                .push(text("La restauration remplace les données et les comptes. Fermez les autres instances. Une copie de sécurité est créée avant restauration."))
+                .push(text_input("Chemin complet du fichier SQLite",&a.backup_source).on_input(Message::BackupSource))
+                .push(text_input("Saisir RESTAURER",&a.backup_confirmation).on_input(Message::BackupConfirmation))
+                .push(text_input("Mot de passe administrateur",&a.backup_password).secure(true).on_input(Message::BackupPassword))
+                .push(button("Restaurer la sauvegarde").on_press(Message::RestoreBackup))
+                .push(text("Migration ProLab").size(22))
+                .push(row![button("Clients").on_press(Message::ImportDataset(migration::Dataset::Clients)),button("Catalogue").on_press(Message::ImportDataset(migration::Dataset::Products)),button("Commandes").on_press(Message::ImportDataset(migration::Dataset::Orders))].spacing(8))
+                .push(row![button("Factures historiques").on_press(Message::ImportDataset(migration::Dataset::Invoices)),button("Règlements historiques").on_press(Message::ImportDataset(migration::Dataset::Payments))].spacing(8))
+                .push(row![button("Dépenses historiques").on_press(Message::ImportDataset(migration::Dataset::Expenses)),button("Stock historique").on_press(Message::ImportDataset(migration::Dataset::Stock))].spacing(8))
+                .push(row![button("Détails prothèses").on_press(Message::ImportDataset(migration::Dataset::Prostheses)),button("Agenda").on_press(Message::ImportDataset(migration::Dataset::Agenda))].spacing(8))
+                .push(text(format!("{} — CSV UTF-8 : {}",a.import_dataset.label(),a.import_dataset.header())))
+                .push(text("Importer clients, catalogue puis commandes. Facturation des commandes historiques bloquée jusqu’au rapprochement."))
+                .push(text_input("Chemin du CSV",&a.import_file).on_input(Message::ImportFile))
+                .push(text_input("Identifiant de source (ex. prolab)",&a.import_source).on_input(Message::ImportSource))
+                .push(button("Simuler l’import").on_press(Message::PreviewImport))
+                .push(text_input("Saisir IMPORTER",&a.import_confirm).on_input(Message::ImportConfirm))
+                .push(button("Importer les données").on_press(Message::ApplyImport))
+                .push(text("Rapprochement des soldes historiques").size(20));
+            for entry in &a.reconciliation{body=body.push(text(entry).size(13));}
+    body
+}
+

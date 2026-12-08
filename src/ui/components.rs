@@ -20,14 +20,14 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
         chart=chart.push(text(label).size(12)).push(line);
     }
     let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))};
-    container(chart.push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(button::text).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(container::rounded_box).padding(10).width(Length::Fill).into()
+    container(chart.push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(button::text).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
 
 pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {
-    container(column![text(label).size(13),text(count.to_string()).size(32)].spacing(7)).style(container::rounded_box).padding(16).width(Length::Fill).into()
+    container(column![text(label).size(13),text(count.to_string()).size(32)].spacing(7)).style(super::theme::panel).padding(16).width(Length::Fill).into()
 }
 pub(crate) fn order_header()->Element<'static,Message>{
-    container(row![text("Référence / Dentiste").size(12).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(container::rounded_box).padding(8).into()
+    container(row![text("Référence / Dentiste").size(12).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(super::theme::panel).padding(8).into()
 }
 pub(crate) fn order_line(o: &Order) -> Element<'_,Message> {
     let urgency=if o.overdue {"En retard"}else if o.today {"Aujourd’hui"}else{database::order_label(&o.status)};
@@ -38,7 +38,7 @@ pub(crate) fn order_line(o: &Order) -> Element<'_,Message> {
         button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::Order(o.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 pub(crate) fn invoice_header()->Element<'static,Message>{
-    container(row![text("Facture / Client").size(12).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(container::rounded_box).padding(8).into()
+    container(row![text("Facture / Client").size(12).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(super::theme::panel).padding(8).into()
 }
 pub(crate) fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
     column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
@@ -54,5 +54,5 @@ pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,m
         list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){button::primary}else{button::text}).width(Length::Fill).padding(6).on_press(message(id)));
     }
     if count==0{list=list.push(text("Aucun résultat").size(13));}
-    container(scrollable(list).height(144)).style(container::rounded_box).padding(5).width(Length::Fill).into()
+    container(scrollable(list).height(144)).style(super::theme::panel).padding(5).width(Length::Fill).into()
 }
