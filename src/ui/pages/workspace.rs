@@ -40,10 +40,7 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 
 pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             body=body.push(scan_field(a));
-            body=body.push(text("Nouvelle commande").size(20)).push(row![text_input("Référence unique",&a.reference).on_input(Message::Reference),button("Générer").on_press(Message::GenerateReference)].spacing(8)).push(super::super::date_field::field(a,crate::calendar::Target::Order)).push(text_input("Observations",&a.notes).on_input(Message::Notes));
-            body=body.push(text("Sélectionner un dentiste")).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery));
-            body=body.push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist));
-            body=body.push(row![button("Créer avec prescription").on_press(Message::OpenPrescription(true)),button("Enregistrer sans prescription").style(button::secondary).on_press(Message::AddOrder)].spacing(8)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            body=body.push(button("Nouvelle commande").padding(12).on_press(Message::OpenPrescription(true))).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
             for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
     body

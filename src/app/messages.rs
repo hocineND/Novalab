@@ -7,6 +7,7 @@ pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
+    ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,
     ToothRole(u8,String),ToothShade(u8,String),ToothNotes(u8,String),
     OpenPrescription(bool),EditPrescription(i64),ClosePrescription,ToggleRxAdvanced,ReviewPrescription,BackPrescription,SavePrescription,CustomKind,CustomMaterial,

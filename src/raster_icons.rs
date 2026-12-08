@@ -31,3 +31,19 @@ mod tests{
         assert_eq!(&data[..8],b"\x89PNG\r\n\x1a\n");
     }
 }
+
+// Fixed tooth artwork: generate each handle only once, without formatting SVG
+// or locking the general icon cache on every prescription redraw.
+pub fn tooth(n:u8,active:bool,lower:bool)->Handle{
+    static TEETH:OnceLock<Vec<Handle>>=OnceLock::new();
+    let handles=TEETH.get_or_init(||{
+        let mut result=Vec::with_capacity(32);
+        for lower in [false,true]{for active in [false,true]{for tooth in 1..=8{
+            let svg=crate::teeth_art::svg(tooth,active,lower);
+            result.push(handle(&svg,80,92));
+        }}}
+        result
+    });
+    let i=(lower as usize)*16+(active as usize)*8+(n%10).clamp(1,8) as usize-1;
+    handles[i].clone()
+}

@@ -10,7 +10,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if (matches!(page,Page::Catalogue|Page::Production|Page::Orders)||a.rx_open){a.dental_references=database::reference_entries(p)?;}else{a.dental_references.clear();}
     if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
-    if matches!(page,Page::Catalogue|Page::Production|Page::Prices){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
+    if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
     if page==Page::Production{
         a.prostheses=match a.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
         a.history=match a.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};

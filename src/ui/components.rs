@@ -1,4 +1,4 @@
-use crate::{App,Message,database,teeth_art};
+use crate::{App,Message,database};
 use crate::database::Order;
 use iced::{Element,Length};
 use iced::widget::{button,column,container,row,scrollable,text};
@@ -11,8 +11,7 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
         for (i,n) in arch.into_iter().enumerate() {
             if i==8{line=line.push(iced::widget::Space::with_width(8));}
             let active=selected.contains(&n);
-            let shape=teeth_art::svg(n,active,label=="Mandibule");
-            let image=iced::widget::image(crate::raster_icons::handle(&shape,80,92)).width(Length::Fill).height(70);
+            let image=iced::widget::image(crate::raster_icons::tooth(n,active,label=="Mandibule")).width(Length::Fill).height(48);
             line=line.push(button(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
                 .style(move |theme,status|if active{button::primary(theme,status)}else{button::secondary(theme,status)})
                 .padding([4,2]).width(Length::Fill).on_press(Message::ToggleTooth(n)));
