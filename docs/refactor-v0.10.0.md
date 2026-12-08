@@ -51,3 +51,6 @@ Schema 25 stores prospective lot purchase cost snapshots per linked stock consum
 
 ## Production profitability — matched analysis (uncompiled)
 Invoice-period native prosthesis lines show recorded partial costs separately from verified costs, historical estimates, signed variance and verified margins. Grouped by dentist and order with matched-cohort coverage and checked integer arithmetic. Aggregates each stock and manual cost source separately to avoid join duplication; no new dependencies or schema changes. Historical invoice details without a prosthesis link remain excluded. No automatic payroll, net profit or invented cost assumptions. Added cohort arithmetic tests, not run; Windows layout and SQL integration still require validation.
+
+## Management UI — shared registry foundation (uncompiled)
+Reusable management panels, result headings, semantic status labels, compact rows and multi-field local search. Applied to dentists, agenda, personnel and stock, preserving existing messages, admin controls, stock costing, calendar and record confirmation workflows. Search resets through existing navigation; selected stock item stays visible. Catalogue, tariffs and expenses follow in the next slice. No schema or dependency changes. Search tests added, not run; Windows layout pending.

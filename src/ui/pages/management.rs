@@ -4,52 +4,72 @@ use iced::{Length,widget::{Column,button,row,text,text_input}};
 use super::super::components::*;
 
 pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Nouveau collaborateur").size(20))
-                .push(text_input("Nom complet",&a.staff_name).on_input(Message::StaffName))
-                .push(text_input("Spécialité / fonction",&a.staff_specialty).on_input(Message::StaffSpecialty))
-                .push(button("Ajouter").on_press(Message::AddStaff))
-                .push(text("Annuaire du laboratoire").size(20));
-            for p in &a.personnel{
-                body=body.push(row![text(format!("#{} | {} | {} | {}",p.id,p.name,p.specialty,if p.active{"Actif"}else{"Inactif"})).width(Length::Fill),
-                    button(if p.active{"Désactiver"}else{"Réactiver"}).on_press(Message::StaffActive(p.id,!p.active))].spacing(8));
-            }
-    body
+    use iced::widget::column;
+    use super::super::theme::{self,Tone};
+    let entries:Vec<_>=a.personnel.iter().filter(|p|matches_query(&a.search,&[&p.name,&p.specialty])).collect();
+    body=body.push(management_panel(column![text("Nouveau collaborateur").size(18),
+        text_input("Nom complet",&a.staff_name).on_input(Message::StaffName),
+        text_input("Spécialité / fonction",&a.staff_specialty).on_input(Message::StaffSpecialty),
+        button("Ajouter").padding(theme::CONTROL_PADDING).on_press(Message::AddStaff)]))
+        .push(text_input("Rechercher un collaborateur",&a.search).on_input(Message::Search))
+        .push(management_heading("Annuaire du laboratoire",entries.len()));
+    let mut list=column![];
+    if entries.is_empty(){list=list.push(text("Aucun collaborateur correspondant."));}
+    for p in entries{
+        list=list.push(management_row(row![column![text(&p.name).size(theme::BODY),text(format!("#{} · {}",p.id,p.specialty)).size(theme::CAPTION)].width(Length::Fill),
+            management_status(if p.active{"Actif"}else{"Inactif"},if p.active{Tone::Success}else{Tone::Neutral}),
+            button(if p.active{"Désactiver"}else{"Réactiver"}).style(button::secondary).padding(theme::CONTROL_PADDING).on_press(Message::StaffActive(p.id,!p.active))]));
+    }
+    body.push(management_panel(list))
 }
 
 pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Nouvel article").size(20))
-                .push(text_input("Nom du matériau",&a.stock_name).on_input(Message::StockName))
-                .push(text_input("Unité (g, ml, pièce…)",&a.stock_unit).on_input(Message::StockUnit))
-                .push(text_input("Seuil d’alerte (ex. 2,500)",&a.stock_threshold).on_input(Message::StockThreshold))
-                .push(button("Créer l’article").on_press(Message::AddStockItem))
-                .push(text("Inventaire — hors lots expirés").size(20));
-            for i in &a.stock{
-                body=body.push(button(text(format!("{} {} | {} {} | {}",if a.stock_item==Some(i.id){"✓"}else{"○"},i.name,quantity_label(i.balance),i.unit,if i.balance<=i.threshold{"STOCK BAS"}else{"Disponible"}))).on_press(Message::SelectStockItem(i.id)));
-            }
-            if a.stock_item.is_some(){
-                body=body.push(text("Lots").size(20))
-                    .push(text_input("Numéro du lot",&a.lot_batch).on_input(Message::LotBatch))
-                    .push(text_input("Expiration AAAA-MM-JJ (facultative)",&a.lot_expiry).on_input(Message::LotExpiry))
-                    .push(button("Créer le lot").on_press(Message::AddStockLot));
-                for l in &a.lots{
-                    body=body.push(button(text(format!("{} {} | {} | {} {}",if a.stock_lot==Some(l.id){"✓"}else{"○"},l.batch,quantity_label(l.balance),l.expiry,if l.expired{"EXPIRÉ"}else{""}))).on_press(Message::SelectStockLot(l.id)));
-                }
-            }
-            if a.stock_lot.is_some(){
-                if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
-                    if let Some(l)=a.lots.iter().find(|l|Some(l.id)==a.stock_lot){
-                        body=body.push(text(format!("Coût actuel par unité : {}",l.unit_cost.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))))
-                            .push(row![text_input("Coût d’achat par unité (DA)",&a.lot_cost).on_input(Message::LotCost),button("Enregistrer").on_press(Message::SaveLotCost)].spacing(8))
-                            .push(text("Le nouveau coût s’applique aux sorties futures uniquement.").size(12));
-                    }
-                }
-                body=body.push(text("Mouvement de stock").size(20))
-                    .push(text_input("Quantité (3 décimales maximum)",&a.stock_quantity).on_input(Message::StockQuantity))
-                    .push(text_input("Motif obligatoire",&a.stock_reason).on_input(Message::StockReason))
-                    .push(text_input("ID prothèse pour consommation (facultatif)",&a.stock_prosthesis).on_input(Message::StockProsthesis))
-                    .push(row![button("Entrée").on_press(Message::MoveStock(true)),button("Sortie").on_press(Message::MoveStock(false))].spacing(8));
-                for m in &a.movements{body=body.push(text(format!("{} | {} | {} | {}",m.date,quantity_label(m.delta),m.reason,m.prosthesis.map(|p|format!("Prothèse #{p}")).unwrap_or_default())));}
-            }
+    use iced::widget::column;
+    use super::super::theme::{self,Tone};
+    let entries:Vec<_>=a.stock.iter().filter(|i|Some(i.id)==a.stock_item||matches_query(&a.search,&[&i.name,&i.unit])).collect();
+    body=body.push(management_panel(column![text("Nouvel article").size(18),
+        text_input("Nom du matériau",&a.stock_name).on_input(Message::StockName),
+        text_input("Unité (g, ml, pièce…)",&a.stock_unit).on_input(Message::StockUnit),
+        text_input("Seuil d’alerte (ex. 2,500)",&a.stock_threshold).on_input(Message::StockThreshold),
+        button("Créer l’article").padding(theme::CONTROL_PADDING).on_press(Message::AddStockItem)]))
+        .push(row![metric("Articles",a.stock.len()),metric("Stock bas",a.stock.iter().filter(|i|i.balance<=i.threshold).count())].spacing(theme::SPACE))
+        .push(text_input("Rechercher un matériau",&a.search).on_input(Message::Search))
+        .push(management_heading("Inventaire — hors lots expirés",entries.len()));
+    let mut list=column![];
+    if entries.is_empty(){list=list.push(text("Aucun article correspondant."));}
+    for i in entries{
+        list=list.push(management_row(row![column![text(&i.name).size(theme::BODY),text(format!("{} {}",quantity_label(i.balance),i.unit)).size(theme::CAPTION)].width(Length::Fill),
+            management_status(if i.balance<=i.threshold{"Stock bas"}else{"Disponible"},if i.balance<=i.threshold{Tone::Warning}else{Tone::Success}),
+            button(if a.stock_item==Some(i.id){"Sélectionné"}else{"Ouvrir"}).style(if a.stock_item==Some(i.id){button::primary}else{button::secondary}).padding(theme::CONTROL_PADDING).on_press(Message::SelectStockItem(i.id))]));
+    }
+    body=body.push(management_panel(list));
+    if let Some(item)=a.stock.iter().find(|i|Some(i.id)==a.stock_item){
+        let mut lots=column![text(format!("Lots — {}",item.name)).size(18),
+            text_input("Numéro du lot",&a.lot_batch).on_input(Message::LotBatch),
+            text_input("Expiration AAAA-MM-JJ (facultative)",&a.lot_expiry).on_input(Message::LotExpiry),
+            button("Créer le lot").padding(theme::CONTROL_PADDING).on_press(Message::AddStockLot)];
+        for l in &a.lots{
+            lots=lots.push(management_row(row![column![text(&l.batch),text(format!("{} · {}",quantity_label(l.balance),l.expiry)).size(theme::CAPTION)].width(Length::Fill),
+                management_status(if l.expired{"Expiré"}else{"Non expiré"},if l.expired{Tone::Danger}else{Tone::Neutral}),
+                button(if a.stock_lot==Some(l.id){"Sélectionné"}else{"Ouvrir"}).style(if a.stock_lot==Some(l.id){button::primary}else{button::secondary}).padding(theme::CONTROL_PADDING).on_press(Message::SelectStockLot(l.id))]));
+        }
+        body=body.push(management_panel(lots));
+    }
+    if let Some(l)=a.lots.iter().find(|l|Some(l.id)==a.stock_lot){
+        if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+            body=body.push(management_panel(column![text(format!("Coût actuel par unité : {}",l.unit_cost.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))),
+                row![text_input("Coût d’achat par unité (DA)",&a.lot_cost).on_input(Message::LotCost),button("Enregistrer").on_press(Message::SaveLotCost)].spacing(theme::SPACE),
+                text("Le nouveau coût s’applique aux sorties futures uniquement.").size(theme::CAPTION)]));
+        }
+        body=body.push(management_panel(column![text(format!("Mouvement de stock — {}",l.batch)).size(18),
+            text_input("Quantité (3 décimales maximum)",&a.stock_quantity).on_input(Message::StockQuantity),
+            text_input("Motif obligatoire",&a.stock_reason).on_input(Message::StockReason),
+            text_input("ID prothèse pour consommation (facultatif)",&a.stock_prosthesis).on_input(Message::StockProsthesis),
+            row![button("Entrée").on_press(Message::MoveStock(true)),button("Sortie").style(button::secondary).on_press(Message::MoveStock(false))].spacing(theme::SPACE)]));
+        let mut history=column![text("Historique des mouvements").size(18)];
+        for m in &a.movements{history=history.push(management_row(row![column![text(&m.reason),text(format!("{} · {}",m.date,m.prosthesis.map(|p|format!("Prothèse #{p}")).unwrap_or_default())).size(theme::CAPTION)].width(Length::Fill),text(quantity_label(m.delta))]));}
+        body=body.push(management_panel(history));
+    }
     body
 }
 

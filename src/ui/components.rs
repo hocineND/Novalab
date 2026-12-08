@@ -64,3 +64,29 @@ pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,m
     if count==0{list=list.push(text("Aucun résultat").size(13));}
     container(scrollable(list).height(144).spacing(6)).style(super::theme::panel).padding(5).width(Length::Fill).into()
 }
+
+pub(crate) fn management_panel<'a>(content:iced::widget::Column<'a,Message>)->Element<'a,Message>{
+    container(content.spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill).into()
+}
+pub(crate) fn management_heading<'a>(label:&'a str,count:usize)->Element<'a,Message>{
+    row![text(label).size(18).width(Length::Fill),text(format!("{count} résultat(s)")).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center).into()
+}
+pub(crate) fn management_status(label:impl Into<String>,tone:Tone)->Element<'static,Message>{
+    container(text(label.into()).size(theme::CAPTION)).padding([3,6]).style(move|t|theme::status_surface(t,tone)).into()
+}
+pub(crate) fn management_row<'a>(line:iced::widget::Row<'a,Message>)->Element<'a,Message>{
+    column![line.spacing(theme::SPACE).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+}
+pub(crate) fn matches_query(query:&str,fields:&[&str])->bool{
+    let haystack=fields.join(" ").to_lowercase();
+    query.split_whitespace().all(|word|haystack.contains(&word.to_lowercase()))
+}
+#[cfg(test)]
+mod management_tests{
+    use super::*;
+    #[test]fn query_matches_multiple_fields(){
+        assert!(matches_query(" ALI  cabinet ",&["Ali","Cabinet Nord"]));
+        assert!(matches_query("",&[]));
+        assert!(!matches_query("sud",&["Ali","Cabinet Nord"]));
+    }
+}

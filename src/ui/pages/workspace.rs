@@ -16,33 +16,51 @@ pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
 }
 
 pub(crate) fn agenda<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Nouvel événement").size(20))
-                .push(text_input("Intitulé (sans données patient)",&a.agenda_title).on_input(Message::AgendaTitle))
-                .push(super::super::date_field::field(a,crate::calendar::Target::Agenda))
-                .push(text_input("Heure HH:MM (facultative)",&a.agenda_time).on_input(Message::AgendaTime))
-                .push(button("Ajouter").on_press(Message::AddAgenda));
-            for e in &a.agenda {
-                body=body.push(row![text(format!("{} {} | {}",crate::order_tools::display_date(&e.date),e.time,e.title)).width(Length::Fill),button(if e.done{"Rouvrir"}else{"Terminer"}).on_press(Message::CompleteAgenda(e.id,!e.done)),if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){iced::Element::from(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeleteAgenda(e.id))))}else{iced::Element::from(iced::widget::Space::with_width(0))}].spacing(8));
-            }
-    body
+    use iced::widget::column;
+    use super::super::theme::{self,Tone};
+    let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    let events:Vec<_>=a.agenda.iter().filter(|e|matches_query(&a.search,&[&e.title,&e.date,&e.time])).collect();
+    body=body.push(management_panel(column![text("Nouvel événement").size(18),
+        text_input("Intitulé (sans données patient)",&a.agenda_title).on_input(Message::AgendaTitle),
+        super::super::date_field::field(a,crate::calendar::Target::Agenda),
+        text_input("Heure HH:MM (facultative)",&a.agenda_time).on_input(Message::AgendaTime),
+        button("Ajouter").padding(theme::CONTROL_PADDING).on_press(Message::AddAgenda)]))
+        .push(row![metric("À faire",a.agenda.iter().filter(|e|!e.done).count()),metric("Terminés",a.agenda.iter().filter(|e|e.done).count())].spacing(theme::SPACE))
+        .push(text_input("Rechercher un événement ou une date",&a.search).on_input(Message::Search))
+        .push(management_heading("Événements",events.len()));
+    let mut list=column![];
+    if events.is_empty(){list=list.push(text("Aucun événement correspondant.").size(theme::BODY));}
+    for e in events{
+        let mut line=row![column![text(&e.title).size(theme::BODY),text(format!("{} {}",crate::order_tools::display_date(&e.date),e.time)).size(theme::CAPTION)].width(Length::Fill),
+            management_status(if e.done{"Terminé"}else{"À faire"},if e.done{Tone::Success}else{Tone::Neutral}),
+            button(if e.done{"Rouvrir"}else{"Terminer"}).style(button::secondary).padding(theme::CONTROL_PADDING).on_press(Message::CompleteAgenda(e.id,!e.done))];
+        if admin{line=line.push(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeleteAgenda(e.id))));}
+        list=list.push(management_row(line));
+    }
+    body.push(management_panel(list))
 }
 
 pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text(if a.edit_dentist.is_some(){"Modifier le dentiste"}else{"Nouveau dentiste"}).size(20))
-                .push(row![text_input("Nom",&a.name).on_input(Message::Name),text_input("Prénom",&a.first_name).on_input(Message::FirstName)].spacing(8))
-                .push(text_input("Nom du cabinet",&a.practice).on_input(Message::Practice))
-                .push(row![text_input("Adresse e-mail",&a.email).on_input(Message::DentistEmail),text_input("Téléphone",&a.phone).on_input(Message::DentistPhone)].spacing(8))
-                .push(row![button("Enregistrer").on_press(Message::AddDentist),button("Annuler").style(button::text).on_press(Message::CancelDentistEdit)].spacing(8))
-                .push(text_input("Rechercher un dentiste ou cabinet",&a.search).on_input(Message::Search));
-            let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
-            if admin{body=body.push(button(if a.show_archived_dentists{"Afficher les actifs"}else{"Afficher les archivés"}).on_press(Message::ShowArchivedDentists));}
-            for d in &a.dentists{
-                if d.active==a.show_archived_dentists||(!admin&&!d.active)||!format!("{} {} {} {}",d.name,d.practice,d.email,d.phone).to_lowercase().contains(&a.search.to_lowercase()){continue;}
-                let mut line=row![text(format!("{} — {} | {} | {}",d.name,d.practice,d.email,d.phone)).width(Length::Fill),button("Modifier").on_press(Message::EditDentist(d.id))].spacing(8);
-                if admin{line=line.push(button(if d.active{"Archiver"}else{"Réactiver"}).on_press(Message::RequestRecordAction(if d.active{database::RecordAction::ArchiveDentist(d.id)}else{database::RecordAction::RestoreDentist(d.id)}))).push(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeleteDentist(d.id))));}
-                body=body.push(line);
-            }
-    body
+    use iced::widget::column;
+    use super::super::theme::{self,Tone};
+    let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    let entries:Vec<_>=a.dentists.iter().filter(|d|d.active!=a.show_archived_dentists&&(admin||d.active)&&matches_query(&a.search,&[&d.name,&d.practice,&d.email,&d.phone])).collect();
+    body=body.push(management_panel(column![text(if a.edit_dentist.is_some(){"Modifier le dentiste"}else{"Nouveau dentiste"}).size(18),
+        row![text_input("Nom",&a.name).on_input(Message::Name),text_input("Prénom",&a.first_name).on_input(Message::FirstName)].spacing(theme::SPACE),
+        text_input("Nom du cabinet",&a.practice).on_input(Message::Practice),
+        row![text_input("Adresse e-mail",&a.email).on_input(Message::DentistEmail),text_input("Téléphone",&a.phone).on_input(Message::DentistPhone)].spacing(theme::SPACE),
+        row![button("Enregistrer").padding(theme::CONTROL_PADDING).on_press(Message::AddDentist),button("Annuler").style(button::text).on_press(Message::CancelDentistEdit)].spacing(theme::SPACE)]));
+    let mut toolbar=row![text_input("Rechercher un dentiste ou cabinet",&a.search).on_input(Message::Search)].spacing(theme::SPACE);
+    if admin{toolbar=toolbar.push(button(if a.show_archived_dentists{"Afficher les actifs"}else{"Afficher les archivés"}).style(button::secondary).padding(theme::CONTROL_PADDING).on_press(Message::ShowArchivedDentists));}
+    body=body.push(toolbar).push(management_heading(if a.show_archived_dentists{"Dentistes archivés"}else{"Dentistes actifs"},entries.len()));
+    let mut list=column![];
+    if entries.is_empty(){list=list.push(text("Aucun dentiste correspondant.").size(theme::BODY));}
+    for d in entries{
+        let mut actions=row![button("Modifier").style(button::secondary).padding(theme::CONTROL_PADDING).on_press(Message::EditDentist(d.id))].spacing(theme::SPACE);
+        if admin{actions=actions.push(button(if d.active{"Archiver"}else{"Réactiver"}).style(button::text).on_press(Message::RequestRecordAction(if d.active{database::RecordAction::ArchiveDentist(d.id)}else{database::RecordAction::RestoreDentist(d.id)}))).push(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeleteDentist(d.id))));}
+        list=list.push(column![management_row(row![column![text(&d.name).size(theme::BODY),text(&d.practice).size(theme::CAPTION),text(format!("{} · {}",d.email,d.phone)).size(theme::CAPTION)].width(Length::Fill),management_status(if d.active{"Actif"}else{"Archivé"},if d.active{Tone::Success}else{Tone::Neutral})]),actions].spacing(4));
+    }
+    body.push(management_panel(list))
 }
 
 pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
