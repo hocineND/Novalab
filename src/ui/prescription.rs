@@ -70,7 +70,7 @@ fn unit_panel(a:&App)->Element<'_,Message>{
             text_input("Teinte individuelle",shade).on_input(move|s|Message::ToothShade(n,s)).into()
         }else{
             let mut values=vec!["Teinte commune".to_string()];values.extend(options(dc::shades(&a.prescription.shade_system)));
-            pick_list(values,Some(if shade.is_empty(){"Teinte commune".into()}else{shade.into()}),move|s:String|Message::ToothShade(n,if s=="Teinte commune"{String::new()}else{s})).width(Length::Fill).into()
+            pick_list(values,Some(if shade.is_empty(){"Teinte commune".to_owned()}else{shade.to_owned()}),move|s:String|Message::ToothShade(n,if s=="Teinte commune"{String::new()}else{s})).width(Length::Fill).into()
         };
         body=body.push(row![text(n.to_string()).size(18).width(38),pick_list(options(dc::UNIT_ROLES),Some(role),move|s|Message::ToothRole(n,s)).width(Length::Fill),shade_field].spacing(8).align_y(iced::Alignment::Center))
             .push(text_input("Observation spécifique (facultative)",notes).on_input(move|s|Message::ToothNotes(n,s)));
