@@ -367,7 +367,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if a.page!=Page::Invoices{return;}
             let Some(draft)=a.invoice_candidates.iter().find(|c|Some(c.order)==a.invoice_order)else{a.message="Sélectionner une commande livrée.".into();return;};
             match database::issue_invoice_checked(p,draft.order,&a.invoice_number,Some(draft)){
-                Ok(())=>{let number=a.invoice_number.trim().to_owned();a.invoice_order=None;a.invoice_number.clear();a.message="Facture créée.".into();if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Facture créée",&number){a.message.push_str(&format!(" | Journal : {e}"));}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                Ok(number)=>{a.invoice_order=None;a.invoice_number.clear();a.message=format!("Facture {number} créée.");if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Facture créée",&number){a.message.push_str(&format!(" | Journal : {e}"));}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}else if let Some(i)=a.invoices.iter().find(|i|i.number==number){a.invoice_id=Some(i.id);if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}},
                 Err(e)=>a.message=format!("Facturation impossible : {e}")
             }
         },

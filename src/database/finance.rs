@@ -55,11 +55,33 @@ pub fn invoice_candidates(path:&Path)->SqlResult<Vec<InvoiceCandidate>>{
     let ids=s.query_map([],|r|r.get::<_,i64>(0))?.collect::<SqlResult<Vec<_>>>()?;
     ids.into_iter().map(|id|candidate(&c,id)).collect()
 }
-pub fn issue_invoice_checked(path:&Path,order:i64,number:&str,expected:Option<&InvoiceCandidate>)->Result<(),String>{
-    let number=number.trim();
-    if number.is_empty()||number.chars().count()>80||number.chars().any(char::is_control){return Err("Saisir un numéro de facture valide.".into());}
+// Allocate within the same immediate transaction as issuance. Preview is advisory.
+fn next_invoice_number_on(c:&rusqlite::Connection)->SqlResult<String>{
+    let year:String=c.query_row("SELECT strftime('%Y','now','localtime')",[],|r|r.get(0))?;
+    let prefix=format!("FAC-{year}-");
+    let mut stmt=c.prepare("SELECT number FROM invoices WHERE substr(number,1,?1)=?2")?;
+    let rows=stmt.query_map(params![prefix.len() as i64,prefix],|r|r.get::<_,String>(0))?;
+    let mut largest=0u64;
+    for row in rows{
+        let number=row?;
+        if let Some(suffix)=number.strip_prefix(&prefix){
+            if !suffix.is_empty()&&suffix.bytes().all(|b|b.is_ascii_digit()){
+                let n=suffix.parse::<u64>().map_err(|_|rusqlite::Error::InvalidQuery)?;
+                largest=largest.max(n);
+            }
+        }
+    }
+    let next=largest.checked_add(1).ok_or(rusqlite::Error::InvalidQuery)?;
+    Ok(format!("{prefix}{next:06}"))
+}
+pub fn next_invoice_number(path:&Path)->SqlResult<String>{next_invoice_number_on(&open(path)?)}
+pub fn issue_invoice_checked(path:&Path,order:i64,number:&str,expected:Option<&InvoiceCandidate>)->Result<String,String>{
+    let requested=number.trim();
+    if requested.chars().count()>80||requested.chars().any(char::is_control){return Err("Saisir un numéro de facture valide.".into());}
     let mut c=open(path).map_err(|e|e.to_string())?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
+    let generated=if requested.is_empty(){Some(next_invoice_number_on(&tx).map_err(|e|e.to_string())?)}else{None};
+    let number=generated.as_deref().unwrap_or(requested);
     let draft=candidate(&tx,order).map_err(|e|e.to_string())?;
     if let Some(reason)=draft.blocker{return Err(reason);}
     if let Some(old)=expected{
@@ -77,10 +99,12 @@ pub fn issue_invoice_checked(path:&Path,order:i64,number:&str,expected:Option<&I
         tx.execute("UPDATE prostheses SET agreed_price_minor=?1 WHERE id=?2 AND agreed_price_minor IS NULL",params![amount,line.prosthesis]).map_err(|e|e.to_string())?;
         tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor) VALUES(?1,?2,?3,?4)",params![id,line.prosthesis,line.description,amount]).map_err(|e|e.to_string())?;
     }
-    tx.commit().map_err(|e|e.to_string())
+    tx.commit().map_err(|e|e.to_string())?;
+    Ok(number.to_owned())
 }
 pub fn issue_invoice(path:&Path,order_id:i64,number:&str)->SqlResult<()>{
-    issue_invoice_checked(path,order_id,number,None).map_err(|_|rusqlite::Error::InvalidQuery)
+    if number.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    issue_invoice_checked(path,order_id,number,None).map(|_|()).map_err(|_|rusqlite::Error::InvalidQuery)
 }
 pub fn record_payment(path:&Path,invoice:i64,amount:i64,method:&str,reference:&str)->SqlResult<()> {
     if amount<=0 || !["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
@@ -149,12 +173,30 @@ pub fn load_expenses(path:&Path)->SqlResult<Vec<Expense>> {
     let result=rows.collect();result
 }
 #[derive(Debug,Clone,Default)]
-pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expenses:i64}
+pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expenses:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64}
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let c=open(path)?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let received:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM payments WHERE ?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1",[month],|r|r.get(0))?;
     let outstanding:i64=c.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
-    Ok(Finance{billed,received,outstanding,expenses})
+    // Pending billing is a current queue, independent of the invoice month filter.
+    let pending=invoice_candidates(path)?;
+    let blocked_orders=pending.iter().filter(|v|v.blocker.is_some()).count();
+    let pending_billing=pending.iter().filter(|v|v.blocker.is_none()).try_fold(0i64,|sum,v|sum.checked_add(v.total.unwrap_or(0))).ok_or(rusqlite::Error::InvalidQuery)?;
+    // Compare matched estimated costs and billed revenue only, never infer missing cost as zero.
+    let (known_cost,matched_sales,costed_lines,uncosted_lines):(i64,i64,i64,i64)=c.query_row("SELECT COALESCE(SUM(p.estimated_cost_minor),0),COALESCE(SUM(CASE WHEN p.estimated_cost_minor IS NOT NULL THEN l.amount_minor ELSE 0 END),0),COUNT(p.estimated_cost_minor),COUNT(*)-COUNT(p.estimated_cost_minor) FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN prostheses p ON p.id=l.prosthesis_id WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    Ok(Finance{billed,received,outstanding,expenses,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines})
+}
+
+#[cfg(test)]mod numbering_tests{
+    use super::*;
+    #[test]fn annual_sequence_ignores_other_series(){
+        let c=rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE invoices(number TEXT UNIQUE)").unwrap();
+        let year:String=c.query_row("SELECT strftime('%Y','now','localtime')",[],|r|r.get(0)).unwrap();
+        assert_eq!(next_invoice_number_on(&c).unwrap(),format!("FAC-{year}-000001"));
+        for number in [format!("FAC-{year}-000007"),format!("FAC-{year}-003"),"FAC-1900-999999".into(),"LEGACY-999".into(),format!("FAC-{year}-TEST")]{c.execute("INSERT INTO invoices VALUES(?1)",[number]).unwrap();}
+        assert_eq!(next_invoice_number_on(&c).unwrap(),format!("FAC-{year}-000008"));
+    }
 }

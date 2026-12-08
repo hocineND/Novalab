@@ -36,3 +36,6 @@ Standard tariffs editable in Tarifs clients, explicit per-restoration or per-FDI
 
 ## Financial redesign — batch 2 (uncompiled)
 Invoice candidates use the same pricing engine as registration. Delivered orders are separated into ready and blocked, with line-level preview and current-rate warnings for unsnapshotted legacy prices. Issuance revalidates the preview under an immediate transaction, rejects duplicate numbers and changed totals, and records the confirmed price. One invoice per order retained. No fiscal validation or compilation yet.
+
+## Financial redesign — batch 3 (uncompiled)
+Automatic annual FAC-YYYY-NNNNNN numbers allocated at issuance inside the existing immediate transaction; manual unique numbers retained. Invoice opens after creation. Finance dashboard separates invoice-period cash metrics, current billing queue and matched estimated margin with coverage. No schema change. Consolidated invoices deferred: current invoices.order_id is unique and many order lifecycle/import/authorization checks assume one invoice per order; a junction-table migration and cross-module review are necessary before implementation. Number format is a prototype, not fiscal certification. Added numbering tests, not run.

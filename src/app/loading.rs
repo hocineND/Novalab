@@ -29,6 +29,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
     }else{a.invoices.clear();a.invoice_lines.clear();a.payments.clear();}
     a.invoice_candidates=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};
+    a.suggested_invoice_number=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::next_invoice_number(p)?}else{String::new()};
     if page==Page::Agenda{a.agenda=database::load_agenda(p)?;}else{a.agenda.clear();}
     if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Orders|Page::Production|Page::Prices){a.prices=database::client_prices(p)?;}else{a.prices.clear();}
     if role==Some(Role::Admin){

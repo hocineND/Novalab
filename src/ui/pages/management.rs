@@ -83,11 +83,25 @@ pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 }
 
 pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).on_input(Message::FinanceMonth)).push(button("Actualiser").on_press(Message::Refresh));
-            for (label,amount) in [("Montant facturé",a.finance.billed),("Encaissements",a.finance.received),("Solde actuel des factures de la période",a.finance.outstanding),("Dépenses",a.finance.expenses),("Flux net de trésorerie",a.finance.received-a.finance.expenses)]{
-                body=body.push(text(label).size(14)).push(text(database::money(amount,&a.money_mode)).size(25));
-            }
-            body=body.push(text("Flux net = encaissements − dépenses enregistrées. Ce n’est pas le bénéfice comptable.").size(13));
+    use iced::widget::{column,container};
+    use super::super::theme;
+    let f=&a.finance;
+    let money=|v|database::money(v,&a.money_mode);
+    let metric=|label:&'static str,value:String|container(column![text(label).size(13),text(value).size(23)].spacing(5)).style(theme::panel).padding(12).width(Length::Fill);
+    body=body.push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).on_input(Message::FinanceMonth),button("Actualiser").on_press(Message::Refresh)].spacing(8))
+        .push(text("Facturation et trésorerie — période sélectionnée").size(20))
+        .push(row![metric("Facturé",money(f.billed)),metric("Encaissé",money(f.received))].spacing(8))
+        .push(row![metric("Solde actuel des factures",money(f.outstanding)),metric("Dépenses enregistrées",money(f.expenses))].spacing(8))
+        .push(metric("Flux net de trésorerie",f.received.checked_sub(f.expenses).map(money).unwrap_or_else(||"Hors limites".into())))
+        .push(text("Flux net = encaissements − dépenses enregistrées. Ce n’est pas le bénéfice comptable.").size(12))
+        .push(text("Commandes livrées — situation actuelle").size(20))
+        .push(row![metric("Prêtes à facturer",money(f.pending_billing)),metric("Commandes à régulariser",f.blocked_orders.to_string())].spacing(8))
+        .push(button("Ouvrir la facturation").style(button::secondary).on_press(Message::Navigate(crate::Page::Invoices)))
+        .push(text("Rentabilité estimée — lignes facturées avec coût connu").size(20))
+        .push(row![metric("Ventes correspondantes",money(f.matched_sales)),metric("Coûts estimés",money(f.known_cost))].spacing(8))
+        .push(metric("Marge brute estimée",if f.costed_lines==0{"Non disponible".into()}else{f.matched_sales.checked_sub(f.known_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
+        .push(text(format!("{} lignes avec coût estimé · {} lignes sans coût estimé (hors détails historiques importés).",f.costed_lines,f.uncosted_lines)).size(13))
+        .push(text("Estimation partielle, sans mesure du coût réel ni résultat comptable.").size(12));
     body
 }
 
@@ -110,8 +124,10 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         }
         detail=detail.push(iced::widget::horizontal_rule(1)).push(text(format!("Total : {}",c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(22));
         if let Some(reason)=&c.blocker{detail=detail.push(text(reason));}
-        detail=detail.push(text_input("Numéro de facture unique",&a.invoice_number).on_input(Message::InvoiceNumber))
-            .push(button("Confirmer et créer la facture").on_press_maybe((c.blocker.is_none()&&!a.invoice_number.trim().is_empty()).then_some(Message::IssueInvoice)));
+        detail=detail.push(text(format!("Numéro automatique proposé : {}",a.suggested_invoice_number)).size(14))
+            .push(text_input("Numéro manuel (facultatif)",&a.invoice_number).on_input(Message::InvoiceNumber))
+            .push(text("Le numéro définitif est attribué lors de la confirmation.").size(12))
+            .push(button("Confirmer et créer la facture").on_press_maybe(c.blocker.is_none().then_some(Message::IssueInvoice)));
         body=body.push(container(detail).style(theme::panel).padding(12).width(Length::Fill));
     }
     body=body.push(text("Factures enregistrées").size(20)).push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());
