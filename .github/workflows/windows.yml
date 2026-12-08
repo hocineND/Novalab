@@ -80,7 +80,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
   development:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/refactor/v0.9.1'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/refactor/v0.9.1'
     needs: build
     runs-on: ubuntu-latest
     permissions:
