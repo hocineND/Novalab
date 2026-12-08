@@ -2,7 +2,7 @@ name: Windows native build
 
 on:
   push:
-    branches: [main, native-rust]
+    branches: [main, native-rust, "refactor/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

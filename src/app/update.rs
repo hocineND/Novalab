@@ -1,0 +1,191 @@
+use crate::{auth,auth::Role,database,migration,appearance,backup,updates,invoice_pdf,date_valid,quantity};
+use super::{App,Message,Page,refresh,start};
+use super::permissions::{allowed,audit_action};
+use iced::Task;
+
+pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::FocusTab(backwards) = msg {
+        return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
+    }
+    update_state(a,msg);
+    Task::none()
+}
+pub(crate) fn update_state(a: &mut App, msg: Message) {
+    match &msg {
+        Message::ToggleNavigation=>{a.compact_nav=!a.compact_nav;return;},
+        Message::LoginName(s)=>{a.login_name=s.clone();return;},
+        Message::Password(s)=>{a.password=s.clone();return;},
+        Message::Confirm(s)=>{a.confirm=s.clone();return;},
+        Message::Logout=>{*a=start();return;},
+        Message::Login=>{
+            if a.account.is_some(){return;}
+            if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
+            let result=(||->Result<auth::Account,String>{
+                let p=a.path.as_ref().ok_or("Base indisponible")?;
+                if a.setup {
+                    if a.password!=a.confirm{return Err("Les mots de passe diffèrent.".into());}
+                    auth::create(p,None,&a.login_name,&a.password,Role::Admin)?;
+                    a.setup=false;
+                }
+                auth::login(p,&a.login_name,&a.password)
+            })();
+            a.password.clear();a.confirm.clear();
+            match result{Ok(account)=>{if let Some(p)=&a.path {let _=database::audit(p,&account.username,"Connexion","");}a.account=Some(account);a.message="Connecté.".into();if let Err(e)=refresh(a){a.message=e.to_string();}if let Some(p)=&a.path{if let Err(e)=backup::daily(p){a.message=format!("Sauvegarde automatique impossible : {e}");}}},Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
+            return;
+        },
+        _=>{}
+    }
+    let Some(id)=a.account.as_ref().map(|u|u.id) else{return;};
+    let Some(p)=a.path.as_ref() else{return;};
+    let account=match auth::current(p,id){Ok(u)=>u,Err(_)=>{*a=start();a.message="Session fermée.".into();return;}};
+    if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version){*a=start();a.message="Session expirée.".into();return;}
+    let role=account.role;
+    a.account=Some(account);
+    if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
+    match msg {
+        Message::ClientQuery(s)=>a.client_query=s,Message::CatalogueQuery(s)=>a.catalogue_query=s,
+        Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
+        Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
+        Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},
+        Message::OldPassword(s)=>a.old_password=s,Message::ChangePassword(s)=>a.change_password=s,Message::ChangeConfirm(s)=>a.change_confirm=s,
+        Message::SavePassword=>{
+            let result=if a.change_password!=a.change_confirm{Err("Les mots de passe diffèrent.".into())}else{auth::change_password(a.path.as_ref().unwrap(),id,&a.old_password,&a.change_password)};
+            a.old_password.clear();a.change_password.clear();a.change_confirm.clear();
+            match result{Ok(())=>{*a=start();a.message="Mot de passe modifié. Reconnectez-vous.".into();},Err(e)=>a.message=e}
+        },
+        Message::DailyBackup(enabled)=>{
+            let p=a.path.as_ref().unwrap();
+            match database::set_daily_backup(p,enabled){Ok(())=>{a.daily_backup=enabled;a.message="Préférence enregistrée.".into();},Err(e)=>a.message=e.to_string()}
+        },
+        Message::AgendaTitle(s)=>a.agenda_title=s,Message::AgendaDate(s)=>a.agenda_date=s,Message::AgendaTime(s)=>a.agenda_time=s,
+        Message::ImportDataset(dataset)=>{a.import_dataset=dataset;a.import_file.clear();a.import_confirm.clear();},
+        Message::ImportFile(s)=>a.import_file=s,Message::ImportSource(s)=>a.import_source=s,Message::ImportConfirm(s)=>a.import_confirm=s,
+        Message::PreviewImport|Message::ApplyImport=>{
+            let apply=matches!(msg,Message::ApplyImport);
+            let result=(||->Result<migration::Report,String>{
+                let p=a.path.as_ref().ok_or("Base indisponible")?;
+                let f=std::path::Path::new(a.import_file.trim());
+                if apply{
+                    if a.import_confirm!="IMPORTER"{return Err("Saisissez IMPORTER pour confirmer.".into());}
+                    let u=a.account.as_ref().ok_or("Session indisponible")?;
+                    migration::import_dataset(p,f,a.import_source.trim(),&u.username,a.import_dataset)
+                }else{migration::preview_dataset(p,f,a.import_source.trim(),a.import_dataset)}
+            })();
+            a.import_confirm.clear();
+            a.message=match result{Ok(report)=>format!("{} : {}",if apply{"Import terminé"}else{"Simulation uniquement"},report.summary()),Err(e)=>format!("Import impossible : {e}")};
+            if apply{if let Err(e)=refresh(a){a.message.push_str(&format!(" | Actualisation : {e}"));}}
+        },
+        Message::BackupSource(s)=>a.backup_source=s,
+        Message::BackupConfirmation(s)=>a.backup_confirmation=s,
+        Message::BackupPassword(s)=>a.backup_password=s,
+        Message::BackupNow=>{
+            let result=(||{let p=a.path.as_ref().ok_or("Base indisponible")?;backup::create(p,&backup::directory(p)?)})();
+            a.message=match result{Ok(p)=>format!("Sauvegarde vérifiée : {}",p.display()),Err(e)=>format!("Échec : {e}")};
+        },
+        Message::RestoreBackup=>{
+            let result=(||->Result<PathBuf,String>{
+                let p=a.path.as_ref().ok_or("Base indisponible")?;
+                if a.backup_confirmation!="RESTAURER"{return Err("Saisissez RESTAURER pour confirmer.".into());}
+                let u=a.account.as_ref().ok_or("Session indisponible")?;
+                auth::login(p,&u.username,&a.backup_password)?;
+                backup::restore(p,std::path::Path::new(a.backup_source.trim()),&backup::directory(p)?)
+            })();
+            a.backup_password.clear();a.backup_confirmation.clear();
+            match result{Ok(p)=>{*a=start();a.message=format!("Base restaurée. Reconnectez-vous. Copie de sécurité : {}",p.display());},Err(e)=>a.message=format!("Restauration impossible : {e}")}
+        },
+        Message::NewName(s)=>a.new_name=s, Message::NewPassword(s)=>a.new_password=s, Message::NewRole(r)=>a.new_role=Some(r),
+        Message::CreateAccount=>{
+            let result=auth::create(a.path.as_ref().unwrap(),Some(id),&a.new_name,&a.new_password,a.new_role.unwrap_or(Role::Technician));
+            a.new_password.clear();
+            a.message=match result{Ok(())=>{a.new_name.clear();a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte créé.".into()},Err(e)=>e};
+        },
+        Message::AccountActive(target,active)=>{
+            a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
+        },
+        Message::Navigate(p) => {a.page=p; a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
+        Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
+        Message::FinanceMonth(s)=>{a.finance_month=s;},
+        Message::StaffName(s)=>a.staff_name=s, Message::StaffSpecialty(s)=>a.staff_specialty=s,
+        Message::StockName(s)=>a.stock_name=s, Message::StockUnit(s)=>a.stock_unit=s, Message::StockThreshold(s)=>a.stock_threshold=s,
+        Message::LotBatch(s)=>a.lot_batch=s, Message::LotExpiry(s)=>a.lot_expiry=s, Message::StockQuantity(s)=>a.stock_quantity=s, Message::StockReason(s)=>a.stock_reason=s, Message::StockProsthesis(s)=>a.stock_prosthesis=s,
+        Message::SelectStockItem(id)=>{a.stock_item=Some(id);a.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::SelectStockLot(id)=>{a.stock_lot=Some(id);a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::ExportInvoice(id)=>{
+            let result=(||->Result<PathBuf,String>{
+                let p=a.path.as_ref().ok_or("Base indisponible")?;
+                let invoice=database::load_invoices(p).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
+                let lines=database::invoice_details(p,id).map_err(|e|e.to_string())?;
+                let base=p.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
+                invoice_pdf::export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
+            })();
+            a.message=match result{Ok(p)=>format!("PDF enregistré : {}",p.display()),Err(e)=>format!("Export impossible : {e}")};
+        },
+        Message::InvoiceOrder(id)=>a.invoice_order=Some(id),
+        Message::InvoiceNumber(s)=>a.invoice_number=s,
+        Message::OpenInvoice(id)=>{a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
+        Message::EditTrace(id)=>{a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
+        Message::EditBatch(s)=>a.edit_batch=s, Message::EditTech(s)=>a.edit_tech=s, Message::Reason(s)=>a.reason=s,
+        Message::Filter(f)=>a.filter=f,
+        Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::History(id)=>{a.history_id=if a.history_id==Some(id){None}else{Some(id)};if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::RevisedDue(s)=>a.revised_due=s,
+        Message::Theme=>{a.dark=!a.dark; if let Err(e)=appearance::save(a.path.as_deref(),a.dark){a.message=e;}},
+        Message::Name(s)=>a.name=s, Message::Reference(s)=>a.reference=s,
+        Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
+        Message::Dentist(id)=>a.dentist=Some(id),
+        Message::Order(id)=>{a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|o.due.clone()).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Kind(s)=>a.kind=s, Message::Material(s)=>a.material=s,
+        Message::Teeth(s)=>a.teeth=s,Message::Shade(s)=>a.shade=s,
+        Message::Technician(s)=>a.technician=s,Message::Search(s)=>a.search=s,
+        Message::CatKind(s)=>a.cat_kind=s, Message::CatMaterial(s)=>a.cat_material=s, Message::CatPrice(s)=>a.cat_price=s,
+        Message::SelectCatalogue(id)=>{if let Some(c)=a.catalogue.iter().find(|c|c.id==id){a.kind=c.kind.clone();a.material=c.material.clone();}},
+        Message::ClearTeeth=>a.teeth.clear(),
+        Message::ToggleTooth(n)=>{
+            let mut selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
+            if !selected.insert(n){selected.remove(&n);}
+            a.teeth=selected.iter().map(|n|n.to_string()).collect::<Vec<_>>().join(" ");
+        },
+        action => {
+            let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
+            let result=match &action {
+                Message::AddAgenda=>database::add_agenda(&p,&a.agenda_title,&a.agenda_date,&a.agenda_time),
+                Message::CompleteAgenda(id,done)=>database::complete_agenda(&p,*id,*done),
+                Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
+                Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
+                Message::AssignStaff(prosthesis,person)=>database::assign_personnel(&p,*prosthesis,*person),
+                Message::AddStockItem if quantity(&a.stock_threshold).is_some()=>database::add_stock_item(&p,&a.stock_name,&a.stock_unit,quantity(&a.stock_threshold).unwrap()),
+                Message::AddStockLot if a.stock_item.is_some() && date_valid(a.lot_expiry.trim())=>database::add_stock_lot(&p,a.stock_item.unwrap(),&a.lot_batch,&a.lot_expiry),
+                Message::MoveStock(inbound) if a.stock_lot.is_some() && quantity(&a.stock_quantity).is_some() && (a.stock_prosthesis.trim().is_empty() || a.stock_prosthesis.trim().parse::<i64>().is_ok())=>{
+                    let n=quantity(&a.stock_quantity).unwrap();
+                    database::move_stock(&p,a.stock_lot.unwrap(),if *inbound{n}else{-n},&a.stock_reason,a.stock_prosthesis.trim().parse().ok())
+                },
+                Message::SavePrice if a.price_dentist.is_some() && a.price_item.is_some() && database::parse_price(&a.custom_price).is_some()=>database::save_client_price(&p,a.price_dentist.unwrap(),a.price_item.unwrap(),database::parse_price(&a.custom_price).unwrap()),
+                Message::RemovePrice(d,c)=>database::remove_client_price(&p,*d,*c),
+                Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
+                Message::IssueInvoice if a.invoice_order.is_some() && !a.invoice_number.trim().is_empty()=>database::issue_invoice(&p,a.invoice_order.unwrap(),&a.invoice_number),
+                Message::RecordPayment if a.invoice_id.is_some() && database::parse_price(&a.payment_amount).is_some()=>database::record_payment(&p,a.invoice_id.unwrap(),database::parse_price(&a.payment_amount).unwrap(),&a.payment_method,&a.payment_reference),
+                Message::MoneyMode(s)=>database::set_money_mode(&p,s),
+                Message::AddDentist if !a.name.trim().is_empty()=>database::add_dentist(&p,&a.name),
+                Message::AddOrder if !a.reference.trim().is_empty() && a.dentist.is_some() && date_valid(a.due.trim())=>database::add_order(&p,&a.reference,a.dentist.unwrap(),&a.due,&a.notes),
+                Message::AddProsthesis if !a.kind.trim().is_empty() && a.order.is_some() && database::fdi_valid(&a.teeth)=>database::add_prosthesis(&p,a.order.unwrap(),&a.kind,&a.material,&a.teeth,&a.shade,&a.technician),
+                Message::AddCatalogue if !a.cat_kind.trim().is_empty() && database::parse_price(&a.cat_price).is_some()=>database::add_catalogue(&p,&a.cat_kind,&a.cat_material,database::parse_price(&a.cat_price).unwrap()),
+                Message::SaveDue if a.order.is_some() && date_valid(a.revised_due.trim())=>database::revise_due(&p,a.order.unwrap(),&a.revised_due),
+                Message::SaveTrace(id,stage)=>database::save_trace(&p,*id,stage,&a.edit_batch,&a.edit_tech),
+                Message::Approve(id)=>database::quality_approve(&p,*id,&a.reason),
+                Message::Rework(id,from,to)=>database::rework(&p,*id,from,to,&a.reason),
+                Message::Advance(id,stage)=>database::advance(&p,*id,stage),
+                _=>{a.message="Vérifiez les champs obligatoires et la date (AAAA-MM-JJ).".into();return;}
+            };
+            match result {
+                Ok(())=>{
+                    let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
+                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
+                },
+                Err(e)=>a.message=format!("Erreur : {e}"),
+            }
+        }
+    }
+}

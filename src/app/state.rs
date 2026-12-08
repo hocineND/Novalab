@@ -1,0 +1,36 @@
+use crate::{auth, database, migration};
+use crate::auth::Role;
+use crate::database::{Dentist,Order,Prosthesis,CatalogueItem};
+use super::messages::{Page,OrderFilter};
+use std::path::PathBuf;
+
+#[derive(Default)]
+pub(crate) struct App {
+    pub(crate) compact_nav:bool, pub(crate) client_query:String, pub(crate) catalogue_query:String,
+    pub(crate) update_file:String, pub(crate) update_hash:String,
+    pub(crate) agenda:Vec<database::AgendaEntry>, pub(crate) agenda_title:String, pub(crate) agenda_date:String, pub(crate) agenda_time:String,
+    pub(crate) reconciliation:Vec<String>,
+    pub(crate) import_dataset:migration::Dataset,
+    pub(crate) import_file:String, pub(crate) import_source:String, pub(crate) import_confirm:String,
+    pub(crate) audit_entries:Vec<String>, pub(crate) daily_backup:bool, pub(crate) old_password:String, pub(crate) change_password:String, pub(crate) change_confirm:String,
+    pub(crate) backup_source:String, pub(crate) backup_confirmation:String, pub(crate) backup_password:String,
+    pub(crate) account:Option<auth::Account>, pub(crate) setup:bool, pub(crate) login_name:String, pub(crate) password:String, pub(crate) confirm:String, pub(crate) new_name:String, pub(crate) new_password:String, pub(crate) new_role:Option<Role>, pub(crate) accounts:Vec<auth::Account>, pub(crate) failed_until:Option<std::time::Instant>,
+    pub(crate) path: Option<PathBuf>, pub(crate) dentists: Vec<Dentist>, pub(crate) orders: Vec<Order>,
+    pub(crate) prostheses: Vec<Prosthesis>, pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
+    pub(crate) name: String, pub(crate) reference: String, pub(crate) due: String, pub(crate) notes: String,
+    pub(crate) dentist: Option<i64>, pub(crate) order: Option<i64>,
+    pub(crate) kind: String, pub(crate) material: String, pub(crate) teeth: String, pub(crate) shade: String, pub(crate) technician: String,
+    pub(crate) edit_id: Option<i64>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
+    pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
+    pub(crate) invoices: Vec<database::Invoice>, pub(crate) invoice_id: Option<i64>, pub(crate) invoice_order: Option<i64>,
+    pub(crate) invoice_number: String, pub(crate) invoice_lines: Vec<database::InvoiceDetail>, pub(crate) payments: Vec<database::Payment>,
+    pub(crate) payment_amount:String, pub(crate) payment_method:String, pub(crate) payment_reference:String, pub(crate) money_mode:String,
+    pub(crate) prices:Vec<database::ClientPrice>, pub(crate) price_dentist:Option<i64>, pub(crate) price_item:Option<i64>, pub(crate) custom_price:String,
+    pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
+    pub(crate) finance:database::Finance, pub(crate) finance_month:String,
+    pub(crate) stock:Vec<database::StockItem>, pub(crate) lots:Vec<database::StockLot>, pub(crate) movements:Vec<database::StockMovement>,
+    pub(crate) stock_item:Option<i64>, pub(crate) stock_lot:Option<i64>, pub(crate) stock_name:String, pub(crate) stock_unit:String, pub(crate) stock_threshold:String,
+    pub(crate) lot_batch:String, pub(crate) lot_expiry:String, pub(crate) stock_quantity:String, pub(crate) stock_reason:String, pub(crate) stock_prosthesis:String,
+    pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_specialty:String, pub(crate) assignments:Vec<database::Assignment>,
+    pub(crate) search: String, pub(crate) catalogue: Vec<CatalogueItem>, pub(crate) cat_kind: String, pub(crate) cat_material: String, pub(crate) cat_price: String,
+}

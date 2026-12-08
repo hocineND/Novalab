@@ -1,0 +1,58 @@
+use crate::{App,Message,database,teeth_art};
+use crate::database::Order;
+use iced::{Element,Length};
+use iced::widget::{button,column,container,row,scrollable,text};
+
+pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
+    let selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
+    let mut chart=column![text("Odontogramme FDI").size(18),text("Dentition permanente • droite du patient à gauche").size(12)].spacing(8);
+    for (label,arch) in [("Maxillaire",[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28]),("Mandibule",[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38])] {
+        let mut line=row![].spacing(3);
+        for (i,n) in arch.into_iter().enumerate() {
+            if i==8{line=line.push(iced::widget::Space::with_width(8));}
+            let active=selected.contains(&n);
+            let shape=teeth_art::svg(n,active,label=="Mandibule");
+            let image=iced::widget::svg(iced::widget::svg::Handle::from_memory(shape.into_bytes())).width(Length::Fill).height(36);
+            line=line.push(button(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
+                .style(move |theme,status|if active{button::primary(theme,status)}else{button::secondary(theme,status)})
+                .padding([4,2]).width(Length::Fill).on_press(Message::ToggleTooth(n)));
+        }
+        chart=chart.push(text(label).size(12)).push(line);
+    }
+    let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))};
+    container(chart.push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(button::text).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(container::rounded_box).padding(10).width(Length::Fill).into()
+}
+
+pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {
+    container(column![text(label).size(13),text(count.to_string()).size(32)].spacing(7)).style(container::rounded_box).padding(16).width(Length::Fill).into()
+}
+pub(crate) fn order_header()->Element<'static,Message>{
+    container(row![text("Référence / Dentiste").size(12).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(container::rounded_box).padding(8).into()
+}
+pub(crate) fn order_line(o: &Order) -> Element<'_,Message> {
+    let urgency=if o.overdue {"En retard"}else if o.today {"Aujourd’hui"}else{database::order_label(&o.status)};
+    let color=if o.overdue{iced::Color::from_rgb8(210,62,62)}else if o.today{iced::Color::from_rgb8(190,126,30)}else{iced::Color::from_rgb8(40,140,130)};
+    column![row![column![text(&o.reference).size(14),text(&o.dentist).size(12)].width(Length::FillPortion(3)),
+        text(if o.due.is_empty(){"—"}else{&o.due}).size(13).width(100),
+        column![text(urgency).size(13).color(color),text(format!("{}/{}",o.delivered,o.total)).size(12)].width(Length::FillPortion(2)),
+        button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::Order(o.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+}
+pub(crate) fn invoice_header()->Element<'static,Message>{
+    container(row![text("Facture / Client").size(12).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(container::rounded_box).padding(8).into()
+}
+pub(crate) fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
+    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+}
+
+pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
+    let query=query.trim().to_lowercase();
+    let mut list=column![].spacing(3);
+    let mut count=0usize;
+    for (id,label) in items{
+        if selected!=Some(id)&&!label.to_lowercase().contains(&query){continue;}
+        count+=1;
+        list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){button::primary}else{button::text}).width(Length::Fill).padding(6).on_press(message(id)));
+    }
+    if count==0{list=list.push(text("Aucun résultat").size(13));}
+    container(scrollable(list).height(144)).style(container::rounded_box).padding(5).width(Length::Fill).into()
+}

@@ -1,0 +1,48 @@
+use crate::{auth,auth::Role,database,migration,appearance};
+use super::{App,Page};
+
+pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
+    let Some(p)=&a.path else{return Ok(());};
+    let page=a.page;
+    let role=a.account.as_ref().map(|u|u.role);
+    a.money_mode=database::get_money_mode(p)?;
+    if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
+    if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
+    if matches!(page,Page::Catalogue|Page::Production|Page::Prices){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
+    if page==Page::Production{
+        a.prostheses=match a.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
+        a.history=match a.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};
+        a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
+    }else{a.prostheses.clear();a.history.clear();a.assignments.clear();}
+    if matches!(page,Page::Personnel|Page::Production){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
+    if page==Page::Stock{
+        a.stock=database::stock_items(p)?;
+        a.lots=match a.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
+        a.movements=match a.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
+    }else{a.stock.clear();a.lots.clear();a.movements.clear();}
+    if matches!(page,Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
+        a.invoices=database::load_invoices(p)?;
+        a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
+        a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
+    }else{a.invoices.clear();a.invoice_lines.clear();a.payments.clear();}
+    if page==Page::Agenda{a.agenda=database::load_agenda(p)?;}else{a.agenda.clear();}
+    if role==Some(Role::Admin){
+        if page==Page::Accounts{if let Some(u)=&a.account{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}else{a.accounts.clear();}
+        if page==Page::Audit{a.audit_entries=database::audit_entries(p)?;}else{a.audit_entries.clear();}
+        if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;a.reconciliation=migration::reconciliation(p).map_err(|_|rusqlite::Error::InvalidQuery)?;}else{a.reconciliation.clear();}
+        if page==Page::Prices{a.prices=database::client_prices(p)?;}else{a.prices.clear();}
+        if page==Page::Expenses{a.expenses=database::load_expenses(p)?;}else{a.expenses.clear();}
+        if page==Page::Statistics{a.finance=database::finance(p,&a.finance_month)?;}else{a.finance=database::Finance::default();}
+    }
+    Ok(())
+}
+pub(crate) fn start() -> App {
+    let mut a = App { path: database::database_path().ok(), ..App::default() };
+    a.dark=appearance::load(a.path.as_deref());
+    let result = match &a.path {
+        Some(p) => database::initialize(p).map_err(|e|e.to_string()).and_then(|_|auth::needs_setup(p)).map(|setup|a.setup=setup),
+        None => Err("Dossier LOCALAPPDATA introuvable".into()),
+    };
+    a.message = match result { Ok(()) => "Base locale prête.".into(), Err(e) => { a.path=None; format!("Erreur : {e}") } };
+    a
+}

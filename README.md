@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.9.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.9.1-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -81,3 +81,6 @@ Navigation groupée par fonction, sélection active, pied de barre latérale fix
 Interface v0.9 phase 2 : tableaux compacts commandes/factures, recherche factures/règlements/production et odontogramme SVG natif avec silhouettes simplifiées par catégorie de dent, sélection multiple et orientation FDI. Aucune valeur diagnostique ; dentition permanente uniquement. Validation visuelle Windows nécessaire.
 
 Interface v0.9 phase 3 : icônes SVG originales, barre latérale compacte manuelle, sélecteurs recherchables et à hauteur limitée (dentistes/prestations), chargement SQLite par page et rôle plutôt que global. Les opérations lourdes restent synchrones et aucun benchmark ni test visuel Windows n'a encore été réalisé.
+
+### Refactorisation v0.9.1
+Séparation du point d’entrée, de l’état, des messages, du chargement, des permissions, de la logique événementielle, de la vue et des composants. Aucun changement de schéma ni de comportement prévu. Branche de refactorisation isolée ; validation CI avant intégration.
