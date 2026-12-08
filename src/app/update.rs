@@ -131,15 +131,36 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::CustomMaterial=>{a.rx_custom_material=true;a.material.clear();},
         Message::ReviewPrescription=>{if a.rx_open&&!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth){a.rx_review=true;}else{a.message="Vérifiez le type, le matériau, les dents et la teinte.".into();}},
         Message::BackPrescription=>a.rx_review=false,
+        Message::QueuePrescription=>{
+            if a.rx_open&&a.rx_new_order&&role!=Role::Technician&&a.rx_queue.len()<99{
+                let item=current_prescription(a);
+                if item.valid(){a.rx_queue.push(item);reset_current_prescription(a);a.message="Prothèse ajoutée au brouillon.".into();}
+                else{a.message="Complétez la prescription avant de l’ajouter.".into();}
+            }
+        },
+        Message::RemoveQueuedPrescription(i)=>{if a.rx_open&&a.rx_new_order&&role!=Role::Technician&&i<a.rx_queue.len(){a.rx_queue.remove(i);}},
+        Message::EditQueuedPrescription(i)=>{
+            if a.rx_open&&a.rx_new_order&&role!=Role::Technician&&i<a.rx_queue.len(){
+                if current_prescription_started(a){a.message="Ajoutez ou terminez la prescription actuelle avant de modifier une autre.".into();return;}
+                let item=a.rx_queue.remove(i);reset_current_prescription(a);
+                a.kind=item.kind;a.material=item.material;a.teeth=item.teeth;a.shade=item.shade;a.technician=item.technician;a.prescription=item.details;
+                a.rx_custom_kind=!a.dental_references.iter().any(|e|e.active&&e.category=="Type de restauration"&&e.label==a.kind);
+                a.rx_custom_material=!a.dental_references.iter().any(|e|e.active&&e.category=="Matériau"&&e.label==a.material);
+            }
+        },
         Message::SavePrescription=>{
-            if !a.rx_open||a.kind.trim().is_empty()||a.material.trim().is_empty()||!database::fdi_valid(&a.teeth)||!a.prescription.valid(&a.shade)||!a.prescription.units_valid(&a.teeth){return;}
+            if !a.rx_open{return;}
+            let current=current_prescription(a);
+            let mut items=a.rx_queue.clone();
+            if !a.rx_new_order||current_prescription_started(a){if !current.valid(){a.message="Prescription incomplète.".into();return;}items.push(current);}
+            if items.is_empty(){return;}
             if (a.rx_new_order&&role==Role::Technician)||(!a.rx_new_order&&role==Role::Secretary){return;}
             let result=(||->rusqlite::Result<i64>{
                 if a.rx_new_order{
                     let dentist=a.dentist.ok_or(rusqlite::Error::InvalidQuery)?;
                     let due=crate::order_tools::iso_date(&a.due).ok_or(rusqlite::Error::InvalidQuery)?;
                     if a.reference.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
-                    database::create_order_with_prescription(p,&a.reference,dentist,&due,&a.notes,&a.kind,&a.material,&a.teeth,&a.shade,&a.technician,&a.prescription)
+                    database::create_order_with_prescriptions(p,&a.reference,dentist,&due,&a.notes,&items)
                 }else{
                     let order=a.order.ok_or(rusqlite::Error::InvalidQuery)?;
                     if let Some(id)=a.rx_edit{database::edit_prescription(p,order,id,&a.kind,&a.material,&a.teeth,&a.shade,&a.prescription,&a.account.as_ref().unwrap().username)?;}
@@ -435,7 +456,7 @@ fn clear_dentist(a:&mut App){a.edit_dentist=None;a.name.clear();a.first_name.cle
 
 fn set_calendar_date(a:&mut App,target:crate::calendar::Target,date:String){match target{crate::calendar::Target::Order=>a.due=date,crate::calendar::Target::Revision=>a.revised_due=date,crate::calendar::Target::Agenda=>a.agenda_date=date};a.calendar=None;}
 
-fn clear_rx(a:&mut App){a.tooth_drag=None;a.rx_units_open=false;a.rx_open=false;a.rx_new_order=false;a.rx_edit=None;a.rx_advanced=false;a.rx_review=false;a.rx_custom_kind=false;a.rx_custom_material=false;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.prescription=Default::default();}
+fn clear_rx(a:&mut App){a.rx_queue.clear();a.tooth_drag=None;a.rx_units_open=false;a.rx_open=false;a.rx_new_order=false;a.rx_edit=None;a.rx_advanced=false;a.rx_review=false;a.rx_custom_kind=false;a.rx_custom_material=false;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.prescription=Default::default();}
 
 const UPPER:[u8;16]=[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
 const LOWER:[u8;16]=[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
@@ -454,12 +475,23 @@ fn paint_teeth(a:&mut App,teeth:&[u8],add:bool){
 
 fn stash_order_draft(a:&mut App){
     if a.rx_open&&a.rx_new_order{
-        a.saved_order_draft=Some(super::state::OrderDraft{reference:a.reference.clone(),due:a.due.clone(),notes:a.notes.clone(),dentist:a.dentist,client_query:a.client_query.clone(),kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),details:a.prescription.clone(),custom_kind:a.rx_custom_kind,custom_material:a.rx_custom_material,advanced:a.rx_advanced,units_open:a.rx_units_open});
+        a.saved_order_draft=Some(super::state::OrderDraft{queue:a.rx_queue.clone(),reference:a.reference.clone(),due:a.due.clone(),notes:a.notes.clone(),dentist:a.dentist,client_query:a.client_query.clone(),kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),details:a.prescription.clone(),custom_kind:a.rx_custom_kind,custom_material:a.rx_custom_material,advanced:a.rx_advanced,units_open:a.rx_units_open});
     }
 }
 fn restore_order_draft(a:&mut App){
     if let Some(d)=a.saved_order_draft.take(){
-        a.reference=d.reference;a.due=d.due;a.notes=d.notes;a.dentist=d.dentist;a.client_query=d.client_query;
+        a.rx_queue=d.queue;a.reference=d.reference;a.due=d.due;a.notes=d.notes;a.dentist=d.dentist;a.client_query=d.client_query;
         a.rx_open=true;a.rx_new_order=true;a.kind=d.kind;a.material=d.material;a.teeth=d.teeth;a.shade=d.shade;a.technician=d.technician;a.prescription=d.details;a.rx_custom_kind=d.custom_kind;a.rx_custom_material=d.custom_material;a.rx_advanced=d.advanced;a.rx_units_open=d.units_open;
     }
+}
+
+pub(crate) fn current_prescription(a:&App)->database::PrescriptionDraft{database::PrescriptionDraft{kind:a.kind.clone(),material:a.material.clone(),teeth:a.teeth.clone(),shade:a.shade.clone(),technician:a.technician.clone(),details:a.prescription.clone()}}
+pub(crate) fn current_prescription_started(a:&App)->bool{
+    !a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||
+    !a.prescription.brand.is_empty()||!a.prescription.manufacturer.is_empty()||!a.prescription.translucency.is_empty()||!a.prescription.method.is_empty()||!a.prescription.instructions.is_empty()||!a.prescription.units.is_empty()||
+    (!a.prescription.shade_system.is_empty()&&a.prescription.shade_system!="VITA Classical")
+}
+fn reset_current_prescription(a:&mut App){
+    a.tooth_drag=None;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.prescription=Default::default();a.prescription.shade_system="VITA Classical".into();
+    a.rx_custom_kind=false;a.rx_custom_material=false;a.rx_advanced=false;a.rx_units_open=false;a.rx_review=false;
 }

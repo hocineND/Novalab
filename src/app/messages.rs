@@ -10,6 +10,7 @@ pub(crate) enum Message {
     ToggleUpdateAdvanced,UpdateToken(String),StoreUpdateToken,ForgetUpdateToken,UpdateChannel(bool),CheckUpdates,UpdatesChecked(Result<Option<crate::updates::Available>,String>),DownloadUpdate,UpdateDownloaded(Result<crate::updates::Downloaded,String>),InstallUpdate,
     ToothDragStart(u8),ToothDragEnter(u8),ToothDragEnd,SelectArch(bool),
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,
+    QueuePrescription,RemoveQueuedPrescription(usize),EditQueuedPrescription(usize),
     ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,
     ToothRole(u8,String),ToothShade(u8,String),ToothNotes(u8,String),

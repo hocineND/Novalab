@@ -78,6 +78,22 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
     Ok(())
 }
+#[derive(Debug,Clone,Default)]
+pub struct PrescriptionDraft {
+    pub kind:String,pub material:String,pub teeth:String,pub shade:String,pub technician:String,
+    pub details:crate::dental_catalogue::Details,
+}
+impl PrescriptionDraft {
+    pub fn valid(&self)->bool{!self.kind.trim().is_empty()&&!self.material.trim().is_empty()&&fdi_valid(&self.teeth)&&self.details.valid(&self.shade)&&self.details.units_valid(&self.teeth)}
+}
+pub fn create_order_with_prescriptions(path:&Path,reference:&str,dentist:i64,due:&str,notes:&str,items:&[PrescriptionDraft])->SqlResult<i64>{
+    if reference.trim().is_empty()||items.is_empty()||items.len()>100||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes) VALUES(?1,?2,date('now','localtime'),NULLIF(?3,''),?4)",params![reference.trim(),dentist,due,notes.trim()])?;
+    let id=tx.last_insert_rowid();
+    for item in items{insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;}
+    tx.commit()?;Ok(id)
+}
 pub fn create_order_with_prescription(path:&Path,reference:&str,dentist:i64,due:&str,notes:&str,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<i64>{
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes) VALUES(?1,?2,date('now','localtime'),NULLIF(?3,''),?4)",params![reference.trim(),dentist,due,notes.trim()])?;

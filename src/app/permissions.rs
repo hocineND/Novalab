@@ -14,6 +14,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     match msg {
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
         Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)=>true,
+        Message::QueuePrescription|Message::RemoveQueuedPrescription(_)|Message::EditQueuedPrescription(_)=>role==Role::Secretary,
         Message::OpenPrescription(true)=>role==Role::Secretary,
         Message::OpenPrescription(false)|Message::EditPrescription(_)=>role==Role::Technician,
         Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::ToothDragEnd|Message::SelectArch(_)=>true,
