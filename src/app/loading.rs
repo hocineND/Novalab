@@ -17,6 +17,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.history=match a.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};
         a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
     }else{a.prostheses.clear();a.history.clear();a.assignments.clear();}
+    if page==Page::Production&&role==Some(Role::Admin)&&a.costing_id.is_some_and(|id|a.prostheses.iter().any(|p|p.id==id)){a.costing=database::recorded_cost(p,a.costing_id.unwrap())?;}else{a.costing_id=None;a.costing=Default::default();a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();}
     if matches!(page,Page::Personnel|Page::Production){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
     if page==Page::Stock{
         a.stock=database::stock_items(p)?;

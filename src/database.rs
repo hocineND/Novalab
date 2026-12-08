@@ -15,6 +15,8 @@ mod finance;
 pub use finance::*;
 mod pricing;
 pub use pricing::*;
+mod costing;
+pub use costing::*;
 mod inventory;
 pub use inventory::*;
 mod reference;

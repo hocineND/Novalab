@@ -45,3 +45,6 @@ Schema 24 adds invoice_orders membership, backfills existing invoice anchors and
 
 ## Consolidated billing — selection interface (uncompiled)
 Group eligible delivered orders by dentist ID, select one or several orders (maximum 100), select all eligible orders for a dentist, inspect blocked orders, review line-by-line totals, and issue through the transactional group backend. Clear unavailable selections and keep existing invoice export/payment workflow. No automatic monthly issuance or fiscal certification. Added input validation tests, not run.
+
+## Production costing — recorded costs (uncompiled)
+Schema 25 stores prospective lot purchase cost snapshots per linked stock consumption, explicit labour minutes/hourly rate and other cost entries, audit-backed voiding, administrator review after delivery, and separately matched verified cost margins. Missing historical material valuation remains unknown and blocks complete-cost review. No automatic payroll integration, retroactive valuation, time clock or invented rates. Cost review invalidates on new consumption or cost changes. Backup restore currently requires matching schema 25. Arithmetic tests added, not run.

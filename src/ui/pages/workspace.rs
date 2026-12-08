@@ -140,6 +140,27 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             panel=panel.push(edit);
         }
         panel=panel.push(super::super::prosthesis_preview::preview(p));
+        if admin{
+            panel=panel.push(button(if a.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"}).style(button::secondary).on_press(if a.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}));
+            if a.costing_id==Some(p.id){
+                let c=&a.costing;
+                let fmt=|v:Option<i64>|v.map(|n|database::money(n,&a.money_mode)).unwrap_or_else(||"Non renseigné".into());
+                let mut costs=column![text("Coût de production — suivi interne").size(17),
+                    text(format!("Estimé : {} · Prix convenu : {}",fmt(p.estimated_cost),fmt(p.agreed_price))),
+                    text(format!("Matière : {} · Main-d’œuvre : {} · Autres : {}",fmt(Some(c.material)),fmt(Some(c.labour)),fmt(Some(c.other)))),
+                    text(format!("Total enregistré : {}",fmt(c.total()))).size(20),
+                    text(format!("{} consommation(s) sans coût · {}",c.unknown_material,if c.reviewed{"Vérifié"}else{"Non vérifié"})).size(12),
+                    text(format!("Marge sur coût vérifié : {}",fmt(p.agreed_price.zip(c.complete()).and_then(|(s,c)|s.checked_sub(c))))),
+                    text("Saisir les minutes et le taux horaire pour la main-d’œuvre ; laisser les minutes vides pour un autre coût forfaitaire.").size(12),
+                    text_input("Technicien / travail / frais", &a.cost_description).on_input(Message::CostDescription),
+                    row![text_input("Minutes (facultatif)",&a.cost_minutes).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.cost_amount).on_input(Message::CostAmount)].spacing(8),
+                    button("Ajouter le coût").on_press(Message::AddRecordedCost)].spacing(8);
+                for e in &c.entries{costs=costs.push(row![text(format!("{} · {}{} · {}",if e.category=="labour"{"Main-d’œuvre"}else{"Autres frais"},e.description,e.minutes.map(|m|format!(" ({m} min)")).unwrap_or_default(),fmt(Some(e.amount)))).width(Length::Fill),button("Annuler l’entrée").style(button::text).on_press(Message::VoidRecordedCost(e.id))].spacing(8));}
+                costs=costs.push(text("Vérifiez que toutes les consommations et heures sont enregistrées avant de confirmer.").size(12))
+                    .push(button("Confirmer le coût complet").on_press_maybe((p.stage=="livree"&&c.unknown_material==0&&c.total().is_some()&&!c.reviewed).then_some(Message::ReviewRecordedCost)));
+                panel=panel.push(container(costs).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
+            }
+        }
         if !p.details.brand.is_empty()||!p.details.manufacturer.is_empty()||!p.details.translucency.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){
             panel=panel.push(text(format!("{} {} · {} · {}",p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method)).size(theme::CAPTION)).push(text(&p.details.instructions).size(theme::BODY));
         }

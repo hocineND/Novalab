@@ -5,7 +5,7 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct StockItem {pub id:i64,pub name:String,pub unit:String,pub threshold:i64,pub balance:i64}
 #[derive(Debug,Clone)]
-pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool}
+pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool,pub unit_cost:Option<i64>}
 #[derive(Debug,Clone)]
 pub struct StockMovement {pub delta:i64,pub reason:String,pub date:String,pub prosthesis:Option<i64>}
 pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
@@ -16,8 +16,8 @@ pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
 }
 pub fn stock_lots(path:&Path,item:i64)->SqlResult<Vec<StockLot>>{
     let c=open(path)?;
-    let mut s=c.prepare("SELECT id,item_id,batch,expiry,balance,expiry<>'' AND expiry<date('now','localtime') FROM stock_lots WHERE item_id=?1 ORDER BY expiry='',expiry,id")?;
-    let rows=s.query_map([item],|r|Ok(StockLot{id:r.get(0)?,batch:r.get(2)?,expiry:r.get(3)?,balance:r.get(4)?,expired:r.get(5)?}))?;
+    let mut s=c.prepare("SELECT id,item_id,batch,expiry,balance,expiry<>'' AND expiry<date('now','localtime'),unit_cost_minor FROM stock_lots WHERE item_id=?1 ORDER BY expiry='',expiry,id")?;
+    let rows=s.query_map([item],|r|Ok(StockLot{id:r.get(0)?,batch:r.get(2)?,expiry:r.get(3)?,balance:r.get(4)?,expired:r.get(5)?,unit_cost:r.get(6)?}))?;
     let result=rows.collect();result
 }
 pub fn stock_movements(path:&Path,lot:i64)->SqlResult<Vec<StockMovement>>{
@@ -42,7 +42,7 @@ pub fn move_stock(path:&Path,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64
     if delta==0 || reason.trim().is_empty() || (delta>0 && prosthesis.is_some()){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let (balance,expired):(i64,bool)=tx.query_row("SELECT balance,expiry<>'' AND expiry<date('now','localtime') FROM stock_lots WHERE id=?1",[lot],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let (balance,expired,unit_cost):(i64,bool,Option<i64>)=tx.query_row("SELECT balance,expiry<>'' AND expiry<date('now','localtime'),unit_cost_minor FROM stock_lots WHERE id=?1",[lot],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
     let next=balance.checked_add(delta).filter(|n|*n>=0).ok_or(rusqlite::Error::InvalidQuery)?;
     if prosthesis.is_some() && expired{return Err(rusqlite::Error::InvalidQuery);}
     if let Some(id)=prosthesis {
@@ -50,6 +50,16 @@ pub fn move_stock(path:&Path,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64
         if !eligible{return Err(rusqlite::Error::InvalidQuery);}
     }
     tx.execute("UPDATE stock_lots SET balance=?1 WHERE id=?2",params![next,lot])?;
-    tx.execute("INSERT INTO stock_movements(lot_id,delta,reason,prosthesis_id) VALUES(?1,?2,?3,?4)",params![lot,delta,reason.trim(),prosthesis])?;
+    let cost=match (prosthesis,unit_cost){(Some(_),Some(rate))=>Some(super::proportional_cost(rate,delta.checked_neg().ok_or(rusqlite::Error::InvalidQuery)?,1000).ok_or(rusqlite::Error::InvalidQuery)?),_=>None};
+    tx.execute("INSERT INTO stock_movements(lot_id,delta,reason,prosthesis_id,consumption_cost_minor) VALUES(?1,?2,?3,?4,?5)",params![lot,delta,reason.trim(),prosthesis,cost])?;
+    if let Some(id)=prosthesis{super::costing::invalidate_cost_review(&tx,id)?;}
+    tx.commit()
+}
+
+pub fn set_lot_cost(path:&Path,lot:i64,rate:i64,actor:&str)->SqlResult<()>{
+    if rate<0{return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if tx.execute("UPDATE stock_lots SET unit_cost_minor=?1 WHERE id=?2",params![rate,lot])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Coût unitaire du lot modifié',?2)",params![actor,lot.to_string()])?;
     tx.commit()
 }

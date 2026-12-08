@@ -399,7 +399,23 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::OpenInvoice(id)=>{a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
         Message::CloseTraceEditor=>{a.edit_id=None;a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();},
-        Message::CloseProductionOrder=>{if a.page!=Page::Production||a.case_job.is_some(){return;}clear_rx(a);a.order=None;a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();a.edit_id=None;a.reason.clear();a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
+        Message::LotCost(s)=>a.lot_cost=s,
+        Message::SaveLotCost=>{if a.page!=Page::Stock||role!=Role::Admin{return;}if let (Some(lot),Some(rate))=(a.stock_lot,database::parse_price(&a.lot_cost)){match database::set_lot_cost(p,lot,rate,&a.account.as_ref().unwrap().username){Ok(())=>{a.lot_cost.clear();a.message="Coût du lot enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e.to_string()}}else{a.message="Saisir un coût unitaire valide.".into();}},
+        Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.prostheses.iter().any(|p|p.id==id){return;}a.costing_id=Some(id);a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::CloseCosting=>{a.costing_id=None;a.costing=Default::default();a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();},
+        Message::CostDescription(s)=>a.cost_description=s,Message::CostMinutes(s)=>a.cost_minutes=s,Message::CostAmount(s)=>a.cost_amount=s,
+        Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>{
+            if role!=Role::Admin||a.page!=Page::Production{return;}
+            let Some(id)=a.costing_id.filter(|id|a.prostheses.iter().any(|p|p.id==*id))else{return;};
+            let actor=&a.account.as_ref().unwrap().username;
+            let result=match msg{
+                Message::AddRecordedCost=>{let minutes=if a.cost_minutes.trim().is_empty(){Some(None)}else{a.cost_minutes.trim().parse::<i64>().ok().map(Some)};match (minutes,database::parse_price(&a.cost_amount)){(Some(m),Some(v))=>database::add_recorded_cost(p,id,&a.cost_description,m,v,actor),_=>Err(rusqlite::Error::InvalidQuery)}},
+                Message::VoidRecordedCost(entry)=>database::void_recorded_cost(p,id,entry,actor),
+                Message::ReviewRecordedCost=>database::review_recorded_cost(p,id,actor),_=>unreachable!()
+            };
+            match result{Ok(())=>{a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();a.message="Coût de production mis à jour.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Coût non enregistré : {e}")}
+        },
+        Message::CloseProductionOrder=>{if a.page!=Page::Production||a.case_job.is_some(){return;}clear_rx(a);a.order=None;a.costing_id=None;a.costing=Default::default();a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();a.edit_id=None;a.reason.clear();a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
         Message::EditTrace(id)=>{a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
         Message::EditBatch(s)=>a.edit_batch=s, Message::EditTech(s)=>a.edit_tech=s, Message::Reason(s)=>a.reason=s,
         Message::Filter(f)=>a.filter=f,

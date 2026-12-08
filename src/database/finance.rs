@@ -198,7 +198,7 @@ pub fn load_expenses(path:&Path)->SqlResult<Vec<Expense>> {
     let result=rows.collect();result
 }
 #[derive(Debug,Clone,Default)]
-pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expenses:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64}
+pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expenses:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64}
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let c=open(path)?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
@@ -211,7 +211,14 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let pending_billing=pending.iter().filter(|v|v.blocker.is_none()).try_fold(0i64,|sum,v|sum.checked_add(v.total.unwrap_or(0))).ok_or(rusqlite::Error::InvalidQuery)?;
     // Compare matched estimated costs and billed revenue only, never infer missing cost as zero.
     let (known_cost,matched_sales,costed_lines,uncosted_lines):(i64,i64,i64,i64)=c.query_row("SELECT COALESCE(SUM(p.estimated_cost_minor),0),COALESCE(SUM(CASE WHEN p.estimated_cost_minor IS NOT NULL THEN l.amount_minor ELSE 0 END),0),COUNT(p.estimated_cost_minor),COUNT(*)-COUNT(p.estimated_cost_minor) FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN prostheses p ON p.id=l.prosthesis_id WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
-    Ok(Finance{billed,received,outstanding,expenses,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines})
+    let (reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines)={
+        let mut s=c.prepare("SELECT l.prosthesis_id,l.amount_minor FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN production_cost_review r ON r.prosthesis_id=l.prosthesis_id WHERE ?1='' OR substr(i.issued_on,1,7)=?1")?;
+        let rows=s.query_map([month],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?;
+        let mut totals=(0i64,0i64,0i64);
+        for row in rows{let (pid,sale)=row?;if let Some(cost)=super::costing::recorded_cost_on(&c,pid)?.complete(){totals.0=totals.0.checked_add(cost).ok_or(rusqlite::Error::InvalidQuery)?;totals.1=totals.1.checked_add(sale).ok_or(rusqlite::Error::InvalidQuery)?;totals.2+=1;}}
+        totals
+    };
+    Ok(Finance{billed,received,outstanding,expenses,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines})
 }
 
 #[cfg(test)]mod numbering_tests{

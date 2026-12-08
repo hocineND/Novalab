@@ -36,6 +36,13 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
                 }
             }
             if a.stock_lot.is_some(){
+                if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+                    if let Some(l)=a.lots.iter().find(|l|Some(l.id)==a.stock_lot){
+                        body=body.push(text(format!("Coût actuel par unité : {}",l.unit_cost.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))))
+                            .push(row![text_input("Coût d’achat par unité (DA)",&a.lot_cost).on_input(Message::LotCost),button("Enregistrer").on_press(Message::SaveLotCost)].spacing(8))
+                            .push(text("Le nouveau coût s’applique aux sorties futures uniquement.").size(12));
+                    }
+                }
                 body=body.push(text("Mouvement de stock").size(20))
                     .push(text_input("Quantité (3 décimales maximum)",&a.stock_quantity).on_input(Message::StockQuantity))
                     .push(text_input("Motif obligatoire",&a.stock_reason).on_input(Message::StockReason))
@@ -101,7 +108,11 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(row![metric("Ventes correspondantes",money(f.matched_sales)),metric("Coûts estimés",money(f.known_cost))].spacing(8))
         .push(metric("Marge brute estimée",if f.costed_lines==0{"Non disponible".into()}else{f.matched_sales.checked_sub(f.known_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
         .push(text(format!("{} lignes avec coût estimé · {} lignes sans coût estimé (hors détails historiques importés).",f.costed_lines,f.uncosted_lines)).size(13))
-        .push(text("Estimation partielle, sans mesure du coût réel ni résultat comptable.").size(12));
+        .push(text("Estimation partielle, distincte du résultat comptable.").size(12))
+        .push(text("Rentabilité sur coûts enregistrés et vérifiés").size(20))
+        .push(row![metric("Ventes correspondantes",money(f.reviewed_actual_sales)),metric("Coûts vérifiés",money(f.reviewed_actual_cost))].spacing(8))
+        .push(metric("Marge sur coûts vérifiés",if f.reviewed_actual_lines==0{"Non disponible".into()}else{f.reviewed_actual_sales.checked_sub(f.reviewed_actual_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
+        .push(text(format!("{} lignes facturées avec coût complet confirmé. Ne constitue pas un bénéfice comptable.",f.reviewed_actual_lines)).size(12));
     body
 }
 

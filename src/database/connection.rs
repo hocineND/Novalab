@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -332,6 +332,29 @@ UPDATE schema_version SET version=22;")?;}
         WHEN NOT EXISTS(SELECT 1 FROM prostheses p JOIN invoice_orders io ON io.order_id=p.order_id WHERE p.id=NEW.prosthesis_id AND io.invoice_id=NEW.invoice_id)
         BEGIN SELECT RAISE(ABORT,'Prothèse hors facture'); END;
         UPDATE schema_version SET version=24;")?;
+    }
+    if version<=24{
+        tx.execute_batch("ALTER TABLE stock_lots ADD COLUMN unit_cost_minor INTEGER CHECK(unit_cost_minor>=0);
+        ALTER TABLE stock_movements ADD COLUMN consumption_cost_minor INTEGER CHECK(consumption_cost_minor>=0);
+        CREATE TABLE production_cost_entries(
+            id INTEGER PRIMARY KEY,
+            prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id),
+            category TEXT NOT NULL CHECK(category IN ('labour','other')),
+            description TEXT NOT NULL,
+            minutes INTEGER CHECK(minutes>0),
+            hourly_rate_minor INTEGER CHECK(hourly_rate_minor>=0),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+            actor TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            voided INTEGER NOT NULL DEFAULT 0 CHECK(voided IN (0,1))
+        );
+        CREATE INDEX production_cost_by_prosthesis ON production_cost_entries(prosthesis_id);
+        CREATE TABLE production_cost_review(
+            prosthesis_id INTEGER PRIMARY KEY REFERENCES prostheses(id),
+            actor TEXT NOT NULL,
+            reviewed_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        UPDATE schema_version SET version=25;")?;
     }
     tx.commit()?;
     Ok(())
