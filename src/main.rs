@@ -15,12 +15,12 @@ use iced::Task;
 
 pub fn main() -> iced::Result {
     iced::application("Novalab — Laboratoire dentaire", update, view)
-        .subscription(|_: &App| iced::keyboard::on_key_press(|key, modifiers| {
+        .subscription(|_: &App| iced::Subscription::batch([iced::keyboard::on_key_press(|key, modifiers| {
             match key {
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => Some(Message::FocusTab(modifiers.shift())),
                 _ => None,
             }
-        }))
+        }),iced::event::listen_with(|event,_,_|match event{iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::DroppedCaseFile(path)),_=>None})]))
         .window(iced::window::Settings { icon: iced::window::icon::from_rgba(brand::rgba(64),64,64).ok(), ..Default::default() })
         .theme(|a: &App| ui::theme::palette(a.dark))
         .run_with(|| (start(), Task::none()))

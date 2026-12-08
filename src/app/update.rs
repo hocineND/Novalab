@@ -8,7 +8,28 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::FocusTab(backwards) = msg {
         return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
     }
-    update_state(a,msg);
+    match msg {
+        Message::PickCaseFiles=>return start_case_job(a,None),
+        Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.case_source.trim().trim_matches('"'))])),
+        Message::DroppedCaseFile(path)=>{
+            if a.case_order.is_some() && matches!(a.page,Page::Orders|Page::Production){return start_case_job(a,Some(vec![path]));}
+            return Task::none();
+        },
+        Message::CaseJobFinished(token,order,folder,result)=>{
+            if a.case_job!=Some(token){return Task::none();}
+            a.case_job=None;
+            let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&allowed(new.role,&Message::ImportCaseFile)));
+            if !authorized{*a=start();return Task::none();}
+            if a.case_order==Some(order)&&a.case_folder==Some(folder){reload_case(a);}
+            a.message=match result{
+                Ok((0,errors)) if errors.is_empty()=>"Import annulé.".into(),
+                Ok((n,errors))=>format!("{n} fichier(s) copié(s). {}",errors.join(" | ")),
+                Err(e)=>e
+            };
+            return Task::none();
+        },
+        other=>update_state(a,other),
+    }
     Task::none()
 }
 pub(crate) fn update_state(a: &mut App, msg: Message) {
@@ -17,7 +38,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{a.login_name=s.clone();return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{*a=start();return;},
+        Message::Logout=>{if a.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -42,6 +63,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version){*a=start();a.message="Session expirée.".into();return;}
     let role=account.role;
     a.account=Some(account);
+    if a.case_job.is_some() && matches!(&msg,Message::RestoreBackup|Message::SavePassword){a.message="Import en cours : opération indisponible.".into();return;}
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
         Message::CloseCase=>{a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
@@ -51,15 +73,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             reload_case(a);
         },
         Message::RefreshCase=>reload_case(a),
-        Message::ImportCaseFile=>{
-            let result=(||->Result<String,String>{
-                let order=a.case_order.ok_or("Commande non sélectionnée")?;
-                let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
-                let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
-                crate::case_files::import_file(p,order,&reference,folder,std::path::Path::new(a.case_source.trim().trim_matches('"')))
-            })();
-            match result{Ok(_)=>{a.case_source.clear();reload_case(a);a.message="Fichier copié dans le dossier numérique.".into();},Err(e)=>a.message=e}
-        },
         Message::RevealCaseFile(name)=>{
             let result=(||->Result<(),String>{
                 let order=a.case_order.ok_or("Commande non sélectionnée")?;
@@ -240,4 +253,36 @@ fn reload_case(a:&mut App){
         crate::case_files::list(p,order,&reference,folder)
     })();
     match result{Ok(entries)=>a.case_entries=entries,Err(e)=>a.message=e}
+}
+
+fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{
+    use std::sync::atomic::{AtomicU64,Ordering};
+    static NEXT:AtomicU64=AtomicU64::new(1);
+    if a.case_job.is_some(){a.message="Un import est déjà en cours.".into();return Task::none();}
+    let Some((db,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
+    let account_id=account.id;let session_version=account.session_version;
+    let Some((order,folder))=a.case_order.zip(a.case_folder) else{a.message="Sélectionnez un dossier numérique.".into();return Task::none();};
+    if !matches!(a.page,Page::Orders|Page::Production)||folder==crate::case_files::Folder::Root{return Task::none();}
+    let Ok(current)=auth::current(&db,account_id) else{*a=start();return Task::none();};
+    if current.session_version!=session_version||!allowed(current.role,&Message::ImportCaseFile){*a=start();return Task::none();}
+    let Ok(reference)=database::order_reference(&db,order) else{a.message="Commande introuvable.".into();return Task::none();};
+    let token=NEXT.fetch_add(1,Ordering::Relaxed);
+    a.case_job=Some(token);a.message="Sélection ou copie des fichiers en cours…".into();
+    let (sender,receiver)=futures_channel::oneshot::channel();
+    let spawned=std::thread::Builder::new().name("novalab-case-import".into()).spawn(move||{
+        let selected=paths.unwrap_or_else(||rfd::FileDialog::new().set_title("Importer des fichiers dans Novalab").pick_files().unwrap_or_default());
+        let mut count=0;let mut errors=Vec::new();
+        for path in selected{
+            let authorized=auth::current(&db,account_id).is_ok_and(|new|new.session_version==session_version&&allowed(new.role,&Message::ImportCaseFile));
+            if !authorized{errors.push("Session expirée : import interrompu.".into());break;}
+            if database::order_reference(&db,order).ok().as_deref()!=Some(reference.as_str()){errors.push("Commande modifiée : import interrompu.".into());break;}
+            match crate::case_files::import_file(&db,order,&reference,folder,&path){
+                Ok(_)=>{count+=1;},
+                Err(e)=>errors.push(format!("{} : {e}",path.file_name().unwrap_or_default().to_string_lossy()))
+            }
+        }
+        let _=sender.send((count,errors));
+    });
+    if let Err(e)=spawned{a.case_job=None;a.message=e.to_string();return Task::none();}
+    Task::perform(async move{receiver.await.map_err(|_|"Le travailleur d’import a été interrompu.".to_string())},move|result|Message::CaseJobFinished(token,order,folder,result))
 }

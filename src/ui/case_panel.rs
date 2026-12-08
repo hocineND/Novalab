@@ -19,7 +19,7 @@ pub(crate) fn panel(a:&App,order:i64)->Element<'_,Message>{
                 list=list.push(row![text(&entry.name).size(14).width(Length::Fill),text(size).size(12),button("Afficher").style(button::text).on_press(Message::RevealCaseFile(entry.name.clone()))].spacing(6));
             }
             if a.case_entries.is_empty(){list=list.push(text("Aucun fichier").size(14));}
-            panel=panel.push(scrollable(list).height(160)).push(text_input("Chemin du fichier à copier",&a.case_source).on_input(Message::CaseSource)).push(button("Importer une copie").on_press(Message::ImportCaseFile)).push(text("Le fichier original est conservé. Pour les projets CAD complets, utilisez l’Explorateur.").size(12));
+            panel=panel.push(scrollable(list).height(160)).push(text_input("Chemin du fichier à copier",&a.case_source).on_input(Message::CaseSource)).push(row![button("Parcourir…").on_press_maybe(a.case_job.is_none().then_some(Message::PickCaseFiles)),button("Importer une copie").on_press_maybe((a.case_job.is_none()&&!a.case_source.trim().is_empty()).then_some(Message::ImportCaseFile))].spacing(8)).push(text(if a.case_job.is_some(){"Import en cours…"}else{"Glissez un fichier depuis l’Explorateur dans la fenêtre (catégorie sélectionnée)."}).size(12)).push(text("Le fichier original est conservé. Pour les projets CAD complets, utilisez l’Explorateur.").size(12));
         }
     }
     container(panel).style(super::theme::panel).padding(10).width(Length::Fill).into()
