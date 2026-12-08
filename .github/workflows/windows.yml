@@ -1,0 +1,9 @@
+name: Windows native build
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Application builds are on refactor/v0.9.1 only."
