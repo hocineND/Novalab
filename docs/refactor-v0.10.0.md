@@ -15,3 +15,6 @@ No new dependencies unless explicitly justified, no webview, no database rewrite
 
 ## Batch 1 — shared visual foundation
 Neutral light/dark palette, shared spacing and typography tokens, compact sidebar and table actions, semantic order statuses, fixed page header and independent status footer. Existing messages and database schema unchanged. This is the first slice of the design system, not a complete restyling of every form. Validate CI and physical Windows layout before continuing.
+
+## Batch 2 — reception workspaces
+Separate registry, order inspection and new-order/edit views. Inspection caches prescriptions and groups administrative data, financial total, technical information and document/lifecycle actions. Secretary access stays in reception; production is admin-only from this view. The approved read-only graphical preview will enhance inspection: FDI chart with unit roles, shade indicators, schematic bridge connections only for explicitly prescribed units; no inferred anatomy or diagnostic use. Actual STL remains future CAD work.

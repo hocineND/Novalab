@@ -11,6 +11,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
     if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
+    a.inspected_prostheses=if page==Page::Orders{match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
     if page==Page::Production{
         a.prostheses=match a.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
         a.history=match a.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};
@@ -22,7 +23,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.lots=match a.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
         a.movements=match a.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
     }else{a.stock.clear();a.lots.clear();a.movements.clear();}
-    if matches!(page,Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
+    if matches!(page,Page::Orders|Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
         a.invoices=database::load_invoices(p)?;
         a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
         a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};

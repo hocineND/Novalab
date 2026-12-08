@@ -85,7 +85,16 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
         Message::ShowArchivedDentists=>a.show_archived_dentists=!a.show_archived_dentists,
-        Message::ShowCancelledOrders=>a.show_cancelled_orders=!a.show_cancelled_orders,
+        Message::InspectOrder(id)=>{
+            if a.page!=Page::Orders||a.rx_open||a.order_metadata_edit.is_some()||a.case_job.is_some(){return;}
+            if !a.orders.iter().any(|o|o.id==id){return;}
+            match database::load_prostheses(p,id){Ok(items)=>{a.inspected_order=Some(id);a.inspected_prostheses=items;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},Err(e)=>a.message=e.to_string()}
+        },
+        Message::CloseOrderInspection=>{
+            if a.case_job.is_some(){a.message="Import en cours.".into();return;}
+            a.inspected_order=None;a.inspected_prostheses.clear();a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
+        },
+        Message::ShowCancelledOrders=>{a.show_cancelled_orders=!a.show_cancelled_orders;a.inspected_order=None;a.inspected_prostheses.clear();},
         Message::RequestRecordAction(action)=>{
             if role!=Role::Admin{return;}
             let valid=match action{
@@ -213,7 +222,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                     if a.orders.iter().any(|o|o.id==order&&o.status=="cancelled"){a.message="Commande annulée : réactivation requise.".into();return;}
                     stash_order_draft(a);clear_rx(a);a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
                     a.history_id=None;a.edit_id=None;a.reason.clear();a.search.clear();
-                    if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.case_order=Some(order);a.case_folder=Some(crate::case_files::Folder::Scans);}
+                    if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.inspected_order=Some(order);a.case_order=Some(order);a.case_folder=Some(crate::case_files::Folder::Scans);}
                     else{a.page=Page::Production;a.order=Some(order);}
                     a.barcode_input.clear();
                     match refresh(a){Ok(())=>{if role==Role::Secretary{reload_case(a);}else{a.revised_due=a.orders.iter().find(|o|o.id==order).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();}a.message="Commande retrouvée.".into();},Err(e)=>a.message=e.to_string()}
@@ -331,7 +340,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::Navigate(p) => {if a.order_metadata_edit.is_some()&&a.page!=p{a.message="Enregistrez ou annulez la modification.".into();return;}a.record_action=None;if a.page!=p{stash_order_draft(a);clear_rx(a);}else{return;}a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if p==Page::Orders{restore_order_draft(a);}if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Navigate(p) => {if a.order_metadata_edit.is_some()&&a.page!=p{a.message="Enregistrez ou annulez la modification.".into();return;}a.record_action=None;if a.page!=p{stash_order_draft(a);clear_rx(a);}else{return;}a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p;a.inspected_order=None;a.inspected_prostheses.clear(); if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if p==Page::Orders{restore_order_draft(a);}if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
