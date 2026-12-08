@@ -39,14 +39,17 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             body=body.push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist));
             body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
-            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}}
+            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(button("Dossier numérique").style(button::text).on_press(Message::OpenCaseFolder(o.id,crate::case_files::Folder::Root)));}}
     body
 }
 
 pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             body=body.push(text_input("Rechercher une commande",&a.search).on_input(Message::Search));
             for o in &a.orders {if a.order==Some(o.id)||format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).style(if a.order==Some(o.id){button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::Order(o.id)));}}
-            if a.order.is_some(){
+            if let Some(order_id)=a.order{
+                body=body.push(text("Dossier numérique").size(20)).push(text("Ouvrir les fichiers de travail dans vos outils habituels.").size(13));
+                body=body.push(button("Ouvrir le dossier complet").on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)));
+                for pair in crate::case_files::Folder::ALL.chunks(3){let mut line=row![].spacing(6);for folder in pair{line=line.push(button(folder.label()).style(button::secondary).on_press(Message::OpenCaseFolder(order_id,*folder)));}body=body.push(line);}
                 body=body.push(row![text_input("Échéance AAAA-MM-JJ",&a.revised_due).on_input(Message::RevisedDue),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(8)).push(text("Ajouter une prothèse").size(20));
                 body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery));
                 let selected=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material).map(|c|c.id);

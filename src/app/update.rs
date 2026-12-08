@@ -44,6 +44,13 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     a.account=Some(account);
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::OpenCaseFolder(order,folder)=>{
+            let result=(||->Result<(),String>{
+                let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
+                crate::case_files::open(p,order,&reference,folder)
+            })();
+            a.message=match result{Ok(())=>"Dossier ouvert dans l’Explorateur.".into(),Err(e)=>format!("Impossible d’ouvrir le dossier : {e}")};
+        },
         Message::ClientQuery(s)=>a.client_query=s,Message::CatalogueQuery(s)=>a.catalogue_query=s,
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
         Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
@@ -181,9 +188,16 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             };
             match result {
                 Ok(())=>{
+                    let folder_error=if matches!(&action,Message::AddOrder){
+                        (||->Result<(),String>{
+                            let order=database::order_id_by_reference(&p,&a.reference).map_err(|e|e.to_string())?;
+                            crate::case_files::ensure(&p,order,a.reference.trim()).map(|_|())
+                        })().err()
+                    }else{None};
                     let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
                     match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
+                    if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
             }

@@ -44,6 +44,9 @@ pub fn add_order(path: &Path, reference: &str, dentist_id: i64, due: &str, notes
     Ok(())
 }
 
+pub fn order_reference(path:&Path,id:i64)->SqlResult<String>{open(path)?.query_row("SELECT reference FROM orders WHERE id=?1",[id],|r|r.get(0))}
+pub fn order_id_by_reference(path:&Path,reference:&str)->SqlResult<i64>{open(path)?.query_row("SELECT id FROM orders WHERE reference=?1",[reference.trim()],|r|r.get(0))}
+
 pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
     let c = open(path)?;
     let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0) FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;

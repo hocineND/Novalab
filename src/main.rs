@@ -10,6 +10,7 @@ mod raster_icons;
 mod updates;
 mod migration;
 mod invoice_pdf;
+mod case_files;
 use iced::Task;
 
 pub fn main() -> iced::Result {
