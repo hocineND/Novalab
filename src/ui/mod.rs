@@ -10,3 +10,5 @@ mod case_panel;
 mod prescription;
 
 mod date_field;
+
+mod prosthesis_preview;

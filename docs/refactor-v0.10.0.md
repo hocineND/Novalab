@@ -18,3 +18,6 @@ Neutral light/dark palette, shared spacing and typography tokens, compact sideba
 
 ## Batch 2 — reception workspaces
 Separate registry, order inspection and new-order/edit views. Inspection caches prescriptions and groups administrative data, financial total, technical information and document/lifecycle actions. Secretary access stays in reception; production is admin-only from this view. The approved read-only graphical preview will enhance inspection: FDI chart with unit roles, shade indicators, schematic bridge connections only for explicitly prescribed units; no inferred anatomy or diagnostic use. Actual STL remains future CAD work.
+
+## Batch 3 — saved prescription visualization
+Read-only FDI overview and schematic bridge segments on existing order inspection only. Connections shown for adjacent explicitly assigned bridge units in the same prescription, never across missing units or arches. Individual role, shade and notes displayed from saved records. Unknown anatomy remains unknown; shade swatches are illustrative, not calibrated. No CAD or schema changes.
