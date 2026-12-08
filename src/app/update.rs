@@ -111,7 +111,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::OpenPrescription(new_order)=>{
             if (new_order&&a.page!=Page::Orders)||(!new_order&&(a.page!=Page::Production||a.order.is_none())){return;}
             if new_order&&a.saved_order_draft.is_some(){restore_order_draft(a);return;}
-            clear_rx(a);a.rx_open=true;a.rx_new_order=new_order;a.prescription.shade_system="VITA Classical".into();if new_order&&a.received.is_empty(){a.received=crate::order_tools::today(p).unwrap_or_default();}
+            if new_order&&a.received.is_empty(){a.received=crate::order_tools::today(p).unwrap_or_default();}
+            clear_rx(a);a.rx_open=true;a.rx_new_order=new_order;a.prescription.shade_system="VITA Classical".into();
         },
         Message::EditPrescription(id)=>{
             if a.page!=Page::Production{return;}
