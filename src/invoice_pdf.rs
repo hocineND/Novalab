@@ -171,3 +171,24 @@ pub fn export_work_order(dir:&Path,o:&crate::database::Order,items:&[crate::data
     }}
     Err(io::Error::new(io::ErrorKind::AlreadyExists,"Trop de bons de travail"))
 }
+
+// Reuse an identical immutable invoice export when the preview follows row selection.
+// A changed document gets a new file, never overwriting an earlier export.
+pub(crate) fn preview_export(dir:&Path,invoice:&Invoice,items:&[InvoiceDetail])->io::Result<PathBuf>{
+    let bytes=render(invoice,items)?;
+    std::fs::create_dir_all(dir)?;
+    for suffix in 0..10000{
+        let path=dir.join(if suffix==0{format!("Facture-{}.pdf",invoice.id)}else{format!("Facture-{}-{}.pdf",invoice.id,suffix)});
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path){
+            Ok(mut file)=>{
+                if let Err(e)=file.write_all(&bytes).and_then(|_|file.sync_all()){drop(file);let _=std::fs::remove_file(&path);return Err(e);}
+                return Ok(path);
+            },
+            Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>{
+                if std::fs::symlink_metadata(&path).is_ok_and(|m|m.is_file()&&!m.file_type().is_symlink()&&m.len()==bytes.len() as u64)&&std::fs::read(&path).is_ok_and(|v|v==bytes){return Ok(path);}
+            },
+            Err(e)=>return Err(e),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists,"Trop de copies de facture."))
+}

@@ -11,7 +11,7 @@ pub(crate) struct Viewer{
     pub path:PathBuf,pub layout:pane_grid::State<bool>,pub expanded:bool,
     pub page:u32,pub count:u32,pub fit:Fit,pub zoom:u32,pub actual_size:bool,
     pub width:f32,pub height:f32,pub bitmap:Option<image::Handle>,
-    pub pending:bool,pub token:u64,pub status:String,pub error:bool,
+    pub pending:bool,pub token:u64,pub status:String,pub io_status:String,pub error:bool,
 }
 pub(crate) fn next_token()->u64{static NEXT:AtomicU64=AtomicU64::new(1);NEXT.fetch_add(1,Ordering::Relaxed)}
 pub(crate) fn is_label(path:&Path)->bool{
@@ -22,10 +22,10 @@ impl Viewer{
         let (mut layout,left)=pane_grid::State::new(false);
         if let Some((_,split))=layout.split(pane_grid::Axis::Vertical,left,true){layout.resize(split,0.57);}
         let actual_size=is_label(&path);
-        Self{path,layout,expanded:false,page:0,count:0,fit:Fit::Page,zoom:100,actual_size,width:0.0,height:0.0,bitmap:None,pending:true,token:next_token(),status:"Chargement du PDF…".into(),error:false}
+        Self{path,layout,expanded:false,page:0,count:0,fit:Fit::Page,zoom:100,actual_size,width:0.0,height:0.0,bitmap:None,pending:true,token:next_token(),status:"Chargement du PDF…".into(),io_status:String::new(),error:false}
     }
     pub fn replace(&mut self,path:PathBuf){
-        self.path=path;self.page=0;self.count=0;self.actual_size=is_label(&self.path);self.fit=Fit::Page;self.zoom=100;self.request();
+        self.path=path;self.page=0;self.count=0;self.io_status.clear();self.actual_size=is_label(&self.path);self.fit=Fit::Page;self.zoom=100;self.request();
     }
     pub fn request(&mut self){self.pending=true;self.token=next_token();self.bitmap=None;self.error=false;self.status="Chargement de la page…".into();}
     pub fn accept(&mut self,result:Result<Rendered,String>){
@@ -41,10 +41,10 @@ impl Viewer{
 #[cfg(windows)]
 mod native{
     use super::*;
-    use windows::{core::{HSTRING,PCWSTR},Data::Pdf::{PdfDocument,PdfPage,PdfPageRenderOptions},Storage::{StorageFile,Streams::{InMemoryRandomAccessStream,DataReader}},Graphics::Imaging::{BitmapEncoder,BitmapDecoder,BitmapTransform,BitmapPixelFormat,BitmapAlphaMode,ExifOrientationMode,ColorManagementMode},Win32::{System::WinRT::{RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED},Foundation::{GlobalFree,HWND},Graphics::Gdi::*,Storage::Xps::*,UI::{Controls::Dialogs::*,Shell::ShellExecuteW,WindowsAndMessaging::SW_SHOWNORMAL}}};
+    use windows::{core::{HSTRING,PCWSTR},Data::Pdf::{PdfDocument,PdfPage,PdfPageRenderOptions},Storage::{StorageFile,Streams::{InMemoryRandomAccessStream,DataReader}},Graphics::Imaging::{BitmapEncoder,BitmapDecoder,BitmapTransform,BitmapPixelFormat,BitmapAlphaMode,ExifOrientationMode,ColorManagementMode},Win32::{System::WinRT::{RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED,RO_INIT_SINGLETHREADED},Foundation::{GlobalFree,HWND},Graphics::Gdi::*,Storage::Xps::*,UI::{Controls::Dialogs::*,Shell::ShellExecuteW,WindowsAndMessaging::{SW_SHOWNORMAL,GetForegroundWindow,GetWindowThreadProcessId}}}};
     use std::os::windows::ffi::OsStrExt;
     struct Apartment;
-    impl Apartment{fn enter()->windows::core::Result<Self>{unsafe{RoInitialize(RO_INIT_MULTITHREADED)?;}Ok(Self)}}
+    impl Apartment{fn enter()->windows::core::Result<Self>{unsafe{RoInitialize(RO_INIT_MULTITHREADED)?;}Ok(Self)}fn shell()->windows::core::Result<Self>{unsafe{RoInitialize(RO_INIT_SINGLETHREADED)?;}Ok(Self)}}
     impl Drop for Apartment{fn drop(&mut self){unsafe{RoUninitialize();}}}
     fn checked_file(path:&Path)->Result<PathBuf,String>{
         let p=std::fs::canonicalize(path).map_err(|e|e.to_string())?;
@@ -94,6 +94,7 @@ mod native{
     }
     fn wide(p:&Path)->Vec<u16>{p.as_os_str().encode_wide().chain(Some(0)).collect()}
     pub(super) fn open(path:&Path)->Result<String,String>{
+        let _apartment=Apartment::shell().map_err(|e|e.to_string())?;
         let path=checked_file(path)?;let file=wide(&path);let verb:Vec<u16>="open".encode_utf16().chain(Some(0)).collect();
         let result=unsafe{ShellExecuteW(HWND::default(),PCWSTR(verb.as_ptr()),PCWSTR(file.as_ptr()),PCWSTR::null(),PCWSTR::null(),SW_SHOWNORMAL)};
         if result.0 as isize<=32{return Err("Aucune application PDF par défaut disponible.".into());}
@@ -105,12 +106,13 @@ mod native{
         let _apartment=Apartment::enter().map_err(|e|e.to_string())?;
         let doc=document(path)?;let count=doc.PageCount().map_err(|e|e.to_string())?;
         if count==0||count>500{return Err("Impression limitée à 500 pages par document.".into());}
-        let mut dlg=PRINTDLGW{lStructSize:std::mem::size_of::<PRINTDLGW>() as u32,
+        let owner=unsafe{let window=GetForegroundWindow();let mut pid=0u32;GetWindowThreadProcessId(window,Some(&mut pid));if pid==std::process::id(){window}else{HWND::default()}};
+        let mut dlg=PRINTDLGW{hwndOwner:owner,lStructSize:std::mem::size_of::<PRINTDLGW>() as u32,
             Flags:PD_RETURNDC|PD_NOSELECTION|PD_NOPAGENUMS|PD_USEDEVMODECOPIESANDCOLLATE|PD_DISABLEPRINTTOFILE|PD_HIDEPRINTTOFILE,nCopies:1,nMinPage:1,nMaxPage:count as u16,..Default::default()};
         let accepted=unsafe{PrintDlgW(&mut dlg).as_bool()};
         let dialog_error=if accepted{0}else{unsafe{CommDlgExtendedError().0}};
         unsafe{if !dlg.hDevMode.0.is_null(){let _=GlobalFree(dlg.hDevMode);}if !dlg.hDevNames.0.is_null(){let _=GlobalFree(dlg.hDevNames);}}
-        if !accepted{return if dialog_error==0{Ok("Impression annulée.".into())}else{Err(format!("Dialogue d’impression : erreur {dialog_error}."))};}
+        if !accepted{if !dlg.hDC.0.is_null(){unsafe{let _=DeleteDC(dlg.hDC);}}return if dialog_error==0{Ok("Impression annulée.".into())}else{Err(format!("Dialogue d’impression : erreur {dialog_error}."))};}
         if dlg.hDC.0.is_null(){return Err("Imprimante indisponible.".into());}
         let printer=Printer{dc:dlg.hDC};let dc=printer.dc;
         let (dpi_x,dpi_y,area_w,area_h,off_x,off_y,physical_w,physical_h)=unsafe{(GetDeviceCaps(dc,LOGPIXELSX),GetDeviceCaps(dc,LOGPIXELSY),GetDeviceCaps(dc,HORZRES),GetDeviceCaps(dc,VERTRES),GetDeviceCaps(dc,PHYSICALOFFSETX),GetDeviceCaps(dc,PHYSICALOFFSETY),GetDeviceCaps(dc,PHYSICALWIDTH),GetDeviceCaps(dc,PHYSICALHEIGHT))};
@@ -171,7 +173,7 @@ pub(crate) fn open(path:&Path)->Result<String,String>{
 pub(crate) fn save_copy(path:&Path,share:bool)->Result<String,String>{
     let name=path.file_name().and_then(|s|s.to_str()).unwrap_or("Novalab.pdf");
     let Some(mut target)=rfd::FileDialog::new().add_filter("PDF",&["pdf"]).set_file_name(name).save_file() else{return Ok("Export annulé.".into());};
-    if !target.extension().is_some_and(|e|e.eq_ignore_ascii_case("pdf")){target.set_extension("pdf");}
+    if !target.extension().is_some_and(|e|e.eq_ignore_ascii_case("pdf")){target.set_extension("pdf");if target.exists(){return Err("Le fichier PDF existe déjà ; choisissez son nom complet pour confirmer le remplacement.".into());}}
     if std::fs::canonicalize(&target).ok().zip(std::fs::canonicalize(path).ok()).is_some_and(|(a,b)|a==b){return Ok("Le PDF est déjà à cet emplacement.".into());}
     std::fs::copy(path,&target).map_err(|e|format!("Copie impossible : {e}"))?;
     if share{

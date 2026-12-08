@@ -88,7 +88,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         }else{
             let split=iced::widget::pane_grid(&pdf.layout,|_,preview,_|{
                 if *preview{iced::widget::pane_grid::Content::new(right())}else{iced::widget::pane_grid::Content::new(workspace())}
-            }).spacing(5).min_size(180).on_resize(9,|e|Message::PdfResize(e.split,e.ratio)).width(Length::Fill).height(Length::Fill);
+            }).spacing(5).on_resize(9,|e|Message::PdfResize(e.split,e.ratio)).width(Length::Fill).height(Length::Fill);
             container(row![nav,split].height(Length::Fill)).into()
         }
     }else{container(row![nav,workspace()].height(Length::Fill)).into()}

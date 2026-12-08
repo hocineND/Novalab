@@ -9,6 +9,10 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
     }
     match msg {
+        // Pane resizing and zoom are pure layout operations, not database writes.
+        Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.pdf{v.layout.resize(split,ratio.clamp(0.25,0.75));}return Task::none();},
+        Message::PdfZoom(delta)=>{if let Some(v)=&mut a.pdf{v.zoom_delta(delta);}return Task::none();},
+        Message::PdfFit(width)=>{if let Some(v)=&mut a.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}return Task::none();},
         Message::CheckUpdates|Message::DownloadUpdate|Message::InstallUpdate=>{
             let Some((p,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
             if !auth::current(&p,account.id).is_ok_and(|new|new.role==Role::Admin&&new.session_version==account.session_version)||a.update_busy{return Task::none();}
@@ -50,7 +54,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::PdfIoDone(token,result)=>{
             if a.pdf_io_job!=Some(token){return Task::none();}
             a.pdf_io_job=None;
-            if pdf_session_valid(a){a.message=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};}
+            if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.pdf{v.io_status=status.clone();}a.message=status;}
         },
         Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>{
             if !pdf_session_valid(a)||a.pdf_io_job.is_some(){return Task::none();}
@@ -62,7 +66,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
                 let _=tx.send(result);
             });
             if let Err(e)=worker{a.message=e.to_string();return Task::none();}
-            a.pdf_io_job=Some(token);
+            a.pdf_io_job=Some(token);if let Some(v)=&mut a.pdf{v.io_status="Opération PDF en cours…".into();}
             return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Opération PDF interrompue.".into()))},move|r|Message::PdfIoDone(token,r));
         },
         other=>update_state(a,other),
@@ -71,6 +75,12 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
 }
 fn pdf_session_valid(a:&App)->bool{
     a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role&&super::permissions::page_allowed(new.role,a.page)))
+}
+fn invoice_preview_path(db:&std::path::Path,id:i64)->Result<PathBuf,String>{
+    let invoice=database::load_invoices(db).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
+    let lines=database::invoice_details(db,id).map_err(|e|e.to_string())?;
+    let base=db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
+    invoice_pdf::preview_export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
 }
 fn show_pdf(a:&mut App,path:PathBuf){if let Some(v)=&mut a.pdf{v.replace(path);}else{a.pdf=Some(crate::pdf_viewer::Viewer::new(path));}}
 fn schedule_pdf(a:&mut App)->Task<Message>{
@@ -442,7 +452,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::InvoiceNumber(s)=>a.invoice_number=s,
-        Message::OpenInvoice(id)=>{let follow=a.page==Page::Invoices&&a.pdf.is_some()&&a.invoice_id!=Some(id);a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}else if follow{a.pdf=None;update_state(a,Message::ExportInvoice(id));}},
+        Message::OpenInvoice(id)=>{let follow=a.page==Page::Invoices&&a.pdf.is_some()&&a.invoice_id!=Some(id);a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}else if follow{let result=a.path.as_ref().ok_or_else(||"Base indisponible.".to_owned()).and_then(|p|invoice_preview_path(p,id));match result{Ok(path)=>show_pdf(a,path),Err(e)=>{a.pdf=None;a.message=format!("Aperçu impossible : {e}");}}}},
         Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
         Message::CloseTraceEditor=>{a.production_editor=0;a.rework_target=None;a.edit_id=None;a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();},
         Message::LotCost(s)=>a.lot_cost=s,

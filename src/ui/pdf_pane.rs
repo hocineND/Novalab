@@ -1,5 +1,5 @@
 use crate::{App,Message,pdf_viewer::{Viewer,Fit}};
-use iced::{Element,Length,ContentFit,widget::{column,container,row,scrollable,text,image,checkbox,Space}};
+use iced::{Element,Length,ContentFit,widget::{column,container,row,scrollable,text,image,checkbox}};
 use super::{controls,theme};
 
 pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
@@ -14,7 +14,8 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
         action("Enregistrer une copie…","save",(!busy).then_some(Message::PdfSave)),
         action("Exporter pour partager…","share",(!busy).then_some(Message::PdfShare)),
         action("Ouvrir dans l’application par défaut","external",(!busy).then_some(Message::PdfOpen)),
-        Space::with_width(Length::Fill),
+    ].spacing(2).align_y(iced::Alignment::Center);
+    let navigation=row![
         action("Page précédente","back",(p.page>0).then_some(Message::PdfPage(-1))),
         text(if p.count>0{format!("{} / {}",p.page+1,p.count)}else{"— / —".into()}).size(13),
         action("Page suivante","forward",(p.count>0&&p.page+1<p.count).then_some(Message::PdfPage(1)))
@@ -26,8 +27,10 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
         action("Ajuster à la page","fit_page",Some(Message::PdfFit(false))),
         action("Ajuster à la largeur","fit_width",Some(Message::PdfFit(true))),
     ].spacing(2).align_y(iced::Alignment::Center);
-    let mut bar=column![title,tools,zoom,checkbox("Imprimer à 100 % (taille réelle)",p.actual_size).size(16).text_size(12).on_toggle(Message::PdfActualSize)].spacing(4).padding(8);
+    let horizontal=|r:iced::widget::Row<'a,Message>|scrollable(r).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default())).width(Length::Fill);
+    let mut bar=column![title,horizontal(tools),horizontal(row![navigation,zoom].spacing(10).align_y(iced::Alignment::Center)),checkbox("Imprimer à 100 % (taille réelle)",p.actual_size).size(16).text_size(12).on_toggle(Message::PdfActualSize)].spacing(4).padding(8);
     if p.actual_size{bar=bar.push(text("Respecter le format papier ; marges matérielles possibles.").size(11));}
+    if !p.io_status.is_empty(){bar=bar.push(text(&p.io_status).size(12));}
     let document:Element<'a,Message>=if let Some(bitmap)=&p.bitmap{
         match p.fit{
             Fit::Page=>container(image(bitmap.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Contain)).padding(8).width(Length::Fill).height(Length::Fill).into(),
