@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.6.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.7.0-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -55,3 +55,6 @@ Premier compte administrateur obligatoire, Argon2id avec sel aléatoire, comptes
 Sauvegarde SQLite cohérente via Online Backup API dans `%LOCALAPPDATA%/Novalab/backups`, contrôle d'intégrité et de version (8), restauration administrateur avec confirmation et mot de passe, copie de sécurité préalable, déconnexion après restauration. Fermer les autres instances avant restauration. Les fichiers ne sont pas chiffrés et les PDF exportés ne sont pas inclus. Copier les sauvegardes vers un support externe protégé. Pas encore de planification automatique ni journal d'audit.
 
 Journal des opérations métier réussies (écriture séparée, non inviolable), changement du mot de passe personnel et invalidation des sessions au prochain événement, sauvegarde quotidienne au premier login de la journée si activée. Pas de service Windows en arrière-plan. Restauration limitée au schéma 9. L'audit ne couvre pas encore toutes les opérations administratives et ne constitue pas un journal réglementaire.
+
+### Migration ProLab (phase 1)
+Import administrateur de clients depuis CSV normalisé UTF-8 `legacy_id;name`, simulation transactionnelle sans modification, correspondance des IDs par source, détection de conflits et sauvegarde préalable. Aucun SQL historique exécuté. Les autres tables ne sont pas encore importées. Schéma 10 requis pour restauration.

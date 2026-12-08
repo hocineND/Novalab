@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -172,6 +172,16 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         tx.execute_batch("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', changed_at TEXT NOT NULL DEFAULT (datetime('now')));
         ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
         UPDATE schema_version SET version=9;")?;
+    }
+    if version<=9 {
+        tx.execute_batch("CREATE TABLE legacy_client_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            dentist_id INTEGER NOT NULL UNIQUE REFERENCES dentists(id),
+            imported_name TEXT NOT NULL,
+            imported_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=10;")?;
     }
     tx.commit()?;
     Ok(())

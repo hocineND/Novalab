@@ -1,6 +1,6 @@
 [package]
 name = "novalab"
-version = "0.6.0-dev"
+version = "0.7.0-dev"
 edition = "2021"
 description = "Gestion native de laboratoire de prothèses dentaires"
 
@@ -10,3 +10,5 @@ rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 
 argon2 = "0.5"
 rand_core = { version = "0.6", features = ["getrandom"] }
+
+csv = "1.3"
