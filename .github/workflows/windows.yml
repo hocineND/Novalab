@@ -1,17 +1,29 @@
 name: Windows native build
 
-# Manual validation on a trusted, repository-scoped Windows x64 runner.
+# Manual validation: hosted fallback or trusted repository-scoped Windows x64 runner.
 # Never add pull_request triggers to this personal-machine workflow.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Build environment
+        type: choice
+        options:
+          - github-hosted
+          - self-hosted
+        default: github-hosted
+        required: true
 
 jobs:
   build:
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: read
     timeout-minutes: 90
     steps:
+      - name: Install Rust on hosted runner
+        if: inputs.runner == 'github-hosted'
+        uses: dtolnay/rust-toolchain@stable
       - name: Check local tools
         shell: pwsh
         run: |
@@ -23,6 +35,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Restore hosted Rust cache
+        if: inputs.runner == 'github-hosted'
+        uses: Swatinem/rust-cache@v2
       - name: Generate dependency lockfile
         run: cargo generate-lockfile
       - name: Clippy diagnostics
@@ -58,7 +73,12 @@ jobs:
             $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
             if ($cmd) { $iscc = $cmd.Source }
           }
-          if (!$iscc) { throw "Install Inno Setup 6 manually for the runner account before packaging." }
+          if (!$iscc -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (!$iscc) { throw "Inno Setup 6 not found; install manually on self-hosted runner." }
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
           & $iscc "/DMyAppVersion=$version" installer/novalab.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
@@ -81,7 +101,7 @@ jobs:
   development:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/refactor/v0.10.0'
     needs: build
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: write
     steps:
@@ -102,7 +122,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: write
     steps:
