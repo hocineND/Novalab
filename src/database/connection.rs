@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -309,6 +309,29 @@ UPDATE schema_version SET version=22;")?;}
         ALTER TABLE catalogue ADD COLUMN fixed_cost_minor INTEGER CHECK(fixed_cost_minor>=0);
         ALTER TABLE prostheses ADD COLUMN estimated_cost_minor INTEGER CHECK(estimated_cost_minor>=0);
         UPDATE schema_version SET version=23;")?;
+    }
+    if version<=23{
+        // Keep the original invoice header and payment IDs. The first order is
+        // the compatibility anchor; invoice_orders is the authoritative membership.
+        tx.execute_batch("CREATE TABLE invoice_orders (
+            invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+            order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+            PRIMARY KEY(invoice_id,order_id)
+        );
+        INSERT INTO invoice_orders(invoice_id,order_id) SELECT id,order_id FROM invoices;
+        CREATE TRIGGER invoice_order_guard BEFORE INSERT ON invoice_orders
+        WHEN NOT EXISTS(SELECT 1 FROM invoices i JOIN orders anchor ON anchor.id=i.order_id JOIN orders member ON member.id=NEW.order_id WHERE i.id=NEW.invoice_id AND anchor.dentist_id=member.dentist_id AND member.cancelled=0)
+        BEGIN SELECT RAISE(ABORT,'Commande incompatible avec la facture'); END;
+        CREATE TRIGGER invoice_anchor_membership AFTER INSERT ON invoices
+        BEGIN INSERT INTO invoice_orders(invoice_id,order_id) VALUES(NEW.id,NEW.order_id); END;
+        CREATE TRIGGER invoice_membership_immutable_update BEFORE UPDATE ON invoice_orders
+        BEGIN SELECT RAISE(ABORT,'Affectation facture immuable'); END;
+        CREATE TRIGGER invoice_membership_immutable_delete BEFORE DELETE ON invoice_orders
+        BEGIN SELECT RAISE(ABORT,'Affectation facture immuable'); END;
+        CREATE TRIGGER invoice_line_membership BEFORE INSERT ON invoice_lines
+        WHEN NOT EXISTS(SELECT 1 FROM prostheses p JOIN invoice_orders io ON io.order_id=p.order_id WHERE p.id=NEW.prosthesis_id AND io.invoice_id=NEW.invoice_id)
+        BEGIN SELECT RAISE(ABORT,'Prothèse hors facture'); END;
+        UPDATE schema_version SET version=24;")?;
     }
     tx.commit()?;
     Ok(())

@@ -60,7 +60,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     if a.rx_open&&a.rx_new_order{return body.push(super::super::prescription::panel(a));}
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
-        let editable=o.status!="cancelled"&&o.delivered==0&&!a.invoices.iter().any(|i|i.order_id==o.id);
+        let editable=o.status!="cancelled"&&o.delivered==0&&!a.invoiced_order_ids.contains(&o.id);
         body=body.push(row![button("‹ Commandes").style(button::text).on_press(Message::CloseOrderInspection),text(&o.reference).size(22).width(Length::Fill),button("Modifier").on_press_maybe(editable.then_some(Message::EditOrderMetadata(o.id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
         let info=column![text(&o.dentist).size(18),text(format!("Patient : {}",if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})),text(format!("Réception : {}   ·   Livraison : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))),text(format!("État : {}",database::order_label(&o.status))),text("Observations").size(theme::CAPTION),text(if o.notes.is_empty(){"—"}else{&o.notes})].spacing(theme::SPACE);
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};

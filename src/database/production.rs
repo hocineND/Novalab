@@ -69,7 +69,7 @@ pub fn add_prescription(path:&Path,order_id:i64,kind:&str,material:&str,teeth:&s
 }
 fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
     if !details.valid(shade)||!details.units_valid(teeth)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
-    let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1)",[order_id],|r|r.get(0))?;
+    let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?1)",[order_id],|r|r.get(0))?;
     if invoiced{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim()])?;
     let id = tx.last_insert_rowid();
@@ -115,7 +115,7 @@ pub fn create_order_with_prescription(path:&Path,reference:&str,dentist:i64,due:
 pub fn edit_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&str,teeth:&str,shade:&str,details:&crate::dental_catalogue::Details,actor:&str)->SqlResult<()>{
     if kind.trim().is_empty()||!fdi_valid(teeth)||!details.valid(shade)||!details.units_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if tx.execute("UPDATE prostheses SET kind=?1,material=?2,tooth_numbers=?3,shade=?4,shade_system=?5,material_brand=?6,manufacturer=?7,translucency=?8,manufacturing_method=?9,instructions=?10 WHERE id=?11 AND order_id=?12 AND stage='reception' AND batch='' AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=?12) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=?11)",params![kind.trim(),material.trim(),teeth.trim(),shade.trim(),details.shade_system,details.brand,details.manufacturer,details.translucency,details.method,details.instructions,id,order])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    if tx.execute("UPDATE prostheses SET kind=?1,material=?2,tooth_numbers=?3,shade=?4,shade_system=?5,material_brand=?6,manufacturer=?7,translucency=?8,manufacturing_method=?9,instructions=?10 WHERE id=?11 AND order_id=?12 AND stage='reception' AND batch='' AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?12) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=?11)",params![kind.trim(),material.trim(),teeth.trim(),shade.trim(),details.shade_system,details.brand,details.manufacturer,details.translucency,details.method,details.instructions,id,order])?!=1{return Err(rusqlite::Error::InvalidQuery);}
     save_units(&tx,id,details)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Prescription modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }
@@ -240,6 +240,6 @@ pub fn save_trace(path:&Path,id:i64,expected:&str,batch:&str,technician:&str)->S
 pub fn edit_order_metadata(path:&Path,id:i64,received:&str,due:&str,patient:&str,notes:&str,actor:&str)->SqlResult<()>{
     if !crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if tx.execute("UPDATE orders SET received_on=?1,due_on=NULLIF(?2,''),patient_ref=?3,notes=?4 WHERE id=?5 AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=?5) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?5 AND stage='livree')",params![received,due,patient.trim(),notes.trim(),id])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    if tx.execute("UPDATE orders SET received_on=?1,due_on=NULLIF(?2,''),patient_ref=?3,notes=?4 WHERE id=?5 AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?5) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?5 AND stage='livree')",params![received,due,patient.trim(),notes.trim(),id])?!=1{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Commande modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }

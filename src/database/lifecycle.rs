@@ -13,14 +13,14 @@ pub fn apply_record_action(path:&Path,action:RecordAction,actor:&str)->SqlResult
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let id=action.id();
     let changed=match action{
-        RecordAction::CancelOrder(_)=>tx.execute("UPDATE orders SET cancelled=1 WHERE id=?1 AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?1 AND stage='livree')",[id])?,
+        RecordAction::CancelOrder(_)=>tx.execute("UPDATE orders SET cancelled=1 WHERE id=?1 AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?1) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?1 AND stage='livree')",[id])?,
         RecordAction::RecoverOrder(_)=>tx.execute("UPDATE orders SET cancelled=0 WHERE id=?1 AND cancelled=1",[id])?,
         RecordAction::DeleteDentist(_)=>tx.execute("DELETE FROM dentists WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM orders WHERE dentist_id=?1) AND NOT EXISTS(SELECT 1 FROM client_prices WHERE dentist_id=?1) AND NOT EXISTS(SELECT 1 FROM legacy_client_map WHERE dentist_id=?1)",[id])?,
         RecordAction::ArchiveDentist(_)=>tx.execute("UPDATE dentists SET active=0 WHERE id=?1 AND active=1",[id])?,
         RecordAction::RestoreDentist(_)=>tx.execute("UPDATE dentists SET active=1 WHERE id=?1 AND active=0",[id])?,
         RecordAction::DeleteAgenda(_)=>tx.execute("DELETE FROM agenda WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM legacy_agenda_map WHERE agenda_id=?1)",[id])?,
         RecordAction::DeletePrescription(_)=>{
-            let safe:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses p WHERE p.id=?1 AND p.stage='reception' AND p.batch='' AND p.personnel_id IS NULL AND p.technician='' AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=p.order_id) AND NOT EXISTS(SELECT 1 FROM legacy_prosthesis_map WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM legacy_order_map WHERE order_id=p.order_id) AND NOT EXISTS(SELECT 1 FROM trace_history WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM personnel_assignments WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM stage_history WHERE prosthesis_id=p.id AND (previous_stage IS NOT NULL OR new_stage<>'reception')))",[id],|r|r.get(0))?;
+            let safe:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses p WHERE p.id=?1 AND p.stage='reception' AND p.batch='' AND p.personnel_id IS NULL AND p.technician='' AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=p.order_id) AND NOT EXISTS(SELECT 1 FROM legacy_prosthesis_map WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM legacy_order_map WHERE order_id=p.order_id) AND NOT EXISTS(SELECT 1 FROM trace_history WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM personnel_assignments WHERE prosthesis_id=p.id) AND NOT EXISTS(SELECT 1 FROM stage_history WHERE prosthesis_id=p.id AND (previous_stage IS NOT NULL OR new_stage<>'reception')))",[id],|r|r.get(0))?;
             if !safe{return Err(rusqlite::Error::InvalidQuery);}
             tx.execute("DELETE FROM stage_history WHERE prosthesis_id=?1",[id])?;
             tx.execute("DELETE FROM prostheses WHERE id=?1",[id])?

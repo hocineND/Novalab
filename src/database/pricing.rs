@@ -36,7 +36,7 @@ pub fn save_tariff(path:&Path,id:Option<i64>,kind:&str,material:&str,price:i64,p
         // Snapshot legacy unset prices using the OLD rules before changing a rate.
         // Cancelled rows cannot be modified, and already invoiced rows remain untouched.
         let rows:Vec<(i64,i64,String,String,String)>={
-            let mut s=tx.prepare("SELECT p.id,o.dentist_id,p.kind,p.material,p.tooth_numbers FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.kind=?1 AND p.material=?2 AND p.agreed_price_minor IS NULL AND o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=o.id)")?;
+            let mut s=tx.prepare("SELECT p.id,o.dentist_id,p.kind,p.material,p.tooth_numbers FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.kind=?1 AND p.material=?2 AND p.agreed_price_minor IS NULL AND o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=o.id)")?;
             let rows=s.query_map(params![old_kind,old_material],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
             rows.collect::<SqlResult<Vec<_>>>()?
         };

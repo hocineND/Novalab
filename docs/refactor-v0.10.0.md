@@ -39,3 +39,6 @@ Invoice candidates use the same pricing engine as registration. Delivered orders
 
 ## Financial redesign — batch 3 (uncompiled)
 Automatic annual FAC-YYYY-NNNNNN numbers allocated at issuance inside the existing immediate transaction; manual unique numbers retained. Invoice opens after creation. Finance dashboard separates invoice-period cash metrics, current billing queue and matched estimated margin with coverage. No schema change. Consolidated invoices deferred: current invoices.order_id is unique and many order lifecycle/import/authorization checks assume one invoice per order; a junction-table migration and cross-module review are necessary before implementation. Number format is a prototype, not fiscal certification. Added numbering tests, not run.
+
+## Consolidated billing — database foundation (uncompiled)
+Schema 24 adds invoice_orders membership, backfills existing invoice anchors and automatically registers future invoice anchors (including imports). Existing invoice and payment IDs remain unchanged. Transactional group issuance validates same dentist, unique orders, delivery, price preview, numbering and membership. Lifecycle and tariff guards use membership. UI selection remains single-order until next batch. Restore requires schema 24; legacy backup migration remains deferred.

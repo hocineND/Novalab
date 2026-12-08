@@ -10,7 +10,7 @@ pub(super) fn invoices(tx:&Transaction<'_>,fields:&[&str],source:&str,id:i64,sna
                 if fields[2].is_empty()||!valid_date(fields[3])||balance>total{return Err(format!("Facture invalide : {id}"));}
                 let target:Option<(i64,String,String)>=tx.query_row("SELECT o.id,o.reference,d.name FROM legacy_order_map m JOIN orders o ON o.id=m.order_id JOIN dentists d ON d.id=o.dentist_id WHERE m.source=?1 AND m.legacy_id=?2",params![source,order],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e|e.to_string())?;
                 let Some((order_id,reference,client))=target else{return Ok(false);};
-                let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE number=?1 OR order_id=?2)",params![fields[2],order_id],|r|r.get(0)).map_err(|e|e.to_string())?;
+                let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE number=?1 UNION ALL SELECT 1 FROM invoice_orders WHERE order_id=?2)",params![fields[2],order_id],|r|r.get(0)).map_err(|e|e.to_string())?;
                 if exists{return Ok(false);}
                 tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor) VALUES(?1,?2,?3,?4,?5,?6)",params![order_id,fields[2],client,reference,fields[3],total]).map_err(|e|e.to_string())?;
                 let dest=tx.last_insert_rowid();
