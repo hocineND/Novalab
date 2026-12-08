@@ -10,7 +10,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if (matches!(page,Page::Catalogue|Page::Production|Page::Orders|Page::Prices)||a.rx_open){a.dental_references=database::reference_entries(p)?;}else{a.dental_references.clear();}
     if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
-    if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders|Page::Dentists){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
+    if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders|Page::Dentists|Page::Home){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
     a.inspected_prostheses=if page==Page::Orders{match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
     if page==Page::Production{
         a.prostheses=match a.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
@@ -19,6 +19,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     }else{a.prostheses.clear();a.history.clear();a.assignments.clear();}
     if page==Page::Production&&role==Some(Role::Admin)&&a.costing_id.is_some_and(|id|a.prostheses.iter().any(|p|p.id==id)){a.costing=database::recorded_cost(p,a.costing_id.unwrap())?;}else{a.costing_id=None;a.costing=Default::default();a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();}
     if matches!(page,Page::Personnel|Page::Production|Page::Orders|Page::Settings|Page::Home){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
+    a.staff_workload=if page==Page::Personnel&&role==Some(Role::Admin){database::staff_workload(p)?}else{vec![]};
     if page==Page::Stock{
         a.stock=database::stock_items(p)?;
         a.lots=match a.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};

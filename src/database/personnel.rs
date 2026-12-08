@@ -45,6 +45,14 @@ pub(super) fn assign_new(tx:&rusqlite::Transaction<'_>,prosthesis:i64,explicit:O
     if let Some(person)=person{assign_in_transaction(tx,prosthesis,person)?;}
     Ok(())
 }
+#[derive(Debug,Clone)]
+pub struct StaffWorkload{pub personnel_id:Option<i64>,pub pending:i64,pub reception:i64}
+pub fn staff_workload(path:&Path)->SqlResult<Vec<StaffWorkload>>{
+    let c=open(path)?;
+    let mut q=c.prepare("SELECT CASE WHEN s.active=1 THEN s.id ELSE NULL END,COUNT(*),SUM(CASE WHEN p.stage='reception' THEN 1 ELSE 0 END) FROM prostheses p JOIN orders o ON o.id=p.order_id LEFT JOIN personnel s ON s.id=p.personnel_id WHERE o.cancelled=0 AND p.stage NOT IN ('prete','livree') GROUP BY CASE WHEN s.active=1 THEN s.id ELSE NULL END")?;
+    let rows=q.query_map([],|r|Ok(StaffWorkload{personnel_id:r.get(0)?,pending:r.get(1)?,reception:r.get(2)?}))?;
+    rows.collect()
+}
 pub fn assign_personnel(path:&Path,prosthesis:i64,person:i64)->SqlResult<()> {
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

@@ -6,6 +6,8 @@ use super::super::components::*;
 pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::column;
     use super::super::theme::{self,Tone};
+    let unassigned=a.staff_workload.iter().find(|w|w.personnel_id.is_none()).map(|w|w.pending).unwrap_or(0);
+    body=body.push(row![metric("À affecter",unassigned as usize),metric("Techniciens actifs",a.personnel.iter().filter(|p|p.active).count())].spacing(theme::SPACE));
     let entries:Vec<_>=a.personnel.iter().filter(|p|matches_query(&a.search,&[&p.name,&p.specialty])).collect();
     body=body.push(management_panel(column![text("Nouveau collaborateur").size(18),
         text_input("Nom complet",&a.staff_name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StaffName),
@@ -16,7 +18,7 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
     let mut list=column![];
     if entries.is_empty(){list=list.push(text("Aucun collaborateur correspondant."));}
     for p in entries{
-        list=list.push(management_row(row![column![text(&p.name).size(theme::BODY),text(format!("#{} · {}",p.id,p.specialty)).size(theme::CAPTION)].width(Length::Fill),
+        list=list.push(management_row(row![column![text(&p.name).size(theme::BODY),text(format!("#{} · {}",p.id,p.specialty)).size(theme::CAPTION),text(format!("{} en cours · {} en réception",a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.pending).unwrap_or(0),a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.reception).unwrap_or(0))).size(theme::CAPTION)].width(Length::Fill),
             management_status(if p.active{"Actif"}else{"Inactif"},if p.active{Tone::Success}else{Tone::Neutral}),
             button(if p.active{"Désactiver"}else{"Réactiver"}).style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::StaffActive(p.id,!p.active))]));
     }
@@ -86,7 +88,8 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
     };
     let money=|v|database::money(v,&a.money_mode);
     let cost=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non renseigné".into());
-    body=body.push(management_panel(column![text(if a.tariff_edit.is_some(){"Modifier le tarif standard"}else{"Nouveau tarif standard"}).size(18),identity,
+    body=body.push(row![text("Prestations et tarifs").size(20).width(Length::Fill),crate::ui::controls::action("Nouvelle prestation","add",a.dark,true).on_press(Message::NewTariff)]);
+    if a.tariff_form{body=body.push(management_panel(column![text(if a.tariff_edit.is_some(){"Modifier le tarif standard"}else{"Nouveau tarif standard"}).size(18),identity,
         row![iced::widget::radio("Par restauration",false,Some(a.tariff_per_element),Message::TariffUnit).size(18).text_size(14),
             iced::widget::radio("Par élément FDI",true,Some(a.tariff_per_element),Message::TariffUnit).size(18).text_size(14)].spacing(theme::SPACE),
         text_input("Prix de vente par unité choisie (DA)",&a.cat_price).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CatPrice),
@@ -96,7 +99,7 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
         text_input("Frais fixes par restauration (DA)",&a.tariff_fixed_cost).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::TariffFixedCost),
         text_input("Motif du changement (facultatif)",&a.tariff_reason).padding([7,10]).size(14).style(theme::input).on_input(Message::TariffReason),
         row![crate::ui::controls::action("Enregistrer le tarif","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddCatalogue),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelTariff)].spacing(theme::SPACE)
-    ]));
+    ]));}
     let standards:Vec<_>=a.catalogue.iter().filter(|c|Some(c.id)==a.tariff_edit||matches_query(&a.search,&[&c.kind,&c.material])).collect();
     body=body
         .push(text_input("Rechercher une prestation ou un matériau",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search))
@@ -371,6 +374,12 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,pick_list};
     use super::super::theme::{self,Tone};
+    let mut tabs=row![].spacing(6);
+    for (tab,label) in [(0,"Prestations et tarifs"),(1,"Circuits"),(2,"Référentiels et qualité")]{
+        tabs=tabs.push(button(label).style(if a.catalogue_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::CatalogueTab(tab)));
+    }
+    body=body.push(tabs);
+    if a.catalogue_tab==0{return history_panel(a,standard_prices(a,body));}
     let mut workflow=column![text("Circuits de production").size(18),
         text("Un circuit par type de restauration. Les nouvelles prescriptions utilisent une copie du circuit ; les anciennes restent inchangées.").size(theme::CAPTION),
         pick_list(database::merge_reference(&a.dental_references,"Type de restauration",&[]),(!a.workflow_kind.is_empty()).then(||a.workflow_kind.clone()),Message::WorkflowKind).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Type de restauration").width(Length::Fill)];
@@ -389,9 +398,8 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
         }
         workflow=workflow.push(row![crate::ui::controls::action("Enregistrer le circuit","save",a.dark,true).on_press_maybe(database::valid_steps(&a.workflow_steps).then_some(Message::SaveWorkflow)),button("Circuit standard").style(crate::ui::theme::secondary).on_press(Message::WorkflowReset)].spacing(theme::SPACE));
     }else{workflow=workflow.push(text("Sélectionnez un type de restauration pour consulter son circuit.").size(theme::CAPTION));}
-    if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=history_panel(a,standard_prices(a,body));}
-    body=body.push(management_panel(workflow))
-        .push(management_panel(column![text("Contrôles qualité et retouches").size(18),text("Choisissez une catégorie pour ajouter, modifier ou archiver ses observations prédéfinies. Les contrôles déjà enregistrés restent inchangés.").size(theme::CAPTION),pick_list(database::INSPECTION_CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),database::INSPECTION_CATEGORIES.contains(&a.ref_category.as_str()).then(||a.ref_category.clone()),Message::ReferenceCategory).placeholder("Famille de contrôle / retouche").padding([7,10]).text_size(14).style(theme::dropdown).width(Length::Fill)]))
+    if a.catalogue_tab==1{return body.push(management_panel(workflow));}
+    body=body.push(management_panel(column![text("Contrôles qualité et retouches").size(18),text("Choisissez une catégorie pour ajouter, modifier ou archiver ses observations prédéfinies. Les contrôles déjà enregistrés restent inchangés.").size(theme::CAPTION),pick_list(database::INSPECTION_CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),database::INSPECTION_CATEGORIES.contains(&a.ref_category.as_str()).then(||a.ref_category.clone()),Message::ReferenceCategory).placeholder("Famille de contrôle / retouche").padding([7,10]).text_size(14).style(theme::dropdown).width(Length::Fill)]))
         .push(management_panel(column![text(if database::INSPECTION_CATEGORIES.contains(&a.ref_category.as_str()){"Modifier les observations prédéfinies"}else{"Référentiel dentaire"}).size(18),
             text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(theme::CAPTION),
             pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.ref_category.is_empty()).then(||a.ref_category.clone()),Message::ReferenceCategory).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Catégorie").width(Length::Fill),

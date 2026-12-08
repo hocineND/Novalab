@@ -124,3 +124,6 @@ PDF API compatibility source review: removed unsupported Iced 0.13 pane-grid min
 
 ### Batch 4 — laboratory organization
 - Fresh-start home checklist links to identity, first technician, dentist and catalogue. Manual team assignment remains default; administrator may opt into an active default technician in Settings. Explicit assignment overrides default, inactive defaults fall back to unassigned, existing dossiers never reassigned. Applied transactionally in register_order and add_assigned_prescription; other legacy entry points remain manual. Regression coverage added. Preferences reuse existing schema 29. No build triggered.
+
+### Consolidation — catalogue and workload
+- Catalogue opens directly on billable services with a contextual new/edit form, separate technical circuit and reference tabs. Negotiated price selection preloads existing rates. Personnel shows open workload and reception counts; inactive assignments count as requiring allocation. Home onboarding stays visible until catalogue is configured. No schema change. Legacy import UI is removed; legacy tables retained because invoice reconciliation and historical safeguards still reference them. Manual Windows validation remains required.

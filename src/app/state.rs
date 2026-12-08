@@ -59,6 +59,7 @@ pub(crate) struct App {
     pub(crate) lot_batch:String, pub(crate) lot_expiry:String, pub(crate) stock_quantity:String, pub(crate) stock_reason:String, pub(crate) stock_prosthesis:String,
     pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_specialty:String, pub(crate) assignments:Vec<database::Assignment>,
     pub(crate) lot_cost:String,pub(crate) costing_id:Option<i64>,pub(crate) costing:database::RecordedCost,pub(crate) cost_description:String,pub(crate) cost_minutes:String,pub(crate) cost_amount:String,
+    pub(crate) catalogue_tab:u8,pub(crate) tariff_form:bool,pub(crate) staff_workload:Vec<database::StaffWorkload>,
     pub(crate) tariff_reason:String,pub(crate) tariff_history:Vec<database::TariffHistory>,pub(crate) tariff_history_target:Option<(i64,Option<i64>)>,
     pub(crate) tariff_edit:Option<i64>,pub(crate) tariff_per_element:bool,pub(crate) tariff_material_cost:String,pub(crate) tariff_labour_cost:String,pub(crate) tariff_fixed_cost:String,
     pub(crate) search: String, pub(crate) catalogue: Vec<CatalogueItem>, pub(crate) cat_kind: String, pub(crate) cat_material: String, pub(crate) cat_price: String,

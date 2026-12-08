@@ -355,6 +355,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             match database::set_daily_backup(p,enabled){Ok(())=>{a.daily_backup=enabled;a.message="Préférence enregistrée.".into();},Err(e)=>a.message=e.to_string()}
         },
         Message::AgendaTitle(s)=>a.agenda_title=s,Message::AgendaDate(s)=>a.agenda_date=s,Message::AgendaTime(s)=>a.agenda_time=s,
+        Message::CatalogueTab(tab)=>{if a.page==Page::Catalogue&&tab<=2{a.catalogue_tab=tab;a.search.clear();a.tariff_history_target=None;clear_tariff(a);}},
+        Message::NewTariff=>{clear_tariff(a);a.tariff_form=true;},
         Message::TariffReason(s)=>a.tariff_reason=s,
         Message::ShowTariffHistory(id,d)=>a.tariff_history_target=Some((id,d)),
         Message::CloseTariffHistory=>a.tariff_history_target=None,
@@ -403,7 +405,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
         Message::Navigate(p) => {if a.order_metadata_edit.is_some()&&a.page!=p{a.message="Enregistrez ou annulez la modification.".into();return;}a.record_action=None;if a.page!=p{a.pdf=None;stash_order_draft(a);clear_rx(a);}else{return;}a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p;a.payment_customer=None;a.invoice_tab=0;a.tariff_history_target=None;a.tariff_reason.clear();a.inspected_order=None;a.inspected_prostheses.clear(); if p==Page::Agenda && a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();} if p==Page::Orders{if a.reference.is_empty(){a.reference=crate::order_tools::reference(a.path.as_ref().unwrap()).unwrap_or_default();}if a.due.is_empty(){a.due=crate::order_tools::today(a.path.as_ref().unwrap()).unwrap_or_default();}} a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if p==Page::Orders{restore_order_draft(a);}if let Err(e)=refresh(a){a.message=e.to_string();}},
-        Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
+        Message::PriceDentist(id)=>{a.price_dentist=Some(id);a.custom_price.clear();a.tariff_reason.clear();}, Message::PriceItem(id)=>{a.price_item=Some(id);a.custom_price=a.price_dentist.and_then(|d|a.prices.iter().find(|p|p.dentist_id==d&&p.catalogue_id==id)).map(|p|price_input(Some(p.amount))).unwrap_or_default();a.tariff_reason.clear();}, Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
         Message::StaffName(s)=>a.staff_name=s, Message::StaffSpecialty(s)=>a.staff_specialty=s,
@@ -543,7 +545,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::ReferenceCategory(s)=>a.ref_category=s,Message::ReferenceLabel(s)=>a.ref_label=s,
         Message::EditReference(id)=>{if let Some(e)=a.dental_references.iter().find(|e|e.id==id){a.ref_edit=Some(id);a.ref_category=e.category.clone();a.ref_label=e.label.clone();}},
         Message::CancelReference=>{a.ref_edit=None;a.ref_label.clear();},
-        Message::EditTariff(id)=>{if let Some(c)=a.catalogue.iter().find(|c|c.id==id){a.tariff_edit=Some(id);a.cat_kind=c.kind.clone();a.cat_material=c.material.clone();a.cat_price=price_input(Some(c.price_minor));a.tariff_per_element=c.per_element;a.tariff_material_cost=price_input(c.material_cost);a.tariff_labour_cost=price_input(c.labour_cost);a.tariff_fixed_cost=price_input(c.fixed_cost);}},
+        Message::EditTariff(id)=>{if let Some(c)=a.catalogue.iter().find(|c|c.id==id){a.tariff_form=true;a.tariff_reason.clear();a.tariff_edit=Some(id);a.cat_kind=c.kind.clone();a.cat_material=c.material.clone();a.cat_price=price_input(Some(c.price_minor));a.tariff_per_element=c.per_element;a.tariff_material_cost=price_input(c.material_cost);a.tariff_labour_cost=price_input(c.labour_cost);a.tariff_fixed_cost=price_input(c.fixed_cost);}},
         Message::CancelTariff=>clear_tariff(a),
         Message::TariffUnit(v)=>a.tariff_per_element=v,Message::TariffMaterialCost(s)=>a.tariff_material_cost=s,Message::TariffLabourCost(s)=>a.tariff_labour_cost=s,Message::TariffFixedCost(s)=>a.tariff_fixed_cost=s,
         Message::CatKind(s)=>a.cat_kind=s, Message::CatMaterial(s)=>a.cat_material=s, Message::CatPrice(s)=>a.cat_price=s,
@@ -700,4 +702,4 @@ fn reset_current_prescription(a:&mut App){a.agreed_price.clear();
 }
 
 fn price_input(v:Option<i64>)->String{v.map(|n|format!("{}.{:02}",n/100,n%100)).unwrap_or_default()}
-fn clear_tariff(a:&mut App){a.tariff_reason.clear();a.tariff_edit=None;a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();a.tariff_per_element=false;a.tariff_material_cost.clear();a.tariff_labour_cost.clear();a.tariff_fixed_cost.clear();}
+fn clear_tariff(a:&mut App){a.tariff_form=false;a.tariff_reason.clear();a.tariff_edit=None;a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();a.tariff_per_element=false;a.tariff_material_cost.clear();a.tariff_labour_cost.clear();a.tariff_fixed_cost.clear();}
