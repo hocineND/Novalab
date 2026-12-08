@@ -7,7 +7,7 @@ pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
-    UpdateToken(String),StoreUpdateToken,ForgetUpdateToken,UpdateChannel(bool),CheckUpdates,UpdatesChecked(Result<Option<crate::updates::Available>,String>),DownloadUpdate,UpdateDownloaded(Result<crate::updates::Downloaded,String>),InstallUpdate,
+    ToggleUpdateAdvanced,UpdateToken(String),StoreUpdateToken,ForgetUpdateToken,UpdateChannel(bool),CheckUpdates,UpdatesChecked(Result<Option<crate::updates::Available>,String>),DownloadUpdate,UpdateDownloaded(Result<crate::updates::Downloaded,String>),InstallUpdate,
     ToothDragStart(u8),ToothDragEnter(u8),ToothDragEnd,SelectArch(bool),
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,
     ToggleRxUnits,

@@ -128,13 +128,12 @@ pub fn download(db:&Path,release:Available)->Result<Downloaded,String>{
 pub fn launch(db:&Path,download:&Downloaded)->Result<(),String>{
     if download.release.build<=BUILD.parse().unwrap_or(0){return Err("Version non supérieure.".into());}
     verify(&download.path,&download.hash)?;
-    let _saved=crate::backup::create(db,&crate::backup::directory(db)?)?;
     #[cfg(windows)]{
-        // Interactive Inno Setup wizard; user can cancel and restart Novalab manually.
-        let exe=std::env::current_exe().map_err(|e|e.to_string())?;
-        let installed=std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).ok_or("LOCALAPPDATA manquant.")?.join("Programs").join("Novalab").join("novalab.exe");
-        if std::fs::canonicalize(exe).ok()!=std::fs::canonicalize(installed).ok(){return Err("Installez d’abord Novalab avec son installateur standard (mode portable non pris en charge).".into());}
-        std::process::Command::new(&download.path).arg("/NORESTART").spawn().map_err(|e|e.to_string())?;Ok(())
+        // Inno Setup remembers the registered installation directory, including custom paths.
+        // Never install into an arbitrary portable executable directory.
+        let _saved=crate::backup::create(db,&crate::backup::directory(db)?)?;
+        std::process::Command::new(&download.path).arg("/NORESTART").spawn().map_err(|e|e.to_string())?;
+        Ok(())
     }
     #[cfg(not(windows))]{Err("Windows requis".into())}
 }

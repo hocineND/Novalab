@@ -207,8 +207,9 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match result{Ok(())=>"Dossier ouvert dans l’Explorateur.".into(),Err(e)=>format!("Impossible d’ouvrir le dossier : {e}")};
         },
         Message::ClientQuery(s)=>a.client_query=s,Message::CatalogueQuery(s)=>a.catalogue_query=s,
+        Message::ToggleUpdateAdvanced=>{a.update_advanced=!a.update_advanced;if !a.update_advanced{a.update_token.clear();}},
         Message::UpdateToken(s)=>a.update_token=s,
-        Message::StoreUpdateToken=>{a.update_status=match updates::store_token(&a.update_token){Ok(())=>"Jeton enregistré dans le Gestionnaire d’identifiants Windows.".into(),Err(e)=>e};a.update_token.clear();},
+        Message::StoreUpdateToken=>{a.update_status=match updates::store_token(&a.update_token){Ok(())=>{a.update_advanced=false;"Jeton enregistré dans le Gestionnaire d’identifiants Windows.".into()},Err(e)=>e};a.update_token.clear();},
         Message::ForgetUpdateToken=>{if !a.update_busy{a.update_status=match updates::forget_token(){Ok(())=>"Jeton supprimé.".into(),Err(e)=>e};a.update_available=None;a.update_downloaded=None;a.update_token.clear();}},
         Message::UpdateChannel(dev)=>{if !a.update_busy{a.update_dev=dev;a.update_available=None;a.update_downloaded=None;a.update_status.clear();}},
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},

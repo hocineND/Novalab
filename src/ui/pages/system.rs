@@ -9,19 +9,22 @@ pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::au
                 .push(button("Consulter les versions GitHub").on_press(Message::OpenReleases));
             if user.role==Role::Admin{
                 body=body.push(text("Mises à jour").size(23)).push(text(format!("Build installé : {}",crate::updates::BUILD)))
-                    .push(text("Dépôt privé : jeton GitHub limité à Novalab, Contents lecture seule. Ne jamais utiliser un jeton administrateur.").size(13))
-                    .push(text_input("Jeton GitHub", &a.update_token).secure(true).on_input(Message::UpdateToken))
-                    .push(row![button("Enregistrer le jeton").on_press_maybe((!a.update_busy&&!a.update_token.is_empty()).then_some(Message::StoreUpdateToken)),button("Oublier le jeton").on_press_maybe((!a.update_busy).then_some(Message::ForgetUpdateToken))].spacing(8))
                     .push(row![button("Stable").style(if !a.update_dev{button::primary}else{button::secondary}).on_press_maybe((!a.update_busy).then_some(Message::UpdateChannel(false))),button("Développement").style(if a.update_dev{button::primary}else{button::secondary}).on_press_maybe((!a.update_busy).then_some(Message::UpdateChannel(true)))].spacing(8))
                     .push(button("Rechercher les mises à jour").on_press_maybe((!a.update_busy).then_some(Message::CheckUpdates)))
                     .push(text(&a.update_status));
-                if let Some(v)=&a.update_available{body=body.push(text(format!("{} · {:.1} Mio",v.tag,v.size as f64/1048576.0))).push(button("Télécharger et vérifier").on_press_maybe((!a.update_busy).then_some(Message::DownloadUpdate)));}
-                if a.update_downloaded.is_some(){body=body.push(text("Sauvegarde SQLite avant installation. Fermez les autres instances. L’installateur est non signé ; vérifiez son origine.")).push(button("Confirmer et lancer l’installation").on_press_maybe((!a.update_busy).then_some(Message::InstallUpdate)));}
-                body=body.push(iced::widget::horizontal_rule(1)).push(text("Vérifier un installateur téléchargé").size(20))
+                if let Some(v)=&a.update_available{body=body.push(text(format!("{} · {:.1} Mio",v.tag,v.size as f64/1048576.0)));if a.update_downloaded.is_none(){body=body.push(button("Télécharger et vérifier").on_press_maybe((!a.update_busy).then_some(Message::DownloadUpdate)));}}
+                if a.update_downloaded.is_some(){body=body.push(text("SHA-256 vérifié. Sauvegarde SQLite avant installation. Fermez les autres instances. L’installateur réutilise le dossier enregistré ; en mode portable, il installe Novalab sans remplacer votre copie portable. Installateur non signé.")).push(button("Confirmer et lancer l’installation").on_press_maybe((!a.update_busy).then_some(Message::InstallUpdate)));}
+                body=body.push(iced::widget::horizontal_rule(1)).push(button(if a.update_advanced{"− Paramètres avancés"}else{"+ Paramètres avancés (jeton GitHub, SHA-256)"}).style(button::text).on_press(Message::ToggleUpdateAdvanced));
+                if a.update_advanced{
+                    body=body.push(text("Dépôt privé : jeton GitHub limité à Novalab, Contents lecture seule.").size(13))
+                    .push(text_input("Jeton GitHub", &a.update_token).secure(true).on_input(Message::UpdateToken))
+                    .push(row![button("Enregistrer le jeton").on_press_maybe((!a.update_busy&&!a.update_token.is_empty()).then_some(Message::StoreUpdateToken)),button("Oublier le jeton").on_press_maybe((!a.update_busy).then_some(Message::ForgetUpdateToken))].spacing(8))
+                    .push(text("Vérifier un installateur téléchargé").size(20))
                     .push(text("Copier le SHA-256 depuis la publication GitHub authentifiée. Une somme identique ne remplace pas une signature numérique."))
                     .push(text_input("Chemin de l’installateur",&a.update_file).on_input(Message::UpdateFile))
                     .push(text_input("SHA-256 attendu",&a.update_hash).on_input(Message::UpdateHash))
                     .push(button("Vérifier le fichier").on_press(Message::VerifyUpdate));
+                }
             }
     body
 }
