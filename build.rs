@@ -1,6 +1,8 @@
 #[path="src/brand.rs"] mod brand;
 #[path="src/icon_file.rs"] mod icon_file;
 fn main(){
+    println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
+    println!("cargo:rustc-env=NOVALAB_BUILD={}",std::env::var("GITHUB_RUN_NUMBER").unwrap_or_else(|_|"0".into()));
     println!("cargo:rerun-if-changed=src/brand.rs");
     println!("cargo:rerun-if-changed=src/icon_file.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref()!=Ok("windows"){return;}

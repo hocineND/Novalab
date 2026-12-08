@@ -9,6 +9,19 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
     }
     match msg {
+        Message::CheckUpdates|Message::DownloadUpdate|Message::InstallUpdate=>{
+            let Some((p,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
+            if !auth::current(&p,account.id).is_ok_and(|new|new.role==Role::Admin&&new.session_version==account.session_version)||a.update_busy{return Task::none();}
+            match msg{
+                Message::CheckUpdates=>{a.update_busy=true;a.update_available=None;a.update_downloaded=None;a.update_status="Recherche des mises à jour…".into();let dev=a.update_dev;let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::check(dev));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},Message::UpdatesChecked);},
+                Message::DownloadUpdate=>{if let Some(release)=a.update_available.clone(){a.update_busy=true;a.update_status="Téléchargement et vérification…".into();let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::download(&p,release));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Téléchargement interrompu.".into()))},Message::UpdateDownloaded);}},
+                Message::InstallUpdate=>{if a.case_job.is_some()||a.rx_open||a.saved_order_draft.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e;}}},
+                _=>{}
+            }
+            return Task::none();
+        },
+        Message::UpdatesChecked(result)=>{a.update_busy=false;match result{Ok(Some(v))=>{a.update_status=format!("Build {} disponible",v.build);a.update_available=Some(v);},Ok(None)=>a.update_status="Aucune mise à jour disponible sur ce canal.".into(),Err(e)=>a.update_status=e}return Task::none();},
+        Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.case_source.trim().trim_matches('"'))])),
         Message::DroppedCaseFile(path)=>{
@@ -38,7 +51,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{a.login_name=s.clone();return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -194,6 +207,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match result{Ok(())=>"Dossier ouvert dans l’Explorateur.".into(),Err(e)=>format!("Impossible d’ouvrir le dossier : {e}")};
         },
         Message::ClientQuery(s)=>a.client_query=s,Message::CatalogueQuery(s)=>a.catalogue_query=s,
+        Message::UpdateToken(s)=>a.update_token=s,
+        Message::StoreUpdateToken=>{a.update_status=match updates::store_token(&a.update_token){Ok(())=>"Jeton enregistré dans le Gestionnaire d’identifiants Windows.".into(),Err(e)=>e};a.update_token.clear();},
+        Message::ForgetUpdateToken=>{if !a.update_busy{a.update_status=match updates::forget_token(){Ok(())=>"Jeton supprimé.".into(),Err(e)=>e};a.update_available=None;a.update_downloaded=None;a.update_token.clear();}},
+        Message::UpdateChannel(dev)=>{if !a.update_busy{a.update_dev=dev;a.update_available=None;a.update_downloaded=None;a.update_status.clear();}},
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
         Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
         Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},

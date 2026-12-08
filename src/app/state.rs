@@ -19,6 +19,7 @@ pub(crate) struct App {
     pub(crate) case_job:Option<u64>,
     pub(crate) case_order:Option<i64>,pub(crate) case_folder:Option<crate::case_files::Folder>,pub(crate) case_entries:Vec<crate::case_files::CaseEntry>,pub(crate) case_source:String,
     pub(crate) compact_nav:bool, pub(crate) client_query:String, pub(crate) catalogue_query:String,
+    pub(crate) update_token:String,pub(crate) update_dev:bool,pub(crate) update_busy:bool,pub(crate) update_available:Option<crate::updates::Available>,pub(crate) update_downloaded:Option<crate::updates::Downloaded>,pub(crate) update_status:String,
     pub(crate) update_file:String, pub(crate) update_hash:String,
     pub(crate) agenda:Vec<database::AgendaEntry>, pub(crate) agenda_title:String, pub(crate) agenda_date:String, pub(crate) agenda_time:String,
     pub(crate) reconciliation:Vec<String>,
