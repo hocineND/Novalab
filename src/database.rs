@@ -1,0 +1,156 @@
+//! SQLite repository facade; public API preserved during modularization.
+mod connection;
+pub use connection::*;
+mod agenda;
+pub use agenda::*;
+mod audit;
+pub use audit::*;
+mod lifecycle;
+pub use lifecycle::*;
+mod clients;
+pub use clients::*;
+mod production;
+pub use production::*;
+mod finance;
+pub use finance::*;
+mod inventory;
+pub use inventory::*;
+mod reference;
+pub use reference::*;
+mod workflow;
+pub use workflow::*;
+mod personnel;
+pub use personnel::*;
+pub(crate) use connection::open;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    #[test]
+    fn price_and_teeth_validation() {
+        assert_eq!(parse_price("123,45"),Some(12345));
+        assert_eq!(parse_price("0.5"),Some(50));
+        assert_eq!(parse_price("-1"),None);
+        assert_eq!(parse_price("1.234"),None);
+        assert!(fdi_valid("11 28 36 48"));
+        assert!(!fdi_valid("19"));
+        assert!(!fdi_valid("11 11"));
+    }
+    #[test]
+    fn actual_database_workflow() {
+        let unique=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path=std::env::temp_dir().join(format!("novalab-test-{}-{unique}.db",std::process::id()));
+        initialize(&path).unwrap();
+        initialize(&path).unwrap();
+        add_dentist(&path,"Dr Exemple").unwrap();
+        let dentist=load_dentists(&path).unwrap()[0].id;
+        assert!(add_order(&path,"invalid",999999,"","").is_err());
+        add_order(&path,"TEST-1",dentist,"2027-01-01","").unwrap();
+        let order=load_orders(&path).unwrap()[0].id;
+        add_catalogue(&path,"Couronne","Zircone",12000).unwrap();
+        assert_eq!(load_catalogue(&path).unwrap()[0].price_minor,12000);
+        add_prosthesis(&path,order,"Couronne","Zircone","11","A2","").unwrap();
+        let p=load_prostheses(&path,order).unwrap()[0].id;
+        add_personnel(&path,"Technicien A","Céramique").unwrap();
+        let person=load_personnel(&path).unwrap()[0].id;
+        assign_personnel(&path,p,person).unwrap();
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].personnel_id,Some(person));
+        assert_eq!(load_assignments(&path,p).unwrap().len(),1);
+        set_personnel_active(&path,person,false).unwrap();
+        assert!(assign_personnel(&path,p,person).is_err());
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].technician,"Technicien A");
+        advance(&path,p,"reception").unwrap();
+        assert!(advance(&path,p,"reception").is_err());
+        assert_eq!(load_history(&path,p).unwrap().len(),2);
+        revise_due(&path,order,"2000-01-01").unwrap();
+        assert!(load_orders(&path).unwrap()[0].overdue);
+        for stage in STAGES.iter().skip(1).take(3) {advance(&path,p,stage).unwrap();}
+        assert!(advance(&path,p,"finition").is_err());
+        assert!(quality_approve(&path,p,"").is_err());
+        save_trace(&path,p,"finition","LOT-TEST","Technicien test").unwrap();
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].batch,"LOT-TEST");
+        rework(&path,p,"finition","fabrication","Retouche test").unwrap();
+        assert_eq!(load_history(&path,p).unwrap()[0].reason,"Retouche test");
+        advance(&path,p,"fabrication").unwrap();
+        advance(&path,p,"essayage").unwrap();
+        quality_approve(&path,p,"Contrôle conforme").unwrap();
+        assert_eq!(load_orders(&path).unwrap()[0].status,"ready");
+        advance(&path,p,"prete").unwrap();
+        assert_eq!(load_orders(&path).unwrap()[0].status,"delivered");
+        assert!(!load_orders(&path).unwrap()[0].overdue);
+        let cat=load_catalogue(&path).unwrap()[0].id;
+        save_client_price(&path,dentist,cat,12000).unwrap();
+        assert_eq!(client_prices(&path).unwrap()[0].amount,12000);
+        add_stock_item(&path,"Zircone","g",2000).unwrap();
+        let item=stock_items(&path).unwrap()[0].id;
+        add_stock_lot(&path,item,"LOT-01","").unwrap();
+        let lot=stock_lots(&path,item).unwrap()[0].id;
+        move_stock(&path,lot,5000,"Réception",None).unwrap();
+        assert!(move_stock(&path,lot,-6000,"Sortie",None).is_err());
+        assert!(move_stock(&path,lot,-1000,"Production",Some(p)).is_err());
+        move_stock(&path,lot,-3500,"Sortie",None).unwrap();
+        assert_eq!(stock_items(&path).unwrap()[0].balance,1500);
+        assert_eq!(stock_movements(&path,lot).unwrap().len(),2);
+        add_stock_lot(&path,item,"EXPIRE","2000-01-01").unwrap();
+        let expired=stock_lots(&path,item).unwrap().into_iter().find(|l|l.expired).unwrap().id;
+        move_stock(&path,expired,10000,"Inventaire",None).unwrap();
+        assert_eq!(stock_items(&path).unwrap()[0].balance,1500);
+        issue_invoice(&path,order,"FACT-TEST").unwrap();
+        save_client_price(&path,dentist,cat,15000).unwrap();
+        remove_client_price(&path,dentist,cat).unwrap();
+        add_expense(&path,"Matériaux","Test",2000,"2026-01-01").unwrap();
+        assert_eq!(load_expenses(&path).unwrap().len(),1);
+        assert!(issue_invoice(&path,order,"FACT-2").is_err());
+        assert!(add_prosthesis(&path,order,"Couronne","Zircone","12","","").is_err());
+        let invoice=load_invoices(&path).unwrap().remove(0);
+        assert_eq!(invoice.total,12000);
+        assert_eq!(invoice_details(&path,invoice.id).unwrap().len(),1);
+        assert!(record_payment(&path,invoice.id,12001,"Espèces","").is_err());
+        record_payment(&path,invoice.id,5000,"Espèces","").unwrap();
+        assert_eq!(load_invoices(&path).unwrap()[0].paid,5000);
+        record_payment(&path,invoice.id,7000,"Virement","TEST").unwrap();
+        assert!(record_payment(&path,invoice.id,1,"Espèces","").is_err());
+        assert_eq!(load_payments(&path,invoice.id).unwrap().len(),2);
+        let f=finance(&path,"").unwrap();
+        assert_eq!((f.billed,f.received,f.outstanding,f.expenses),(12000,12000,0,2000));
+        set_money_mode(&path,"both").unwrap();
+        assert_eq!(get_money_mode(&path).unwrap(),"both");
+        assert_eq!(money(1500000,"both"),"15 000,00 DA (1 500 000 centimes)");
+        let c=open(&path).unwrap();
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM stage_history",[],|r|r.get::<_,i64>(0)).unwrap(),10);
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn multi_prescription_atomic(){
+        let path=std::env::temp_dir().join(format!("novalab-multi-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        initialize(&path).unwrap();add_dentist(&path,"Dr Test").unwrap();let dentist=load_dentists(&path).unwrap()[0].id;
+        let a=PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),..Default::default()};
+        let b=PrescriptionDraft{kind:"Bridge".into(),material:"Céramique".into(),teeth:"21 22 23".into(),..Default::default()};
+        let invalid=PrescriptionDraft{teeth:"99".into(),..b.clone()};
+        assert!(create_order_with_prescriptions(&path,"INVALID",dentist,"","",&[a.clone(),invalid]).is_err());
+        assert!(load_orders(&path).unwrap().is_empty());
+        let id=register_order(&path,"MULTI",dentist,"2026-12-01","2026-12-08","PAT-42","Notes communes",&[PrescriptionDraft{agreed_price:Some(12000),..a},b]).unwrap();
+        let items=load_prostheses(&path,id).unwrap();assert_eq!(items.len(),2);assert_eq!(items[1].teeth,"21 22 23");
+        assert_eq!(load_orders(&path).unwrap()[0].notes,"Notes communes");assert_eq!(load_orders(&path).unwrap()[0].patient_ref,"PAT-42");assert_eq!(load_orders(&path).unwrap()[0].received,"2026-12-01");assert_eq!(items[0].agreed_price,Some(12000));
+        edit_order_metadata(&path,id,"2026-12-02","2026-12-09","PAT-43","Notes modifiées","test").unwrap();
+        assert_eq!(load_orders(&path).unwrap()[0].patient_ref,"PAT-43");
+        assert!(edit_order_metadata(&path,id,"2026-12-10","2026-12-09","PAT-43","","test").is_err());
+        for item in items{assert_eq!(load_history(&path,item.id).unwrap().len(),1);assert!(!item.workflow.is_empty());}
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn schema_and_dentists_work_in_memory() {
+        // Use the same SQLite constraints without creating any patient files.
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "PRAGMA foreign_keys=ON;
+             CREATE TABLE dentists (id INTEGER PRIMARY KEY, name TEXT NOT NULL CHECK(length(trim(name)) > 0));
+             CREATE TABLE orders (id INTEGER PRIMARY KEY, dentist_id INTEGER NOT NULL REFERENCES dentists(id));"
+        ).unwrap();
+        connection.execute("INSERT INTO dentists(name) VALUES (?1)", ["Dr Exemple"]).unwrap();
+        assert_eq!(connection.query_row("SELECT COUNT(*) FROM dentists", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert!(connection.execute("INSERT INTO orders(dentist_id) VALUES (999)", []).is_err());
+    }
+}

@@ -1,0 +1,12 @@
+mod view;
+mod components;
+pub(crate) use view::view;
+
+pub(crate) mod theme;
+mod pages;
+
+mod case_panel;
+
+mod prescription;
+
+mod date_field;

@@ -1,0 +1,64 @@
+use crate::{auth, database, migration};
+use crate::auth::Role;
+use crate::database::{Dentist,Order,Prosthesis,CatalogueItem};
+use super::messages::{Page,OrderFilter};
+use std::path::PathBuf;
+
+#[derive(Default)]
+pub(crate) struct App {
+    pub(crate) order_metadata_edit:Option<i64>,
+    pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
+    pub(crate) rx_queue:Vec<database::PrescriptionDraft>,
+    pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
+    pub(crate) tooth_drag:Option<(u8,bool)>,
+    pub(crate) show_cancelled_orders:bool,
+    pub(crate) record_action:Option<database::RecordAction>,pub(crate) show_archived_dentists:bool,
+    pub(crate) workflows:Vec<database::Workflow>,pub(crate) workflow_kind:String,pub(crate) workflow_steps:Vec<String>,
+    pub(crate) dental_references:Vec<database::ReferenceEntry>,pub(crate) ref_category:String,pub(crate) ref_label:String,pub(crate) ref_edit:Option<i64>,
+    pub(crate) rx_units_open:bool,pub(crate) rx_open:bool,pub(crate) rx_new_order:bool,pub(crate) rx_edit:Option<i64>,pub(crate) rx_advanced:bool,pub(crate) rx_review:bool,pub(crate) rx_custom_kind:bool,pub(crate) rx_custom_material:bool,
+    pub(crate) barcode_input:String,
+    pub(crate) calendar:Option<crate::calendar::Calendar>,
+    pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,
+    pub(crate) appearance_mode:String,pub(crate) accent:String,
+    pub(crate) case_job:Option<u64>,
+    pub(crate) case_order:Option<i64>,pub(crate) case_folder:Option<crate::case_files::Folder>,pub(crate) case_entries:Vec<crate::case_files::CaseEntry>,pub(crate) case_source:String,
+    pub(crate) compact_nav:bool, pub(crate) client_query:String, pub(crate) catalogue_query:String,
+    pub(crate) update_advanced:bool,
+    pub(crate) update_token:String,pub(crate) update_dev:bool,pub(crate) update_busy:bool,pub(crate) update_available:Option<crate::updates::Available>,pub(crate) update_downloaded:Option<crate::updates::Downloaded>,pub(crate) update_status:String,
+    pub(crate) update_file:String, pub(crate) update_hash:String,
+    pub(crate) agenda:Vec<database::AgendaEntry>, pub(crate) agenda_title:String, pub(crate) agenda_date:String, pub(crate) agenda_time:String,
+    pub(crate) reconciliation:Vec<String>,
+    pub(crate) import_dataset:migration::Dataset,
+    pub(crate) import_file:String, pub(crate) import_source:String, pub(crate) import_confirm:String,
+    pub(crate) audit_entries:Vec<String>, pub(crate) daily_backup:bool, pub(crate) old_password:String, pub(crate) change_password:String, pub(crate) change_confirm:String,
+    pub(crate) backup_source:String, pub(crate) backup_confirmation:String, pub(crate) backup_password:String,
+    pub(crate) account:Option<auth::Account>, pub(crate) setup:bool, pub(crate) login_name:String, pub(crate) password:String, pub(crate) confirm:String, pub(crate) new_name:String, pub(crate) new_password:String, pub(crate) new_role:Option<Role>, pub(crate) accounts:Vec<auth::Account>, pub(crate) failed_until:Option<std::time::Instant>,
+    pub(crate) path: Option<PathBuf>, pub(crate) dentists: Vec<Dentist>, pub(crate) orders: Vec<Order>,
+    pub(crate) prostheses: Vec<Prosthesis>, pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
+    pub(crate) name: String, pub(crate) reference: String, pub(crate) due: String, pub(crate) notes: String,
+    pub(crate) dentist: Option<i64>, pub(crate) order: Option<i64>,
+    pub(crate) prescription:crate::dental_catalogue::Details,
+    pub(crate) kind: String, pub(crate) material: String, pub(crate) teeth: String, pub(crate) shade: String, pub(crate) technician: String,
+    pub(crate) edit_id: Option<i64>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
+    pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
+    pub(crate) invoices: Vec<database::Invoice>, pub(crate) invoice_id: Option<i64>, pub(crate) invoice_order: Option<i64>,
+    pub(crate) invoice_number: String, pub(crate) invoice_lines: Vec<database::InvoiceDetail>, pub(crate) payments: Vec<database::Payment>,
+    pub(crate) payment_amount:String, pub(crate) payment_method:String, pub(crate) payment_reference:String, pub(crate) money_mode:String,
+    pub(crate) prices:Vec<database::ClientPrice>, pub(crate) price_dentist:Option<i64>, pub(crate) price_item:Option<i64>, pub(crate) custom_price:String,
+    pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
+    pub(crate) finance:database::Finance, pub(crate) finance_month:String,
+    pub(crate) stock:Vec<database::StockItem>, pub(crate) lots:Vec<database::StockLot>, pub(crate) movements:Vec<database::StockMovement>,
+    pub(crate) stock_item:Option<i64>, pub(crate) stock_lot:Option<i64>, pub(crate) stock_name:String, pub(crate) stock_unit:String, pub(crate) stock_threshold:String,
+    pub(crate) lot_batch:String, pub(crate) lot_expiry:String, pub(crate) stock_quantity:String, pub(crate) stock_reason:String, pub(crate) stock_prosthesis:String,
+    pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_specialty:String, pub(crate) assignments:Vec<database::Assignment>,
+    pub(crate) search: String, pub(crate) catalogue: Vec<CatalogueItem>, pub(crate) cat_kind: String, pub(crate) cat_material: String, pub(crate) cat_price: String,
+}
+
+#[derive(Default)]
+pub(crate) struct OrderDraft{
+    pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
+    pub(crate) queue:Vec<database::PrescriptionDraft>,
+    pub(crate) reference:String,pub(crate) due:String,pub(crate) notes:String,pub(crate) dentist:Option<i64>,pub(crate) client_query:String,
+    pub(crate) kind:String,pub(crate) material:String,pub(crate) teeth:String,pub(crate) shade:String,pub(crate) technician:String,
+    pub(crate) details:crate::dental_catalogue::Details,pub(crate) custom_kind:bool,pub(crate) custom_material:bool,pub(crate) advanced:bool,pub(crate) units_open:bool,
+}

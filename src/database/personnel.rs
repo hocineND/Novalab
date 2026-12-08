@@ -1,0 +1,39 @@
+use rusqlite::{params,Result as SqlResult};
+use std::path::Path;
+use super::open;
+
+#[derive(Debug,Clone)]
+pub struct Personnel {pub id:i64,pub name:String,pub specialty:String,pub active:bool}
+pub fn load_personnel(path:&Path)->SqlResult<Vec<Personnel>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT id,name,specialty,active FROM personnel ORDER BY active DESC,name,id")?;
+    let rows=s.query_map([],|r|Ok(Personnel{id:r.get(0)?,name:r.get(1)?,specialty:r.get(2)?,active:r.get(3)?}))?;
+    let result=rows.collect();result
+}
+pub fn add_personnel(path:&Path,name:&str,specialty:&str)->SqlResult<()> {
+    if name.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    let c=open(path)?;
+    c.execute("INSERT INTO personnel(name,specialty) VALUES(?1,?2)",params![name.trim(),specialty.trim()])?;
+    Ok(())
+}
+pub fn set_personnel_active(path:&Path,id:i64,active:bool)->SqlResult<()> {
+    let c=open(path)?;
+    if c.execute("UPDATE personnel SET active=?1 WHERE id=?2",params![active,id])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    Ok(())
+}
+pub fn assign_personnel(path:&Path,prosthesis:i64,person:i64)->SqlResult<()> {
+    let mut c=open(path)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let name:String=tx.query_row("SELECT name FROM personnel WHERE id=?1 AND active=1",[person],|r|r.get(0))?;
+    if tx.execute("UPDATE prostheses SET personnel_id=?1,technician=?2 WHERE id=?3 AND stage NOT IN ('prete','livree')",params![person,name,prosthesis])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO personnel_assignments(prosthesis_id,personnel_id,assigned_name) VALUES(?1,?2,?3)",params![prosthesis,person,name])?;
+    tx.commit()
+}
+#[derive(Debug,Clone)]
+pub struct Assignment {pub name:String,pub date:String}
+pub fn load_assignments(path:&Path,prosthesis:i64)->SqlResult<Vec<Assignment>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT assigned_name,datetime(changed_at,'localtime') FROM personnel_assignments WHERE prosthesis_id=?1 ORDER BY id DESC")?;
+    let rows=s.query_map([prosthesis],|r|Ok(Assignment{name:r.get(0)?,date:r.get(1)?}))?;
+    let result=rows.collect();result
+}

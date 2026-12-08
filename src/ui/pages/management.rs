@@ -1,0 +1,150 @@
+use crate::{App,Message,database};
+use crate::validation::quantity_label;
+use iced::{Length,widget::{Column,button,row,text,text_input}};
+use super::super::components::*;
+
+pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Nouveau collaborateur").size(20))
+                .push(text_input("Nom complet",&a.staff_name).on_input(Message::StaffName))
+                .push(text_input("Spécialité / fonction",&a.staff_specialty).on_input(Message::StaffSpecialty))
+                .push(button("Ajouter").on_press(Message::AddStaff))
+                .push(text("Annuaire du laboratoire").size(20));
+            for p in &a.personnel{
+                body=body.push(row![text(format!("#{} | {} | {} | {}",p.id,p.name,p.specialty,if p.active{"Actif"}else{"Inactif"})).width(Length::Fill),
+                    button(if p.active{"Désactiver"}else{"Réactiver"}).on_press(Message::StaffActive(p.id,!p.active))].spacing(8));
+            }
+    body
+}
+
+pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Nouvel article").size(20))
+                .push(text_input("Nom du matériau",&a.stock_name).on_input(Message::StockName))
+                .push(text_input("Unité (g, ml, pièce…)",&a.stock_unit).on_input(Message::StockUnit))
+                .push(text_input("Seuil d’alerte (ex. 2,500)",&a.stock_threshold).on_input(Message::StockThreshold))
+                .push(button("Créer l’article").on_press(Message::AddStockItem))
+                .push(text("Inventaire — hors lots expirés").size(20));
+            for i in &a.stock{
+                body=body.push(button(text(format!("{} {} | {} {} | {}",if a.stock_item==Some(i.id){"✓"}else{"○"},i.name,quantity_label(i.balance),i.unit,if i.balance<=i.threshold{"STOCK BAS"}else{"Disponible"}))).on_press(Message::SelectStockItem(i.id)));
+            }
+            if a.stock_item.is_some(){
+                body=body.push(text("Lots").size(20))
+                    .push(text_input("Numéro du lot",&a.lot_batch).on_input(Message::LotBatch))
+                    .push(text_input("Expiration AAAA-MM-JJ (facultative)",&a.lot_expiry).on_input(Message::LotExpiry))
+                    .push(button("Créer le lot").on_press(Message::AddStockLot));
+                for l in &a.lots{
+                    body=body.push(button(text(format!("{} {} | {} | {} {}",if a.stock_lot==Some(l.id){"✓"}else{"○"},l.batch,quantity_label(l.balance),l.expiry,if l.expired{"EXPIRÉ"}else{""}))).on_press(Message::SelectStockLot(l.id)));
+                }
+            }
+            if a.stock_lot.is_some(){
+                body=body.push(text("Mouvement de stock").size(20))
+                    .push(text_input("Quantité (3 décimales maximum)",&a.stock_quantity).on_input(Message::StockQuantity))
+                    .push(text_input("Motif obligatoire",&a.stock_reason).on_input(Message::StockReason))
+                    .push(text_input("ID prothèse pour consommation (facultatif)",&a.stock_prosthesis).on_input(Message::StockProsthesis))
+                    .push(row![button("Entrée").on_press(Message::MoveStock(true)),button("Sortie").on_press(Message::MoveStock(false))].spacing(8));
+                for m in &a.movements{body=body.push(text(format!("{} | {} | {} | {}",m.date,quantity_label(m.delta),m.reason,m.prosthesis.map(|p|format!("Prothèse #{p}")).unwrap_or_default())));}
+            }
+    body
+}
+
+pub(crate) fn prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Tarif spécifique par dentiste et prestation").size(20));
+            body=body.push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery)).push(selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.price_dentist,Message::PriceDentist));
+            body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery)).push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} / {}",c.kind,c.material))).collect(),&a.catalogue_query,a.price_item,Message::PriceItem));
+            body=body.push(text_input("Tarif personnalisé (DA)",&a.custom_price).on_input(Message::CustomPrice)).push(button("Enregistrer le tarif").on_press(Message::SavePrice));
+            for p in &a.prices{body=body.push(row![text(format!("{} | {} | {}",p.dentist,p.item,database::money(p.amount,&a.money_mode))).width(Length::Fill),button("Revenir au tarif catalogue").on_press(Message::RemovePrice(p.dentist_id,p.catalogue_id))].spacing(8));}
+    body
+}
+
+pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Nouvelle dépense").size(20))
+                .push(text_input("Catégorie (matériaux, loyer, transport…)",&a.expense_category).on_input(Message::ExpenseCategory))
+                .push(text_input("Description",&a.expense_description).on_input(Message::ExpenseDescription))
+                .push(text_input("Montant (DA)",&a.expense_amount).on_input(Message::ExpenseAmount))
+                .push(text_input("Date AAAA-MM-JJ (vide = aujourd’hui)",&a.expense_date).on_input(Message::ExpenseDate))
+                .push(button("Enregistrer").on_press(Message::AddExpense));
+            for e in &a.expenses{body=body.push(text(format!("{} | {} | {} | {}",e.date,e.category,e.description,database::money(e.amount,&a.money_mode))));}
+    body
+}
+
+pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).on_input(Message::FinanceMonth)).push(button("Actualiser").on_press(Message::Refresh));
+            for (label,amount) in [("Montant facturé",a.finance.billed),("Encaissements",a.finance.received),("Solde actuel des factures de la période",a.finance.outstanding),("Dépenses",a.finance.expenses),("Flux net de trésorerie",a.finance.received-a.finance.expenses)]{
+                body=body.push(text(label).size(14)).push(text(database::money(amount,&a.money_mode)).size(25));
+            }
+            body=body.push(text("Flux net = encaissements − dépenses enregistrées. Ce n’est pas le bénéfice comptable.").size(13));
+    body
+}
+
+pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Nouvelle facture — commandes livrées").size(20))
+                .push(text("Une facture par commande. Chaque prothèse doit avoir un tarif au catalogue.").size(13));
+            for o in a.orders.iter().filter(|o|o.status=="delivered" && !a.invoices.iter().any(|i|i.order_id==o.id)){
+                body=body.push(button(text(format!("{} {} — {}",if a.invoice_order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).on_press(Message::InvoiceOrder(o.id)));
+            }
+            body=body.push(text_input("Numéro de facture unique",&a.invoice_number).on_input(Message::InvoiceNumber))
+                .push(button("Créer la facture").on_press(Message::IssueInvoice))
+                .push(text("Factures enregistrées").size(20));
+            body=body.push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());
+            for i in &a.invoices{if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
+            if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
+                body=body.push(text(format!("Facture {} — {}",i.number,i.date)).size(20));
+                for l in &a.invoice_lines{body=body.push(text(format!("{} — {}",l.description,database::money(l.amount,"dzd"))));}
+                body=body.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(button("Exporter le PDF (prototype)").on_press(Message::ExportInvoice(i.id)));
+            }
+    body
+}
+
+pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Sélectionner une facture").size(20));
+            body=body.push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());
+            for i in &a.invoices {if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
+            if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
+                body=body.push(text(format!("Solde restant : {}",database::money(i.total-i.paid,&a.money_mode))).size(20));
+                if i.paid<i.total{
+                    body=body.push(text_input("Montant du règlement (DA)",&a.payment_amount).on_input(Message::PaymentAmount));
+                    for method in ["Espèces","Virement","Chèque","Autre"]{body=body.push(button(text(format!("{} {}",if a.payment_method==method{"✓"}else{"○"},method))).on_press(Message::PaymentMethod(method.into())));}
+                    body=body.push(text_input("Référence du règlement",&a.payment_reference).on_input(Message::PaymentReference))
+                        .push(button("Enregistrer le règlement").on_press(Message::RecordPayment));
+                }
+                body=body.push(text("Historique des règlements").size(20));
+                for p in &a.payments{body=body.push(text(format!("{} | {} | {} | {}",p.date,p.method,p.reference,database::money(p.amount,&a.money_mode))));}
+            }
+    body
+}
+
+pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Circuits de production").size(22))
+                .push(text("Un circuit par type de restauration. Les nouvelles prescriptions utilisent une copie du circuit ; les anciennes restent inchangées.").size(13))
+                .push(iced::widget::pick_list(database::merge_reference(&a.dental_references,"Type de restauration",&[]),(!a.workflow_kind.is_empty()).then(||a.workflow_kind.clone()),Message::WorkflowKind).placeholder("Type de restauration"));
+            if !a.workflow_kind.is_empty(){
+                for (i,s) in a.workflow_steps.iter().enumerate(){let movable=i>=2&&i<a.workflow_steps.len().saturating_sub(3);body=body.push(row![text(format!("{}. {}",i+1,database::stage_label(s))).width(Length::Fill),button("↑").on_press_maybe((movable&&i>2).then_some(Message::WorkflowMove(i,true))),button("↓").on_press_maybe((movable&&i+1<a.workflow_steps.len().saturating_sub(3)).then_some(Message::WorkflowMove(i,false)))].spacing(6));}
+                body=body.push(text("Ajouter / retirer une étape").size(16));
+                for (code,label) in database::OPTIONAL{body=body.push(button(text(format!("{} {}",if a.workflow_steps.iter().any(|x|x==code){"✓"}else{"+"},label))).style(button::secondary).on_press(Message::WorkflowToggle(code.to_string())));}
+                body=body.push(row![button("Enregistrer le circuit").on_press_maybe(database::valid_steps(&a.workflow_steps).then_some(Message::SaveWorkflow)),button("Circuit standard").on_press(Message::WorkflowReset)].spacing(8));
+            }
+            body=body.push(iced::widget::horizontal_rule(1));
+            body=body.push(text("Référentiel dentaire").size(22))
+                .push(text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(13))
+                .push(iced::widget::pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.ref_category.is_empty()).then(||a.ref_category.clone()),Message::ReferenceCategory).placeholder("Catégorie"))
+                .push(text_input("Libellé",&a.ref_label).on_input(Message::ReferenceLabel))
+                .push(row![button(if a.ref_edit.is_some(){"Enregistrer"}else{"Ajouter au référentiel"}).on_press(Message::SaveReference),button("Annuler").style(button::text).on_press(Message::CancelReference)].spacing(8));
+            for e in &a.dental_references{
+                if a.ref_category.is_empty()||a.ref_category==e.category{
+                    body=body.push(row![text(format!("{} — {}",e.category,e.label)).width(Length::Fill),button("Modifier").on_press(Message::EditReference(e.id)),button(if e.active{"Archiver"}else{"Réactiver"}).on_press(Message::ReferenceActive(e.id,!e.active))].spacing(6));
+                }
+            }
+            body=body.push(iced::widget::horizontal_rule(1));
+            body=body.push(text("Nouvelle prestation").size(20))
+                .push(text_input("Type de prothèse",&a.cat_kind).on_input(Message::CatKind))
+                .push(text_input("Matériau",&a.cat_material).on_input(Message::CatMaterial))
+                .push(text_input("Prix unitaire (DZD)",&a.cat_price).on_input(Message::CatPrice))
+                .push(button("Ajouter au catalogue").on_press(Message::AddCatalogue))
+                .push(text_input("Rechercher",&a.search).on_input(Message::Search));
+            for c in &a.catalogue {
+                if format!("{} {}",c.kind,c.material).to_lowercase().contains(&a.search.to_lowercase()){
+                    body=body.push(text(format!("{} — {} | {}",c.kind,c.material,database::money(c.price_minor,&a.money_mode))));
+                }
+            }
+    body
+}
+

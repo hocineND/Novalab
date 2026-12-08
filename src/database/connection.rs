@@ -1,0 +1,307 @@
+use rusqlite::{Connection,Result as SqlResult};
+use std::path::{Path,PathBuf};
+
+pub fn database_path() -> Result<PathBuf, String> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .ok_or("LOCALAPPDATA introuvable : Windows 10/11 requis")?;
+    Ok(PathBuf::from(base)
+        .join("Novalab")
+        .join("data")
+        .join("novalab.db"))
+}
+
+pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
+    let c = Connection::open(path)?;
+    c.pragma_update(None, "foreign_keys", "ON")?;
+    c.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(c)
+}
+
+pub fn initialize(path: &Path) -> SqlResult<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|_| rusqlite::Error::InvalidPath(parent.to_path_buf()))?;
+    }
+    let mut connection = open(path)?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    connection.execute_batch(
+        "BEGIN;
+         CREATE TABLE IF NOT EXISTS schema_version (
+             version INTEGER NOT NULL
+         );
+         INSERT INTO schema_version(version)
+         SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
+         CREATE TABLE IF NOT EXISTS dentists (
+             id INTEGER PRIMARY KEY,
+             name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+             created_at TEXT NOT NULL DEFAULT (datetime('now'))
+         );
+         CREATE TABLE IF NOT EXISTS orders (
+             id INTEGER PRIMARY KEY,
+             reference TEXT NOT NULL UNIQUE,
+             dentist_id INTEGER NOT NULL REFERENCES dentists(id) ON DELETE RESTRICT,
+             received_on TEXT NOT NULL,
+             due_on TEXT,
+             notes TEXT NOT NULL DEFAULT ''
+         );
+         CREATE TABLE IF NOT EXISTS prostheses (
+             id INTEGER PRIMARY KEY,
+             order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
+             kind TEXT NOT NULL,
+             material TEXT NOT NULL DEFAULT '',
+             tooth_numbers TEXT NOT NULL DEFAULT '',
+             shade TEXT NOT NULL DEFAULT '',
+             stage TEXT NOT NULL DEFAULT 'reception',
+             technician TEXT NOT NULL DEFAULT ''
+         );
+         CREATE TABLE IF NOT EXISTS stage_history (
+             id INTEGER PRIMARY KEY,
+             prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id) ON DELETE RESTRICT,
+             previous_stage TEXT,
+             new_stage TEXT NOT NULL,
+             changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+         );
+         CREATE TABLE IF NOT EXISTS catalogue (
+             id INTEGER PRIMARY KEY,
+             kind TEXT NOT NULL CHECK(length(trim(kind))>0),
+             material TEXT NOT NULL DEFAULT '',
+             price_minor INTEGER NOT NULL CHECK(price_minor>=0),
+             UNIQUE(kind,material)
+         );
+         UPDATE schema_version SET version=2 WHERE version=1;
+         COMMIT;"
+    )?;
+    let tx=connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let version:i64=tx.query_row("SELECT version FROM schema_version",[],|r|r.get(0))?;
+    if version==2 {
+        tx.execute_batch("ALTER TABLE prostheses ADD COLUMN batch TEXT NOT NULL DEFAULT '';
+            ALTER TABLE stage_history ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+            CREATE TABLE trace_history (
+                id INTEGER PRIMARY KEY,
+                prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id),
+                batch TEXT NOT NULL, technician TEXT NOT NULL,
+                changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            UPDATE schema_version SET version=3;")?;
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 {return Err(rusqlite::Error::InvalidQuery);}
+    if version<=3 {
+        tx.execute_batch("CREATE TABLE invoices (
+            id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+            number TEXT NOT NULL UNIQUE, client_name TEXT NOT NULL,
+            order_reference TEXT NOT NULL, issued_on TEXT NOT NULL,
+            total_minor INTEGER NOT NULL CHECK(total_minor>=0)
+        );
+        CREATE TABLE invoice_lines (
+            id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+            prosthesis_id INTEGER NOT NULL UNIQUE REFERENCES prostheses(id),
+            description TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>=0)
+        );
+        CREATE TABLE payments (
+            id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+            method TEXT NOT NULL, reference TEXT NOT NULL DEFAULT '',
+            paid_on TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE preferences (key TEXT PRIMARY KEY,value TEXT NOT NULL);
+        UPDATE schema_version SET version=4;")?;
+    }
+    if version<=4 {
+        tx.execute_batch("CREATE TABLE client_prices (
+            dentist_id INTEGER NOT NULL REFERENCES dentists(id),
+            catalogue_id INTEGER NOT NULL REFERENCES catalogue(id),
+            price_minor INTEGER NOT NULL CHECK(price_minor>=0),
+            PRIMARY KEY(dentist_id,catalogue_id)
+        );
+        CREATE TABLE expenses (
+            id INTEGER PRIMARY KEY,
+            category TEXT NOT NULL,
+            description TEXT NOT NULL,
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+            spent_on TEXT NOT NULL
+        );
+        UPDATE schema_version SET version=5;")?;
+    }
+    if version<=5 {
+        tx.execute_batch("CREATE TABLE stock_items (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, unit TEXT NOT NULL,
+            threshold INTEGER NOT NULL CHECK(threshold>=0), UNIQUE(name,unit)
+        );
+        CREATE TABLE stock_lots (
+            id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES stock_items(id),
+            batch TEXT NOT NULL, expiry TEXT NOT NULL DEFAULT '',
+            balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0), UNIQUE(item_id,batch)
+        );
+        CREATE TABLE stock_movements (
+            id INTEGER PRIMARY KEY, lot_id INTEGER NOT NULL REFERENCES stock_lots(id),
+            delta INTEGER NOT NULL CHECK(delta<>0), reason TEXT NOT NULL,
+            prosthesis_id INTEGER REFERENCES prostheses(id),
+            changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX stock_movement_lot ON stock_movements(lot_id);
+        UPDATE schema_version SET version=6;")?;
+    }
+    if version<=6 {
+        tx.execute_batch("CREATE TABLE personnel (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL CHECK(length(trim(name))>0),
+            specialty TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        ALTER TABLE prostheses ADD COLUMN personnel_id INTEGER REFERENCES personnel(id);
+        CREATE TABLE personnel_assignments (
+            id INTEGER PRIMARY KEY, prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id),
+            personnel_id INTEGER REFERENCES personnel(id), assigned_name TEXT NOT NULL,
+            changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        UPDATE schema_version SET version=7;")?;
+    }
+    if version<=7 {
+        tx.execute_batch("CREATE TABLE accounts (
+            id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','secretary','technician')),
+            active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
+        );
+        UPDATE schema_version SET version=8;")?;
+    }
+    if version<=8 {
+        tx.execute_batch("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', changed_at TEXT NOT NULL DEFAULT (datetime('now')));
+        ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
+        UPDATE schema_version SET version=9;")?;
+    }
+    if version<=9 {
+        tx.execute_batch("CREATE TABLE legacy_client_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            dentist_id INTEGER NOT NULL UNIQUE REFERENCES dentists(id),
+            imported_name TEXT NOT NULL,
+            imported_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=10;")?;
+    }
+    if version<=10 {
+        tx.execute_batch("CREATE TABLE legacy_product_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            catalogue_id INTEGER NOT NULL UNIQUE REFERENCES catalogue(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_order_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=11;")?;
+    }
+    if version<=11 {
+        tx.execute_batch("CREATE TABLE legacy_invoice_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            invoice_id INTEGER NOT NULL UNIQUE REFERENCES invoices(id),
+            snapshot TEXT NOT NULL, expected_balance INTEGER NOT NULL CHECK(expected_balance>=0),
+            PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_payment_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            payment_id INTEGER NOT NULL UNIQUE REFERENCES payments(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_invoice_details (
+            invoice_id INTEGER PRIMARY KEY REFERENCES invoices(id),
+            description TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>=0)
+        );
+        UPDATE schema_version SET version=12;")?;
+    }
+    if version<=12 {
+        tx.execute_batch("CREATE TABLE legacy_expense_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            expense_id INTEGER NOT NULL UNIQUE REFERENCES expenses(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE legacy_stock_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            lot_id INTEGER NOT NULL UNIQUE REFERENCES stock_lots(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=13;")?;
+    }
+    if version<=13 {
+        tx.execute_batch("CREATE TABLE legacy_prosthesis_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            prosthesis_id INTEGER NOT NULL UNIQUE REFERENCES prostheses(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        CREATE TABLE agenda (
+            id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+            event_date TEXT NOT NULL, event_time TEXT NOT NULL DEFAULT '',
+            done INTEGER NOT NULL DEFAULT 0 CHECK(done IN (0,1))
+        );
+        CREATE TABLE legacy_agenda_map (
+            source TEXT NOT NULL, legacy_id INTEGER NOT NULL,
+            agenda_id INTEGER NOT NULL UNIQUE REFERENCES agenda(id),
+            snapshot TEXT NOT NULL, PRIMARY KEY(source,legacy_id)
+        );
+        UPDATE schema_version SET version=14;")?;
+    }
+    if version<=14{
+        tx.execute_batch("ALTER TABLE dentists ADD COLUMN first_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN last_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN practice TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN email TEXT NOT NULL DEFAULT '';
+        ALTER TABLE dentists ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+        UPDATE schema_version SET version=15;")?;
+    }
+    if version<=15{
+        tx.execute_batch("ALTER TABLE prostheses ADD COLUMN shade_system TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN material_brand TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN manufacturer TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN translucency TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN manufacturing_method TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN instructions TEXT NOT NULL DEFAULT '';
+        UPDATE schema_version SET version=16;")?;
+    }
+    if version<=16{
+        tx.execute_batch("CREATE TABLE dental_reference (
+            id INTEGER PRIMARY KEY, category TEXT NOT NULL, label TEXT NOT NULL COLLATE NOCASE,
+            active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), UNIQUE(category,label)
+        ); UPDATE schema_version SET version=17;")?;
+        for (category,labels) in [("Type de restauration",crate::dental_catalogue::TYPES),("Matériau",crate::dental_catalogue::MATERIALS),("Translucidité",crate::dental_catalogue::TRANSLUCENCY),("Méthode",crate::dental_catalogue::METHODS)]{
+            for label in labels{tx.execute("INSERT INTO dental_reference(category,label) VALUES(?1,?2)",rusqlite::params![category,label])?;}
+        }
+    }
+    if version<=17{
+        tx.execute_batch("CREATE TABLE prescription_units (
+            prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id) ON DELETE CASCADE,
+            tooth INTEGER NOT NULL CHECK(tooth BETWEEN 11 AND 48 AND tooth%10 BETWEEN 1 AND 8),
+            role TEXT NOT NULL, shade TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(prosthesis_id,tooth)
+        ); UPDATE schema_version SET version=18;")?;
+    }
+    if version<=18{
+        tx.execute_batch("CREATE TABLE workflow_templates(kind TEXT PRIMARY KEY,steps TEXT NOT NULL);
+        CREATE TABLE prosthesis_workflows(prosthesis_id INTEGER PRIMARY KEY REFERENCES prostheses(id) ON DELETE CASCADE,steps TEXT NOT NULL);
+        UPDATE schema_version SET version=19;")?;
+    }
+    if version<=19{
+        tx.execute_batch("ALTER TABLE dentists ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1));
+        CREATE TRIGGER active_dentist_new_order BEFORE INSERT ON orders WHEN EXISTS(SELECT 1 FROM dentists WHERE id=NEW.dentist_id AND active=0) BEGIN SELECT RAISE(ABORT,'Dentiste archive'); END;
+        UPDATE schema_version SET version=20;")?;
+    }
+    if version<=20{
+        tx.execute_batch("ALTER TABLE orders ADD COLUMN patient_ref TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN agreed_price_minor INTEGER CHECK(agreed_price_minor>=0);
+        UPDATE schema_version SET version=21;")?;
+    }
+    if version<=21{tx.execute_batch("ALTER TABLE orders ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0 CHECK(cancelled IN (0,1));
+CREATE TRIGGER cancelled_order_update BEFORE UPDATE ON orders WHEN OLD.cancelled=1 AND NEW.cancelled=1 BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_order_delete BEFORE DELETE ON orders WHEN OLD.cancelled=1 BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prostheses_insert BEFORE INSERT ON prostheses WHEN EXISTS(SELECT 1 FROM orders WHERE id=NEW.order_id AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prostheses_update BEFORE UPDATE ON prostheses WHEN EXISTS(SELECT 1 FROM orders WHERE id IN (OLD.order_id,NEW.order_id) AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prostheses_delete BEFORE DELETE ON prostheses WHEN EXISTS(SELECT 1 FROM orders WHERE id=OLD.order_id AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_invoices_insert BEFORE INSERT ON invoices WHEN EXISTS(SELECT 1 FROM orders WHERE id=NEW.order_id AND cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_stock_movements_insert BEFORE INSERT ON stock_movements WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_personnel_assignments_insert BEFORE INSERT ON personnel_assignments WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_trace_history_insert BEFORE INSERT ON trace_history WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_stage_history_insert BEFORE INSERT ON stage_history WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prescription_units_insert BEFORE INSERT ON prescription_units WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+CREATE TRIGGER cancelled_prosthesis_workflows_insert BEFORE INSERT ON prosthesis_workflows WHEN EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=NEW.prosthesis_id AND o.cancelled=1) BEGIN SELECT RAISE(ABORT,'Commande annulée'); END;
+UPDATE schema_version SET version=22;")?;}
+    tx.commit()?;
+    Ok(())
+}

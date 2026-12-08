@@ -1,0 +1,26 @@
+use crate::{App,Message,case_files::Folder};
+use iced::{Element,Length,widget::{button,column,container,row,scrollable,text,text_input}};
+pub(crate) fn panel(a:&App,order:i64)->Element<'_,Message>{
+    let mut panel=column![].spacing(8);
+    for pair in Folder::ALL.chunks(3){
+        let mut line=row![].spacing(5);
+        for f in pair{
+            let active=a.case_order==Some(order)&&a.case_folder==Some(*f);
+            line=line.push(button(f.label()).style(if active{button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::BrowseCase(order,*f)));
+        }
+        panel=panel.push(line);
+    }
+    if a.case_order==Some(order){
+        if let Some(folder)=a.case_folder{
+            panel=panel.push(row![text(folder.label()).size(18).width(Length::Fill),button("Actualiser").on_press(Message::RefreshCase),button("Explorateur").on_press(Message::OpenCaseFolder(order,folder)),button("Fermer").style(button::text).on_press(Message::CloseCase)].spacing(5));
+            let mut list=column![].spacing(4);
+            for entry in &a.case_entries{
+                let size=if entry.directory{"Dossier".into()}else if entry.bytes>=1024*1024{format!("{:.1} Mio",entry.bytes as f64/1048576.0)}else{format!("{:.1} Kio",entry.bytes as f64/1024.0)};
+                list=list.push(row![text(&entry.name).size(14).width(Length::Fill),text(size).size(12),button("Afficher").style(button::text).on_press(Message::RevealCaseFile(entry.name.clone()))].spacing(6));
+            }
+            if a.case_entries.is_empty(){list=list.push(text("Aucun fichier").size(14));}
+            panel=panel.push(scrollable(list).height(160)).push(text_input("Chemin du fichier à copier",&a.case_source).on_input(Message::CaseSource)).push(row![button("Parcourir…").on_press_maybe(a.case_job.is_none().then_some(Message::PickCaseFiles)),button("Importer une copie").on_press_maybe((a.case_job.is_none()&&!a.case_source.trim().is_empty()).then_some(Message::ImportCaseFile))].spacing(8)).push(text(if a.case_job.is_some(){"Import en cours…"}else{"Glissez un fichier depuis l’Explorateur dans la fenêtre (catégorie sélectionnée)."}).size(12)).push(text("Le fichier original est conservé. Pour les projets CAD complets, utilisez l’Explorateur.").size(12));
+        }
+    }
+    container(panel).style(super::theme::panel).padding(10).width(Length::Fill).into()
+}

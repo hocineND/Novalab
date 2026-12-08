@@ -1,0 +1,140 @@
+use sha2::{Digest,Sha256};
+use std::io::Read;
+use std::path::Path;
+pub const RELEASES:&str="https://github.com/hocineND/Novalab/releases";
+pub fn open_releases()->Result<(),String>{
+    #[cfg(target_os="windows")]
+    {std::process::Command::new("explorer.exe").arg(RELEASES).spawn().map(|_|()).map_err(|e|e.to_string())}
+    #[cfg(not(target_os="windows"))]
+    {Err("Windows requis".into())}
+}
+pub fn verify(path:&Path,expected:&str)->Result<(),String>{
+    let expected=expected.trim();
+    if expected.len()!=64||!expected.bytes().all(|b|b.is_ascii_hexdigit()){return Err("SHA-256 : 64 caractères hexadécimaux requis".into());}
+    let mut file=std::fs::File::open(path).map_err(|e|e.to_string())?;
+    if !file.metadata().map_err(|e|e.to_string())?.is_file(){return Err("Fichier requis".into());}
+    let mut sha=Sha256::new();
+    let mut buf=[0u8;65536];
+    loop{let n=file.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}sha.update(&buf[..n]);}
+    if !format!("{:x}",sha.finalize()).eq_ignore_ascii_case(expected){return Err("SHA-256 différent : ne pas installer ce fichier".into());}
+    Ok(())
+}
+#[cfg(test)]
+mod tests{
+    #[test]fn checksum(){
+        let p=std::env::temp_dir().join(format!("novalab-sha-{}",std::process::id()));
+        std::fs::write(&p,b"abc").unwrap();
+        assert!(super::verify(&p,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").is_ok());
+        assert!(super::verify(&p,&"0".repeat(64)).is_err());
+        std::fs::remove_file(p).unwrap();
+    }
+}
+
+pub const BUILD:&str=env!("NOVALAB_BUILD");
+const API:&str="https://api.github.com/repos/hocineND/Novalab";
+#[derive(Debug,Clone)]
+pub struct Available{pub build:u64,pub tag:String,pub name:String,pub installer:u64,pub checksums:u64,pub size:u64}
+#[cfg(windows)]
+fn credential()->Result<keyring::Entry,String>{keyring::Entry::new("Novalab GitHub Updates","hocineND/Novalab").map_err(|_|"Gestionnaire d’identifiants indisponible".into())}
+pub fn store_token(token:&str)->Result<(),String>{
+    let token=token.trim();if token.is_empty()||token.len()>512||!token.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("Jeton GitHub invalide.".into());}
+    #[cfg(windows)]{credential()?.set_password(token).map_err(|_|"Enregistrement sécurisé impossible.".into())}
+    #[cfg(not(windows))]{Err("Windows requis".into())}
+}
+pub fn forget_token()->Result<(),String>{
+    #[cfg(windows)]{match credential()?.delete_credential(){Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),Err(_)=>Err("Suppression du jeton impossible.".into())}}
+    #[cfg(not(windows))]{Err("Windows requis".into())}
+}
+fn token()->Result<String,String>{
+    #[cfg(windows)]{credential()?.get_password().map_err(|_|"Configurez le jeton GitHub dans À propos.".into())}
+    #[cfg(not(windows))]{Err("Windows requis".into())}
+}
+fn agent()->ureq::Agent{ureq::AgentBuilder::new().redirects(0).timeout_connect(std::time::Duration::from_secs(15)).timeout_read(std::time::Duration::from_secs(60)).build()}
+fn request(url:&str,secret:&str,accept:&str)->ureq::Request{agent().get(url).set("User-Agent","Novalab-Updater").set("Accept",accept).set("Authorization",&format!("Bearer {secret}")).set("X-GitHub-Api-Version","2022-11-28")}
+fn http_error(e:ureq::Error)->String{match e{ureq::Error::Status(n,_)=>format!("GitHub : HTTP {n}. Vérifiez les droits du jeton."),_=>"Connexion HTTPS impossible.".into()}}
+fn parse_build(tag:&str)->Option<u64>{tag.strip_prefix("dev-build-")?.parse().ok()}
+fn choose(releases:&serde_json::Value,current:u64,development:bool)->Option<Available>{
+    let mut best:Option<Available>=None;
+    for release in releases.as_array()?{
+        if release["draft"].as_bool()!=Some(false){continue;}
+        let tag=release["tag_name"].as_str().unwrap_or("");
+        let build=if development{
+            if release["prerelease"].as_bool()!=Some(true){continue;}
+            match parse_build(tag){Some(n)=>n,None=>continue}
+        }else{
+            // Stable channel uses explicitly published, non-prerelease tags with build suffix.
+            if release["prerelease"].as_bool()!=Some(false){continue;}
+            match tag.rsplit_once("-build-").and_then(|(_,n)|n.parse::<u64>().ok()){Some(n)=>n,None=>continue}
+        };
+        if build<=current||best.as_ref().is_some_and(|b|b.build>=build){continue;}
+        let Some(assets)=release["assets"].as_array() else{continue;};
+        let setup=assets.iter().find(|a|a["name"].as_str().is_some_and(|n|n.starts_with("Novalab-Setup-")&&n.ends_with("-x64.exe")&&n.bytes().all(|b|b.is_ascii_alphanumeric()||b".-_".contains(&b))));
+        let checksums=assets.iter().find(|a|a["name"].as_str()==Some("SHA256SUMS.txt"));
+        if let (Some(s),Some(c))=(setup,checksums){
+            if let (Some(installer),Some(checksums),Some(name),Some(size))=(s["id"].as_u64(),c["id"].as_u64(),s["name"].as_str(),s["size"].as_u64()){
+                if size>0&&size<=300*1024*1024{best=Some(Available{build,tag:tag.into(),name:name.into(),installer,checksums,size});}
+            }
+        }
+    }
+    best
+}
+pub fn check(development:bool)->Result<Option<Available>,String>{
+    let secret=token()?;let mut best=None;let current=BUILD.parse().unwrap_or(0);
+    for page in 1..=5{
+        let url=format!("{API}/releases?per_page=100&page={page}");
+        let resp=request(&url,&secret,"application/vnd.github+json").call().map_err(http_error)?;
+        let value:serde_json::Value=serde_json::from_reader(resp.into_reader().take(16*1024*1024)).map_err(|_|"Réponse GitHub invalide.")?;
+        if let Some(candidate)=choose(&value,current,development){if best.as_ref().map_or(true,|b:&Available|b.build<candidate.build){best=Some(candidate);}}
+        if value.as_array().map_or(true,|a|a.len()<100){break;}
+    }
+    Ok(best)
+}
+fn asset(id:u64,secret:&str)->Result<Box<dyn Read+Send+Sync>,String>{
+    let url=format!("{API}/releases/assets/{id}");
+    let response=request(&url,secret,"application/octet-stream").call().map_err(http_error)?;
+    if response.status()==200{return Ok(response.into_reader());}
+    if response.status()!=302&&response.status()!=307{return Err("Redirection GitHub inattendue.".into());}
+    let location=response.header("Location").ok_or("Adresse de téléchargement manquante.")?;
+    // Only GitHub's HTTPS release asset host; never forward the token to it.
+    if !location.starts_with("https://release-assets.githubusercontent.com/")&&!location.starts_with("https://objects.githubusercontent.com/"){return Err("Hôte de téléchargement non autorisé.".into());}
+    let response=agent().get(location).set("User-Agent","Novalab-Updater").call().map_err(http_error)?;
+    if response.status()!=200{return Err("Téléchargement incomplet.".into());}
+    Ok(response.into_reader())
+}
+fn expected_hash(manifest:&str,name:&str)->Result<String,String>{
+    let mut matches=manifest.lines().filter_map(|line|{let (hash,file)=line.split_once("  ")?;(file.trim()==name&&hash.len()==64&&hash.bytes().all(|b|b.is_ascii_hexdigit())).then(||hash.to_owned())});
+    let hash=matches.next().ok_or("Somme de contrôle absente.")?;
+    if matches.next().is_some(){return Err("Sommes de contrôle ambiguës.".into());}Ok(hash)
+}
+#[derive(Debug,Clone)]
+pub struct Downloaded{pub release:Available,pub path:std::path::PathBuf,pub hash:String}
+pub fn download(db:&Path,release:Available)->Result<Downloaded,String>{
+    let secret=token()?;let mut manifest=String::new();
+    asset(release.checksums,&secret)?.take(65537).read_to_string(&mut manifest).map_err(|_|"Sommes de contrôle illisibles.")?;
+    if manifest.len()>65536{return Err("Sommes de contrôle trop volumineuses.".into());}
+    let hash=expected_hash(&manifest,&release.name)?;
+    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("updates");
+    std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
+    let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
+    let dir=root.join(format!("{}-{nonce}",release.build));std::fs::create_dir(&dir).map_err(|e|e.to_string())?;
+    let path=dir.join(&release.name);
+    let result=(||{let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(&path).map_err(|e|e.to_string())?;
+        let n=std::io::copy(&mut asset(release.installer,&secret)?.take(release.size+1),&mut file).map_err(|e|e.to_string())?;
+        file.sync_all().map_err(|e|e.to_string())?;drop(file);if n!=release.size{return Err("Taille du téléchargement incorrecte.".into());}verify(&path,&hash)
+    })();
+    if let Err(e)=result{let _=std::fs::remove_file(&path);return Err(e);}
+    Ok(Downloaded{release,path,hash})
+}
+pub fn launch(db:&Path,download:&Downloaded)->Result<(),String>{
+    if download.release.build<=BUILD.parse().unwrap_or(0){return Err("Version non supérieure.".into());}
+    verify(&download.path,&download.hash)?;
+    #[cfg(windows)]{
+        // Inno Setup remembers the registered installation directory, including custom paths.
+        // Never install into an arbitrary portable executable directory.
+        let _saved=crate::backup::create(db,&crate::backup::directory(db)?)?;
+        std::process::Command::new(&download.path).arg("/NORESTART").spawn().map_err(|e|e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]{Err("Windows requis".into())}
+}
+#[cfg(test)]mod updater_tests{use super::*;#[test]fn release_filter(){let v=serde_json::json!([{"draft":false,"prerelease":true,"tag_name":"dev-build-90","assets":[{"id":1,"name":"Novalab-Setup-0.9.1-dev-x64.exe","size":100},{"id":2,"name":"SHA256SUMS.txt"}]}]);assert_eq!(choose(&v,89,true).unwrap().build,90);assert!(choose(&v,90,true).is_none());assert!(choose(&v,0,false).is_none());assert!(expected_hash("bad  file.exe","file.exe").is_err());}}
