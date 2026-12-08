@@ -28,27 +28,34 @@ pub fn customer_balances(path:&Path)->SqlResult<Vec<CustomerBalance>>{
     let rows=q.query_map([],|r|Ok(CustomerBalance{dentist_id:r.get(0)?,name:r.get(1)?,billed:r.get(2)?,paid:r.get(3)?}))?;
     rows.collect()
 }
-/// One receipt allocated oldest-first across this customer's unpaid invoices.
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct PaymentAllocation{pub invoice:i64,pub number:String,pub due:i64,pub amount:i64}
+fn allocation_on(c:&rusqlite::Connection,dentist:i64,amount:i64)->SqlResult<Vec<PaymentAllocation>>{
+    if amount<=0{return Err(rusqlite::Error::InvalidQuery);}
+    let mut q=c.prepare("SELECT i.id,i.number,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) AS balance,EXISTS(SELECT 1 FROM legacy_invoice_map WHERE invoice_id=i.id) FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND balance>0 ORDER BY i.issued_on,i.id")?;
+    let rows=q.query_map([dentist],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,bool>(3)?)))?;
+    let mut left=amount;let mut result=Vec::new();
+    for row in rows{if left==0{break;}let (invoice,number,due,legacy)=row?;if legacy{return Err(rusqlite::Error::InvalidQuery);}let part=left.min(due);result.push(PaymentAllocation{invoice,number,due,amount:part});left-=part;}
+    if left!=0{return Err(rusqlite::Error::InvalidQuery);}Ok(result)
+}
+pub fn preview_customer_payment(path:&Path,dentist:i64,amount:i64)->SqlResult<Vec<PaymentAllocation>>{allocation_on(&open(path)?,dentist,amount)}
 pub fn record_customer_payment(path:&Path,dentist:i64,amount:i64,method:&str,reference:&str,actor:&str)->SqlResult<()>{
-    if amount<=0||!["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
+    let expected=preview_customer_payment(path,dentist,amount)?;
+    record_customer_payment_checked(path,dentist,amount,method,reference,actor,&expected)
+}
+pub fn record_customer_payment_checked(path:&Path,dentist:i64,amount:i64,method:&str,reference:&str,actor:&str,expected:&[PaymentAllocation])->SqlResult<()>{
+    if !["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let rows:Vec<(i64,i64)>={
-        let mut q=tx.prepare("SELECT i.id,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) AS balance FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND balance>0 ORDER BY i.issued_on,i.id")?;
-        let rows=q.query_map([dentist],|r|Ok((r.get(0)?,r.get(1)?)))?;rows.collect::<SqlResult<Vec<_>>>()?
-    };
-    let balance=rows.iter().try_fold(0i64,|sum,(_,v)|sum.checked_add(*v)).ok_or(rusqlite::Error::InvalidQuery)?;
-    if amount>balance{return Err(rusqlite::Error::InvalidQuery);}
-    let mut left=amount;
-    for (id,due) in rows{
-        if left==0{break;}
-        let legacy:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM legacy_invoice_map WHERE invoice_id=?1)",[id],|r|r.get(0))?;
-        if legacy{return Err(rusqlite::Error::InvalidQuery);}
-        let part=left.min(due);
-        tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference) VALUES(?1,?2,?3,?4)",params![id,part,method,reference.trim()])?;
-        left-=part;
-    }
-    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement client réparti',?2)",params![actor,format!("Dentiste #{dentist} : {amount} centimes")])?;
+    let actual=allocation_on(&tx,dentist,amount)?;
+    if actual!=expected{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO customer_receipts(dentist_id,amount_minor,method,reference,actor) VALUES(?1,?2,?3,?4,?5)",params![dentist,amount,method,reference.trim(),actor])?;
+    let receipt=tx.last_insert_rowid();
+    for part in actual{tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(?1,?2,?3,?4,?5)",params![part.invoice,part.amount,method,reference.trim(),receipt])?;}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement client réparti',?2)",params![actor,format!("Versement #{receipt} : {amount} centimes")])?;
     tx.commit()
+}
+pub fn invoice_discount(path:&Path,id:i64)->SqlResult<i64>{
+    open(path)?.query_row("SELECT discount_minor FROM invoices WHERE id=?1",[id],|r|r.get(0))
 }
 pub fn invoiced_order_ids(path:&Path)->SqlResult<Vec<i64>>{
     let c=open(path)?;let mut s=c.prepare("SELECT order_id FROM invoice_orders ORDER BY order_id")?;
@@ -116,6 +123,9 @@ pub fn issue_invoice_checked(path:&Path,order:i64,number:&str,expected:Option<&I
     issue_invoice_group(path,&[order],number,expected.map(std::slice::from_ref))
 }
 pub fn issue_invoice_group(path:&Path,orders:&[i64],number:&str,expected:Option<&[InvoiceCandidate]>)->Result<String,String>{
+    issue_discounted_invoice_group(path,orders,number,expected,0)
+}
+pub fn issue_discounted_invoice_group(path:&Path,orders:&[i64],number:&str,expected:Option<&[InvoiceCandidate]>,discount:i64)->Result<String,String>{
     if orders.is_empty()||orders.len()>100{return Err("Sélectionner de 1 à 100 commandes.".into());}
     let unique:std::collections::BTreeSet<_>=orders.iter().copied().collect();
     if unique.len()!=orders.len(){return Err("Commande sélectionnée plusieurs fois.".into());}
@@ -139,22 +149,27 @@ pub fn issue_invoice_group(path:&Path,orders:&[i64],number:&str,expected:Option<
         total=total.checked_add(draft.total.ok_or("Total indisponible")?).ok_or("Total hors limites")?;
         drafts.push(draft);
     }
+    if discount<0||discount>total{return Err("Remise supérieure au sous-total ou invalide.".into());}
     let first=&drafts[0];
     if drafts.iter().any(|d|d.dentist!=first.dentist){return Err("Toutes les commandes doivent appartenir au même dentiste.".into());}
     let duplicate:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE number=?1)",[number],|r|r.get(0)).map_err(|e|e.to_string())?;
     if duplicate{return Err("Ce numéro de facture existe déjà.".into());}
     let reference=if drafts.len()==1{first.reference.clone()}else{format!("{} commandes regroupées",drafts.len())};
-    tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor) VALUES(?1,?2,?3,?4,date('now','localtime'),?5)",params![first.order,number,first.client,reference,total]).map_err(|e|e.to_string())?;
+    tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor,discount_minor) VALUES(?1,?2,?3,?4,date('now','localtime'),?5,?6)",params![first.order,number,first.client,reference,total-discount,discount]).map_err(|e|e.to_string())?;
     let id=tx.last_insert_rowid();
     for draft in drafts.iter().skip(1){
         tx.execute("INSERT INTO invoice_orders(invoice_id,order_id) VALUES(?1,?2)",params![id,draft.order]).map_err(|e|e.to_string())?;
     }
+    let mut cumulative=0i64;let mut allocated=0i64;
     for draft in &drafts{
         for line in &draft.lines{
             let amount=line.amount.ok_or("Tarif manquant")?;
             tx.execute("UPDATE prostheses SET agreed_price_minor=?1 WHERE id=?2 AND agreed_price_minor IS NULL",params![amount,line.prosthesis]).map_err(|e|e.to_string())?;
             let description=if drafts.len()==1{line.description.clone()}else{format!("{} — {}",draft.reference,line.description)};
-            tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor) VALUES(?1,?2,?3,?4)",params![id,line.prosthesis,description,amount]).map_err(|e|e.to_string())?;
+            cumulative=cumulative.checked_add(amount).ok_or("Total hors limites")?;
+            let next=if total==0{0}else{((cumulative as i128)*(discount as i128)/(total as i128)) as i64};
+            let net=amount-(next-allocated);allocated=next;
+            tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor) VALUES(?1,?2,?3,?4)",params![id,line.prosthesis,description,net]).map_err(|e|e.to_string())?;
         }
     }
     tx.commit().map_err(|e|e.to_string())?;

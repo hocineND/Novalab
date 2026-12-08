@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 && version!=27 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -380,6 +380,12 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TRIGGER tariff_history_no_update BEFORE UPDATE ON tariff_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         CREATE TRIGGER tariff_history_no_delete BEFORE DELETE ON tariff_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         UPDATE schema_version SET version=26;")?;
+    }
+    if version<=26{
+        tx.execute_batch("ALTER TABLE invoices ADD COLUMN discount_minor INTEGER NOT NULL DEFAULT 0 CHECK(discount_minor>=0);
+        CREATE TABLE customer_receipts(id INTEGER PRIMARY KEY,dentist_id INTEGER NOT NULL REFERENCES dentists(id),amount_minor INTEGER NOT NULL CHECK(amount_minor>0),method TEXT NOT NULL,reference TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        ALTER TABLE payments ADD COLUMN receipt_id INTEGER REFERENCES customer_receipts(id);
+        UPDATE schema_version SET version=27;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     tx.commit()?;

@@ -287,6 +287,9 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if !selected.is_empty(){
         let total=selected.iter().try_fold(0i64,|sum,c|sum.checked_add(c.total?));
         let valid=selected.len()==a.invoice_selection.len()&&selected.iter().all(|c|c.blocker.is_none()&&Some(c.dentist)==selected_dentist)&&total.is_some();
+        let discount=if a.invoice_discount.trim().is_empty(){Some(0)}else{database::parse_price(&a.invoice_discount)};
+        let net=total.zip(discount).and_then(|(t,d)|(d<=t).then_some(t-d));
+        let valid=valid&&net.is_some();
         let mut detail=column![row![text(if selected.len()==1{"Projet de facture"}else{"Projet de facture groupée"}).size(20).width(Length::Fill),button("Vider la sélection").style(crate::ui::theme::quiet).on_press(Message::ClearInvoiceSelection)].spacing(8),
             text(format!("{} · {} commande(s)",selected[0].client,selected.len()))].spacing(8);
         for c in selected{
@@ -295,7 +298,9 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 detail=detail.push(row![column![text(&line.description),text(if line.provisional{"Tarif actuel à confirmer"}else{"Prix convenu enregistré"}).size(12)].width(Length::Fill),text(line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Tarif manquant".into()))].spacing(8));
             }
         }
-        detail=detail.push(iced::widget::horizontal_rule(1)).push(text(format!("Total : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(22))
+        detail=detail.push(iced::widget::horizontal_rule(1)).push(text(format!("Sous-total : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))))
+            .push(text_input("Remise globale (DA), facultative",&a.invoice_discount).padding([7,10]).size(14).style(theme::input).on_input(Message::InvoiceDiscount))
+            .push(text(format!("Total net : {}",net.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Remise invalide".into()))).size(22))
             .push(text(format!("Numéro automatique proposé : {}",a.suggested_invoice_number)).size(14))
             .push(text_input("Numéro manuel (facultatif)",&a.invoice_number).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::InvoiceNumber))
             .push(text("Le numéro définitif est attribué lors de la confirmation.").size(12))
@@ -309,6 +314,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
         let mut detail=column![text(format!("Facture {} — {}",i.number,i.date)).size(20)].spacing(8);
         for line in &a.invoice_lines{detail=detail.push(row![text(&line.description).width(Length::Fill),text(database::money(line.amount,"dzd"))].spacing(8));}
+        if a.issued_discount>0{detail=detail.push(text(format!("Remise appliquée : {} (lignes nettes)",database::money(a.issued_discount,"dzd"))));}
         detail=detail.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(text(format!("Réglé : {} · Reste : {}",database::money(i.paid,"dzd"),database::money(i.total-i.paid,"dzd")))).push(crate::ui::controls::action("Ouvrir le PDF","download",a.dark,false).on_press(Message::ExportInvoice(i.id)));
         body=body.push(container(detail).style(theme::panel).padding(12).width(Length::Fill));
     }
@@ -332,7 +338,9 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                     .push(text_input("Montant du versement (DA)",&a.payment_amount).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentAmount));
                     for method in ["Espèces","Virement","Chèque","Autre"]{form=form.push(iced::widget::radio(method,method,Some(a.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));}
                     form=form.push(text_input("Référence (facultative)",&a.payment_reference).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentReference))
-                    .push(crate::ui::controls::action("Enregistrer le versement","save",a.dark,true).on_press_maybe(database::parse_price(&a.payment_amount).is_some_and(|v|v>0&&v<=remaining).then_some(Message::RecordCustomerPayment)));
+                    .push(button("Vérifier la répartition").style(theme::secondary).on_press_maybe(database::parse_price(&a.payment_amount).is_some_and(|v|v>0&&v<=remaining).then_some(Message::PreviewCustomerPayment)));
+                    for part in &a.payment_preview{form=form.push(row![text(&part.number).width(Length::Fill),text(database::money(part.amount,&a.money_mode)),text(format!("Reste : {}",database::money(part.due-part.amount,&a.money_mode)))]);}
+                    if !a.payment_preview.is_empty(){form=form.push(crate::ui::controls::action("Confirmer le versement","check",a.dark,true).on_press(Message::RecordCustomerPayment));}
                 }
                 body=body.push(management_panel(form));
             }

@@ -109,3 +109,6 @@ PDF API compatibility source review: removed unsupported Iced 0.13 pane-grid min
 
 ### Financial workspace — first pass
 - Billing now separates delivered candidates, all invoices, unpaid and settled invoices, with search. Dentist accounts calculate billed and received amounts from invoices and payments, without counting historical debt as revenue. Customer receipts distribute oldest-first across unpaid invoices in one immediate transaction, with overpayment rejection and an audit entry; legacy imported invoices remain excluded from automatic allocation. Individual invoice payments retained. No schema change. Discounts, explicit allocation preview/receipt grouping, and final invoice document still pending.
+
+### Financial integrity — discounts and receipts
+- Schema 27: immutable-at-issuance discount amount, net line revenue allocated proportionally in integer centimes (cumulative rounding), gross agreed prosthesis price remains unchanged. Invoice totals and profitability use net revenue. Customer receipt preview must match transactional allocation before posting; split payments share one receipt ID and audit entry. Existing 25/26 backups accepted. PDF presentation of gross lines and discount still pending; current invoice details are net. No build triggered.
