@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod database;
+mod invoice_pdf;
 use database::{Dentist, Order, Prosthesis, CatalogueItem};
 use iced::widget::{button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Length, Task, Theme};
@@ -38,6 +39,7 @@ enum Message {
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
     EditTrace(i64), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
+    ExportInvoice(i64),
     InvoiceOrder(i64), InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
     PriceDentist(i64), PriceItem(i64), CustomPrice(String), SavePrice, RemovePrice(i64,i64), ExpenseCategory(String), ExpenseDescription(String), ExpenseAmount(String), ExpenseDate(String), AddExpense, FinanceMonth(String),
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
@@ -85,6 +87,16 @@ fn update(a: &mut App, msg: Message) {
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
+        Message::ExportInvoice(id)=>{
+            let result=(||->Result<PathBuf,String>{
+                let p=a.path.as_ref().ok_or("Base indisponible")?;
+                let invoice=database::load_invoices(p).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
+                let lines=database::invoice_details(p,id).map_err(|e|e.to_string())?;
+                let base=p.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
+                invoice_pdf::export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
+            })();
+            a.message=match result{Ok(p)=>format!("PDF enregistré : {}",p.display()),Err(e)=>format!("Export impossible : {e}")};
+        },
         Message::InvoiceOrder(id)=>a.invoice_order=Some(id),
         Message::InvoiceNumber(s)=>a.invoice_number=s,
         Message::OpenInvoice(id)=>{a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
@@ -210,7 +222,7 @@ fn view(a: &App) -> Element<'_,Message> {
             if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
                 body=body.push(text(format!("Facture {} — {}",i.number,i.date)).size(20));
                 for l in &a.invoice_lines{body=body.push(text(format!("{} — {}",l.description,database::money(l.amount,"dzd"))));}
-                body=body.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20));
+                body=body.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(button("Exporter le PDF (prototype)").on_press(Message::ExportInvoice(i.id)));
             }
         },
         Page::Payments=>{

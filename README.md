@@ -38,3 +38,6 @@ Contrôle qualité explicite avant passage à Prête à livrer, retouches motiv�
 Facturation des commandes entièrement livrées avec tarifs catalogue figés dans les lignes, règlements partiels et complets, blocage des trop-perçus et préférences monétaires DA/centimes. Une prothèse = une ligne au prix catalogue courant lors de la facturation. Pas encore de TVA, avoirs, PDF, numérotation automatique ni validation de conformité fiscale. Données fictives uniquement.
 
 Tarifs spécifiques par dentiste et prestation, dépenses et statistiques mensuelles ou globales (facturé, encaissé, reste dû actuel, dépenses, flux net). Les tarifs appliqués sont figés à la facturation. Le flux net n'est pas un bénéfice comptable. PDF et conformité fiscale restent à réaliser.
+
+### Export PDF (prototype)
+Export natif Rust A4 des factures, avec pagination, numéro, date, client, commande, désignations et total en DA. Les fichiers sont enregistrés dans `%LOCALAPPDATA%\\Novalab\\exports` sans écraser les copies précédentes. Police PDF standard WinAnsi (français pris en charge ; arabe et autres caractères non représentables refusés explicitement). Le document est marqué non validé fiscalement. Impression via un lecteur PDF Windows, pas d'impression directe intégrée. Pas encore d'identité légale complète, TVA, avoirs ni conformité fiscale validée.
