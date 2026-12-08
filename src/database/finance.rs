@@ -17,6 +17,39 @@ pub fn load_invoices(path:&Path)->SqlResult<Vec<Invoice>> {
     let rows=s.query_map([],|r|Ok(Invoice{id:r.get(0)?,order_id:r.get(1)?,number:r.get(2)?,client:r.get(3)?,reference:r.get(4)?,date:r.get(5)?,total:r.get(6)?,paid:r.get(7)?}))?;
     let result=rows.collect();result
 }
+#[derive(Debug,Clone)]
+pub struct CustomerBalance {pub dentist_id:i64,pub name:String,pub billed:i64,pub paid:i64}
+pub fn customer_balances(path:&Path)->SqlResult<Vec<CustomerBalance>>{
+    let c=open(path)?;
+    let mut q=c.prepare("WITH receipts AS (SELECT invoice_id,SUM(amount_minor) AS paid FROM payments GROUP BY invoice_id)
+      SELECT d.id,d.name,COALESCE(SUM(i.total_minor),0),COALESCE(SUM(r.paid),0)
+      FROM dentists d LEFT JOIN orders o ON o.dentist_id=d.id LEFT JOIN invoices i ON i.order_id=o.id
+      LEFT JOIN receipts r ON r.invoice_id=i.id GROUP BY d.id,d.name ORDER BY d.name,d.id")?;
+    let rows=q.query_map([],|r|Ok(CustomerBalance{dentist_id:r.get(0)?,name:r.get(1)?,billed:r.get(2)?,paid:r.get(3)?}))?;
+    rows.collect()
+}
+/// One receipt allocated oldest-first across this customer's unpaid invoices.
+pub fn record_customer_payment(path:&Path,dentist:i64,amount:i64,method:&str,reference:&str,actor:&str)->SqlResult<()>{
+    if amount<=0||!["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let rows:Vec<(i64,i64)>={
+        let mut q=tx.prepare("SELECT i.id,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) AS balance FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND balance>0 ORDER BY i.issued_on,i.id")?;
+        let rows=q.query_map([dentist],|r|Ok((r.get(0)?,r.get(1)?)))?;rows.collect::<SqlResult<Vec<_>>>()?
+    };
+    let balance=rows.iter().try_fold(0i64,|sum,(_,v)|sum.checked_add(*v)).ok_or(rusqlite::Error::InvalidQuery)?;
+    if amount>balance{return Err(rusqlite::Error::InvalidQuery);}
+    let mut left=amount;
+    for (id,due) in rows{
+        if left==0{break;}
+        let legacy:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM legacy_invoice_map WHERE invoice_id=?1)",[id],|r|r.get(0))?;
+        if legacy{return Err(rusqlite::Error::InvalidQuery);}
+        let part=left.min(due);
+        tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference) VALUES(?1,?2,?3,?4)",params![id,part,method,reference.trim()])?;
+        left-=part;
+    }
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement client réparti',?2)",params![actor,format!("Dentiste #{dentist} : {amount} centimes")])?;
+    tx.commit()
+}
 pub fn invoiced_order_ids(path:&Path)->SqlResult<Vec<i64>>{
     let c=open(path)?;let mut s=c.prepare("SELECT order_id FROM invoice_orders ORDER BY order_id")?;
     let rows=s.query_map([],|r|r.get(0))?;rows.collect()
@@ -50,7 +83,7 @@ fn candidate(c:&rusqlite::Connection,order:i64)->SqlResult<InvoiceCandidate>{
         total=total.zip(amount).and_then(|(a,b)|a.checked_add(b));delivered&=stage=="livree";
         lines.push(InvoiceCandidateLine{prosthesis:pid,description:format!("{k} / {m} / Dents : {t}"),amount,provisional:agreed.is_none()});
     }
-    let blocker=if cancelled{Some("Commande annulée")}else if invoiced{Some("Commande déjà facturée")}else if legacy{Some("Commande historique importée : rapprochement requis")}else if lines.is_empty(){Some("Aucune prothèse")}else if !delivered{Some("Livraison incomplète")}else if lines.iter().any(|l|l.amount.is_none()){Some("Tarif manquant : configurer la prestation dans Tarifs clients")}else if total.is_none(){Some("Total hors limites")}else{None}.map(str::to_owned);
+    let blocker=if cancelled{Some("Commande annulée")}else if invoiced{Some("Commande déjà facturée")}else if legacy{Some("Commande historique importée : rapprochement requis")}else if lines.is_empty(){Some("Aucune prothèse")}else if !delivered{Some("Livraison incomplète")}else if lines.iter().any(|l|l.amount.is_none()){Some("Tarif manquant : configurer la prestation dans Catalogue")}else if total.is_none(){Some("Total hors limites")}else{None}.map(str::to_owned);
     Ok(InvoiceCandidate{order,dentist,reference,client,lines,total,blocker})
 }
 pub fn invoice_candidates(path:&Path)->SqlResult<Vec<InvoiceCandidate>>{

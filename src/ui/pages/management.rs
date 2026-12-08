@@ -147,7 +147,7 @@ fn history_panel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
         let mut list=column![row![text("Historique des tarifs").size(18).width(Length::Fill),button("Fermer").style(theme::quiet).on_press(Message::CloseTariffHistory)]];
         let fmt=|p:Option<i64>|p.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Standard / non défini".into());
         for h in a.tariff_history.iter().filter(|h|h.catalogue_id==id&&h.dentist_id==dentist){
-            list=list.push(management_row(column![text(format!("{} → {}",fmt(h.old_price),fmt(h.new_price))),text(format!("{} · {} · {}",h.date,h.actor,h.reason)).size(theme::CAPTION)]));
+            list=list.push(management_row(row![column![text(format!("{} → {}",fmt(h.old_price),fmt(h.new_price))),text(format!("{} · {} · {}",h.date,h.actor,h.reason)).size(theme::CAPTION)].width(Length::Fill)]));
         }
         body=body.push(management_panel(list));
     }
@@ -247,6 +247,14 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
 pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,container};
     use super::super::theme;
+    let unpaid=a.invoices.iter().filter(|i|i.paid<i.total).count();
+    let paid=a.invoices.len()-unpaid;
+    let mut tabs=row![].spacing(6);
+    for (tab,label) in [(0,format!("À facturer ({})",a.invoice_candidates.len())),(1,format!("Factures ({})",a.invoices.len())),(2,format!("Impayés ({unpaid})")),(3,format!("Réglées ({paid})"))]{
+        tabs=tabs.push(button(text(label)).style(if a.invoice_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::InvoiceTab(tab)));
+    }
+    body=body.push(tabs).push(text_input("Rechercher par client ou référence",&a.search).padding([7,10]).size(14).style(theme::input).on_input(Message::Search));
+    if a.invoice_tab==0{
     let ready=a.invoice_candidates.iter().filter(|c|c.blocker.is_none()).count();
     let selected:Vec<_>=a.invoice_selection.iter().filter_map(|id|a.invoice_candidates.iter().find(|c|c.order==*id)).collect();
     let selected_dentist=selected.first().map(|c|c.dentist);
@@ -254,7 +262,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         .push(text("Sélectionnez une ou plusieurs commandes livrées du même dentiste. Vérifiez les prix avant émission.").size(13));
     if a.invoice_candidates.is_empty(){body=body.push(text("Aucune commande livrée en attente de facture.").size(14));}
     let mut groups=std::collections::BTreeMap::<(String,i64),Vec<&database::InvoiceCandidate>>::new();
-    for c in &a.invoice_candidates{groups.entry((c.client.clone(),c.dentist)).or_default().push(c);}
+    for c in &a.invoice_candidates{if !matches_query(&a.search,&[&c.client,&c.reference]){continue;}groups.entry((c.client.clone(),c.dentist)).or_default().push(c);}
     for ((client,dentist),candidates) in groups{
         let eligible=candidates.iter().filter(|c|c.blocker.is_none()).count();
         let same=selected_dentist.is_none_or(|id|id==dentist);
@@ -294,19 +302,41 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             .push(crate::ui::controls::action("Confirmer et créer la facture","check",a.dark,true).on_press_maybe(valid.then_some(Message::IssueInvoice)));
         body=body.push(container(detail).style(theme::panel).padding(12).width(Length::Fill));
     }
-    body=body.push(text("Factures enregistrées").size(20)).push(text_input("Rechercher facture ou client",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search)).push(invoice_header());
-    for i in &a.invoices{if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
+    return body;
+    }
+    body=body.push(invoice_header());
+    for i in &a.invoices{if (a.invoice_tab==1||(a.invoice_tab==2&&i.paid<i.total)||(a.invoice_tab==3&&i.paid>=i.total))&&format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
     if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
         let mut detail=column![text(format!("Facture {} — {}",i.number,i.date)).size(20)].spacing(8);
         for line in &a.invoice_lines{detail=detail.push(row![text(&line.description).width(Length::Fill),text(database::money(line.amount,"dzd"))].spacing(8));}
-        detail=detail.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(crate::ui::controls::action("Exporter le PDF (prototype)","download",a.dark,false).on_press(Message::ExportInvoice(i.id)));
+        detail=detail.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(text(format!("Réglé : {} · Reste : {}",database::money(i.paid,"dzd"),database::money(i.total-i.paid,"dzd")))).push(crate::ui::controls::action("Ouvrir le PDF","download",a.dark,false).on_press(Message::ExportInvoice(i.id)));
         body=body.push(container(detail).style(theme::panel).padding(12).width(Length::Fill));
     }
     body
 }
 
 pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Sélectionner une facture").size(20));
+            use iced::widget::column;
+            use super::super::theme;
+            body=body.push(text("Comptes clients").size(20));
+            let mut accounts=column![];
+            for b in a.customer_balances.iter().filter(|b|b.billed>b.paid||a.payment_customer==Some(b.dentist_id)){
+                accounts=accounts.push(management_row(row![text(&b.name).width(Length::Fill),text(database::money(b.billed-b.paid,&a.money_mode)),button("Compte").style(theme::secondary).on_press(Message::SelectPaymentCustomer(b.dentist_id))]));
+            }
+            body=body.push(management_panel(accounts));
+            if let Some(b)=a.customer_balances.iter().find(|b|Some(b.dentist_id)==a.payment_customer){
+                let remaining=b.billed-b.paid;
+                let mut form=column![text(&b.name).size(20),text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode))),text(format!("Solde : {}",database::money(remaining,&a.money_mode))).size(22)];
+                if remaining>0{
+                    form=form.push(text("Le versement est réparti sur les factures impayées les plus anciennes.").size(13))
+                    .push(text_input("Montant du versement (DA)",&a.payment_amount).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentAmount));
+                    for method in ["Espèces","Virement","Chèque","Autre"]{form=form.push(iced::widget::radio(method,method,Some(a.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));}
+                    form=form.push(text_input("Référence (facultative)",&a.payment_reference).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentReference))
+                    .push(crate::ui::controls::action("Enregistrer le versement","save",a.dark,true).on_press_maybe(database::parse_price(&a.payment_amount).is_some_and(|v|v>0&&v<=remaining).then_some(Message::RecordCustomerPayment)));
+                }
+                body=body.push(management_panel(form));
+            }
+            body=body.push(text("Règlement par facture").size(20));
             body=body.push(text_input("Rechercher facture ou client",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search)).push(invoice_header());
             for i in &a.invoices {if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
             if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){

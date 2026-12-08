@@ -29,6 +29,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
         a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
     }else{a.invoices.clear();a.invoice_lines.clear();a.payments.clear();}
+    a.customer_balances=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Dentists|Page::Invoices|Page::Payments){database::customer_balances(p)?}else{vec![]};
     a.invoiced_order_ids=if page==Page::Orders&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
     a.invoice_candidates=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};
     // Never silently change a selected invoice group when a candidate disappears.

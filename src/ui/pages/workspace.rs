@@ -57,6 +57,9 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if entries.is_empty(){list=list.push(text("Aucun dentiste correspondant.").size(theme::BODY));}
     for d in entries{
         let mut actions=row![crate::ui::controls::icon_action("Modifier le dentiste","edit",a.dark,Some(Message::EditDentist(d.id)))].spacing(theme::SPACE);
+        if let Some(b)=a.customer_balances.iter().find(|b|b.dentist_id==d.id){
+            actions=actions.push(button(text(format!("Compte · {}",database::money(b.billed-b.paid,&a.money_mode)))).style(theme::secondary).on_press(Message::OpenCustomerAccount(d.id)));
+        }
         if admin&&d.active{actions=actions.push(button("Tarifs personnalisés").style(theme::secondary).on_press(Message::OpenClientTariffs(d.id)));}
         if admin{actions=actions.push(button(if d.active{"Archiver"}else{"Réactiver"}).style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(if d.active{database::RecordAction::ArchiveDentist(d.id)}else{database::RecordAction::RestoreDentist(d.id)}))).push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeleteDentist(d.id))));}
         list=list.push(column![management_row(row![column![text(&d.name).size(theme::BODY),text(&d.practice).size(theme::CAPTION),text(format!("{} · {}",d.email,d.phone)).size(theme::CAPTION)].width(Length::Fill),management_status(if d.active{"Actif"}else{"Archivé"},if d.active{Tone::Success}else{Tone::Neutral})]),actions].spacing(4));
