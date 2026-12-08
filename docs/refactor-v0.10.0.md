@@ -57,3 +57,6 @@ Reusable management panels, result headings, semantic status labels, compact row
 
 ## Management UI — tariffs, catalogue and expenses (uncompiled)
 Shared panels and compact searchable registries now cover standard and negotiated tariffs, reference values, production circuits and expenses. Standard tariffs expose all three cost inputs and missing-cost status without changing calculation rules. Expense totals follow the visible search results and use checked arithmetic. Existing workflow ordering guards, reference archival, historical snapshots and negotiated tariff actions remain unchanged. No schema or dependency changes. Compilation and layout validation pending.
+
+## Build infrastructure — self-hosted Windows (unvalidated)
+Manual workflow uses self-hosted Windows X64 labels for build and publication; no push or PR trigger. Requires Rust stable/MSVC toolchain, PowerShell 7, GitHub CLI and Inno Setup 6 accessible to the runner account. No automatic system package installation and no installer execution/uninstall on the persistent runner. Installer preservation smoke test must be run separately in a disposable Windows environment. Runner registration/status cannot be verified through the available GitHub connector, and first dispatch must be initiated by the user. Restrict runner access to trusted private repositories and branches.

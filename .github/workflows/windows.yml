@@ -1,16 +1,28 @@
 name: Windows native build
 
-# Manual validation only: development commits do not consume runner minutes.
+# Manual validation on a trusted, repository-scoped Windows x64 runner.
+# Never add pull_request triggers to this personal-machine workflow.
 on:
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64]
+    permissions:
+      contents: read
+    timeout-minutes: 90
     steps:
+      - name: Check local tools
+        shell: pwsh
+        run: |
+          foreach ($tool in @('cargo','rustc','pwsh')) {
+            if (!(Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool is missing from the runner account PATH" }
+          }
+          cargo --version
+          rustc --version
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
       - name: Generate dependency lockfile
         run: cargo generate-lockfile
       - name: Clippy diagnostics
@@ -36,32 +48,22 @@ jobs:
       - name: Build Windows installer
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $iscc)) {
-            choco install innosetup --version=6.4.3 --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
           }
-          if (!(Test-Path $iscc)) { throw "Inno Setup 6 not found" }
+          if (!$iscc) { throw "Install Inno Setup 6 manually for the runner account before packaging." }
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
           & $iscc "/DMyAppVersion=$version" installer/novalab.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
-      - name: Installer smoke test
-        shell: pwsh
-        run: |
-          $setup = (Get-ChildItem dist/Novalab-Setup-*.exe | Select-Object -First 1).FullName
-          if (!$setup) { throw "Installer missing" }
-          $dir = Join-Path $env:RUNNER_TEMP "NovalabInstall"
-          $data = Join-Path $env:LOCALAPPDATA "Novalab\data"
-          New-Item -ItemType Directory -Force $data | Out-Null
-          $marker = Join-Path $data "installer-test-marker.txt"
-          Set-Content $marker "preserve"
-          foreach ($i in 1..2) {
-            $p = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=`"$dir`"") -Wait -PassThru
-            if ($p.ExitCode -ne 0 -or !(Test-Path "$dir\novalab.exe")) { throw "Install failed" }
-            if ((Get-Content $marker) -ne "preserve") { throw "Data preservation failed" }
-          }
-          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
-          if ($p.ExitCode -ne 0 -or !(Test-Path $marker)) { throw "Uninstall data preservation failed" }
+      # Do not execute installers or uninstallers on a persistent personal runner.
+      # Installation smoke testing requires an isolated disposable Windows environment.
       - name: Package checksums
         shell: pwsh
         run: |
@@ -79,7 +81,7 @@ jobs:
   development:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/refactor/v0.10.0'
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64]
     permissions:
       contents: write
     steps:
@@ -90,13 +92,17 @@ jobs:
       - name: Publish successful development build
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: pwsh
         run: |
-          tag="dev-build-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" dist/Novalab-Setup-*.exe dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Novalab Development ${GITHUB_RUN_NUMBER}" --notes "Development build ${GITHUB_RUN_NUMBER}; test data only."
+          $tag = "dev-build-$env:GITHUB_RUN_NUMBER"
+          $setup = (Get-ChildItem dist/Novalab-Setup-*.exe | Select-Object -First 1).FullName
+          if (!$setup) { throw "Installer missing" }
+          gh release create $tag $setup dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" --notes "Development build $env:GITHUB_RUN_NUMBER; test data only."
+          if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64]
     permissions:
       contents: write
     steps:
@@ -108,7 +114,10 @@ jobs:
       - name: Verify release version and publish draft
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: pwsh
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          test "$GITHUB_REF_NAME" = "v$version"
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --prerelease --verify-tag --title "Novalab $version" --notes "Prototype Windows x64. Données fictives uniquement."
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Release tag does not match Cargo version" }
+          $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
+          gh release create "$env:GITHUB_REF_NAME" @assets --repo "$env:GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Novalab $version" --notes "Prototype Windows x64. Données fictives uniquement."
+          if ($LASTEXITCODE -ne 0) { throw "Draft release failed" }
