@@ -27,10 +27,13 @@ struct App {
     prices:Vec<database::ClientPrice>, price_dentist:Option<i64>, price_item:Option<i64>, custom_price:String,
     expenses:Vec<database::Expense>, expense_category:String, expense_description:String, expense_amount:String, expense_date:String,
     finance:database::Finance, finance_month:String,
+    stock:Vec<database::StockItem>, lots:Vec<database::StockLot>, movements:Vec<database::StockMovement>,
+    stock_item:Option<i64>, stock_lot:Option<i64>, stock_name:String, stock_unit:String, stock_threshold:String,
+    lot_batch:String, lot_expiry:String, stock_quantity:String, stock_reason:String, stock_prosthesis:String,
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
@@ -39,6 +42,7 @@ enum Message {
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
     EditTrace(i64), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
+    StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
     ExportInvoice(i64),
     InvoiceOrder(i64), InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
     PriceDentist(i64), PriceItem(i64), CustomPrice(String), SavePrice, RemovePrice(i64,i64), ExpenseCategory(String), ExpenseDescription(String), ExpenseAmount(String), ExpenseDate(String), AddExpense, FinanceMonth(String),
@@ -47,6 +51,9 @@ enum Message {
 }
 fn refresh(a: &mut App) -> rusqlite::Result<()> {
     if let Some(p) = &a.path {
+        a.stock=database::stock_items(p)?;
+        a.lots=match a.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
+        a.movements=match a.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
         a.prices=database::client_prices(p)?;
         a.expenses=database::load_expenses(p)?;
         a.finance=database::finance(p,&a.finance_month)?;
@@ -87,6 +94,10 @@ fn update(a: &mut App, msg: Message) {
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
+        Message::StockName(s)=>a.stock_name=s, Message::StockUnit(s)=>a.stock_unit=s, Message::StockThreshold(s)=>a.stock_threshold=s,
+        Message::LotBatch(s)=>a.lot_batch=s, Message::LotExpiry(s)=>a.lot_expiry=s, Message::StockQuantity(s)=>a.stock_quantity=s, Message::StockReason(s)=>a.stock_reason=s, Message::StockProsthesis(s)=>a.stock_prosthesis=s,
+        Message::SelectStockItem(id)=>{a.stock_item=Some(id);a.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::SelectStockLot(id)=>{a.stock_lot=Some(id);a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::ExportInvoice(id)=>{
             let result=(||->Result<PathBuf,String>{
                 let p=a.path.as_ref().ok_or("Base indisponible")?;
@@ -126,6 +137,12 @@ fn update(a: &mut App, msg: Message) {
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
+                Message::AddStockItem if quantity(&a.stock_threshold).is_some()=>database::add_stock_item(&p,&a.stock_name,&a.stock_unit,quantity(&a.stock_threshold).unwrap()),
+                Message::AddStockLot if a.stock_item.is_some() && date_valid(a.lot_expiry.trim())=>database::add_stock_lot(&p,a.stock_item.unwrap(),&a.lot_batch,&a.lot_expiry),
+                Message::MoveStock(inbound) if a.stock_lot.is_some() && quantity(&a.stock_quantity).is_some() && (a.stock_prosthesis.trim().is_empty() || a.stock_prosthesis.trim().parse::<i64>().is_ok())=>{
+                    let n=quantity(&a.stock_quantity).unwrap();
+                    database::move_stock(&p,a.stock_lot.unwrap(),if *inbound{n}else{-n},&a.stock_reason,a.stock_prosthesis.trim().parse().ok())
+                },
                 Message::SavePrice if a.price_dentist.is_some() && a.price_item.is_some() && database::parse_price(&a.custom_price).is_some()=>database::save_client_price(&p,a.price_dentist.unwrap(),a.price_item.unwrap(),database::parse_price(&a.custom_price).unwrap()),
                 Message::RemovePrice(d,c)=>database::remove_client_price(&p,*d,*c),
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
@@ -145,7 +162,7 @@ fn update(a: &mut App, msg: Message) {
             };
             match result {
                 Ok(())=>{
-                    match action {Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    match action {Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>"Enregistré.".into(),Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
@@ -166,10 +183,11 @@ fn view(a: &App) -> Element<'_,Message> {
         button("Tarifs clients").on_press(Message::Navigate(Page::Prices)).width(Length::Fill),
         button("Dépenses").on_press(Message::Navigate(Page::Expenses)).width(Length::Fill),
         button("Statistiques").on_press(Message::Navigate(Page::Statistics)).width(Length::Fill),
+        button("Stock").on_press(Message::Navigate(Page::Stock)).width(Length::Fill),
         button("Paramètres").on_press(Message::Navigate(Page::Settings)).width(Length::Fill),
         button(if a.dark {"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme),
         text("Prototype · données fictives").size(12)].spacing(12).padding(18).width(210);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
             body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
@@ -178,6 +196,34 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+        },
+        Page::Stock=>{
+            body=body.push(text("Nouvel article").size(20))
+                .push(text_input("Nom du matériau",&a.stock_name).on_input(Message::StockName))
+                .push(text_input("Unité (g, ml, pièce…)",&a.stock_unit).on_input(Message::StockUnit))
+                .push(text_input("Seuil d’alerte (ex. 2,500)",&a.stock_threshold).on_input(Message::StockThreshold))
+                .push(button("Créer l’article").on_press(Message::AddStockItem))
+                .push(text("Inventaire — hors lots expirés").size(20));
+            for i in &a.stock{
+                body=body.push(button(text(format!("{} {} | {} {} | {}",if a.stock_item==Some(i.id){"✓"}else{"○"},i.name,quantity_label(i.balance),i.unit,if i.balance<=i.threshold{"STOCK BAS"}else{"Disponible"}))).on_press(Message::SelectStockItem(i.id)));
+            }
+            if a.stock_item.is_some(){
+                body=body.push(text("Lots").size(20))
+                    .push(text_input("Numéro du lot",&a.lot_batch).on_input(Message::LotBatch))
+                    .push(text_input("Expiration AAAA-MM-JJ (facultative)",&a.lot_expiry).on_input(Message::LotExpiry))
+                    .push(button("Créer le lot").on_press(Message::AddStockLot));
+                for l in &a.lots{
+                    body=body.push(button(text(format!("{} {} | {} | {} {}",if a.stock_lot==Some(l.id){"✓"}else{"○"},l.batch,quantity_label(l.balance),l.expiry,if l.expired{"EXPIRÉ"}else{""}))).on_press(Message::SelectStockLot(l.id)));
+                }
+            }
+            if a.stock_lot.is_some(){
+                body=body.push(text("Mouvement de stock").size(20))
+                    .push(text_input("Quantité (3 décimales maximum)",&a.stock_quantity).on_input(Message::StockQuantity))
+                    .push(text_input("Motif obligatoire",&a.stock_reason).on_input(Message::StockReason))
+                    .push(text_input("ID prothèse pour consommation (facultatif)",&a.stock_prosthesis).on_input(Message::StockProsthesis))
+                    .push(row![button("Entrée").on_press(Message::MoveStock(true)),button("Sortie").on_press(Message::MoveStock(false))].spacing(8));
+                for m in &a.movements{body=body.push(text(format!("{} | {} | {} | {}",m.date,quantity_label(m.delta),m.reason,m.prosthesis.map(|p|format!("Prothèse #{p}")).unwrap_or_default())));}
+            }
         },
         Page::Prices=>{
             body=body.push(text("Tarif spécifique par dentiste et prestation").size(20));
@@ -287,7 +333,7 @@ fn view(a: &App) -> Element<'_,Message> {
                     .push(text_input("Technicien",&a.technician).on_input(Message::Technician))
                     .push(button("Ajouter la prothèse").on_press(Message::AddProsthesis));
                 for p in &a.prostheses {
-                    let mut line=row![text(format!("{} | {} | {} | {} | {} — {}",p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
+                    let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
                     if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison"}else{"Étape suivante"}).on_press(Message::Advance(p.id,p.stage.clone())));}
                     if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
@@ -343,4 +389,17 @@ fn order_line(o: &Order) -> Element<'_,Message> {
 
 fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
     row![column![text(format!("{} — {} — {}",i.number,i.client,i.reference)),text(format!("Total : {} | Reste : {}",database::money(i.total,mode),database::money(i.total-i.paid,mode))).size(13)].width(Length::Fill),button("Ouvrir").on_press(Message::OpenInvoice(i.id))].spacing(8).into()
+}
+
+fn quantity(s:&str)->Option<i64>{
+    let s=s.trim().replace(',',".");
+    let (w,f)=s.split_once('.').unwrap_or((&s,""));
+    if w.is_empty() || !w.bytes().all(|b|b.is_ascii_digit()) || f.len()>3 || !f.bytes().all(|b|b.is_ascii_digit()){return None;}
+    let whole=w.parse::<i64>().ok()?.checked_mul(1000)?;
+    let frac=if f.is_empty(){0}else{f.parse::<i64>().ok()? * 10i64.pow(3-f.len() as u32)};
+    whole.checked_add(frac)
+}
+fn quantity_label(n:i64)->String{
+    let v=n.unsigned_abs();
+    format!("{}{},{}",if n<0{"-"}else{""},v/1000,format!("{:03}",v%1000))
 }

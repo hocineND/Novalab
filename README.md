@@ -2,7 +2,7 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.5.0-dev, non validé pour un usage professionnel.**
+**Statut : prototype v0.6.0-dev, non validé pour un usage professionnel.**
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite
@@ -41,3 +41,6 @@ Tarifs spécifiques par dentiste et prestation, dépenses et statistiques mensue
 
 ### Export PDF (prototype)
 Export natif Rust A4 des factures, avec pagination, numéro, date, client, commande, désignations et total en DA. Les fichiers sont enregistrés dans `%LOCALAPPDATA%\\Novalab\\exports` sans écraser les copies précédentes. Police PDF standard WinAnsi (français pris en charge ; arabe et autres caractères non représentables refusés explicitement). Le document est marqué non validé fiscalement. Impression via un lecteur PDF Windows, pas d'impression directe intégrée. Pas encore d'identité légale complète, TVA, avoirs ni conformité fiscale validée.
+
+### Stock
+Articles et unités, seuils d’alerte, lots avec expiration, mouvements motivés et liaison optionnelle à une prothèse en production. Quantités stockées en millièmes d’unité, sans flottants. Les sorties liées à une prothèse sont bloquées pour les lots expirés et les prothèses prêtes/livrées. Les sorties sans liaison restent possibles pour élimination ou inventaire. Pas de valorisation comptable ni consommation automatique.
