@@ -12,6 +12,12 @@ use std::path::PathBuf;
 
 pub fn main() -> iced::Result {
     iced::application("Novalab — Laboratoire dentaire", update, view)
+        .subscription(|_: &App| iced::keyboard::on_key_press(|key, modifiers| {
+            match key {
+                iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => Some(Message::FocusTab(modifiers.shift())),
+                _ => None,
+            }
+        }))
         .theme(|a: &App| if a.dark { Theme::Dark } else { Theme::Light })
         .run_with(|| (start(), Task::none()))
 }
@@ -49,6 +55,7 @@ enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 enum Message {
+    FocusTab(bool),
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
     ImportDataset(migration::Dataset), ImportFile(String), ImportSource(String), ImportConfirm(String), PreviewImport, ApplyImport,
@@ -109,7 +116,14 @@ fn date_valid(s: &str) -> bool {
     let max=match m {1|3|5|7|8|10|12=>31,4|6|9|11=>30,2 if y%4==0 && (y%100!=0 || y%400==0)=>29,2=>28,_=>0};
     y>0 && d>0 && d<=max
 }
-fn update(a: &mut App, msg: Message) {
+fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::FocusTab(backwards) = msg {
+        return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
+    }
+    update_state(a,msg);
+    Task::none()
+}
+fn update_state(a: &mut App, msg: Message) {
     match &msg {
         Message::LoginName(s)=>{a.login_name=s.clone();return;},
         Message::Password(s)=>{a.password=s.clone();return;},
@@ -282,8 +296,8 @@ fn update(a: &mut App, msg: Message) {
 }
 fn view(a: &App) -> Element<'_,Message> {
     let Some(user)=&a.account else{
-        let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),text_input("Identifiant",&a.login_name).on_input(Message::LoginName),text_input("Mot de passe",&a.password).secure(true).on_input(Message::Password)].spacing(14).padding(24).width(400);
-        let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm))}else{form};
+        let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),text_input("Identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),text_input("Mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
+        let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
         return container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).on_press(Message::Login))).center_x(Length::Fill).center_y(Length::Fill).into();
     };
     let mut nav=column![text("Novalab").size(30),text(format!("{} · {}",user.username,user.role.label())).size(13)].spacing(8).padding(14).width(210);
@@ -307,13 +321,13 @@ fn view(a: &App) -> Element<'_,Message> {
         },
         Page::MyAccount=>{
             body=body.push(text("Modifier mon mot de passe").size(20))
-                .push(text_input("Mot de passe actuel",&a.old_password).secure(true).on_input(Message::OldPassword))
-                .push(text_input("Nouveau mot de passe",&a.change_password).secure(true).on_input(Message::ChangePassword))
-                .push(text_input("Confirmer",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm))
+                .push(text_input("Mot de passe actuel",&a.old_password).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false)))
+                .push(text_input("Nouveau mot de passe",&a.change_password).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false)))
+                .push(text_input("Confirmer",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm).on_submit(Message::SavePassword))
                 .push(button("Modifier").on_press(Message::SavePassword));
         },
         Page::Accounts=>{
-            body=body.push(text("Nouveau compte").size(20)).push(text_input("Identifiant",&a.new_name).on_input(Message::NewName)).push(text_input("Mot de passe initial",&a.new_password).secure(true).on_input(Message::NewPassword));
+            body=body.push(text("Nouveau compte").size(20)).push(text_input("Identifiant",&a.new_name).on_input(Message::NewName).on_submit(Message::FocusTab(false))).push(text_input("Mot de passe initial",&a.new_password).secure(true).on_input(Message::NewPassword));
             for r in [Role::Admin,Role::Secretary,Role::Technician]{body=body.push(button(text(format!("{} {}",if a.new_role.unwrap_or(Role::Technician)==r{"✓"}else{"○"},r.label()))).on_press(Message::NewRole(r)));}
             body=body.push(button("Créer le compte").on_press(Message::CreateAccount));
             for u in &a.accounts{let mut line=row![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})).width(Length::Fill)].spacing(8);

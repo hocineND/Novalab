@@ -62,3 +62,5 @@ Import administrateur de clients depuis CSV normalisé UTF-8 `legacy_id;name`, s
 Phase 2 de migration : catalogue et commandes normalisés, IDs historiques, quantités entières, états explicitement mappés, facturation historique bloquée jusqu’au rapprochement. Schéma 11. Les détails de prothèses et finances historiques restent à importer.
 
 Phase 3 : factures historiques et règlements normalisés, rapprochement des soldes d'origine, blocage des nouveaux règlements avant rapprochement. Import limité à une facture par commande, sans détails originaux ni avoirs. Schéma 12.
+
+Navigation clavier : Tab et Maj+Tab entre les champs dans toute l’application ; Entrée avance dans les formulaires de connexion et de changement de mot de passe, puis valide le dernier champ. La création de comptes secondaires conserve la validation explicite du rôle et du bouton.
