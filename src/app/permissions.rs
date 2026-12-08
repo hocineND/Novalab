@@ -13,6 +13,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     if role==Role::Admin{return true;}
     match msg {
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
+        Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)=>true,
         Message::Order(_)=>role==Role::Technician,
         Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},
         Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::CalendarToday=>role==Role::Secretary,

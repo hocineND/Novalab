@@ -3,6 +3,7 @@ use iced::{Length,widget::{Column,button,row,text,text_input}};
 use super::super::components::*;
 
 pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(scan_field(a));
             body=body.push(text("Vue d’ensemble du laboratoire").size(17))
                 .push(row![metric("En cours",a.orders.iter().filter(|o|o.status=="active" || o.status=="empty").count()),metric("Prêtes",a.orders.iter().filter(|o|o.status=="ready").count()),metric("En retard",a.orders.iter().filter(|o|o.overdue).count())].spacing(12))
                 .push(row![metric("Échéances du jour",a.orders.iter().filter(|o|o.today).count()),metric("Livrées",a.orders.iter().filter(|o|o.status=="delivered").count()),metric("Dentistes",a.dentists.len())].spacing(12))
@@ -38,19 +39,22 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 }
 
 pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(scan_field(a));
             body=body.push(text("Nouvelle commande").size(20)).push(row![text_input("Référence unique",&a.reference).on_input(Message::Reference),button("Générer").on_press(Message::GenerateReference)].spacing(8)).push(super::super::date_field::field(a,crate::calendar::Target::Order)).push(text_input("Observations",&a.notes).on_input(Message::Notes));
             body=body.push(text("Sélectionner un dentiste")).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery));
             body=body.push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist));
             body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
-            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
+            for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
     body
 }
 
 pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(scan_field(a));
             body=body.push(text_input("Rechercher une commande",&a.search).on_input(Message::Search));
             for o in &a.orders {if a.order==Some(o.id)||format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).style(if a.order==Some(o.id){button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::Order(o.id)));}}
             if let Some(order_id)=a.order{
+                body=body.push(button("Exporter l’étiquette Code 128").on_press(Message::ExportLabel(order_id)));
                 body=body.push(text("Dossier numérique").size(20)).push(text("Ouvrir les fichiers de travail dans vos outils habituels.").size(13));
                 body=body.push(button("Ouvrir le dossier complet").on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)));
                 body=body.push(super::super::case_panel::panel(a,order_id));
@@ -102,3 +106,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     body
 }
 
+
+fn scan_field(a:&App)->iced::Element<'_,Message>{
+    row![text_input("Scanner le code-barres ou saisir la référence",&a.barcode_input).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),button("Retrouver").on_press(Message::ScanOrder)].spacing(8).into()
+}

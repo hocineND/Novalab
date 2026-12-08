@@ -66,6 +66,27 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if a.case_job.is_some() && matches!(&msg,Message::RestoreBackup|Message::SavePassword){a.message="Import en cours : opération indisponible.".into();return;}
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::BarcodeInput(s)=>a.barcode_input=s,
+        Message::ScanOrder=>{
+            let reference=a.barcode_input.trim().to_string();
+            if reference.is_empty(){a.message="Scannez ou saisissez une référence.".into();return;}
+            match database::order_id_by_reference(p,&reference){
+                Ok(order)=>{
+                    a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();
+                    a.history_id=None;a.edit_id=None;a.reason.clear();a.search.clear();
+                    if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.case_order=Some(order);a.case_folder=Some(crate::case_files::Folder::Scans);}
+                    else{a.page=Page::Production;a.order=Some(order);}
+                    a.barcode_input.clear();
+                    match refresh(a){Ok(())=>{if role==Role::Secretary{reload_case(a);}else{a.revised_due=a.orders.iter().find(|o|o.id==order).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();}a.message="Commande retrouvée.".into();},Err(e)=>a.message=e.to_string()}
+                },
+                Err(rusqlite::Error::QueryReturnedNoRows)=>a.message="Aucune commande ne correspond à cette référence.".into(),
+                Err(e)=>a.message=e.to_string()
+            }
+        },
+        Message::ExportLabel(order)=>{
+            let result=(||->Result<std::path::PathBuf,String>{let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;crate::barcode::export(p,order,&reference)})();
+            a.message=match result{Ok(path)=>{let _=std::process::Command::new("explorer.exe").arg(format!("/select,{}",path.display())).spawn();format!("Étiquette PDF créée : {} — imprimer à 100 %.",path.display())},Err(e)=>e};
+        },
         Message::ToggleCalendar(target)=>{
             if a.calendar.is_some_and(|c|c.target==target){a.calendar=None;}else{
                 let value=match target{crate::calendar::Target::Order=>&a.due,crate::calendar::Target::Revision=>&a.revised_due,crate::calendar::Target::Agenda=>&a.agenda_date};
