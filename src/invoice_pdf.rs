@@ -1,4 +1,4 @@
-//! Small native PDF writer for provisional invoices; standard PDF Type 1 fonts.
+//! Native A4 invoice renderer; standard PDF Type 1 fonts.
 use crate::database::{money, Invoice, InvoiceDetail};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -29,52 +29,73 @@ fn wrap(s:&str,limit:usize)->Vec<String>{
     if chars.is_empty(){return vec![String::new()];}
     chars.chunks(limit).map(|p|p.iter().collect()).collect()
 }
-fn header(invoice:&Invoice,page:usize)->io::Result<String>{
-    let mut s=String::from("0.12 0.19 0.29 rg\n");
-    line(&mut s,42,795,25,true,"NOVALAB")?;
-    line(&mut s,42,770,11,false,"Laboratoire de prothèses dentaires")?;
-    line(&mut s,42,742,17,true,"FACTURE — PROTOTYPE")?;
-    line(&mut s,42,720,10,false,"Document de test — non validé fiscalement")?;
-    let fields=[format!("Facture : {}",invoice.number),format!("Date : {}",invoice.date),format!("Client : {}",invoice.client),format!("Commande : {}",invoice.reference)];
-    // Reject overlong header fields rather than clipping identifiable records.
-    for (i,f) in fields.iter().enumerate(){
-        if f.chars().count()>80{return Err(io::Error::new(io::ErrorKind::InvalidInput,"Champ de facture trop long pour ce modèle PDF."));}
-        line(&mut s,42,690-i as i32*19,10,false,f)?;
+fn header(invoice:&Invoice,doc:&crate::database::InvoiceDocument,page:usize)->io::Result<String>{
+    let mut s=String::from("0.12 0.19 0.29 rg 0 744 595 98 re f\n1 1 1 rg\n");
+    line(&mut s,42,807,24,true,"NOVALAB")?;
+    line(&mut s,42,785,10,false,"Laboratoire de prothèses dentaires")?;
+    line(&mut s,420,807,20,true,"FACTURE")?;
+    s.push_str("0.08 0.53 0.52 rg 0 738 595 6 re f\n0.12 0.19 0.29 rg\n");
+    let mut y=717;
+    for field in [&doc.issuer.name,&doc.issuer.address,&doc.issuer.contact,&doc.issuer.legal]{
+        if !field.is_empty(){for part in wrap(field,76){line(&mut s,42,y,9,false,&part)?;y-=12;}}
     }
-    s.push_str("0.85 0.88 0.91 rg 42 585 511 26 re f\n0.12 0.19 0.29 rg\n");
-    line(&mut s,48,594,11,true,"Désignation")?;
-    line(&mut s,420,594,11,true,"Montant (DA)")?;
-    line(&mut s,42,35,9,false,&format!("Novalab | Document de test | Page {page}"))?;
+    if doc.issuer.name.is_empty()||doc.issuer.legal.is_empty(){
+        line(&mut s,42,y,9,true,"Document provisoire - identité fiscale à compléter")?;y-=14;
+    }
+    for field in [format!("N° : {}   |   Date : {}",invoice.number,invoice.date),format!("Client : {}",invoice.client),format!("Cabinet : {}",doc.practice),format!("Contact : {}",doc.contact),format!("Commande : {}",invoice.reference)]{
+        for part in wrap(&field,76){line(&mut s,42,y,10,false,&part)?;y-=13;}
+    }
+    if y<390{return Err(io::Error::new(io::ErrorKind::InvalidInput,"Coordonnées trop longues pour la facture."));}
+    line(&mut s,42,35,9,false,&format!("Novalab | Facture {} | Page {page}",invoice.number))?;
     Ok(s)
 }
-pub fn render(invoice:&Invoice,items:&[InvoiceDetail])->io::Result<Vec<u8>> {
-    let mut pages=vec![header(invoice,1)?];
-    let mut y=563;
-    for item in items {
-        let wrapped=wrap(&item.description,53);
+fn table_head(s:&mut String,y:i32,gross:bool)->io::Result<()>{
+    use std::fmt::Write as _;
+    writeln!(s,"0.08 0.42 0.43 rg 42 {} 511 24 re f\n1 1 1 rg",y-6).unwrap();
+    line(s,48,y+2,10,true,"Désignation / FDI")?;
+    line(s,360,y+2,9,true,"Qté / PU")?;
+    line(s,465,y+2,9,true,if gross{"Montant brut"}else{"Montant net"})?;
+    s.push_str("0.12 0.19 0.29 rg\n");Ok(())
+}
+pub fn render(invoice:&Invoice,items:&[InvoiceDetail])->io::Result<Vec<u8>>{
+    let doc=crate::database::InvoiceDocument{lines:items.iter().map(|l|crate::database::DocumentLine{description:l.description.clone(),fdi:String::new(),quantity:None,unit_price:None,gross:Some(l.amount),net:l.amount}).collect(),..Default::default()};
+    render_document(invoice,&doc)
+}
+pub fn render_document(invoice:&Invoice,doc:&crate::database::InvoiceDocument)->io::Result<Vec<u8>>{
+    use std::fmt::Write as _;
+    let gross=doc.lines.iter().all(|l|l.gross.is_some());
+    let mut pages=vec![header(invoice,doc,1)?];
+    // Reserve fixed space for identification so repeating page headers never overlap the table.
+    let top=380;
+    table_head(pages.last_mut().unwrap(),top,gross)?;
+    let mut y=top-29;
+    for item in &doc.lines{
+        let wrapped=wrap(&item.description,45);
         for (i,part) in wrapped.iter().enumerate(){
-            if y<95 {
-                let page=pages.len()+1;
-                pages.push(header(invoice,page)?);
-                y=563;
-            }
+            if y<76{pages.push(header(invoice,doc,pages.len()+1)?);table_head(pages.last_mut().unwrap(),top,gross)?;y=top-29;}
             let s=pages.last_mut().unwrap();
-            line(s,48,y,10,false,part)?;
-            if i==0 {
-                let amount=money(item.amount,"dzd");
-                // Right column holds up to i64 centimes without spilling off page.
-                line(s,405,y,9,false,&amount)?;
+            line(s,48,y,9,false,part)?;
+            if i==0{
+                let q=item.quantity.map(|v|v.to_string()).unwrap_or_else(||"-".into());
+                line(s,360,y,9,false,&q)?;
+                if let Some(v)=item.unit_price{line(s,360,y-12,8,false,&money(v,"dzd"))?;}
+                line(s,455,y,8,false,&money(if gross{item.gross.unwrap_or(item.net)}else{item.net},"dzd"))?;
             }
             y-=18;
         }
         y-=8;
     }
-    if y<130{let page=pages.len()+1;pages.push(header(invoice,page)?);y=563;}
+    if y<195{pages.push(header(invoice,doc,pages.len()+1)?);y=top;}
     let s=pages.last_mut().unwrap();
-    use std::fmt::Write as _;
-    writeln!(s,"0.7 0.73 0.78 RG 42 {} m 553 {} l S",y,y).unwrap();
-    line(s,48,y-25,13,true,"TOTAL")?;
-    line(s,320,y-25,13,true,&money(invoice.total,"dzd"))?;
+    writeln!(s,"0.75 0.80 0.83 RG 42 {y} m 553 {y} l S").unwrap();
+    let subtotal=invoice.total.checked_add(doc.discount).ok_or_else(||io::Error::new(io::ErrorKind::InvalidData,"Total hors limites"))?;
+    for (label,value) in [("Sous-total brut",subtotal),("Remise",doc.discount),("Total net facture",invoice.total),("Versements sur cette facture",invoice.paid),("Reste sur cette facture",invoice.total-invoice.paid)]{
+        y-=19;line(s,240,y,10,label=="Total net facture",label)?;line(s,435,y,10,true,&money(value,"dzd"))?;
+    }
+    y-=20;
+    if let Some(prior)=doc.prior{line(s,42,y,9,false,&format!("Ancien solde à l'émission : {}",money(prior,"dzd")))?;}
+    else{line(s,42,y,9,false,"Ancien solde à l'émission : non enregistré")?;}
+    line(s,42,y-14,9,false,"Le solde du compte client est consultable dans Novalab.")?;
     encode_pages(pages)
 }
 fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
@@ -108,8 +129,8 @@ fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
     write!(&mut doc,"trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",offsets.len())?;
     Ok(doc)
 }
-pub fn export(dir:&Path,invoice:&Invoice,items:&[InvoiceDetail])->io::Result<PathBuf>{
-    let bytes=render(invoice,items)?;
+pub fn export(dir:&Path,invoice:&Invoice,doc:&crate::database::InvoiceDocument)->io::Result<PathBuf>{
+    let bytes=render_document(invoice,doc)?;
     std::fs::create_dir_all(dir)?;
     // Numeric ID prevents path traversal; create_new prevents silent overwrite.
     for suffix in 0..10000 {
@@ -136,7 +157,7 @@ mod tests{
         assert!(bytes.starts_with(b"%PDF-1.4"));
         assert!(bytes.ends_with(b"%%EOF\n"));
         let s=String::from_utf8_lossy(&bytes);
-        assert!(s.contains("/Count 3")||s.contains("/Count 2"));
+        assert!(!s.contains("/Count 1 /Kids"));
         let pos=s.rfind("startxref\n").unwrap()+10;
         let xref:usize=s[pos..].lines().next().unwrap().parse().unwrap();
         // Header contains non-UTF8 marker: check actual byte offset.
@@ -174,8 +195,8 @@ pub fn export_work_order(dir:&Path,o:&crate::database::Order,items:&[crate::data
 
 // Reuse an identical immutable invoice export when the preview follows row selection.
 // A changed document gets a new file, never overwriting an earlier export.
-pub(crate) fn preview_export(dir:&Path,invoice:&Invoice,items:&[InvoiceDetail])->io::Result<PathBuf>{
-    let bytes=render(invoice,items)?;
+pub(crate) fn preview_export(dir:&Path,invoice:&Invoice,doc:&crate::database::InvoiceDocument)->io::Result<PathBuf>{
+    let bytes=render_document(invoice,doc)?;
     std::fs::create_dir_all(dir)?;
     for suffix in 0..10000{
         let path=dir.join(if suffix==0{format!("Facture-{}.pdf",invoice.id)}else{format!("Facture-{}-{}.pdf",invoice.id,suffix)});

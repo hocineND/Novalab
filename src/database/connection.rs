@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 && version!=27 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 && version!=27 && version!=28 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -386,6 +386,21 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TABLE customer_receipts(id INTEGER PRIMARY KEY,dentist_id INTEGER NOT NULL REFERENCES dentists(id),amount_minor INTEGER NOT NULL CHECK(amount_minor>0),method TEXT NOT NULL,reference TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')));
         ALTER TABLE payments ADD COLUMN receipt_id INTEGER REFERENCES customer_receipts(id);
         UPDATE schema_version SET version=27;")?;
+    }
+    if version<=27{
+        tx.execute_batch("ALTER TABLE invoices ADD COLUMN prior_balance_minor INTEGER;
+        ALTER TABLE invoices ADD COLUMN issuer_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoices ADD COLUMN issuer_address TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoices ADD COLUMN issuer_contact TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoices ADD COLUMN issuer_legal TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoices ADD COLUMN client_practice TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoices ADD COLUMN client_contact TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice_lines ADD COLUMN gross_minor INTEGER CHECK(gross_minor>=0);
+        ALTER TABLE invoice_lines ADD COLUMN fdi TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice_lines ADD COLUMN quantity INTEGER CHECK(quantity>0);
+        ALTER TABLE invoice_lines ADD COLUMN unit_price_minor INTEGER CHECK(unit_price_minor>=0);
+        UPDATE invoice_lines SET gross_minor=amount_minor WHERE invoice_id IN (SELECT id FROM invoices WHERE discount_minor=0);
+        UPDATE schema_version SET version=28;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     tx.commit()?;

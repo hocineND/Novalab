@@ -78,7 +78,7 @@ fn pdf_session_valid(a:&App)->bool{
 }
 fn invoice_preview_path(db:&std::path::Path,id:i64)->Result<PathBuf,String>{
     let invoice=database::load_invoices(db).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
-    let lines=database::invoice_details(db,id).map_err(|e|e.to_string())?;
+    let lines=database::invoice_document(db,id).map_err(|e|e.to_string())?;
     let base=db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
     invoice_pdf::preview_export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
 }
@@ -364,6 +364,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.page=Page::Prices;a.search.clear();a.client_query.clear();a.catalogue_query.clear();a.pdf=None;
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
+        Message::IssuerField(field,value)=>{match field{0=>a.issuer.name=value,1=>a.issuer.address=value,2=>a.issuer.contact=value,3=>a.issuer.legal=value,_=>{}}},
+        Message::SaveIssuer=>{if a.page==Page::Settings&&role==Role::Admin{match database::save_invoice_identity(p,&a.issuer){Ok(())=>a.message="Identité du laboratoire enregistrée.".into(),Err(e)=>a.message=e.to_string()}}},
         Message::BackupSource(s)=>a.backup_source=s,
         Message::BackupConfirmation(s)=>a.backup_confirmation=s,
         Message::BackupPassword(s)=>a.backup_password=s,
@@ -404,7 +406,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             let result=(||->Result<PathBuf,String>{
                 let p=a.path.as_ref().ok_or("Base indisponible")?;
                 let invoice=database::load_invoices(p).map_err(|e|e.to_string())?.into_iter().find(|i|i.id==id).ok_or("Facture introuvable")?;
-                let lines=database::invoice_details(p,id).map_err(|e|e.to_string())?;
+                let lines=database::invoice_document(p,id).map_err(|e|e.to_string())?;
                 let base=p.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
                 invoice_pdf::export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
             })();

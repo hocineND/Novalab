@@ -44,7 +44,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if role==Some(Role::Admin){
         if page==Page::Accounts{if let Some(u)=&a.account{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}else{a.accounts.clear();}
         if page==Page::Audit{a.audit_entries=database::audit_entries(p)?;}else{a.audit_entries.clear();}
-        if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;}
+        if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;a.issuer=database::invoice_identity(p)?;}
         if matches!(page,Page::Catalogue|Page::Prices|Page::Dentists){a.tariff_history=database::tariff_history(p)?;}else{a.tariff_history.clear();a.tariff_history_target=None;}
         if page==Page::Expenses{a.expenses=database::load_expenses(p)?;}else{a.expenses.clear();}
         if page==Page::Statistics{a.finance=database::finance(p,&a.finance_month)?;}else{a.finance=database::Finance::default();}

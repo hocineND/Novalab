@@ -63,6 +63,13 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 body=body.push(iced::widget::radio(label,mode,Some(a.money_mode.as_str()),|v|Message::MoneyMode(v.into())).size(18).text_size(14));
             }
             body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."))
+                .push(text("Identité du laboratoire sur les factures").size(22))
+                .push(text("Ces coordonnées sont copiées sur les nouvelles factures. Les anciennes restent inchangées."))
+                .push(text_input("Raison sociale",&a.issuer.name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(0,v)))
+                .push(text_input("Adresse",&a.issuer.address).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(1,v)))
+                .push(text_input("Téléphone / e-mail",&a.issuer.contact).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(2,v)))
+                .push(text_input("Identifiants légaux et fiscaux",&a.issuer.legal).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(3,v)))
+                .push(crate::ui::controls::action("Enregistrer l’identité","save",a.dark,true).on_press(Message::SaveIssuer))
                 .push(text("Sauvegarde et restauration").size(22))
                 .push(iced::widget::toggler(a.daily_backup).size(20).text_size(14).spacing(10).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup))
                 .push(crate::ui::controls::action("Créer une sauvegarde vérifiée","save",a.dark,false).on_press(Message::BackupNow))

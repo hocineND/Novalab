@@ -112,3 +112,6 @@ PDF API compatibility source review: removed unsupported Iced 0.13 pane-grid min
 
 ### Financial integrity — discounts and receipts
 - Schema 27: immutable-at-issuance discount amount, net line revenue allocated proportionally in integer centimes (cumulative rounding), gross agreed prosthesis price remains unchanged. Invoice totals and profitability use net revenue. Customer receipt preview must match transactional allocation before posting; split payments share one receipt ID and audit entry. Existing 25/26 backups accepted. PDF presentation of gross lines and discount still pending; current invoice details are net. No build triggered.
+
+### Native invoice document — schema 28
+- New navy/teal A4 PDF, issuer and customer identity snapshots, gross line amount, net subtotal/discount/payments and historical opening balance, repeated headers and pagination. Identity configured in Settings; missing legal identity marks document provisional. Old invoices without snapshots retain unknown fields; never reconstruct historical prices from live catalogue. Unit quantity/rate remains blank until reliable reception-time unit snapshots are implemented. Current invoice payments are live on export, previous account balance is fixed at issue. Exact prior sample unavailable; fiscal validation, logo and visual Windows testing pending. No new dependencies or build triggered.

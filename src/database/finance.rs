@@ -54,6 +54,33 @@ pub fn record_customer_payment_checked(path:&Path,dentist:i64,amount:i64,method:
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement client réparti',?2)",params![actor,format!("Versement #{receipt} : {amount} centimes")])?;
     tx.commit()
 }
+#[derive(Debug,Clone,Default)]
+pub struct InvoiceIdentity{pub name:String,pub address:String,pub contact:String,pub legal:String}
+pub fn invoice_identity(path:&Path)->SqlResult<InvoiceIdentity>{identity_on(&open(path)?)}
+fn identity_on(c:&rusqlite::Connection)->SqlResult<InvoiceIdentity>{
+    let get=|key:&str|c.query_row("SELECT COALESCE((SELECT value FROM preferences WHERE key=?1),'')",[key],|r|r.get::<_,String>(0));
+    Ok(InvoiceIdentity{name:get("issuer_name")?,address:get("issuer_address")?,contact:get("issuer_contact")?,legal:get("issuer_legal")?})
+}
+pub fn save_invoice_identity(path:&Path,v:&InvoiceIdentity)->SqlResult<()>{
+    if v.name.trim().is_empty()||[&v.name,&v.address,&v.contact,&v.legal].iter().any(|s|s.chars().count()>160||s.chars().any(char::is_control)){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    for (key,value) in [("issuer_name",&v.name),("issuer_address",&v.address),("issuer_contact",&v.contact),("issuer_legal",&v.legal)]{
+        tx.execute("INSERT INTO preferences(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value.trim()])?;
+    }
+    tx.commit()
+}
+#[derive(Debug,Clone)]
+pub struct DocumentLine{pub description:String,pub fdi:String,pub quantity:Option<i64>,pub unit_price:Option<i64>,pub gross:Option<i64>,pub net:i64}
+#[derive(Debug,Clone,Default)]
+pub struct InvoiceDocument{pub issuer:InvoiceIdentity,pub practice:String,pub contact:String,pub prior:Option<i64>,pub discount:i64,pub lines:Vec<DocumentLine>}
+pub fn invoice_document(path:&Path,id:i64)->SqlResult<InvoiceDocument>{
+    let c=open(path)?;
+    let mut doc=c.query_row("SELECT issuer_name,issuer_address,issuer_contact,issuer_legal,client_practice,client_contact,prior_balance_minor,discount_minor FROM invoices WHERE id=?1",[id],|r|Ok(InvoiceDocument{issuer:InvoiceIdentity{name:r.get(0)?,address:r.get(1)?,contact:r.get(2)?,legal:r.get(3)?},practice:r.get(4)?,contact:r.get(5)?,prior:r.get(6)?,discount:r.get(7)?,lines:vec![]}))?;
+    let mut q=c.prepare("SELECT description,fdi,quantity,unit_price_minor,gross_minor,amount_minor FROM invoice_lines WHERE invoice_id=?1 UNION ALL SELECT description,'',NULL,NULL,amount_minor,amount_minor FROM legacy_invoice_details WHERE invoice_id=?1")?;
+    let rows=q.query_map([id],|r|Ok(DocumentLine{description:r.get(0)?,fdi:r.get(1)?,quantity:r.get(2)?,unit_price:r.get(3)?,gross:r.get(4)?,net:r.get(5)?}))?;
+    doc.lines=rows.collect::<SqlResult<Vec<_>>>()?;
+    Ok(doc)
+}
 pub fn invoice_discount(path:&Path,id:i64)->SqlResult<i64>{
     open(path)?.query_row("SELECT discount_minor FROM invoices WHERE id=?1",[id],|r|r.get(0))
 }
@@ -155,7 +182,10 @@ pub fn issue_discounted_invoice_group(path:&Path,orders:&[i64],number:&str,expec
     let duplicate:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE number=?1)",[number],|r|r.get(0)).map_err(|e|e.to_string())?;
     if duplicate{return Err("Ce numéro de facture existe déjà.".into());}
     let reference=if drafts.len()==1{first.reference.clone()}else{format!("{} commandes regroupées",drafts.len())};
-    tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor,discount_minor) VALUES(?1,?2,?3,?4,date('now','localtime'),?5,?6)",params![first.order,number,first.client,reference,total-discount,discount]).map_err(|e|e.to_string())?;
+    let issuer=identity_on(&tx).map_err(|e|e.to_string())?;
+    let (practice,contact):(String,String)=tx.query_row("SELECT practice,trim(phone||' '||email) FROM dentists WHERE id=?1",[first.dentist],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
+    let prior:i64=tx.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1",[first.dentist],|r|r.get(0)).map_err(|e|e.to_string())?;
+    tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor,discount_minor,prior_balance_minor,issuer_name,issuer_address,issuer_contact,issuer_legal,client_practice,client_contact) VALUES(?1,?2,?3,?4,date('now','localtime'),?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![first.order,number,first.client,reference,total-discount,discount,prior,issuer.name,issuer.address,issuer.contact,issuer.legal,practice,contact]).map_err(|e|e.to_string())?;
     let id=tx.last_insert_rowid();
     for draft in drafts.iter().skip(1){
         tx.execute("INSERT INTO invoice_orders(invoice_id,order_id) VALUES(?1,?2)",params![id,draft.order]).map_err(|e|e.to_string())?;
@@ -169,7 +199,9 @@ pub fn issue_discounted_invoice_group(path:&Path,orders:&[i64],number:&str,expec
             cumulative=cumulative.checked_add(amount).ok_or("Total hors limites")?;
             let next=if total==0{0}else{((cumulative as i128)*(discount as i128)/(total as i128)) as i64};
             let net=amount-(next-allocated);allocated=next;
-            tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor) VALUES(?1,?2,?3,?4)",params![id,line.prosthesis,description,net]).map_err(|e|e.to_string())?;
+            let fdi:String=tx.query_row("SELECT tooth_numbers FROM prostheses WHERE id=?1",[line.prosthesis],|r|r.get(0)).map_err(|e|e.to_string())?;
+            // A confirmed lump sum does not prove a historical unit rate. Do not invent one.
+            tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor,gross_minor,fdi) VALUES(?1,?2,?3,?4,?5,?6)",params![id,line.prosthesis,description,net,amount,fdi]).map_err(|e|e.to_string())?;
         }
     }
     tx.commit().map_err(|e|e.to_string())?;
