@@ -21,3 +21,6 @@ Separate registry, order inspection and new-order/edit views. Inspection caches 
 
 ## Batch 3 — saved prescription visualization
 Read-only FDI overview and schematic bridge segments on existing order inspection only. Connections shown for adjacent explicitly assigned bridge units in the same prescription, never across missing units or arches. Individual role, shade and notes displayed from saved records. Unknown anatomy remains unknown; shade swatches are illustrative, not calibrated. No CAD or schema changes.
+
+## Batch 4 — production workspace
+Separate production registry and selected order view; per-prosthesis panels with workflow stages (past positions, current, upcoming), shared read-only schematic, contextual trace, quality, rework and history panels. File actions and deadline editing remain available. No change to stage transitions, authorization, schema or dependencies. Stage positions are not proof that all prior quality checks passed; histories remain authoritative.

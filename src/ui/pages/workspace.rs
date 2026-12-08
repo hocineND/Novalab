@@ -95,49 +95,85 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
 }
 
 pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(scan_field(a));
-            body=body.push(text_input("Rechercher une commande",&a.search).on_input(Message::Search));
-            for o in &a.orders {if o.status!="cancelled"&&(a.order==Some(o.id)||format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase())){body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).style(if a.order==Some(o.id){button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::Order(o.id)));}}
-            if let Some(order_id)=a.order.filter(|id|a.orders.iter().any(|o|o.id==*id&&o.status!="cancelled")){
-                body=body.push(button("Exporter l’étiquette Code 128").on_press(Message::ExportLabel(order_id)));
-                body=body.push(text("Dossier numérique").size(20)).push(text("Ouvrir les fichiers de travail dans vos outils habituels.").size(13));
-                body=body.push(button("Ouvrir le dossier complet").on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)));
-                body=body.push(super::super::case_panel::panel(a,order_id));
-                if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=body.push(super::super::date_field::field(a,crate::calendar::Target::Revision)).push(button("Modifier l’échéance").on_press(Message::SaveDue));}body=body.push(button(if a.rx_open&&!a.rx_new_order{"− Prescription"}else{"+ Nouvelle prescription"}).on_press(if a.rx_open&&!a.rx_new_order{Message::ClosePrescription}else{Message::OpenPrescription(false)}));
-                if a.rx_open&&!a.rx_new_order{body=body.push(super::super::prescription::panel(a));}
-                for p in &a.prostheses {
-                    let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
-                    if p.stage!="livree" && p.stage!="finition"{line=line.push(button(text(if p.stage=="prete"{"Confirmer livraison".to_string()}else{format!("Suivant : {}",p.workflow.iter().position(|s|s==&p.stage).and_then(|i|p.workflow.get(i+1)).map(|s|database::stage_label(s)).unwrap_or("—"))})).on_press(Message::Advance(p.id,p.stage.clone())));}
-                    if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
-                    if p.stage=="reception"{line=line.push(button("Modifier prescription").on_press(Message::EditPrescription(p.id)));if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){line=line.push(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))));}}
-                    body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
-                    body=body.push(text(p.workflow.iter().map(|s|if s==&p.stage{format!("[{}]",database::stage_label(s))}else{database::stage_label(s).to_string()}).collect::<Vec<_>>().join(" → ")).size(12));
-                    if !p.details.shade_system.is_empty()||!p.details.brand.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){body=body.push(text(format!("{} {} | {} {} | {} | {} | {}",p.details.shade_system,p.shade,p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method,p.details.instructions)).size(13));}
-                    for (n,unit) in &p.details.units{body=body.push(text(format!("Dent {} — {} | {} | {}",n,unit.role,if unit.shade.is_empty(){&p.shade}else{&unit.shade},unit.notes)).size(13));}
-                    body=body.push(text(format!("Lot : {}",if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(13));
-                    if a.edit_id==Some(p.id){
-                        if p.stage!="prete" && p.stage!="livree"{
-                            body=body.push(text_input("Lot matière",&a.edit_batch).on_input(Message::EditBatch))
-                                 .push(if p.personnel_id.is_none(){text_input("Technicien (ancien champ)",&a.edit_tech).on_input(Message::EditTech)}else{text_input("Technicien affecté",&p.technician)})
-                                .push(button("Enregistrer la traçabilité").on_press(Message::SaveTrace(p.id,p.stage.clone())));
-                        }
-                        if p.stage!="prete" && p.stage!="livree"{
-                            body=body.push(text("Affectation du technicien").size(16));
-                            for person in a.personnel.iter().filter(|x|x.active){
-                                body=body.push(button(text(format!("{} {}",if p.personnel_id==Some(person.id){"✓"}else{"○"},person.name))).on_press(Message::AssignStaff(p.id,person.id)));
-                            }
-                        }
-                        body=body.push(text_input("Motif de retouche / résultat du contrôle",&a.reason).on_input(Message::Reason));
-                        if p.stage=="finition"{body=body.push(button("Valider le contrôle qualité").on_press(Message::Approve(p.id)));}
-                        if let Some(i)=p.workflow.iter().position(|s|s==&p.stage){
-                            if p.stage!="livree" {for target in p.workflow.iter().take(i).skip(1){
-                                body=body.push(button(text(format!("Retour : {}",database::stage_label(target)))).on_press(Message::Rework(p.id,p.stage.clone(),target.to_string())));
-                            }}
-                        }
-                    }
-                    if a.history_id==Some(p.id){for x in &a.assignments{body=body.push(text(format!("{} : affectation à {}",x.date,x.name)).size(13));} for h in &a.history{body=body.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(13));}}
+    use iced::widget::{column,container};
+    use super::super::theme;
+    let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.order&&o.status!="cancelled") else{
+        body=body.push(text("Commandes en production").size(18)).push(scan_field(a))
+            .push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search)).push(order_header());
+        let mut count=0;
+        for o in &a.orders{
+            if o.status=="cancelled"||!format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){continue;}
+            count+=1;body=body.push(order_line(o));
+        }
+        return body.push(text(format!("{count} commande(s) affichée(s)")).size(theme::CAPTION));
+    };
+    let order_id=o.id;
+    if a.rx_open&&!a.rx_new_order{return body.push(super::super::prescription::panel(a));}
+    body=body.push(row![button("‹ Commandes").style(button::text).on_press_maybe(a.case_job.is_none().then_some(Message::CloseProductionOrder)),text(&o.reference).size(22).width(Length::Fill),button("+ Prescription").on_press(Message::OpenPrescription(false))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(if o.notes.is_empty(){"Aucune observation administrative"}else{&o.notes}).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    for p in &a.prostheses{
+        let current=p.workflow.iter().position(|s|s==&p.stage);
+        let mut timeline=column![text("Circuit de production").size(theme::CAPTION)].spacing(4);
+        for (base,chunk) in p.workflow.chunks(4).enumerate(){
+            let mut steps=row![].spacing(4);
+            for (j,stage) in chunk.iter().enumerate(){
+                let i=base*4+j;
+                let (prefix,tone)=if current==Some(i){("●",theme::Tone::Warning)}else if current.is_some_and(|c|i<c){("✓",theme::Tone::Success)}else{("○",theme::Tone::Neutral)};
+                steps=steps.push(container(text(format!("{prefix} {}",database::stage_label(stage))).size(theme::CAPTION)).padding([6,8]).width(Length::Fill).style(move|t|theme::status_surface(t,tone)));
+            }
+            timeline=timeline.push(steps);
+        }
+        let mut actions=row![].spacing(theme::SPACE);
+        if p.stage!="livree"&&p.stage!="finition"{
+            if let Some(next)=current.and_then(|i|p.workflow.get(i+1)){
+                actions=actions.push(button(text(if p.stage=="prete"{"Confirmer livraison".into()}else{format!("Suivant : {}",database::stage_label(next))})).on_press(Message::Advance(p.id,p.stage.clone())));
+            }
+        }
+        if p.stage!="livree"{actions=actions.push(button(if a.edit_id==Some(p.id){"Fermer le contrôle"}else{"Contrôle / retouche"}).style(button::secondary).on_press(if a.edit_id==Some(p.id){Message::CloseTraceEditor}else{Message::EditTrace(p.id)}));}
+        actions=actions.push(button(if a.history_id==Some(p.id){"Masquer l’historique"}else{"Historique"}).style(button::text).on_press(Message::History(p.id)));
+        let mut panel=column![row![text(format!("{} · {}",p.kind,p.material)).size(18).width(Length::Fill),text(format!("#{}",p.id)).size(theme::CAPTION)],text(format!("FDI : {}  ·  {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),timeline,
+            text(format!("Technicien : {}  ·  Lot : {}",if p.technician.is_empty(){"Non affecté"}else{&p.technician},if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(theme::CAPTION),actions].spacing(theme::SECTION);
+        if p.stage=="reception"{
+            let mut edit=row![button("Modifier prescription").style(button::text).on_press(Message::EditPrescription(p.id))].spacing(theme::SPACE);
+            if admin{edit=edit.push(button("Supprimer").style(button::text).on_press(Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))));}
+            panel=panel.push(edit);
+        }
+        panel=panel.push(super::super::prosthesis_preview::preview(p));
+        if !p.details.brand.is_empty()||!p.details.manufacturer.is_empty()||!p.details.translucency.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){
+            panel=panel.push(text(format!("{} {} · {} · {}",p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method)).size(theme::CAPTION)).push(text(&p.details.instructions).size(theme::BODY));
+        }
+        if a.edit_id==Some(p.id){
+            let mut controls=column![text("Traçabilité et contrôle").size(17)].spacing(theme::SPACE);
+            if p.stage!="prete"&&p.stage!="livree"{
+                controls=controls.push(text_input("Lot matière",&a.edit_batch).on_input(Message::EditBatch))
+                    .push(if p.personnel_id.is_none(){text_input("Technicien (ancien champ)",&a.edit_tech).on_input(Message::EditTech)}else{text_input("Technicien affecté",&p.technician)})
+                    .push(button("Enregistrer la traçabilité").on_press(Message::SaveTrace(p.id,p.stage.clone())))
+                    .push(text("Affectation du technicien").size(theme::BODY));
+                for person in a.personnel.iter().filter(|x|x.active){
+                    controls=controls.push(button(text(format!("{} {}",if p.personnel_id==Some(person.id){"✓"}else{"○"},person.name))).style(button::secondary).on_press(Message::AssignStaff(p.id,person.id)));
                 }
-            }else{body=body.push(text("Sélectionnez une commande."));}
+            }
+            controls=controls.push(text_input("Motif de retouche / résultat du contrôle",&a.reason).on_input(Message::Reason));
+            if p.stage=="finition"{controls=controls.push(button("Valider le contrôle qualité").on_press(Message::Approve(p.id)));}
+            if let Some(i)=current{
+                if p.stage!="livree"{for target in p.workflow.iter().take(i).skip(1){
+                    controls=controls.push(button(text(format!("Retour : {}",database::stage_label(target)))).style(button::secondary).on_press(Message::Rework(p.id,p.stage.clone(),target.to_string())));
+                }}
+            }
+            panel=panel.push(container(controls).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
+        }
+        if a.history_id==Some(p.id){
+            let mut history=column![text("Historique").size(17)].spacing(theme::SPACE);
+            for x in &a.assignments{history=history.push(text(format!("{} : affectation à {}",x.date,x.name)).size(theme::CAPTION));}
+            for h in &a.history{history=history.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(theme::CAPTION));}
+            panel=panel.push(container(history).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
+        }
+        body=body.push(container(panel).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
+    }
+    if a.prostheses.is_empty(){body=body.push(text("Aucune prescription enregistrée."));}
+    body=body.push(text("Dossier numérique").size(18)).push(row![button("Ouvrir le dossier complet").style(button::secondary).on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)),button("Étiquette Code 128").style(button::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE)).push(super::super::case_panel::panel(a,order_id));
+    if admin{body=body.push(container(column![text("Échéance").size(17),super::super::date_field::field(a,crate::calendar::Target::Revision),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body
 }
 

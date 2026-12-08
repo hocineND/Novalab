@@ -363,6 +363,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::InvoiceNumber(s)=>a.invoice_number=s,
         Message::OpenInvoice(id)=>{a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
+        Message::CloseTraceEditor=>{a.edit_id=None;a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();},
+        Message::CloseProductionOrder=>{if a.page!=Page::Production||a.case_job.is_some(){return;}clear_rx(a);a.order=None;a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();a.edit_id=None;a.reason.clear();a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
         Message::EditTrace(id)=>{a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
         Message::EditBatch(s)=>a.edit_batch=s, Message::EditTech(s)=>a.edit_tech=s, Message::Reason(s)=>a.reason=s,
         Message::Filter(f)=>a.filter=f,
