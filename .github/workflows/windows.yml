@@ -25,6 +25,12 @@ jobs:
         with:
           name: novalab-windows-x64
           path: target/release/novalab.exe
+      - name: Prepare installer icon
+        shell: pwsh
+        run: |
+          $icon = Get-ChildItem target/release/build/novalab-*/out/novalab.ico | Select-Object -First 1
+          if (!$icon) { throw "Application icon missing" }
+          Copy-Item $icon.FullName installer/novalab.ico
       - name: Build Windows installer
         shell: pwsh
         run: |

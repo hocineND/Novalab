@@ -18,6 +18,7 @@ OutputBaseFilename=Novalab-Setup-{#MyAppVersion}-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=novalab.ico
 UninstallDisplayIcon={app}\novalab.exe
 CloseApplications=yes
 RestartApplications=no

@@ -2,6 +2,8 @@
 mod database;
 mod auth;
 mod backup;
+mod brand;
+mod updates;
 mod migration;
 use auth::Role;
 mod invoice_pdf;
@@ -18,12 +20,14 @@ pub fn main() -> iced::Result {
                 _ => None,
             }
         }))
+        .window(iced::window::Settings { icon: iced::window::icon::from_rgba(brand::rgba(64),64,64).ok(), ..Default::default() })
         .theme(|a: &App| if a.dark { Theme::Dark } else { Theme::Light })
         .run_with(|| (start(), Task::none()))
 }
 
 #[derive(Default)]
 struct App {
+    update_file:String, update_hash:String,
     agenda:Vec<database::AgendaEntry>, agenda_title:String, agenda_date:String, agenda_time:String,
     reconciliation:Vec<String>,
     import_dataset:migration::Dataset,
@@ -51,12 +55,13 @@ struct App {
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Agenda }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Agenda, About }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 enum Message {
     FocusTab(bool),
+    OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
@@ -158,6 +163,9 @@ fn update_state(a: &mut App, msg: Message) {
     a.account=Some(account);
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
+        Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
+        Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},
         Message::OldPassword(s)=>a.old_password=s,Message::ChangePassword(s)=>a.change_password=s,Message::ChangeConfirm(s)=>a.change_confirm=s,
         Message::SavePassword=>{
             let result=if a.change_password!=a.change_confirm{Err("Les mots de passe diffèrent.".into())}else{auth::change_password(a.path.as_ref().unwrap(),id,&a.old_password,&a.change_password)};
@@ -307,11 +315,11 @@ fn view(a: &App) -> Element<'_,Message> {
         return container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).on_press(Message::Login))).center_x(Length::Fill).center_y(Length::Fill).into();
     };
     let mut nav=column![text("Novalab").size(30),text(format!("{} · {}",user.username,user.role.label())).size(13)].spacing(8).padding(14).width(210);
-    for (page,label) in [(Page::Home,"Accueil"),(Page::Dentists,"Dentistes"),(Page::Orders,"Commandes"),(Page::Production,"Suivi des prothèses"),(Page::Deliveries,"Livraisons"),(Page::Agenda,"Agenda"),(Page::Catalogue,"Catalogue"),(Page::Invoices,"Facturation"),(Page::Payments,"Règlements"),(Page::Prices,"Tarifs clients"),(Page::Expenses,"Dépenses"),(Page::Statistics,"Statistiques"),(Page::Stock,"Stock"),(Page::Personnel,"Personnel"),(Page::Settings,"Paramètres"),(Page::Accounts,"Comptes"),(Page::Audit,"Journal"),(Page::MyAccount,"Mon compte")] {
+    for (page,label) in [(Page::Home,"Accueil"),(Page::Dentists,"Dentistes"),(Page::Orders,"Commandes"),(Page::Production,"Suivi des prothèses"),(Page::Deliveries,"Livraisons"),(Page::Agenda,"Agenda"),(Page::Catalogue,"Catalogue"),(Page::Invoices,"Facturation"),(Page::Payments,"Règlements"),(Page::Prices,"Tarifs clients"),(Page::Expenses,"Dépenses"),(Page::Statistics,"Statistiques"),(Page::Stock,"Stock"),(Page::Personnel,"Personnel"),(Page::Settings,"Paramètres"),(Page::Accounts,"Comptes"),(Page::Audit,"Journal"),(Page::MyAccount,"Mon compte"),(Page::About,"À propos")] {
         if page_allowed(user.role,page){nav=nav.push(button(label).on_press(Message::Navigate(page)).width(Length::Fill));}
     }
     let nav=scrollable(nav.push(button(if a.dark{"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme)).push(button("Déconnexion").on_press(Message::Logout))).height(Length::Fill);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
             body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
@@ -329,6 +337,20 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Ajouter").on_press(Message::AddAgenda));
             for e in &a.agenda {
                 body=body.push(row![text(format!("{} {} | {}",e.date,e.time,e.title)).width(Length::Fill),button(if e.done{"Rouvrir"}else{"Terminer"}).on_press(Message::CompleteAgenda(e.id,!e.done))].spacing(8));
+            }
+        },
+        Page::About=>{
+            body=body.push(text("Novalab").size(34))
+                .push(text(format!("Version {}",env!("CARGO_PKG_VERSION"))).size(20))
+                .push(text("Windows x64 • Rust • Iced • SQLite"))
+                .push(text("Prototype — données fictives uniquement"))
+                .push(button("Consulter les versions GitHub").on_press(Message::OpenReleases));
+            if user.role==Role::Admin{
+                body=body.push(text("Vérifier un installateur téléchargé").size(20))
+                    .push(text("Copier le SHA-256 depuis la publication GitHub authentifiée. Une somme identique ne remplace pas une signature numérique."))
+                    .push(text_input("Chemin de l’installateur",&a.update_file).on_input(Message::UpdateFile))
+                    .push(text_input("SHA-256 attendu",&a.update_hash).on_input(Message::UpdateHash))
+                    .push(button("Vérifier le fichier").on_press(Message::VerifyUpdate));
             }
         },
         Page::Audit=>{
@@ -599,7 +621,7 @@ fn quantity_label(n:i64)->String{
 }
 
 fn page_allowed(role:Role,page:Page)->bool {
-    role==Role::Admin || page==Page::MyAccount || match role {
+    role==Role::Admin || matches!(page,Page::MyAccount|Page::About) || match role {
         Role::Secretary=>matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments|Page::Agenda),
         Role::Technician=>matches!(page,Page::Home|Page::Production|Page::Stock),
         Role::Admin=>true
@@ -609,7 +631,7 @@ fn allowed(role:Role,msg:&Message)->bool{
     if let Message::Navigate(page)=msg{return page_allowed(role,*page);}
     if role==Role::Admin{return true;}
     match msg {
-        Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
+        Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
         Message::Order(_)=>role==Role::Technician,
         Message::AgendaTitle(_)|Message::AgendaDate(_)|Message::AgendaTime(_)|Message::AddAgenda|Message::CompleteAgenda(_,_)|Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::RecordPayment|Message::ExportInvoice(_)=>role==Role::Secretary,
         Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::AddProsthesis|Message::Advance(_,_)|Message::EditTrace(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::AssignStaff(_,_)|Message::History(_)|Message::SelectCatalogue(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::MoveStock(false)=>role==Role::Technician,

@@ -71,3 +71,6 @@ Phase 5 : détails de prothèses par correspondance explicite d’unité, agenda
 
 ## Installation Windows
 Le workflow Windows compile un EXE portable et un installateur Inno Setup x64, avec test d’installation/réinstallation/désinstallation et sommes SHA-256. Installation par utilisateur dans `%LOCALAPPDATA%/Programs/Novalab`, sans modification du dossier de données `%LOCALAPPDATA%/Novalab/data`. Les tags `v<version Cargo>` produisent une publication privée en brouillon prérelease, à vérifier avant publication. Aucune mise à jour automatique ni signature Authenticode pour le moment. Les utilisateurs doivent avoir accès à la publication privée ou recevoir l’installateur par un canal fiable. Vérifier la licence Inno Setup applicable avant distribution professionnelle.
+
+### Identité et mises à jour assistées
+Icône originale générée par Rust, ressources Windows intégrées via winresource, page À propos et lien vers les publications privées. Vérification SHA-256 locale par l’administrateur avec somme obtenue depuis une source authentifiée. Aucun téléchargement ni exécution automatique, aucun jeton GitHub embarqué. Signature Authenticode et distribution publique éventuelle restent à décider.
