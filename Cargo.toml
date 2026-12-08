@@ -5,7 +5,7 @@ edition = "2021"
 description = "Gestion native de laboratoire de prothèses dentaires"
 
 [dependencies]
-iced = { version = "0.13", default-features = false, features = ["tiny-skia", "fira-sans", "image"] }
+iced = { version = "0.13", default-features = false, features = ["wgpu", "tiny-skia", "fira-sans", "image"] }
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 
 argon2 = "0.5"

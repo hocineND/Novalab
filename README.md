@@ -114,3 +114,15 @@ Prescription v18 : détails FDI par dent (rôle, teinte individuelle dans le sys
 Circuits de production (schema v19) : modèles administrables par type de restauration, étapes intermédiaires ajoutables, retirables et réordonnables. Réception, préparation, finition/contrôle, prêt et livraison obligatoires ; au moins une étape intermédiaire. Les nouvelles prothèses conservent une copie du circuit ; les anciennes et les imports sans copie utilisent le circuit standard. Changer une prescription existante ne modifie pas son circuit. Tableau Kanban et modèles par matériau restent à réaliser.
 
 Ergonomie prescription : espace commande/prescription côte à côte, défilements indépendants, sauvegarde directe, détail par dent et détails techniques repliés, nuances compactes, tarif catalogue indicatif. Date de réception locale automatique ; facturation après livraison inchangée. Les événements de brouillon utilisent le compte déjà authentifié, sans réouverture SQLite à chaque clic/frappe ; les opérations persistantes revérifient la session. Cache fixe des illustrations dentaires. Performances à mesurer sur Windows.
+
+### Diagnostic de fluidité Windows
+Le défilement de la prescription a été signalé comme très lent (~3 s). Iced 0.13 est désormais compilé avec wgpu et tiny-skia : le compositeur essaie le GPU en premier, puis le rendu logiciel si son initialisation échoue. Il s’agit du rendu de toute l’interface, pas encore du futur moteur STL hybride. Pour comparer à l’identique, quitter Novalab et lancer depuis PowerShell :
+
+```powershell
+$env:ICED_BACKEND = 'tiny-skia'
+& "$env:LOCALAPPDATA\Programs\Novalab\novalab.exe"
+Remove-Item Env:ICED_BACKEND
+& "$env:LOCALAPPDATA\Programs\Novalab\novalab.exe"
+```
+
+Aucune mesure de fluidité sur le poste utilisateur n’a encore été réalisée. Le rendu GPU peut augmenter la taille du binaire et les ressources au démarrage. Aucun changement de schéma ni de prescription.
