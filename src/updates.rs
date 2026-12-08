@@ -161,7 +161,30 @@ pub fn launch(db:&Path,download:&Downloaded)->Result<(),String>{
         // Inno Setup remembers the registered installation directory, including custom paths.
         // Never install into an arbitrary portable executable directory.
         let _saved=crate::backup::create(db,&crate::backup::directory(db)?)?;
-        std::process::Command::new(&download.path).arg("/NORESTART").spawn().map_err(|e|e.to_string())?;
+        // Only use silent update mode when the running executable matches the
+        // registered per-user Inno Setup installation. Portable copies retain the wizard.
+        let current=std::env::current_exe().map_err(|e|e.to_string())?;
+        let registered=std::process::Command::new("reg.exe")
+            .args(["query",r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Novalab.DentalLab.Windows_is1","/v","InstallLocation","/reg:64"])
+            .output().ok().filter(|o|o.status.success())
+            .and_then(|o|{
+                let raw=String::from_utf8_lossy(&o.stdout);
+                raw.lines().find_map(|line|{
+                    let (name,value)=line.trim().split_once("REG_SZ")?;
+                    (name.trim()=="InstallLocation").then(||std::path::PathBuf::from(value.trim()).join("novalab.exe"))
+                })
+            });
+        let installed=registered.and_then(|p|std::fs::canonicalize(p).ok())
+            .zip(std::fs::canonicalize(&current).ok())
+            .is_some_and(|(a,b)|a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()));
+        let mut command=std::process::Command::new(&download.path);
+        command.arg("/NORESTART");
+        if installed{
+            let log=download.path.with_extension("install.log");
+            command.args(["/VERYSILENT","/SUPPRESSMSGBOXES","/NOVALABUPDATE=1"])
+                .arg(format!("/LOG={}",log.display()));
+        }
+        command.spawn().map_err(|e|e.to_string())?;
         Ok(())
     }
     #[cfg(not(windows))]{Err("Windows requis".into())}

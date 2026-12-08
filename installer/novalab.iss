@@ -22,6 +22,8 @@ SetupIconFile=novalab.ico
 UninstallDisplayIcon={app}\novalab.exe
 CloseApplications=yes
 RestartApplications=no
+UsePreviousTasks=yes
+UsePreviousAppDir=yes
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 [Tasks]
@@ -33,3 +35,10 @@ Name: "{autoprograms}\Novalab"; Filename: "{app}\novalab.exe"
 Name: "{autodesktop}\Novalab"; Filename: "{app}\novalab.exe"; Tasks: desktopicon
 [Run]
 Filename: "{app}\novalab.exe"; Description: "Lancer Novalab"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\novalab.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: RestartAfterUpdate
+
+[Code]
+function RestartAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:NOVALABUPDATE|0}') = '1');
+end;
