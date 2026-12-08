@@ -43,6 +43,7 @@ pub(crate) struct App {
     pub(crate) edit_id: Option<i64>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
     pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,
     pub(crate) invoices: Vec<database::Invoice>, pub(crate) invoice_id: Option<i64>, pub(crate) invoice_order: Option<i64>,
+    pub(crate) invoice_candidates:Vec<database::InvoiceCandidate>,
     pub(crate) invoice_number: String, pub(crate) invoice_lines: Vec<database::InvoiceDetail>, pub(crate) payments: Vec<database::Payment>,
     pub(crate) payment_amount:String, pub(crate) payment_method:String, pub(crate) payment_reference:String, pub(crate) money_mode:String,
     pub(crate) prices:Vec<database::ClientPrice>, pub(crate) price_dentist:Option<i64>, pub(crate) price_item:Option<i64>, pub(crate) custom_price:String,

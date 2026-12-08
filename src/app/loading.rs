@@ -7,7 +7,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     let role=a.account.as_ref().map(|u|u.role);
     a.money_mode=database::get_money_mode(p)?;
     if page==Page::Catalogue{a.workflows=database::templates(p)?;}else{a.workflows.clear();}
-    if (matches!(page,Page::Catalogue|Page::Production|Page::Orders)||a.rx_open){a.dental_references=database::reference_entries(p)?;}else{a.dental_references.clear();}
+    if (matches!(page,Page::Catalogue|Page::Production|Page::Orders|Page::Prices)||a.rx_open){a.dental_references=database::reference_entries(p)?;}else{a.dental_references.clear();}
     if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
     if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders){a.catalogue=database::load_catalogue(p)?;}else{a.catalogue.clear();}
@@ -28,6 +28,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.invoice_lines=match a.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
         a.payments=match a.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
     }else{a.invoices.clear();a.invoice_lines.clear();a.payments.clear();}
+    a.invoice_candidates=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};
     if page==Page::Agenda{a.agenda=database::load_agenda(p)?;}else{a.agenda.clear();}
     if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Orders|Page::Production|Page::Prices){a.prices=database::client_prices(p)?;}else{a.prices.clear();}
     if role==Some(Role::Admin){

@@ -362,7 +362,15 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             })();
             a.message=match result{Ok(p)=>format!("PDF enregistré : {}",p.display()),Err(e)=>format!("Export impossible : {e}")};
         },
-        Message::InvoiceOrder(id)=>a.invoice_order=Some(id),
+        Message::InvoiceOrder(id)=>{if a.page==Page::Invoices&&a.invoice_candidates.iter().any(|c|c.order==id){a.invoice_order=Some(id);a.invoice_id=None;}},
+        Message::IssueInvoice=>{
+            if a.page!=Page::Invoices{return;}
+            let Some(draft)=a.invoice_candidates.iter().find(|c|Some(c.order)==a.invoice_order)else{a.message="Sélectionner une commande livrée.".into();return;};
+            match database::issue_invoice_checked(p,draft.order,&a.invoice_number,Some(draft)){
+                Ok(())=>{let number=a.invoice_number.trim().to_owned();a.invoice_order=None;a.invoice_number.clear();a.message="Facture créée.".into();if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Facture créée",&number){a.message.push_str(&format!(" | Journal : {e}"));}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                Err(e)=>a.message=format!("Facturation impossible : {e}")
+            }
+        },
         Message::InvoiceNumber(s)=>a.invoice_number=s,
         Message::OpenInvoice(id)=>{a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
@@ -430,7 +438,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::SavePrice if a.price_dentist.is_some() && a.price_item.is_some() && database::parse_price(&a.custom_price).is_some()=>database::save_client_price(&p,a.price_dentist.unwrap(),a.price_item.unwrap(),database::parse_price(&a.custom_price).unwrap()),
                 Message::RemovePrice(d,c)=>database::remove_client_price(&p,*d,*c),
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
-                Message::IssueInvoice if a.invoice_order.is_some() && !a.invoice_number.trim().is_empty()=>database::issue_invoice(&p,a.invoice_order.unwrap(),&a.invoice_number),
                 Message::RecordPayment if a.invoice_id.is_some() && database::parse_price(&a.payment_amount).is_some()=>database::record_payment(&p,a.invoice_id.unwrap(),database::parse_price(&a.payment_amount).unwrap(),&a.payment_method,&a.payment_reference),
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
                 Message::AddDentist if !a.name.trim().is_empty()=>database::save_dentist(&p,a.edit_dentist,&a.name,&a.first_name,&a.practice,&a.email,&a.phone),

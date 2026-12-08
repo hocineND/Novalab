@@ -33,3 +33,6 @@ Native toggle for development updates; local preference outside SQLite and insta
 
 ## Financial redesign — batch 1 (uncompiled)
 Standard tariffs editable in Tarifs clients, explicit per-restoration or per-FDI-element unit, material/labour per chosen unit plus fixed cost, checked centime estimates and new-prescription snapshots. Existing catalogue prices retain per-restoration semantics. Existing agreed prices are untouched. No real rates seeded. Schema 23 additive migration; backup restore currently requires matching schema. Manual compilation only. Invoice eligibility, legacy missing prices, negotiated tariff changes and finance UI still need follow-up.
+
+## Financial redesign — batch 2 (uncompiled)
+Invoice candidates use the same pricing engine as registration. Delivered orders are separated into ready and blocked, with line-level preview and current-rate warnings for unsnapshotted legacy prices. Issuance revalidates the preview under an immediate transaction, rejects duplicate numbers and changed totals, and records the confirmed price. One invoice per order retained. No fiscal validation or compilation yet.

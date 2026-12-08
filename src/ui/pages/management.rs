@@ -92,21 +92,36 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
 }
 
 pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Nouvelle facture — commandes livrées").size(20))
-                .push(text("Une facture par commande. Chaque prothèse doit avoir un tarif au catalogue.").size(13));
-            for o in a.orders.iter().filter(|o|o.status=="delivered" && !a.invoices.iter().any(|i|i.order_id==o.id)){
-                body=body.push(button(text(format!("{} {} — {}",if a.invoice_order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).on_press(Message::InvoiceOrder(o.id)));
-            }
-            body=body.push(text_input("Numéro de facture unique",&a.invoice_number).on_input(Message::InvoiceNumber))
-                .push(button("Créer la facture").on_press(Message::IssueInvoice))
-                .push(text("Factures enregistrées").size(20));
-            body=body.push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());
-            for i in &a.invoices{if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
-            if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
-                body=body.push(text(format!("Facture {} — {}",i.number,i.date)).size(20));
-                for l in &a.invoice_lines{body=body.push(text(format!("{} — {}",l.description,database::money(l.amount,"dzd"))));}
-                body=body.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(button("Exporter le PDF (prototype)").on_press(Message::ExportInvoice(i.id)));
-            }
+    use iced::widget::{column,container};
+    use super::super::theme;
+    let ready=a.invoice_candidates.iter().filter(|c|c.blocker.is_none()).count();
+    body=body.push(text(format!("À facturer : {} · À régulariser : {}",ready,a.invoice_candidates.len()-ready)).size(20))
+        .push(text("Commandes entièrement livrées. Vérifier les lignes et le prix avant émission.").size(13));
+    if a.invoice_candidates.is_empty(){body=body.push(text("Aucune commande livrée en attente de facture.").size(14));}
+    for c in &a.invoice_candidates{
+        let status=c.blocker.as_deref().unwrap_or("Prête à facturer");
+        let amount=c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into());
+        body=body.push(container(row![column![text(format!("{} — {}",c.reference,c.client)).size(16),text(status).size(12)].spacing(4).width(Length::Fill),text(amount),button(if a.invoice_order==Some(c.order){"Sélectionnée"}else{"Vérifier"}).style(button::secondary).on_press(Message::InvoiceOrder(c.order))].spacing(10).align_y(iced::Alignment::Center)).style(theme::panel).padding(10));
+    }
+    if let Some(c)=a.invoice_candidates.iter().find(|c|Some(c.order)==a.invoice_order){
+        let mut detail=column![text(format!("Projet de facture — {}",c.reference)).size(20),text(&c.client)].spacing(8);
+        for line in &c.lines{
+            detail=detail.push(row![column![text(&line.description),text(if line.provisional{"Tarif actuel à confirmer"}else{"Prix convenu enregistré"}).size(12)].width(Length::Fill),text(line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Tarif manquant".into()))].spacing(8));
+        }
+        detail=detail.push(iced::widget::horizontal_rule(1)).push(text(format!("Total : {}",c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(22));
+        if let Some(reason)=&c.blocker{detail=detail.push(text(reason));}
+        detail=detail.push(text_input("Numéro de facture unique",&a.invoice_number).on_input(Message::InvoiceNumber))
+            .push(button("Confirmer et créer la facture").on_press_maybe((c.blocker.is_none()&&!a.invoice_number.trim().is_empty()).then_some(Message::IssueInvoice)));
+        body=body.push(container(detail).style(theme::panel).padding(12).width(Length::Fill));
+    }
+    body=body.push(text("Factures enregistrées").size(20)).push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());
+    for i in &a.invoices{if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
+    if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
+        let mut detail=column![text(format!("Facture {} — {}",i.number,i.date)).size(20)].spacing(8);
+        for line in &a.invoice_lines{detail=detail.push(row![text(&line.description).width(Length::Fill),text(database::money(line.amount,"dzd"))].spacing(8));}
+        detail=detail.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(button("Exporter le PDF (prototype)").on_press(Message::ExportInvoice(i.id)));
+        body=body.push(container(detail).style(theme::panel).padding(12).width(Length::Fill));
+    }
     body
 }
 

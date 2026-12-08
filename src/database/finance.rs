@@ -29,26 +29,58 @@ pub fn load_payments(path:&Path,id:i64)->SqlResult<Vec<Payment>> {
     let rows=s.query_map([id],|r|Ok(Payment{amount:r.get(0)?,method:r.get(1)?,reference:r.get(2)?,date:r.get(3)?}))?;
     let result=rows.collect();result
 }
-pub fn issue_invoice(path:&Path,order_id:i64,number:&str)->SqlResult<()> {
-    if number.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
-    let mut c=open(path)?;
-    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let legacy:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM legacy_order_map WHERE order_id=?1)",[order_id],|r|r.get(0))?;
-    if legacy{return Err(rusqlite::Error::InvalidQuery);}
-    let (client,reference):(String,String)=tx.query_row("SELECT d.name,o.reference FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.id=?1",[order_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    let lines:Vec<(i64,String,Option<i64>,String)>={
-        let mut s=tx.prepare("SELECT p.id,p.kind||' / '||p.material||' / Dents: '||p.tooth_numbers,COALESCE(p.agreed_price_minor,cp.price_minor,c.price_minor),p.stage FROM prostheses p JOIN orders o ON o.id=p.order_id LEFT JOIN catalogue c ON c.kind=p.kind AND c.material=p.material LEFT JOIN client_prices cp ON cp.catalogue_id=c.id AND cp.dentist_id=o.dentist_id WHERE p.order_id=?1 ORDER BY p.id")?;
-        let rows=s.query_map([order_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
-        rows.collect::<SqlResult<Vec<_>>>()?
-    };
-    if lines.is_empty() || lines.iter().any(|l|l.2.is_none() || l.3!="livree"){return Err(rusqlite::Error::InvalidQuery);}
-    let total=lines.iter().try_fold(0i64,|sum,l|sum.checked_add(l.2.unwrap_or(0))).ok_or(rusqlite::Error::InvalidQuery)?;
-    tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor) VALUES(?1,?2,?3,?4,date('now','localtime'),?5)",params![order_id,number.trim(),client,reference,total])?;
-    let id=tx.last_insert_rowid();
-    for (p,description,price,_) in lines {
-        tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor) VALUES(?1,?2,?3,?4)",params![id,p,description,price])?;
+#[derive(Debug,Clone)]
+pub struct InvoiceCandidateLine {pub prosthesis:i64,pub description:String,pub amount:Option<i64>,pub provisional:bool}
+#[derive(Debug,Clone)]
+pub struct InvoiceCandidate {pub order:i64,pub reference:String,pub client:String,pub lines:Vec<InvoiceCandidateLine>,pub total:Option<i64>,pub blocker:Option<String>}
+fn candidate(c:&rusqlite::Connection,order:i64)->SqlResult<InvoiceCandidate>{
+    let (client,reference,dentist,cancelled):(String,String,i64,bool)=c.query_row("SELECT d.name,o.reference,d.id,o.cancelled FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.id=?1",[order],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    let legacy:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM legacy_order_map WHERE order_id=?1)",[order],|r|r.get(0))?;
+    let invoiced:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1)",[order],|r|r.get(0))?;
+    let mut q=c.prepare("SELECT id,kind,material,tooth_numbers,agreed_price_minor,stage FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows=q.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,Option<i64>>(4)?,r.get::<_,String>(5)?)))?;
+    let mut lines=Vec::new();let mut total=Some(0i64);let mut delivered=true;
+    for row in rows{
+        let (pid,k,m,t,agreed,stage)=row?;
+        let amount=if agreed.is_some(){agreed}else{super::pricing::estimate_db(c,dentist,&k,&m,&t,None)?.sale};
+        total=total.zip(amount).and_then(|(a,b)|a.checked_add(b));delivered&=stage=="livree";
+        lines.push(InvoiceCandidateLine{prosthesis:pid,description:format!("{k} / {m} / Dents : {t}"),amount,provisional:agreed.is_none()});
     }
-    tx.commit()
+    let blocker=if cancelled{Some("Commande annulée")}else if invoiced{Some("Commande déjà facturée")}else if legacy{Some("Commande historique importée : rapprochement requis")}else if lines.is_empty(){Some("Aucune prothèse")}else if !delivered{Some("Livraison incomplète")}else if lines.iter().any(|l|l.amount.is_none()){Some("Tarif manquant : configurer la prestation dans Tarifs clients")}else if total.is_none(){Some("Total hors limites")}else{None}.map(str::to_owned);
+    Ok(InvoiceCandidate{order,reference,client,lines,total,blocker})
+}
+pub fn invoice_candidates(path:&Path)->SqlResult<Vec<InvoiceCandidate>>{
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT o.id FROM orders o WHERE o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM invoices i WHERE i.order_id=o.id) AND EXISTS(SELECT 1 FROM prostheses p WHERE p.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM prostheses p WHERE p.order_id=o.id AND p.stage<>'livree') ORDER BY o.id DESC")?;
+    let ids=s.query_map([],|r|r.get::<_,i64>(0))?.collect::<SqlResult<Vec<_>>>()?;
+    ids.into_iter().map(|id|candidate(&c,id)).collect()
+}
+pub fn issue_invoice_checked(path:&Path,order:i64,number:&str,expected:Option<&InvoiceCandidate>)->Result<(),String>{
+    let number=number.trim();
+    if number.is_empty()||number.chars().count()>80||number.chars().any(char::is_control){return Err("Saisir un numéro de facture valide.".into());}
+    let mut c=open(path).map_err(|e|e.to_string())?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
+    let draft=candidate(&tx,order).map_err(|e|e.to_string())?;
+    if let Some(reason)=draft.blocker{return Err(reason);}
+    if let Some(old)=expected{
+        if old.order!=order||old.reference!=draft.reference||old.client!=draft.client||old.total!=draft.total||old.lines.len()!=draft.lines.len()||old.lines.iter().zip(&draft.lines).any(|(a,b)|a.prosthesis!=b.prosthesis||a.description!=b.description||a.amount!=b.amount||a.provisional!=b.provisional){
+            return Err("Les données ont changé. Actualiser et vérifier le montant avant de facturer.".into());
+        }
+    }
+    let duplicate:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE number=?1)",[number],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if duplicate{return Err("Ce numéro de facture existe déjà.".into());}
+    let total=draft.total.ok_or("Total indisponible")?;
+    tx.execute("INSERT INTO invoices(order_id,number,client_name,order_reference,issued_on,total_minor) VALUES(?1,?2,?3,?4,date('now','localtime'),?5)",params![order,number,draft.client,draft.reference,total]).map_err(|e|e.to_string())?;
+    let id=tx.last_insert_rowid();
+    for line in draft.lines{
+        let amount=line.amount.ok_or("Tarif manquant")?;
+        tx.execute("UPDATE prostheses SET agreed_price_minor=?1 WHERE id=?2 AND agreed_price_minor IS NULL",params![amount,line.prosthesis]).map_err(|e|e.to_string())?;
+        tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor) VALUES(?1,?2,?3,?4)",params![id,line.prosthesis,line.description,amount]).map_err(|e|e.to_string())?;
+    }
+    tx.commit().map_err(|e|e.to_string())
+}
+pub fn issue_invoice(path:&Path,order_id:i64,number:&str)->SqlResult<()>{
+    issue_invoice_checked(path,order_id,number,None).map_err(|_|rusqlite::Error::InvalidQuery)
 }
 pub fn record_payment(path:&Path,invoice:i64,amount:i64,method:&str,reference:&str)->SqlResult<()> {
     if amount<=0 || !["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
