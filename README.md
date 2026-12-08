@@ -53,3 +53,5 @@ Premier compte administrateur obligatoire, Argon2id avec sel aléatoire, comptes
 
 ### Sauvegardes
 Sauvegarde SQLite cohérente via Online Backup API dans `%LOCALAPPDATA%/Novalab/backups`, contrôle d'intégrité et de version (8), restauration administrateur avec confirmation et mot de passe, copie de sécurité préalable, déconnexion après restauration. Fermer les autres instances avant restauration. Les fichiers ne sont pas chiffrés et les PDF exportés ne sont pas inclus. Copier les sauvegardes vers un support externe protégé. Pas encore de planification automatique ni journal d'audit.
+
+Journal des opérations métier réussies (écriture séparée, non inviolable), changement du mot de passe personnel et invalidation des sessions au prochain événement, sauvegarde quotidienne au premier login de la journée si activée. Pas de service Windows en arrière-plan. Restauration limitée au schéma 9. L'audit ne couvre pas encore toutes les opérations administratives et ne constitue pas un journal réglementaire.

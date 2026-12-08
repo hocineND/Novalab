@@ -17,6 +17,7 @@ pub fn main() -> iced::Result {
 
 #[derive(Default)]
 struct App {
+    audit_entries:Vec<String>, daily_backup:bool, old_password:String, change_password:String, change_confirm:String,
     backup_source:String, backup_confirmation:String, backup_password:String,
     account:Option<auth::Account>, setup:bool, login_name:String, password:String, confirm:String, new_name:String, new_password:String, new_role:Option<Role>, accounts:Vec<auth::Account>, failed_until:Option<std::time::Instant>,
     path: Option<PathBuf>, dentists: Vec<Dentist>, orders: Vec<Order>,
@@ -39,12 +40,13 @@ struct App {
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 enum Message {
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
+    OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
     BackupNow, BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
@@ -61,6 +63,7 @@ enum Message {
 fn refresh(a: &mut App) -> rusqlite::Result<()> {
     if let Some(p) = &a.path {
         if let Some(u)=&a.account {if u.role==Role::Admin{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}
+        if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){a.audit_entries=database::audit_entries(p)?;a.daily_backup=database::daily_backup_enabled(p)?;}
         a.personnel=database::load_personnel(p)?;
         a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
         a.stock=database::stock_items(p)?;
@@ -119,7 +122,7 @@ fn update(a: &mut App, msg: Message) {
                 auth::login(p,&a.login_name,&a.password)
             })();
             a.password.clear();a.confirm.clear();
-            match result{Ok(account)=>{a.account=Some(account);a.message="Connecté.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
+            match result{Ok(account)=>{if let Some(p)=&a.path {let _=database::audit(p,&account.username,"Connexion","");}a.account=Some(account);a.message="Connecté.".into();if let Err(e)=refresh(a){a.message=e.to_string();}if let Some(p)=&a.path{if let Err(e)=backup::daily(p){a.message=format!("Sauvegarde automatique impossible : {e}");}}},Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
             return;
         },
         _=>{}
@@ -127,10 +130,21 @@ fn update(a: &mut App, msg: Message) {
     let Some(id)=a.account.as_ref().map(|u|u.id) else{return;};
     let Some(p)=a.path.as_ref() else{return;};
     let account=match auth::current(p,id){Ok(u)=>u,Err(_)=>{*a=start();a.message="Session fermée.".into();return;}};
+    if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version){*a=start();a.message="Session expirée.".into();return;}
     let role=account.role;
     a.account=Some(account);
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::OldPassword(s)=>a.old_password=s,Message::ChangePassword(s)=>a.change_password=s,Message::ChangeConfirm(s)=>a.change_confirm=s,
+        Message::SavePassword=>{
+            let result=if a.change_password!=a.change_confirm{Err("Les mots de passe diffèrent.".into())}else{auth::change_password(a.path.as_ref().unwrap(),id,&a.old_password,&a.change_password)};
+            a.old_password.clear();a.change_password.clear();a.change_confirm.clear();
+            match result{Ok(())=>{*a=start();a.message="Mot de passe modifié. Reconnectez-vous.".into();},Err(e)=>a.message=e}
+        },
+        Message::DailyBackup(enabled)=>{
+            let p=a.path.as_ref().unwrap();
+            match database::set_daily_backup(p,enabled){Ok(())=>{a.daily_backup=enabled;a.message="Préférence enregistrée.".into();},Err(e)=>a.message=e.to_string()}
+        },
         Message::BackupSource(s)=>a.backup_source=s,
         Message::BackupConfirmation(s)=>a.backup_confirmation=s,
         Message::BackupPassword(s)=>a.backup_password=s,
@@ -234,8 +248,9 @@ fn update(a: &mut App, msg: Message) {
             };
             match result {
                 Ok(())=>{
+                    let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
                     match action {Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
-                    a.message=match refresh(a){Ok(())=>"Enregistré.".into(),Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
+                    a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
             }
@@ -249,11 +264,11 @@ fn view(a: &App) -> Element<'_,Message> {
         return container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).on_press(Message::Login))).center_x(Length::Fill).center_y(Length::Fill).into();
     };
     let mut nav=column![text("Novalab").size(30),text(format!("{} · {}",user.username,user.role.label())).size(13)].spacing(8).padding(14).width(210);
-    for (page,label) in [(Page::Home,"Accueil"),(Page::Dentists,"Dentistes"),(Page::Orders,"Commandes"),(Page::Production,"Suivi des prothèses"),(Page::Deliveries,"Livraisons"),(Page::Catalogue,"Catalogue"),(Page::Invoices,"Facturation"),(Page::Payments,"Règlements"),(Page::Prices,"Tarifs clients"),(Page::Expenses,"Dépenses"),(Page::Statistics,"Statistiques"),(Page::Stock,"Stock"),(Page::Personnel,"Personnel"),(Page::Settings,"Paramètres"),(Page::Accounts,"Comptes")] {
+    for (page,label) in [(Page::Home,"Accueil"),(Page::Dentists,"Dentistes"),(Page::Orders,"Commandes"),(Page::Production,"Suivi des prothèses"),(Page::Deliveries,"Livraisons"),(Page::Catalogue,"Catalogue"),(Page::Invoices,"Facturation"),(Page::Payments,"Règlements"),(Page::Prices,"Tarifs clients"),(Page::Expenses,"Dépenses"),(Page::Statistics,"Statistiques"),(Page::Stock,"Stock"),(Page::Personnel,"Personnel"),(Page::Settings,"Paramètres"),(Page::Accounts,"Comptes"),(Page::Audit,"Journal"),(Page::MyAccount,"Mon compte")] {
         if page_allowed(user.role,page){nav=nav.push(button(label).on_press(Message::Navigate(page)).width(Length::Fill));}
     }
     let nav=scrollable(nav.push(button(if a.dark{"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme)).push(button("Déconnexion").on_press(Message::Logout))).height(Length::Fill);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
             body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
@@ -262,6 +277,17 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+        },
+        Page::Audit=>{
+            body=body.push(text("200 dernières opérations").size(20)).push(button("Actualiser").on_press(Message::Refresh));
+            for entry in &a.audit_entries{body=body.push(text(entry).size(14));}
+        },
+        Page::MyAccount=>{
+            body=body.push(text("Modifier mon mot de passe").size(20))
+                .push(text_input("Mot de passe actuel",&a.old_password).secure(true).on_input(Message::OldPassword))
+                .push(text_input("Nouveau mot de passe",&a.change_password).secure(true).on_input(Message::ChangePassword))
+                .push(text_input("Confirmer",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm))
+                .push(button("Modifier").on_press(Message::SavePassword));
         },
         Page::Accounts=>{
             body=body.push(text("Nouveau compte").size(20)).push(text_input("Identifiant",&a.new_name).on_input(Message::NewName)).push(text_input("Mot de passe initial",&a.new_password).secure(true).on_input(Message::NewPassword));
@@ -339,6 +365,7 @@ fn view(a: &App) -> Element<'_,Message> {
             }
             body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."))
                 .push(text("Sauvegarde et restauration").size(22))
+                .push(button(if a.daily_backup{"Sauvegarde quotidienne : activée"}else{"Sauvegarde quotidienne : désactivée"}).on_press(Message::DailyBackup(!a.daily_backup)))
                 .push(button("Créer une sauvegarde vérifiée").on_press(Message::BackupNow))
                 .push(text("La restauration remplace les données et les comptes. Fermez les autres instances. Une copie de sécurité est créée avant restauration."))
                 .push(text_input("Chemin complet du fichier SQLite",&a.backup_source).on_input(Message::BackupSource))
@@ -502,7 +529,7 @@ fn quantity_label(n:i64)->String{
 }
 
 fn page_allowed(role:Role,page:Page)->bool {
-    role==Role::Admin || match role {
+    role==Role::Admin || page==Page::MyAccount || match role {
         Role::Secretary=>matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments),
         Role::Technician=>matches!(page,Page::Home|Page::Production|Page::Stock),
         Role::Admin=>true
@@ -512,10 +539,21 @@ fn allowed(role:Role,msg:&Message)->bool{
     if let Message::Navigate(page)=msg{return page_allowed(role,*page);}
     if role==Role::Admin{return true;}
     match msg {
-        Message::Theme|Message::Search(_)|Message::Refresh=>true,
+        Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
         Message::Order(_)=>role==Role::Technician,
         Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::RecordPayment|Message::ExportInvoice(_)=>role==Role::Secretary,
         Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::AddProsthesis|Message::Advance(_,_)|Message::EditTrace(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::AssignStaff(_,_)|Message::History(_)|Message::SelectCatalogue(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::MoveStock(false)=>role==Role::Technician,
         _=>false
+    }
+}
+
+fn audit_action(msg:&Message)->&'static str {
+    match msg{
+        Message::AddStaff=>"Personnel créé",Message::StaffActive(_,_)=>"Statut personnel modifié",Message::AssignStaff(_,_)=>"Affectation technicien",
+        Message::AddStockItem=>"Article créé",Message::AddStockLot=>"Lot créé",Message::MoveStock(_)=>"Mouvement stock",
+        Message::SavePrice=>"Tarif client enregistré",Message::RemovePrice(_,_)=>"Tarif client retiré",Message::AddExpense=>"Dépense enregistrée",
+        Message::IssueInvoice=>"Facture créée",Message::RecordPayment=>"Règlement enregistré",Message::MoneyMode(_)=>"Affichage monétaire modifié",
+        Message::AddDentist=>"Dentiste créé",Message::AddOrder=>"Commande créée",Message::AddProsthesis=>"Prothèse créée",Message::AddCatalogue=>"Prestation créée",
+        Message::SaveDue=>"Échéance modifiée",Message::SaveTrace(_,_)=>"Traçabilité modifiée",Message::Approve(_)=>"Contrôle qualité validé",Message::Rework(_,_,_)=>"Retouche",Message::Advance(_,_)=>"Étape avancée",_=>"Opération"
     }
 }

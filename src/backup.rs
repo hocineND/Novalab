@@ -5,7 +5,7 @@ fn check(c:&Connection)->Result<(),String>{
     let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if integrity!="ok"{return Err("Base corrompue.".into());}
     let version:i64=c.query_row("SELECT version FROM schema_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    if version!=8{return Err("Version de sauvegarde incompatible (version 8 requise).".into());}
+    if version!=9{return Err("Version de sauvegarde incompatible (version 9 requise).".into());}
     let admin:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE role='admin' AND active=1)",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if !admin{return Err("Aucun administrateur actif dans la sauvegarde.".into());}
     let mut s=c.prepare("PRAGMA foreign_key_check").map_err(|e|e.to_string())?;
@@ -32,6 +32,17 @@ pub fn create(db:&Path,dir:&Path)->Result<PathBuf,String>{
     })();
     if let Err(e)=result{let _=std::fs::remove_file(&path);return Err(e);}
     Ok(path)
+}
+pub fn daily(db:&Path)->Result<Option<PathBuf>,String>{
+    if !crate::database::daily_backup_enabled(db).map_err(|e|e.to_string())?{return Ok(None);}
+    let dir=directory(db)?;
+    let c=crate::database::open(db).map_err(|e|e.to_string())?;
+    let today:String=c.query_row("SELECT date('now','localtime')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let last:String=c.query_row("SELECT COALESCE((SELECT value FROM preferences WHERE key='last_daily_backup'),'')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if last==today{return Ok(None);}
+    let p=create(db,&dir)?;
+    c.execute("INSERT INTO preferences(key,value) VALUES('last_daily_backup',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[today]).map_err(|e|e.to_string())?;
+    Ok(Some(p))
 }
 pub fn restore(db:&Path,source:&Path,dir:&Path)->Result<PathBuf,String>{
     if std::fs::canonicalize(db).map_err(|e|e.to_string())?==std::fs::canonicalize(source).map_err(|e|e.to_string())?{return Err("La source est la base active.".into());}

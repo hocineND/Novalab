@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -168,10 +168,31 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         );
         UPDATE schema_version SET version=8;")?;
     }
+    if version<=8 {
+        tx.execute_batch("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', changed_at TEXT NOT NULL DEFAULT (datetime('now')));
+        ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
+        UPDATE schema_version SET version=9;")?;
+    }
     tx.commit()?;
     Ok(())
 }
-
+pub fn audit(path:&Path,actor:&str,action:&str,target:&str)->SqlResult<()> {
+    open(path)?.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,?2,?3)",params![actor,action,target])?;
+    Ok(())
+}
+pub fn audit_entries(path:&Path)->SqlResult<Vec<String>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT datetime(changed_at,'localtime')||' | '||actor||' | '||action||' | '||target FROM audit_log ORDER BY id DESC LIMIT 200")?;
+    let rows=s.query_map([],|r|r.get(0))?;
+    let result=rows.collect();result
+}
+pub fn daily_backup_enabled(path:&Path)->SqlResult<bool>{
+    open(path)?.query_row("SELECT COALESCE((SELECT value='1' FROM preferences WHERE key='daily_backup'),1)",[],|r|r.get(0))
+}
+pub fn set_daily_backup(path:&Path,enabled:bool)->SqlResult<()>{
+    open(path)?.execute("INSERT INTO preferences(key,value) VALUES('daily_backup',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[if enabled{"1"}else{"0"}])?;
+    Ok(())
+}
 pub fn add_dentist(path: &Path, name: &str) -> SqlResult<()> {
     let connection = open(path)?;
     connection.execute("INSERT INTO dentists(name) VALUES (?1)", params![name.trim()])?;
