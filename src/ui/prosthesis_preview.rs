@@ -7,15 +7,15 @@ fn bridge_role(role:&str)->bool{matches!(role,"Pilier de bridge"|"Intermédiaire
 fn connects(kind:&str,a:Option<&dc::ToothUnit>,b:Option<&dc::ToothUnit>)->bool{
     matches!(kind,"Bridge"|"Bridge sur implants")&&a.is_some_and(|u|bridge_role(&u.role))&&b.is_some_and(|u|bridge_role(&u.role))
 }
-fn drawing(p:&Prosthesis,arch:usize)->String{
+fn drawing(p:&Prosthesis,teeth:&[u8])->String{
     use std::fmt::Write as _;
     let selected=dc::selected_teeth(&p.teeth);
-    let mut svg=String::from("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 40'>");
-    for teeth in [&ARCHES[arch]]{
+    let mut svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {} 40'>",teeth.len()*40);
+    {
         let y=3;
         for (i,n) in teeth.iter().enumerate(){
             let x=i*40+4;
-            if i<15&&selected.contains(n)&&selected.contains(&teeth[i+1])&&connects(&p.kind,p.details.units.get(n),p.details.units.get(&teeth[i+1])){
+            if i+1<teeth.len()&&selected.contains(n)&&selected.contains(&teeth[i+1])&&connects(&p.kind,p.details.units.get(n),p.details.units.get(&teeth[i+1])){
                 let _=write!(svg,"<rect x='{}' y='{}' width='16' height='8' rx='2' fill='#b08b45'/>",x+27,y+17);
             }
         }
@@ -34,25 +34,53 @@ fn drawing(p:&Prosthesis,arch:usize)->String{
     }
     svg.push_str("</svg>");svg
 }
+fn selected_span<'a>(arch:&'a [u8],selected:&std::collections::BTreeSet<u8>)->Option<&'a [u8]>{
+    let first=arch.iter().position(|n|selected.contains(n))?;
+    let last=arch.iter().rposition(|n|selected.contains(n))?;
+    Some(&arch[first..=last])
+}
 pub(crate) fn preview(p:&Prosthesis)->Element<'_,Message>{
     let selected=dc::selected_teeth(&p.teeth);
     if selected.is_empty(){return text("Aucune dent FDI renseignée — aperçu non disponible.").size(theme::CAPTION).into();}
-    let mut chart=column![row![text("Droite du patient").size(theme::CAPTION).width(Length::Fill),text("Gauche du patient").size(theme::CAPTION)]].spacing(4);
-    // FDI labels are native text; the diagram contains no user-generated SVG text.
+    let mut chart=column![text("1 · Position FDI").size(theme::BODY),row![text("Droite").size(11).width(Length::Fill),text("Gauche").size(11)]].spacing(4).width(Length::Shrink);
+    // Each number and its icon share a single fixed-width cell.
     for (arch,teeth) in ARCHES.iter().enumerate(){
-        let mut labels=row![].spacing(0);
-        for n in teeth{labels=labels.push(container(text(n.to_string()).size(11)).center_x(Length::Fill));}
-        chart=chart.push(labels).push(image(crate::raster_icons::handle(&drawing(p,arch),1280,80)).width(Length::Fill).height(44));
+        let mut cells=row![].spacing(1);
+        for n in teeth{
+            let active=selected.contains(n);
+            let tile=column![text(n.to_string()).size(10),image(crate::raster_icons::tooth(*n,active,arch==1)).width(19).height(23)].spacing(1).align_x(iced::Alignment::Center);
+            cells=cells.push(container(tile).center_x(25).padding([2,0]).style(move|t|if active{theme::status_surface(t,theme::Tone::Success)}else{iced::widget::container::Style::default()}));
+        }
+        chart=chart.push(cells);
     }
-    chart=chart.push(text("Vert : pilier · Ocre : pontique / liaison · Bleu : pilier implantaire").size(theme::CAPTION));
-    for n in selected{
-        let u=p.details.units.get(&n);
-        let role=u.map(|v|v.role.as_str()).unwrap_or("Non précisé");
-        let shade=u.filter(|v|!v.shade.is_empty()).map(|v|v.shade.as_str()).unwrap_or(&p.shade);
-        chart=chart.push(text(format!("{n} — {role} · {}",if shade.is_empty(){"Teinte non précisée"}else{shade})).size(theme::CAPTION));
-        if let Some(u)=u{if !u.notes.is_empty(){chart=chart.push(text(&u.notes).size(theme::CAPTION));}}
+    chart=chart.push(iced::widget::horizontal_rule(1)).push(text("2 · Aperçu de la restauration").size(theme::BODY));
+    // Draw only the affected span, preserving holes in the prescription.
+    // Label cells and image use the same fixed width and aspect ratio.
+    for (arch,teeth) in ARCHES.iter().enumerate(){
+        if let Some(span)=selected_span(teeth,&selected){
+            chart=chart.push(text(if arch==0{"Maxillaire"}else{"Mandibule"}).size(11));
+            // Split unusually long spans for a compact panel; never imply a connection across rows.
+            for part in span.chunks(16){
+                let width=part.len() as u32*25;
+                let mut labels=row![].spacing(0);
+                for n in part{labels=labels.push(container(text(n.to_string()).size(10)).center_x(25));}
+                chart=chart.push(labels).push(image(crate::raster_icons::handle(&drawing(p,part),part.len() as u32*80,80)).width(width as f32).height(25));
+            }
+        }
     }
-    container(chart.push(text("Schéma de prescription, non anatomique. Couleurs indicatives.").size(11))).style(theme::panel).padding(theme::SPACE).width(Length::Fill).into()
+    let has_roles=selected.iter().any(|n|p.details.units.get(n).is_some_and(|u|bridge_role(&u.role)));
+    if has_roles{chart=chart.push(text("Vert : pilier · Ocre : pontique · Bleu : pilier implantaire").size(11));}
+    if matches!(p.kind.as_str(),"Bridge"|"Bridge sur implants")&&!has_roles{
+        chart=chart.push(text("Rôles non renseignés : liaisons non représentées.").size(11));
+    }
+    for n in &selected{
+        if let Some(u)=p.details.units.get(n){
+            if u.role!="Non précisé"||!u.shade.is_empty()||!u.notes.is_empty(){
+                chart=chart.push(text(format!("{n} — {}{}{}",u.role,if u.shade.is_empty(){String::new()}else{format!(" · {}",u.shade)},if u.notes.is_empty(){String::new()}else{format!(" · {}",u.notes)})).size(theme::CAPTION));
+            }
+        }
+    }
+    container(chart.push(text("Schéma indicatif, non anatomique.").size(11))).style(theme::panel).padding(theme::SPACE).width(Length::Shrink).into()
 }
 #[cfg(test)]mod tests{
     use super::*;

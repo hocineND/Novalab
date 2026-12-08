@@ -24,3 +24,6 @@ Read-only FDI overview and schematic bridge segments on existing order inspectio
 
 ## Batch 4 — production workspace
 Separate production registry and selected order view; per-prosthesis panels with workflow stages (past positions, current, upcoming), shared read-only schematic, contextual trace, quality, rework and history panels. File actions and deadline editing remain available. No change to stage transitions, authorization, schema or dependencies. Stage positions are not proof that all prior quality checks passed; histories remain authoritative.
+
+## Batch 4a — preview usability correction
+After Windows feedback: compact intrinsic-width preview, aligned native tooth/FDI cells, separate localization and cropped restoration levels; only nonredundant individual details are shown. Existing role data remains authoritative. No invented implant sites or bridge connectors. Validate at narrow and wide Windows DPI settings.
