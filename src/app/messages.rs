@@ -8,6 +8,7 @@ pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 pub(crate) enum Message {
     FocusTab(bool),
     OpenCaseFolder(i64,crate::case_files::Folder),
+    BrowseCase(i64,crate::case_files::Folder), CaseSource(String), ImportCaseFile, RevealCaseFile(String), CloseCase, RefreshCase,
     ToggleNavigation, ClientQuery(String), CatalogueQuery(String),
     OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),

@@ -4,3 +4,5 @@ pub(crate) use view::view;
 
 pub(crate) mod theme;
 mod pages;
+
+mod case_panel;

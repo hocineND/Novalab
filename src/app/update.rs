@@ -44,6 +44,31 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     a.account=Some(account);
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::CloseCase=>{a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
+        Message::CaseSource(s)=>a.case_source=s,
+        Message::BrowseCase(order,folder)=>{
+            a.case_order=Some(order);a.case_folder=Some(folder);a.case_entries.clear();a.case_source.clear();
+            reload_case(a);
+        },
+        Message::RefreshCase=>reload_case(a),
+        Message::ImportCaseFile=>{
+            let result=(||->Result<String,String>{
+                let order=a.case_order.ok_or("Commande non sélectionnée")?;
+                let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
+                let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
+                crate::case_files::import_file(p,order,&reference,folder,std::path::Path::new(a.case_source.trim().trim_matches('"')))
+            })();
+            match result{Ok(_)=>{a.case_source.clear();reload_case(a);a.message="Fichier copié dans le dossier numérique.".into();},Err(e)=>a.message=e}
+        },
+        Message::RevealCaseFile(name)=>{
+            let result=(||->Result<(),String>{
+                let order=a.case_order.ok_or("Commande non sélectionnée")?;
+                let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
+                let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
+                crate::case_files::reveal(p,order,&reference,folder,&name)
+            })();
+            if let Err(e)=result{a.message=e;}
+        },
         Message::OpenCaseFolder(order,folder)=>{
             let result=(||->Result<(),String>{
                 let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
@@ -110,7 +135,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::Navigate(p) => {a.page=p; a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Navigate(p) => {a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.page=p; a.search.clear();a.client_query.clear();a.catalogue_query.clear(); if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
@@ -143,7 +168,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Name(s)=>a.name=s, Message::Reference(s)=>a.reference=s,
         Message::Due(s)=>a.due=s, Message::Notes(s)=>a.notes=s,
         Message::Dentist(id)=>a.dentist=Some(id),
-        Message::Order(id)=>{a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|o.due.clone()).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::Order(id)=>{a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();a.order=Some(id);a.history_id=None;a.edit_id=None;a.reason.clear();a.revised_due=a.orders.iter().find(|o|o.id==id).map(|o|o.due.clone()).unwrap_or_default();a.page=Page::Production;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Kind(s)=>a.kind=s, Message::Material(s)=>a.material=s,
         Message::Teeth(s)=>a.teeth=s,Message::Shade(s)=>a.shade=s,
         Message::Technician(s)=>a.technician=s,Message::Search(s)=>a.search=s,
@@ -203,4 +228,16 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         }
     }
+}
+
+fn reload_case(a:&mut App){
+    a.case_entries.clear();
+    let result=(||->Result<Vec<crate::case_files::CaseEntry>,String>{
+        let p=a.path.as_ref().ok_or("Base indisponible")?;
+        let order=a.case_order.ok_or("Commande non sélectionnée")?;
+        let folder=a.case_folder.ok_or("Catégorie non sélectionnée")?;
+        let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
+        crate::case_files::list(p,order,&reference,folder)
+    })();
+    match result{Ok(entries)=>a.case_entries=entries,Err(e)=>a.message=e}
 }
