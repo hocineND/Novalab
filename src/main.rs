@@ -4,6 +4,7 @@ mod auth;
 mod backup;
 mod brand;
 mod appearance;
+mod teeth_art;
 mod updates;
 mod migration;
 use auth::Role;
@@ -343,6 +344,7 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
             if !a.orders.iter().any(|o|o.overdue||o.today){body=body.push(text("Aucune commande prioritaire.").size(14));}
+            if a.orders.iter().any(|o|o.overdue||o.today){body=body.push(order_header());}
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
         },
         Page::Agenda=>{
@@ -490,7 +492,8 @@ fn view(a: &App) -> Element<'_,Message> {
             body=body.push(text_input("Numéro de facture unique",&a.invoice_number).on_input(Message::InvoiceNumber))
                 .push(button("Créer la facture").on_press(Message::IssueInvoice))
                 .push(text("Factures enregistrées").size(20));
-            for i in &a.invoices{body=body.push(invoice_row(i,&a.money_mode));}
+            body=body.push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());
+            for i in &a.invoices{if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
             if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
                 body=body.push(text(format!("Facture {} — {}",i.number,i.date)).size(20));
                 for l in &a.invoice_lines{body=body.push(text(format!("{} — {}",l.description,database::money(l.amount,"dzd"))));}
@@ -499,7 +502,8 @@ fn view(a: &App) -> Element<'_,Message> {
         },
         Page::Payments=>{
             body=body.push(text("Sélectionner une facture").size(20));
-            for i in &a.invoices {body=body.push(invoice_row(i,&a.money_mode));}
+            body=body.push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());
+            for i in &a.invoices {if format!("{} {} {}",i.number,i.client,i.reference).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(invoice_row(i,&a.money_mode));}}
             if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
                 body=body.push(text(format!("Solde restant : {}",database::money(i.total-i.paid,&a.money_mode))).size(20));
                 if i.paid<i.total{
@@ -530,6 +534,7 @@ fn view(a: &App) -> Element<'_,Message> {
             body=body.push(text("Sélectionner un dentiste"));
             for d in &a.dentists {body=body.push(button(text(format!("{} {}",if a.dentist==Some(d.id){"✓"}else{"○"},d.name))).on_press(Message::Dentist(d.id)));}
             body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            body=body.push(order_header());
             for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}}
         },
         Page::Catalogue=>{
@@ -546,7 +551,8 @@ fn view(a: &App) -> Element<'_,Message> {
             }
         },
         Page::Production=>{
-            for o in &a.orders {body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).on_press(Message::Order(o.id)));}
+            body=body.push(text_input("Rechercher une commande",&a.search).on_input(Message::Search));
+            for o in &a.orders {if a.order==Some(o.id)||format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(button(text(format!("{} {} — {}",if a.order==Some(o.id){"✓"}else{"○"},o.reference,o.dentist))).style(if a.order==Some(o.id){button::primary}else{button::secondary}).width(Length::Fill).on_press(Message::Order(o.id)));}}
             if a.order.is_some(){
                 body=body.push(row![text_input("Échéance AAAA-MM-JJ",&a.revised_due).on_input(Message::RevisedDue),button("Modifier l’échéance").on_press(Message::SaveDue)].spacing(8)).push(text("Ajouter une prothèse").size(20));
                 for c in &a.catalogue {body=body.push(button(text(format!("{} — {}",c.kind,c.material))).on_press(Message::SelectCatalogue(c.id)));}
@@ -594,33 +600,43 @@ fn view(a: &App) -> Element<'_,Message> {
 
 fn odontogram(a: &App) -> Element<'_,Message> {
     let selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
-    let mut chart=column![text("Odontogramme FDI — dentition permanente").size(18),text("Maxillaire · droite du patient à gauche de l’écran").size(12)].spacing(6);
-    for arch in [[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]] {
-        if arch[0]==48 {chart=chart.push(text("Mandibule").size(12));}
+    let mut chart=column![text("Odontogramme FDI").size(18),text("Dentition permanente • droite du patient à gauche").size(12)].spacing(8);
+    for (label,arch) in [("Maxillaire",[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28]),("Mandibule",[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38])] {
         let mut line=row![].spacing(3);
-        for n in arch {
+        for (i,n) in arch.into_iter().enumerate() {
+            if i==8{line=line.push(iced::widget::Space::with_width(8));}
             let active=selected.contains(&n);
-            line=line.push(button(text(if active{format!("✓{n}")}else{n.to_string()}).size(13))
-                .style(move |theme, status| if active {button::primary(theme,status)}else{button::secondary(theme,status)})
-                .padding(4).width(Length::Fill).on_press(Message::ToggleTooth(n)));
+            let shape=teeth_art::svg(n,active,label=="Mandibule");
+            let image=iced::widget::svg(iced::widget::svg::Handle::from_memory(shape.into_bytes())).width(Length::Fill).height(36);
+            line=line.push(button(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
+                .style(move |theme,status|if active{button::primary(theme,status)}else{button::secondary(theme,status)})
+                .padding([4,2]).width(Length::Fill).on_press(Message::ToggleTooth(n)));
         }
-        chart=chart.push(line);
+        chart=chart.push(text(label).size(12)).push(line);
     }
-    chart.push(button("Effacer la sélection").on_press(Message::ClearTeeth)).into()
+    let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))};
+    container(chart.push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(button::text).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(container::rounded_box).padding(10).width(Length::Fill).into()
 }
 
 fn metric(label: &str, count: usize) -> Element<'_,Message> {
     container(column![text(label).size(13),text(count.to_string()).size(32)].spacing(7)).style(container::rounded_box).padding(16).width(Length::Fill).into()
 }
-fn order_line(o: &Order) -> Element<'_,Message> {
-    let urgency=if o.overdue {"EN RETARD"}else if o.today {"AUJOURD’HUI"}else{""};
-    row![column![text(format!("{} — {}",o.reference,o.dentist)).size(16),
-        text(format!("{} | {} | {}/{} livrées | {}",o.due,database::order_label(&o.status),o.delivered,o.total,urgency)).size(13)].width(Length::Fill),
-        button("Ouvrir").on_press(Message::Order(o.id))].spacing(10).into()
+fn order_header()->Element<'static,Message>{
+    container(row![text("Référence / Dentiste").size(12).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(container::rounded_box).padding(8).into()
 }
-
+fn order_line(o: &Order) -> Element<'_,Message> {
+    let urgency=if o.overdue {"En retard"}else if o.today {"Aujourd’hui"}else{database::order_label(&o.status)};
+    let color=if o.overdue{iced::Color::from_rgb8(210,62,62)}else if o.today{iced::Color::from_rgb8(190,126,30)}else{iced::Color::from_rgb8(40,140,130)};
+    column![row![column![text(&o.reference).size(14),text(&o.dentist).size(12)].width(Length::FillPortion(3)),
+        text(if o.due.is_empty(){"—"}else{&o.due}).size(13).width(100),
+        column![text(urgency).size(13).color(color),text(format!("{}/{}",o.delivered,o.total)).size(12)].width(Length::FillPortion(2)),
+        button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::Order(o.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+}
+fn invoice_header()->Element<'static,Message>{
+    container(row![text("Facture / Client").size(12).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(container::rounded_box).padding(8).into()
+}
 fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
-    row![column![text(format!("{} — {} — {}",i.number,i.client,i.reference)),text(format!("Total : {} | Reste : {}",database::money(i.total,mode),database::money(i.total-i.paid,mode))).size(13)].width(Length::Fill),button("Ouvrir").on_press(Message::OpenInvoice(i.id))].spacing(8).into()
+    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(button::secondary).padding(6).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 
 fn quantity(s:&str)->Option<i64>{
