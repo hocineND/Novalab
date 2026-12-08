@@ -6,6 +6,11 @@ pub fn icon(key:&str,dark:bool,active:bool)->Element<'static,Message>{
 }
 pub fn handle(key:&str,color:&str)->image::Handle{
     let path=match key{
+        "external"=> "M13 3h8v8M21 3l-11 11M10 3H3v18h18v-7",
+        "minus"=>"M5 12h14",
+        "expand"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
+        "fit_width"=>"M3 5v14M21 5v14M5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3",
+        "fit_page"=>"M6 3h12v18H6zM9 6h6M9 18h6",
         "eye"=>"M2 12Q12 -1 22 12Q12 25 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
         "up"=>"M12 20V4M6 10l6-6 6 6",
         "down"=>"M12 4v16M6 14l6 6 6-6",

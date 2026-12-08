@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) pdf:Option<crate::pdf_viewer::Viewer>,
+    pub(crate) pdf_render_job:Option<u64>,pub(crate) pdf_io_job:Option<u64>,
     pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
     pub(crate) order_metadata_edit:Option<i64>,
     pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,

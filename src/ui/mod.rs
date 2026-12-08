@@ -14,3 +14,4 @@ mod date_field;
 mod prosthesis_preview;
 
 mod controls;
+mod pdf_pane;

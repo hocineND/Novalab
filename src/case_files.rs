@@ -84,6 +84,13 @@ pub fn import_file(db:&Path,id:i64,reference:&str,folder:Folder,source:&Path)->R
         Err(e)=>{let _=std::fs::remove_file(&target);Err(e.to_string())}
     }
 }
+pub fn pdf_path(db:&Path,id:i64,reference:&str,folder:Folder,name:&str)->Result<PathBuf,String>{
+    if !valid_name(name)||!Path::new(name).extension().is_some_and(|e|e.eq_ignore_ascii_case("pdf")){return Err("Fichier PDF requis.".into());}
+    let path=category(db,id,reference,folder)?.join(name);
+    let meta=safe_meta(&path)?;
+    if !meta.is_file(){return Err("Fichier PDF requis.".into());}
+    Ok(path)
+}
 pub fn reveal(db:&Path,id:i64,reference:&str,folder:Folder,name:&str)->Result<(),String>{
     if !valid_name(name){return Err("Nom invalide".into());}
     let path=category(db,id,reference,folder)?.join(name);

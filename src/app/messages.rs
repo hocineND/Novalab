@@ -7,6 +7,9 @@ pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
+    PdfClose,PdfExpand,PdfResize(iced::widget::pane_grid::Split,f32),PdfPage(i32),PdfZoom(i32),PdfFit(bool),PdfActualSize(bool),
+    PdfPrint,PdfSave,PdfShare,PdfOpen,
+    PdfRendered(u64,Result<crate::pdf_viewer::Rendered,String>),PdfIoDone(u64,Result<String,String>),
     ToggleUpdateAdvanced,UpdateToken(String),StoreUpdateToken,ForgetUpdateToken,UpdateChannel(bool),CheckUpdates,UpdatesChecked(Result<Option<crate::updates::Available>,String>),DownloadUpdate,UpdateDownloaded(Result<crate::updates::Downloaded,String>),InstallUpdate,
     ToothDragStart(u8),ToothDragEnter(u8),ToothDragEnd,SelectArch(bool),
     CloseProductionOrder,CloseTraceEditor,

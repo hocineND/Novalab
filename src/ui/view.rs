@@ -44,6 +44,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         .push(super::controls::navigation("Déconnexion","logout",a.dark,false,a.compact_nav,Message::Logout));
     let nav=container(column![container(header).padding(8),scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
     let page_title=match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence"};
+    let workspace=||{
     let page_header=container(row![text(page_title).size(theme::TITLE).width(Length::Fill),crate::ui::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh))].align_y(iced::Alignment::Center).spacing(theme::SPACE)).style(theme::chrome).padding([12,theme::PAGE_PADDING]).width(Length::Fill);
     let mut body=column![].spacing(theme::SECTION);
     body=match a.page {
@@ -72,11 +73,23 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if !a.message.is_empty(){
         content=content.push(iced::widget::horizontal_rule(1)).push(container(scrollable(text(&a.message).size(theme::CAPTION)).height(Length::Shrink)).max_height(72).padding([8,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
     }
+    content
+    };
     if matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About){
         let mut settings=column![text("Paramètres").size(21)].spacing(8).padding(12).width(190);
         for (page,icon,label) in [(Page::Appearance,"sun","Apparence"),(Page::MyAccount,"user","Mon compte"),(Page::Accounts,"users","Comptes utilisateurs"),(Page::Settings,"settings","Général et données"),(Page::Audit,"audit","Journal"),(Page::About,"info","À propos")]{
             if page_allowed(user.role,page){settings=settings.push(super::controls::navigation(label,icon,a.dark,a.page==page,false,Message::Navigate(page)));}
         }
-        container(row![nav,container(settings).style(theme::sidebar).height(Length::Fill),content].height(Length::Fill)).into()
-    }else{container(row![nav,content].height(Length::Fill)).into()}
+        container(row![nav,container(settings).style(theme::sidebar).height(Length::Fill),workspace()].height(Length::Fill)).into()
+    }else if let Some(pdf)=&a.pdf{
+        let right=||super::pdf_pane::pane(a,pdf);
+        if pdf.expanded{
+            container(row![nav,right()].height(Length::Fill)).into()
+        }else{
+            let split=iced::widget::pane_grid(&pdf.layout,|_,preview,_|{
+                if *preview{iced::widget::pane_grid::Content::new(right())}else{iced::widget::pane_grid::Content::new(workspace())}
+            }).spacing(5).min_size(180).on_resize(9,|e|Message::PdfResize(e.split,e.ratio)).width(Length::Fill).height(Length::Fill);
+            container(row![nav,split].height(Length::Fill)).into()
+        }
+    }else{container(row![nav,workspace()].height(Length::Fill)).into()}
 }

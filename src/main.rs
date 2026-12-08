@@ -10,6 +10,7 @@ mod raster_icons;
 mod updates;
 mod migration;
 mod invoice_pdf;
+mod pdf_viewer;
 mod case_files;
 mod order_tools;
 mod calendar;
