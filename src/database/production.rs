@@ -73,6 +73,7 @@ pub fn add_assigned_prescription(path:&Path,order_id:i64,item:&PrescriptionDraft
     insert_prescription(&tx,order_id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
     let id:i64=tx.query_row("SELECT MAX(id) FROM prostheses WHERE order_id=?1",[order_id],|r|r.get(0))?;
     if let Some(person)=item.personnel_id{super::personnel::assign_in_transaction(&tx,id,person)?;}
+    if let Some(price)=item.agreed_price{tx.execute("UPDATE prostheses SET agreed_price_minor=?1,agreed_quantity=1,agreed_unit_price_minor=?1 WHERE id=?2",params![price,id])?;}
     tx.commit()
 }
 fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
@@ -83,7 +84,8 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     let id = tx.last_insert_rowid();
     let dentist:i64=tx.query_row("SELECT dentist_id FROM orders WHERE id=?1",[order_id],|r|r.get(0))?;
     let e=super::pricing::estimate_db(tx,dentist,kind,material,teeth,None)?;
-    tx.execute("UPDATE prostheses SET agreed_price_minor=?1,estimated_cost_minor=?2 WHERE id=?3",params![e.sale,e.cost,id])?;
+    let (quantity,rate)=super::pricing::agreed_units(tx,dentist,kind,material,teeth,None)?;
+    tx.execute("UPDATE prostheses SET agreed_price_minor=?1,estimated_cost_minor=?2,agreed_quantity=?3,agreed_unit_price_minor=?4 WHERE id=?5",params![e.sale,e.cost,quantity,rate,id])?;
     super::snapshot(tx,id,kind.trim())?;
     save_units(tx,id,details)?;
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
@@ -113,7 +115,7 @@ pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&s
         let prosthesis_id:i64=tx.query_row("SELECT MAX(id) FROM prostheses WHERE order_id=?1",[id],|r|r.get(0))?;
         if let Some(person)=item.personnel_id{super::personnel::assign_in_transaction(&tx,prosthesis_id,person)?;}
         if let Some(price)=item.agreed_price{
-            tx.execute("UPDATE prostheses SET agreed_price_minor=?1 WHERE id=(SELECT MAX(id) FROM prostheses WHERE order_id=?2)",params![price,id])?;
+            tx.execute("UPDATE prostheses SET agreed_price_minor=?1,agreed_quantity=1,agreed_unit_price_minor=?1 WHERE id=?2",params![price,prosthesis_id])?;
         }
     }
     tx.commit()?;Ok(id)

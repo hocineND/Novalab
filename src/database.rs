@@ -161,6 +161,50 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
     #[test]
+    fn commercial_snapshots_and_receipts(){
+        let path=std::env::temp_dir().join(format!("novalab-commercial-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        initialize(&path).unwrap();
+        add_dentist(&path,"Dr Commerce").unwrap();let dentist=load_dentists(&path).unwrap()[0].id;
+        save_tariff(&path,None,"Bridge","Zircone",800000,true,Some(200000),Some(100000),Some(0)).unwrap();
+        let cat=load_catalogue(&path).unwrap()[0].id;
+        let item=PrescriptionDraft{kind:"Bridge".into(),material:"Zircone".into(),teeth:"21 22 23".into(),..Default::default()};
+        let a=register_order(&path,"COMM-A",dentist,"2026-12-01","","","",&[item.clone()]).unwrap();
+        save_client_price(&path,dentist,cat,900000).unwrap();
+        let b=register_order(&path,"COMM-B",dentist,"2026-12-01","","","",&[item.clone()]).unwrap();
+        remove_client_price(&path,dentist,cat).unwrap();
+        save_tariff(&path,Some(cat),"Bridge","Zircone",1000000,true,Some(200000),Some(100000),Some(0)).unwrap();
+        assert_eq!(load_prostheses(&path,a).unwrap()[0].agreed_price,Some(2400000));
+        assert_eq!(load_prostheses(&path,b).unwrap()[0].agreed_price,Some(2700000));
+        assert_eq!(tariff_history(&path).unwrap().len(),4);
+        // Set delivered fixtures directly; production transitions have their own integration tests.
+        let c=open(&path).unwrap();c.execute("UPDATE prostheses SET stage='livree' WHERE order_id IN (?1,?2)",rusqlite::params![a,b]).unwrap();drop(c);
+        let candidates=invoice_candidates(&path).unwrap();
+        let draft=candidates.iter().find(|d|d.order==a).unwrap().clone();
+        assert!(issue_discounted_invoice_group(&path,&[a],"COMM-INV-A",Some(&[draft.clone()]),2400001).is_err());
+        issue_discounted_invoice_group(&path,&[a],"COMM-INV-A",Some(&[draft]),400000).unwrap();
+        issue_invoice(&path,b,"COMM-INV-B").unwrap();
+        let invoices=load_invoices(&path).unwrap();
+        let i=invoices.iter().find(|v|v.number=="COMM-INV-A").unwrap();
+        let j=invoices.iter().find(|v|v.number=="COMM-INV-B").unwrap();
+        let doc=invoice_document(&path,i.id).unwrap();
+        assert_eq!((doc.lines[0].quantity,doc.lines[0].unit_price,doc.lines[0].gross,doc.lines[0].net),(Some(3),Some(800000),Some(2400000),2000000));
+        assert_eq!(invoice_document(&path,j.id).unwrap().prior,Some(2000000));
+        let preview=preview_customer_payment(&path,dentist,2500000).unwrap();
+        assert_eq!(preview.iter().map(|p|p.amount).collect::<Vec<_>>(),vec![2000000,500000]);
+        record_payment(&path,i.id,100,"Espèces","").unwrap();
+        assert!(record_customer_payment_checked(&path,dentist,2500000,"Espèces","","test",&preview).is_err());
+        let preview=preview_customer_payment(&path,dentist,2500000).unwrap();
+        record_customer_payment_checked(&path,dentist,2500000,"Espèces","","test",&preview).unwrap();
+        let balance=customer_balances(&path).unwrap().remove(0);
+        assert_eq!((balance.billed,balance.paid),(4700000,2500100));
+        let f=finance(&path,"").unwrap();assert_eq!((f.billed,f.received,f.outstanding),(4700000,2500100,2199900));
+        assert!(preview_customer_payment(&path,dentist,2199901).is_err());
+        let c=open(&path).unwrap();
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM payments WHERE receipt_id IS NOT NULL",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        assert!(c.execute("DELETE FROM tariff_history",[]).is_err());
+        drop(c);std::fs::remove_file(path).unwrap();
+    }
+    #[test]
     fn schema_and_dentists_work_in_memory() {
         // Use the same SQLite constraints without creating any patient files.
         let connection = Connection::open_in_memory().unwrap();

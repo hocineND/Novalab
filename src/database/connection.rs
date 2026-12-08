@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 && version!=27 && version!=28 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 && version!=20 && version!=21 && version!=22 && version!=23 && version!=24 && version!=25 && version!=26 && version!=27 && version!=28 && version!=29 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -401,6 +401,11 @@ UPDATE schema_version SET version=22;")?;}
         ALTER TABLE invoice_lines ADD COLUMN unit_price_minor INTEGER CHECK(unit_price_minor>=0);
         UPDATE invoice_lines SET gross_minor=amount_minor WHERE invoice_id IN (SELECT id FROM invoices WHERE discount_minor=0);
         UPDATE schema_version SET version=28;")?;
+    }
+    if version<=28{
+        tx.execute_batch("ALTER TABLE prostheses ADD COLUMN agreed_quantity INTEGER CHECK(agreed_quantity>0);
+        ALTER TABLE prostheses ADD COLUMN agreed_unit_price_minor INTEGER CHECK(agreed_unit_price_minor>=0);
+        UPDATE schema_version SET version=29;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     tx.commit()?;

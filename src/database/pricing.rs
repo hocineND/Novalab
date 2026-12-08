@@ -25,6 +25,12 @@ pub(crate) fn estimate_db(c:&Connection,dentist:i64,kind:&str,material:&str,teet
     let rule=c.query_row("SELECT c.per_element,COALESCE(cp.price_minor,c.price_minor),c.material_cost_minor,c.labour_cost_minor,c.fixed_cost_minor FROM catalogue c LEFT JOIN client_prices cp ON cp.catalogue_id=c.id AND cp.dentist_id=?1 WHERE c.kind=?2 AND c.material=?3",params![dentist,kind.trim(),material.trim()],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,i64>(1)?,r.get::<_,Option<i64>>(2)?,r.get::<_,Option<i64>>(3)?,r.get::<_,Option<i64>>(4)?))).optional()?;
     Ok(match rule{Some((per,rate,m,l,f))=>calculate(per,teeth,rate,m,l,f,explicit),None=>Estimate{sale:explicit,cost:None}})
 }
+/// Capture the actual billing rule at the time a price is agreed, not at invoice export.
+pub(super) fn agreed_units(c:&Connection,dentist:i64,kind:&str,material:&str,teeth:&str,explicit:Option<i64>)->SqlResult<(Option<i64>,Option<i64>)>{
+    if let Some(price)=explicit{return Ok((Some(1),Some(price)));}
+    let rule=c.query_row("SELECT c.per_element,COALESCE(cp.price_minor,c.price_minor) FROM catalogue c LEFT JOIN client_prices cp ON cp.catalogue_id=c.id AND cp.dentist_id=?1 WHERE c.kind=?2 AND c.material=?3",params![dentist,kind.trim(),material.trim()],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,i64>(1)?))).optional()?;
+    Ok(match rule{Some((per,rate))=>match units(per,teeth){Some(n) if rate.checked_mul(n).is_some()=>(Some(n),Some(rate)),_=>(None,None)},None=>(None,None)})
+}
 #[derive(Debug,Clone)]
 pub struct TariffHistory {pub catalogue_id:i64,pub dentist_id:Option<i64>,pub service:String,pub client:Option<String>,pub old_price:Option<i64>,pub new_price:Option<i64>,pub old_unit:Option<bool>,pub new_unit:Option<bool>,pub actor:String,pub reason:String,pub date:String}
 pub fn tariff_history(path:&Path)->SqlResult<Vec<TariffHistory>>{
@@ -42,7 +48,8 @@ pub(super) fn freeze_unpriced(tx:&Connection,kind:&str,material:&str,dentist:Opt
     for (id,d,teeth) in rows{
         let e=estimate_db(tx,d,kind,material,&teeth,None)?;
         if let Some(price)=e.sale{
-            tx.execute("UPDATE prostheses SET agreed_price_minor=?1,estimated_cost_minor=COALESCE(estimated_cost_minor,?2) WHERE id=?3",params![price,e.cost,id])?;
+            let (quantity,rate)=agreed_units(tx,d,kind,material,&teeth,None)?;
+            tx.execute("UPDATE prostheses SET agreed_price_minor=?1,estimated_cost_minor=COALESCE(estimated_cost_minor,?2),agreed_quantity=?3,agreed_unit_price_minor=?4 WHERE id=?5",params![price,e.cost,quantity,rate,id])?;
         }else{return Err(rusqlite::Error::InvalidQuery);}
     }
     Ok(())

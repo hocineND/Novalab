@@ -101,21 +101,22 @@ pub fn load_payments(path:&Path,id:i64)->SqlResult<Vec<Payment>> {
     let result=rows.collect();result
 }
 #[derive(Debug,Clone)]
-pub struct InvoiceCandidateLine {pub prosthesis:i64,pub description:String,pub amount:Option<i64>,pub provisional:bool}
+pub struct InvoiceCandidateLine {pub prosthesis:i64,pub description:String,pub amount:Option<i64>,pub provisional:bool,pub quantity:Option<i64>,pub unit_price:Option<i64>}
 #[derive(Debug,Clone)]
 pub struct InvoiceCandidate {pub order:i64,pub dentist:i64,pub reference:String,pub client:String,pub lines:Vec<InvoiceCandidateLine>,pub total:Option<i64>,pub blocker:Option<String>}
 fn candidate(c:&rusqlite::Connection,order:i64)->SqlResult<InvoiceCandidate>{
     let (client,reference,dentist,cancelled):(String,String,i64,bool)=c.query_row("SELECT d.name,o.reference,d.id,o.cancelled FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.id=?1",[order],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
     let legacy:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM legacy_order_map WHERE order_id=?1)",[order],|r|r.get(0))?;
     let invoiced:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?1)",[order],|r|r.get(0))?;
-    let mut q=c.prepare("SELECT id,kind,material,tooth_numbers,agreed_price_minor,stage FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows=q.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,Option<i64>>(4)?,r.get::<_,String>(5)?)))?;
+    let mut q=c.prepare("SELECT id,kind,material,tooth_numbers,agreed_price_minor,stage,agreed_quantity,agreed_unit_price_minor FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows=q.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,Option<i64>>(4)?,r.get::<_,String>(5)?,r.get::<_,Option<i64>>(6)?,r.get::<_,Option<i64>>(7)?)))?;
     let mut lines=Vec::new();let mut total=Some(0i64);let mut delivered=true;
     for row in rows{
-        let (pid,k,m,t,agreed,stage)=row?;
+        let (pid,k,m,t,agreed,stage,quantity,unit_price)=row?;
+        let (quantity,unit_price)=if agreed.is_none(){super::pricing::agreed_units(c,dentist,&k,&m,&t,None)?}else{(quantity,unit_price)};
         let amount=if agreed.is_some(){agreed}else{super::pricing::estimate_db(c,dentist,&k,&m,&t,None)?.sale};
         total=total.zip(amount).and_then(|(a,b)|a.checked_add(b));delivered&=stage=="livree";
-        lines.push(InvoiceCandidateLine{prosthesis:pid,description:format!("{k} / {m} / Dents : {t}"),amount,provisional:agreed.is_none()});
+        lines.push(InvoiceCandidateLine{prosthesis:pid,description:format!("{k} / {m} / Dents : {t}"),amount,provisional:agreed.is_none(),quantity,unit_price});
     }
     let blocker=if cancelled{Some("Commande annulée")}else if invoiced{Some("Commande déjà facturée")}else if legacy{Some("Commande historique importée : rapprochement requis")}else if lines.is_empty(){Some("Aucune prothèse")}else if !delivered{Some("Livraison incomplète")}else if lines.iter().any(|l|l.amount.is_none()){Some("Tarif manquant : configurer la prestation dans Catalogue")}else if total.is_none(){Some("Total hors limites")}else{None}.map(str::to_owned);
     Ok(InvoiceCandidate{order,dentist,reference,client,lines,total,blocker})
@@ -169,7 +170,7 @@ pub fn issue_discounted_invoice_group(path:&Path,orders:&[i64],number:&str,expec
         let draft=candidate(&tx,order).map_err(|e|e.to_string())?;
         if let Some(reason)=&draft.blocker{return Err(format!("{} : {reason}",draft.reference));}
         if let Some(old)=expected.map(|e|&e[index]){
-            if old.order!=order||old.dentist!=draft.dentist||old.reference!=draft.reference||old.client!=draft.client||old.total!=draft.total||old.lines.len()!=draft.lines.len()||old.lines.iter().zip(&draft.lines).any(|(a,b)|a.prosthesis!=b.prosthesis||a.description!=b.description||a.amount!=b.amount||a.provisional!=b.provisional){
+            if old.order!=order||old.dentist!=draft.dentist||old.reference!=draft.reference||old.client!=draft.client||old.total!=draft.total||old.lines.len()!=draft.lines.len()||old.lines.iter().zip(&draft.lines).any(|(a,b)|a.prosthesis!=b.prosthesis||a.description!=b.description||a.amount!=b.amount||a.provisional!=b.provisional||a.quantity!=b.quantity||a.unit_price!=b.unit_price){
                 return Err("Les données ont changé. Actualiser et vérifier le montant avant de facturer.".into());
             }
         }
@@ -194,14 +195,14 @@ pub fn issue_discounted_invoice_group(path:&Path,orders:&[i64],number:&str,expec
     for draft in &drafts{
         for line in &draft.lines{
             let amount=line.amount.ok_or("Tarif manquant")?;
-            tx.execute("UPDATE prostheses SET agreed_price_minor=?1 WHERE id=?2 AND agreed_price_minor IS NULL",params![amount,line.prosthesis]).map_err(|e|e.to_string())?;
+            tx.execute("UPDATE prostheses SET agreed_price_minor=?1,agreed_quantity=?2,agreed_unit_price_minor=?3 WHERE id=?4 AND agreed_price_minor IS NULL",params![amount,line.quantity,line.unit_price,line.prosthesis]).map_err(|e|e.to_string())?;
             let description=if drafts.len()==1{line.description.clone()}else{format!("{} — {}",draft.reference,line.description)};
             cumulative=cumulative.checked_add(amount).ok_or("Total hors limites")?;
             let next=if total==0{0}else{((cumulative as i128)*(discount as i128)/(total as i128)) as i64};
             let net=amount-(next-allocated);allocated=next;
             let fdi:String=tx.query_row("SELECT tooth_numbers FROM prostheses WHERE id=?1",[line.prosthesis],|r|r.get(0)).map_err(|e|e.to_string())?;
-            // A confirmed lump sum does not prove a historical unit rate. Do not invent one.
-            tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor,gross_minor,fdi) VALUES(?1,?2,?3,?4,?5,?6)",params![id,line.prosthesis,description,net,amount,fdi]).map_err(|e|e.to_string())?;
+            let (quantity,rate)=match (line.quantity,line.unit_price){(Some(q),Some(r)) if q.checked_mul(r)==Some(amount)=>(Some(q),Some(r)),_=>(None,None)};
+            tx.execute("INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor,gross_minor,fdi,quantity,unit_price_minor) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![id,line.prosthesis,description,net,amount,fdi,quantity,rate]).map_err(|e|e.to_string())?;
         }
     }
     tx.commit().map_err(|e|e.to_string())?;
