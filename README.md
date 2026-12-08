@@ -50,3 +50,6 @@ Annuaire des collaborateurs, spécialités, activation/désactivation et affecta
 
 ### Authentification locale
 Premier compte administrateur obligatoire, Argon2id avec sel aléatoire, comptes administrateur/secrétaire/technicien, activation et déconnexion. Contrôle des messages et navigation par rôle dans l’application. Les techniciens peuvent enregistrer des sorties de stock mais pas créer des articles ni des entrées. Le fichier SQLite et les PDF ne sont pas chiffrés : les permissions Windows restent indispensables. Pas encore d’audit des opérations par compte, de réinitialisation de mot de passe ni de verrouillage persistant. Données fictives uniquement.
+
+### Sauvegardes
+Sauvegarde SQLite cohérente via Online Backup API dans `%LOCALAPPDATA%/Novalab/backups`, contrôle d'intégrité et de version (8), restauration administrateur avec confirmation et mot de passe, copie de sécurité préalable, déconnexion après restauration. Fermer les autres instances avant restauration. Les fichiers ne sont pas chiffrés et les PDF exportés ne sont pas inclus. Copier les sauvegardes vers un support externe protégé. Pas encore de planification automatique ni journal d'audit.

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod database;
 mod auth;
+mod backup;
 use auth::Role;
 mod invoice_pdf;
 use database::{Dentist, Order, Prosthesis, CatalogueItem};
@@ -16,6 +17,7 @@ pub fn main() -> iced::Result {
 
 #[derive(Default)]
 struct App {
+    backup_source:String, backup_confirmation:String, backup_password:String,
     account:Option<auth::Account>, setup:bool, login_name:String, password:String, confirm:String, new_name:String, new_password:String, new_role:Option<Role>, accounts:Vec<auth::Account>, failed_until:Option<std::time::Instant>,
     path: Option<PathBuf>, dentists: Vec<Dentist>, orders: Vec<Order>,
     prostheses: Vec<Prosthesis>, page: Page, dark: bool, message: String,
@@ -43,6 +45,7 @@ enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 enum Message {
     LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewRole(Role), CreateAccount, AccountActive(i64,bool),
+    BackupNow, BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
@@ -128,6 +131,24 @@ fn update(a: &mut App, msg: Message) {
     a.account=Some(account);
     if !allowed(role,&msg){a.message="Accès refusé.".into();return;}
     match msg {
+        Message::BackupSource(s)=>a.backup_source=s,
+        Message::BackupConfirmation(s)=>a.backup_confirmation=s,
+        Message::BackupPassword(s)=>a.backup_password=s,
+        Message::BackupNow=>{
+            let result=(||{let p=a.path.as_ref().ok_or("Base indisponible")?;backup::create(p,&backup::directory(p)?)})();
+            a.message=match result{Ok(p)=>format!("Sauvegarde vérifiée : {}",p.display()),Err(e)=>format!("Échec : {e}")};
+        },
+        Message::RestoreBackup=>{
+            let result=(||->Result<PathBuf,String>{
+                let p=a.path.as_ref().ok_or("Base indisponible")?;
+                if a.backup_confirmation!="RESTAURER"{return Err("Saisissez RESTAURER pour confirmer.".into());}
+                let u=a.account.as_ref().ok_or("Session indisponible")?;
+                auth::login(p,&u.username,&a.backup_password)?;
+                backup::restore(p,std::path::Path::new(a.backup_source.trim()),&backup::directory(p)?)
+            })();
+            a.backup_password.clear();a.backup_confirmation.clear();
+            match result{Ok(p)=>{*a=start();a.message=format!("Base restaurée. Reconnectez-vous. Copie de sécurité : {}",p.display());},Err(e)=>a.message=format!("Restauration impossible : {e}")}
+        },
         Message::NewName(s)=>a.new_name=s, Message::NewPassword(s)=>a.new_password=s, Message::NewRole(r)=>a.new_role=Some(r),
         Message::CreateAccount=>{
             let result=auth::create(a.path.as_ref().unwrap(),Some(id),&a.new_name,&a.new_password,a.new_role.unwrap_or(Role::Technician));
@@ -316,7 +337,14 @@ fn view(a: &App) -> Element<'_,Message> {
             for (mode,label) in [("dzd","Dinars uniquement"),("centimes","Centimes uniquement"),("both","Dinars + centimes")] {
                 body=body.push(button(text(format!("{} {}",if a.money_mode==mode{"✓"}else{"○"},label))).on_press(Message::MoneyMode(mode.into())));
             }
-            body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."));
+            body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."))
+                .push(text("Sauvegarde et restauration").size(22))
+                .push(button("Créer une sauvegarde vérifiée").on_press(Message::BackupNow))
+                .push(text("La restauration remplace les données et les comptes. Fermez les autres instances. Une copie de sécurité est créée avant restauration."))
+                .push(text_input("Chemin complet du fichier SQLite",&a.backup_source).on_input(Message::BackupSource))
+                .push(text_input("Saisir RESTAURER",&a.backup_confirmation).on_input(Message::BackupConfirmation))
+                .push(text_input("Mot de passe administrateur",&a.backup_password).secure(true).on_input(Message::BackupPassword))
+                .push(button("Restaurer la sauvegarde").on_press(Message::RestoreBackup));
         },
         Page::Invoices=>{
             body=body.push(text("Nouvelle facture — commandes livrées").size(20))
