@@ -10,6 +10,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
         return container(container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).padding(12).width(Length::Fill).on_press(Message::Login))).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     };
+    if a.rx_open{return super::prescription::screen(a);}
     let nav_width=if a.compact_nav{64}else{230};
     let mut header=row![button(nav_icons::icon("menu",a.dark,false)).style(button::text).on_press(Message::ToggleNavigation)].spacing(8).align_y(iced::Alignment::Center);
     if !a.compact_nav{header=header.push(text("Novalab").size(24));}

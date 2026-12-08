@@ -7,6 +7,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub(crate) struct App {
     pub(crate) dental_references:Vec<database::ReferenceEntry>,pub(crate) ref_category:String,pub(crate) ref_label:String,pub(crate) ref_edit:Option<i64>,
+    pub(crate) rx_open:bool,pub(crate) rx_new_order:bool,pub(crate) rx_edit:Option<i64>,pub(crate) rx_advanced:bool,pub(crate) rx_review:bool,pub(crate) rx_custom_kind:bool,pub(crate) rx_custom_material:bool,
     pub(crate) barcode_input:String,
     pub(crate) calendar:Option<crate::calendar::Calendar>,
     pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,

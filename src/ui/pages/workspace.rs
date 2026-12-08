@@ -43,7 +43,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             body=body.push(text("Nouvelle commande").size(20)).push(row![text_input("Référence unique",&a.reference).on_input(Message::Reference),button("Générer").on_press(Message::GenerateReference)].spacing(8)).push(super::super::date_field::field(a,crate::calendar::Target::Order)).push(text_input("Observations",&a.notes).on_input(Message::Notes));
             body=body.push(text("Sélectionner un dentiste")).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery));
             body=body.push(selector(a.dentists.iter().map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist));
-            body=body.push(button("Enregistrer la commande").on_press(Message::AddOrder)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
+            body=body.push(row![button("Créer avec prescription").on_press(Message::OpenPrescription(true)),button("Enregistrer sans prescription").style(button::secondary).on_press(Message::AddOrder)].spacing(8)).push(text("Commandes enregistrées").size(20)).push(text_input("Référence ou dentiste",&a.search).on_input(Message::Search));
             body=body.push(order_header());
             for o in &a.orders {if format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o)).push(row![button("Dossier numérique").style(button::text).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans)),button("Étiquette PDF").style(button::text).on_press(Message::ExportLabel(o.id))].spacing(8));if a.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}}}
     body
@@ -58,15 +58,12 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 body=body.push(text("Dossier numérique").size(20)).push(text("Ouvrir les fichiers de travail dans vos outils habituels.").size(13));
                 body=body.push(button("Ouvrir le dossier complet").on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)));
                 body=body.push(super::super::case_panel::panel(a,order_id));
-                if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=body.push(super::super::date_field::field(a,crate::calendar::Target::Revision)).push(button("Modifier l’échéance").on_press(Message::SaveDue));}body=body.push(text("Ajouter une prothèse").size(20));
-                body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery));
-                let selected=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material).map(|c|c.id);
-                body=body.push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} — {}",c.kind,c.material))).collect(),&a.catalogue_query,selected,Message::SelectCatalogue));
-                body=body.push(super::super::prescription::panel(a));
+                if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=body.push(super::super::date_field::field(a,crate::calendar::Target::Revision)).push(button("Modifier l’échéance").on_press(Message::SaveDue));}body=body.push(button("Nouvelle prescription").on_press(Message::OpenPrescription(false)));
                 for p in &a.prostheses {
                     let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
                     if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison"}else{"Étape suivante"}).on_press(Message::Advance(p.id,p.stage.clone())));}
                     if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
+                    if p.stage=="reception"{line=line.push(button("Modifier prescription").on_press(Message::EditPrescription(p.id)));}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
                     if !p.details.shade_system.is_empty()||!p.details.brand.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){body=body.push(text(format!("{} {} | {} {} | {} | {} | {}",p.details.shade_system,p.shade,p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method,p.details.instructions)).size(13));}
                     body=body.push(text(format!("Lot : {}",if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(13));

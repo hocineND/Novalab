@@ -60,15 +60,30 @@ pub fn add_prosthesis(path: &Path, order_id: i64, kind: &str, material: &str, te
     add_prescription(path,order_id,kind,material,teeth,shade,technician,&crate::dental_catalogue::Details::default())
 }
 pub fn add_prescription(path:&Path,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
-    if !details.valid(shade)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let mut c = open(path)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    insert_prescription(&tx,order_id,kind,material,teeth,shade,technician,details)?;
+    tx.commit()
+}
+fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
+    if !details.valid(shade)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1)",[order_id],|r|r.get(0))?;
     if invoiced{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim()])?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
-    tx.commit()
+    Ok(())
+}
+pub fn create_order_with_prescription(path:&Path,reference:&str,dentist:i64,due:&str,notes:&str,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<i64>{
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes) VALUES(?1,?2,date('now','localtime'),NULLIF(?3,''),?4)",params![reference.trim(),dentist,due,notes.trim()])?;
+    let id=tx.last_insert_rowid();insert_prescription(&tx,id,kind,material,teeth,shade,technician,details)?;tx.commit()?;Ok(id)
+}
+pub fn edit_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&str,teeth:&str,shade:&str,details:&crate::dental_catalogue::Details,actor:&str)->SqlResult<()>{
+    if kind.trim().is_empty()||!fdi_valid(teeth)||!details.valid(shade){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if tx.execute("UPDATE prostheses SET kind=?1,material=?2,tooth_numbers=?3,shade=?4,shade_system=?5,material_brand=?6,manufacturer=?7,translucency=?8,manufacturing_method=?9,instructions=?10 WHERE id=?11 AND order_id=?12 AND stage='reception' AND batch='' AND NOT EXISTS(SELECT 1 FROM invoices WHERE order_id=?12) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=?11)",params![kind.trim(),material.trim(),teeth.trim(),shade.trim(),details.shade_system,details.brand,details.manufacturer,details.translucency,details.method,details.instructions,id,order])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Prescription modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
