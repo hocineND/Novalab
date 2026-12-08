@@ -49,9 +49,9 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         row![text_input("Nom",&a.name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Name),text_input("Prénom",&a.first_name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FirstName)].spacing(theme::SPACE),
         text_input("Nom du cabinet",&a.practice).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Practice),
         row![text_input("Adresse e-mail",&a.email).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::DentistEmail),text_input("Téléphone",&a.phone).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::DentistPhone)].spacing(theme::SPACE),
-        row![crate::ui::controls::action("Enregistrer","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddDentist),button("Annuler").style(crate::ui::theme::quiet).on_press(Message::CancelDentistEdit)].spacing(theme::SPACE)]));
+        row![crate::ui::controls::action("Enregistrer","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddDentist),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelDentistEdit)].spacing(theme::SPACE)]));
     let mut toolbar=row![text_input("Rechercher un dentiste ou cabinet",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search)].spacing(theme::SPACE);
-    if admin{toolbar=toolbar.push(button(if a.show_archived_dentists{"Afficher les actifs"}else{"Afficher les archivés"}).style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::ShowArchivedDentists));}
+    if admin{toolbar=toolbar.push(iced::widget::toggler(a.show_archived_dentists).label("Archivés").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowArchivedDentists));}
     body=body.push(toolbar).push(management_heading(if a.show_archived_dentists{"Dentistes archivés"}else{"Dentistes actifs"},entries.len()));
     let mut list=column![];
     if entries.is_empty(){list=list.push(text("Aucun dentiste correspondant.").size(theme::BODY));}
@@ -72,7 +72,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             super::super::date_field::field(a,crate::calendar::Target::Reception),
             super::super::date_field::field(a,crate::calendar::Target::Order),
             text_input("Observations administratives",&a.notes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Notes),
-            row![crate::ui::controls::action("Enregistrer","save",a.dark,true).on_press(Message::SaveOrderMetadata),button("Annuler").style(crate::ui::theme::quiet).on_press(Message::CancelOrderMetadata)].spacing(theme::SPACE)
+            row![crate::ui::controls::action("Enregistrer","save",a.dark,true).on_press(Message::SaveOrderMetadata),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelOrderMetadata)].spacing(theme::SPACE)
         ].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
     if a.rx_open&&a.rx_new_order{return body.push(super::super::prescription::panel(a));}
@@ -107,7 +107,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         return body;
     }
     body=body.push(row![text("Registre des commandes").size(18).width(Length::Fill),crate::ui::controls::action("+ Nouvelle commande","add",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
-    body=body.push(scan_field(a)).push(row![text_input("Référence, patient ou dentiste",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search).width(Length::Fill),button(if a.show_cancelled_orders{"Annulées · afficher les actives"}else{"Actives · afficher les annulées"}).style(crate::ui::theme::secondary).on_press(Message::ShowCancelledOrders)].spacing(theme::SPACE));
+    body=body.push(scan_field(a)).push(row![text_input("Référence, patient ou dentiste",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search).width(Length::Fill),iced::widget::toggler(a.show_cancelled_orders).label("Annulées").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowCancelledOrders)].spacing(theme::SPACE));
     body=body.push(order_header());
     let mut count=0;
     for o in &a.orders{

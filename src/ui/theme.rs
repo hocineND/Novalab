@@ -6,6 +6,7 @@ pub const PAGE_PADDING:u16=16;
 pub const CAPTION:u16=12;
 pub const BODY:u16=14;
 pub const TITLE:u16=24;
+pub const HEADING:u16=18;
 pub const CONTROL_PADDING:[u16;2]=[6,10];
 pub const RADIUS:f32=8.0;
 pub const CONTROL_RADIUS:f32=4.0;

@@ -26,9 +26,9 @@ pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:boo
         background:if selected{Some(t.palette().primary.into())}else{None},
         border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
     });
-    let mut content=row![indicator,crate::nav_icons::icon(icon,dark,false)].align_y(Alignment::Center).spacing(8);
+    let mut content=row![indicator,crate::nav_icons::icon(icon,dark,false)].align_y(Alignment::Center).spacing(if compact{3}else{8});
     if !compact{content=content.push(text(label).size(theme::BODY));}
-    let item=button(content).padding([7,5]).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
+    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
     if compact{tooltip(item,text(label).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()}else{item.into()}
 }
 

@@ -9,6 +9,8 @@ pub fn handle(key:&str,color:&str)->image::Handle{
         "eye"=>"M2 12Q12 -1 22 12Q12 25 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
         "up"=>"M12 20V4M6 10l6-6 6 6",
         "down"=>"M12 4v16M6 14l6 6 6-6",
+        "forward"=>"M4 12h16M14 6l6 6-6 6",
+        "login"=>"M14 3h6v18h-6M3 12h12M9 6l6 6-6 6",
         "add"=>"M12 5v14M5 12h14",
         "save"=>"M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8",
         "edit"=>"M4 16L16 4l4 4L8 20H4zM14 6l4 4",

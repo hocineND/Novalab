@@ -33,7 +33,7 @@ pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {
     container(column![text(label).size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}),text(count.to_string()).size(26)].spacing(4)).style(theme::panel).padding(theme::SECTION).width(Length::Fill).into()
 }
 pub(crate) fn order_header()->Element<'static,Message>{
-    container(row![text("Référence / Dentiste").size(theme::CAPTION).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
+    container(row![text("Référence / Dentiste").size(theme::CAPTION).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(96)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn order_line(o: &Order) -> Element<'_,Message> {order_line_action(o,Message::Order(o.id))}
 pub(crate) fn order_line_action(o: &Order,action:Message) -> Element<'_,Message> {
@@ -43,13 +43,13 @@ pub(crate) fn order_line_action(o: &Order,action:Message) -> Element<'_,Message>
     column![row![column![text(&o.reference).size(theme::BODY),text(&o.dentist).size(12)].width(Length::FillPortion(3)),
         text(if o.due.is_empty(){"—".into()}else{crate::order_tools::display_date(&o.due)}).size(13).width(100),
         column![status,text(format!("{}/{}",o.delivered,o.total)).size(theme::CAPTION)].spacing(3).width(Length::FillPortion(2)),
-        button("Ouvrir").style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(action)].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+        button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(action)].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 pub(crate) fn invoice_header()->Element<'static,Message>{
-    container(row![text("Facture / Client").size(theme::CAPTION).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
+    container(row![text("Facture / Client").size(theme::CAPTION).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(96)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
-    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 
 pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
@@ -69,7 +69,7 @@ pub(crate) fn management_panel<'a>(content:iced::widget::Column<'a,Message>)->El
     container(content.spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill).into()
 }
 pub(crate) fn management_heading<'a>(label:&'a str,count:usize)->Element<'a,Message>{
-    row![text(label).size(18).width(Length::Fill),text(format!("{count} résultat(s)")).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center).into()
+    row![text(label).size(theme::HEADING).width(Length::Fill),text(format!("{count} résultat(s)")).size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))})].spacing(theme::SPACE).align_y(iced::Alignment::Center).into()
 }
 pub(crate) fn management_status(label:impl Into<String>,tone:Tone)->Element<'static,Message>{
     container(text(label.into()).size(theme::CAPTION)).padding([3,6]).style(move|t|theme::status_surface(t,tone)).into()
