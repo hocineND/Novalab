@@ -137,32 +137,53 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(if o.notes.is_empty(){"Aucune observation administrative"}else{&o.notes}).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     for p in &a.prostheses{
         let current=p.workflow.iter().position(|s|s==&p.stage);
-        let mut timeline=column![text("Circuit de production").size(theme::CAPTION)].spacing(4);
-        for (base,chunk) in p.workflow.chunks(4).enumerate(){
-            let mut steps=row![].spacing(4);
-            for (j,stage) in chunk.iter().enumerate(){
-                let i=base*4+j;
-                let (prefix,tone)=if current==Some(i){("●",theme::Tone::Warning)}else if current.is_some_and(|c|i<c){("✓",theme::Tone::Success)}else{("○",theme::Tone::Neutral)};
-                steps=steps.push(container(text(format!("{prefix} {}",database::stage_label(stage))).size(theme::CAPTION)).padding([6,8]).width(Length::Fill).style(move|t|theme::status_surface(t,tone)));
-            }
-            timeline=timeline.push(steps);
+        let mut steps=row![].spacing(0).align_y(iced::Alignment::Start);
+        for (i,stage) in p.workflow.iter().enumerate(){
+            let past=current.is_some_and(|c|i<c);
+            let active=current==Some(i);
+            let marker=container(text(if past{"✓".to_owned()}else{(i+1).to_string()}).size(13))
+                .center_x(26).center_y(26).style(move|t:&iced::Theme|{
+                    let palette=t.palette();
+                    let bg=if active{palette.primary}else if past{palette.success}else{palette.background};
+                    iced::widget::container::Style{background:Some(bg.into()),text_color:Some(if active||past{iced::Color::WHITE}else{palette.text}),border:iced::Border{radius:13.0.into(),width:1.0,color:if active||past{bg}else{theme::muted(t)}},..Default::default()}
+                });
+            let connector=|visible:bool,done:bool|container(iced::widget::Space::with_height(2)).width(Length::Fill).style(move|t:&iced::Theme|iced::widget::container::Style{background:if visible{Some(if done{t.palette().success}else{theme::muted(t)}.into())}else{None},..Default::default()});
+            steps=steps.push(column![row![connector(i>0,past||active),marker,connector(i+1<p.workflow.len(),past)].align_y(iced::Alignment::Center),container(text(database::stage_label(stage)).size(theme::CAPTION)).center_x(Length::Fill)].spacing(6).width(Length::Fill));
         }
-        let mut actions=row![].spacing(theme::SPACE);
+        let timeline=column![text("Circuit de production").size(theme::CAPTION),iced::widget::scrollable(steps.width((p.workflow.len().max(1)*100) as f32)).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default()))].spacing(8);
+        let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         if p.stage!="livree"&&p.stage!="finition"{
             if let Some(next)=current.and_then(|i|p.workflow.get(i+1)){
-                actions=actions.push(button(text(if p.stage=="prete"{"Confirmer livraison".into()}else{format!("Suivant : {}",database::stage_label(next))})).on_press(Message::Advance(p.id,p.stage.clone())));
+                actions=actions.push(button(text(if p.stage=="prete"{"Confirmer la livraison".into()}else{format!("Suivant : {}",database::stage_label(next))})).style(theme::primary).padding(theme::CONTROL_PADDING).on_press(Message::Advance(p.id,p.stage.clone())));
             }
         }
-        if p.stage!="livree"{actions=actions.push(button(if a.edit_id==Some(p.id){"Fermer le contrôle"}else{"Contrôle / retouche"}).style(crate::ui::theme::secondary).on_press(if a.edit_id==Some(p.id){Message::CloseTraceEditor}else{Message::EditTrace(p.id)}));}
-        actions=actions.push(button(if a.history_id==Some(p.id){"Masquer l’historique"}else{"Historique"}).style(crate::ui::theme::quiet).on_press(Message::History(p.id)));
-        let mut panel=column![row![text(format!("{} · {}",p.kind,p.material)).size(18).width(Length::Fill),text(format!("#{}",p.id)).size(theme::CAPTION)],text(format!("FDI : {}  ·  {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),timeline,
-            text(format!("Technicien : {}  ·  Lot : {}",if p.technician.is_empty(){"Non affecté"}else{&p.technician},if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(theme::CAPTION),actions].spacing(theme::SECTION);
+        if p.stage!="livree"{
+            let label=if a.edit_id==Some(p.id){"Fermer les détails"}else if p.stage=="finition"{"Ouvrir le contrôle qualité"}else{"Traçabilité / retouche"};
+            actions=actions.push(crate::ui::controls::action(label,if p.stage=="finition"{"check"}else{"edit"},a.dark,p.stage=="finition"&&a.edit_id!=Some(p.id)).on_press(if a.edit_id==Some(p.id){Message::CloseTraceEditor}else{Message::EditTrace(p.id)}));
+        }
+        actions=actions.push(crate::ui::controls::icon_action("Historique","audit",a.dark,Some(Message::History(p.id))));
+        let mut responsible=column![text("Technicien responsable").size(theme::CAPTION),text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)].spacing(4).width(Length::Fill);
+        if p.stage!="prete"&&p.stage!="livree"{
+            let people:Vec<(i64,String)>=a.personnel.iter().filter(|x|x.active).map(|x|(x.id,x.name.clone())).collect();
+            // The index disambiguates identical names without relying on name lookup.
+            let choices:Vec<String>=people.iter().map(|(id,name)|format!("{name} · #{id}")).collect();
+            let selected=people.iter().find(|(id,_)|Some(*id)==p.personnel_id).map(|(id,name)|format!("{name} · #{id}"));
+            let pid=p.id;
+            if !choices.is_empty(){
+                responsible=responsible.push(iced::widget::pick_list(choices,selected,move|choice:String|{
+                    let id=people.iter().find(|(id,name)|format!("{name} · #{id}")==choice).map(|(id,_)|*id).unwrap_or(0);
+                    Message::AssignStaff(pid,id)
+                }).placeholder("Affecter un technicien").padding([7,10]).text_size(14).style(theme::dropdown));
+            }else{responsible=responsible.push(text("Aucun collaborateur actif.").size(theme::CAPTION));}
+        }
+        let mut panel=column![row![text(format!("{} · {}",p.kind,p.material)).size(18).width(Length::Fill),management_status(database::stage_label(&p.stage),if p.stage=="livree"{theme::Tone::Success}else{theme::Tone::Neutral})].spacing(theme::SPACE),text(format!("FDI : {}  ·  {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
+            row![responsible,column![text("Livraison prévue").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(17)].spacing(4).width(Length::Fill)].spacing(theme::SECTION),
+            timeline,super::super::prosthesis_preview::position(p),actions].spacing(theme::SECTION);
         if p.stage=="reception"{
             let mut edit=row![crate::ui::controls::icon_action("Modifier la prescription","edit",a.dark,Some(Message::EditPrescription(p.id)))].spacing(theme::SPACE);
             if admin{edit=edit.push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))));}
             panel=panel.push(edit);
         }
-        panel=panel.push(super::super::prosthesis_preview::preview(p));
         if admin{
             panel=panel.push(button(if a.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"}).style(crate::ui::theme::secondary).on_press(if a.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}));
             if a.costing_id==Some(p.id){
@@ -192,16 +213,13 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             if p.stage!="prete"&&p.stage!="livree"{
                 controls=controls.push(text_input("Lot matière",&a.edit_batch).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::EditBatch))
                     .push(if p.personnel_id.is_none(){text_input("Technicien (ancien champ)",&a.edit_tech).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::EditTech)}else{text_input("Technicien affecté",&p.technician).padding([7,10]).size(14).style(crate::ui::theme::input)})
-                    .push(crate::ui::controls::action("Enregistrer la traçabilité","save",a.dark,true).on_press(Message::SaveTrace(p.id,p.stage.clone())))
-                    .push(text("Affectation du technicien").size(theme::BODY));
-                for person in a.personnel.iter().filter(|x|x.active){
-                    controls=controls.push(button(text(format!("{} {}",if p.personnel_id==Some(person.id){"✓"}else{"○"},person.name))).style(crate::ui::theme::secondary).on_press(Message::AssignStaff(p.id,person.id)));
-                }
+                    .push(crate::ui::controls::action("Enregistrer la traçabilité","save",a.dark,true).on_press(Message::SaveTrace(p.id,p.stage.clone())));
             }
-            controls=controls.push(text_input("Motif de retouche / résultat du contrôle",&a.reason).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Reason));
+            if p.stage=="finition"{controls=controls.push(text("Contrôle qualité — vérifier la conformité avant validation.").size(theme::BODY));}
+            controls=controls.push(text_input(if p.stage=="finition"{"Résultat du contrôle ou motif de retouche"}else{"Motif de retouche (si retour à une étape)"},&a.reason).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Reason));
             if p.stage=="finition"{controls=controls.push(crate::ui::controls::action("Valider le contrôle qualité","check",a.dark,true).on_press(Message::Approve(p.id)));}
             if let Some(i)=current{
-                if p.stage!="livree"{for target in p.workflow.iter().take(i).skip(1){
+                if p.stage!="livree"&&i>1{controls=controls.push(text("Retouche — revenir à une étape précédente").size(theme::BODY));for target in p.workflow.iter().take(i).skip(1){
                     controls=controls.push(button(text(format!("Retour : {}",database::stage_label(target)))).style(crate::ui::theme::secondary).on_press(Message::Rework(p.id,p.stage.clone(),target.to_string())));
                 }}
             }

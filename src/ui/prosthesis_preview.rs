@@ -39,10 +39,26 @@ fn selected_span<'a>(arch:&'a [u8],selected:&std::collections::BTreeSet<u8>)->Op
     let last=arch.iter().rposition(|n|selected.contains(n))?;
     Some(&arch[first..=last])
 }
+pub(crate) fn position(p:&Prosthesis)->Element<'_,Message>{
+    let selected=dc::selected_teeth(&p.teeth);
+    if selected.is_empty(){return text("Aucune dent FDI renseignée — aperçu non disponible.").size(theme::CAPTION).into();}
+    let mut chart=column![text("Position FDI").size(theme::BODY),row![text("Droite").size(11).width(Length::Fill),text("Gauche").size(11)].width(415)].spacing(4).width(415);
+    // Each number and its icon share a single fixed-width cell.
+    for (arch,teeth) in ARCHES.iter().enumerate(){
+        let mut cells=row![].spacing(1);
+        for n in teeth{
+            let active=selected.contains(n);
+            let tile=column![text(n.to_string()).size(10),image(crate::raster_icons::tooth(*n,active,arch==1)).width(19).height(23)].spacing(1).align_x(iced::Alignment::Center);
+            cells=cells.push(container(tile).center_x(25).padding([2,0]).style(move|t|if active{theme::status_surface(t,theme::Tone::Success)}else{iced::widget::container::Style::default()}));
+        }
+        chart=chart.push(cells);
+    }
+    container(chart).style(theme::panel).padding(theme::SPACE).width(Length::Shrink).into()
+}
 pub(crate) fn preview(p:&Prosthesis)->Element<'_,Message>{
     let selected=dc::selected_teeth(&p.teeth);
     if selected.is_empty(){return text("Aucune dent FDI renseignée — aperçu non disponible.").size(theme::CAPTION).into();}
-    let mut chart=column![text("1 · Position FDI").size(theme::BODY),row![text("Droite").size(11).width(Length::Fill),text("Gauche").size(11)]].spacing(4).width(Length::Shrink);
+    let mut chart=column![text("1 · Position FDI").size(theme::BODY),row![text("Droite").size(11).width(Length::Fill),text("Gauche").size(11)].width(415)].spacing(4).width(Length::Shrink);
     // Each number and its icon share a single fixed-width cell.
     for (arch,teeth) in ARCHES.iter().enumerate(){
         let mut cells=row![].spacing(1);
