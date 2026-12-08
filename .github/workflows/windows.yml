@@ -28,9 +28,11 @@ jobs:
       - name: Prepare installer icon
         shell: pwsh
         run: |
-          $icon = Get-ChildItem target/release/build/novalab-*/out/novalab.ico | Select-Object -First 1
-          if (!$icon) { throw "Application icon missing" }
-          Copy-Item $icon.FullName installer/novalab.ico
+          # Generate independently of Cargo's cached, hashed OUT_DIR.
+          rustc --edition=2021 installer/generate_icon.rs -o "$env:RUNNER_TEMP\novalab-icon.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Icon generator compilation failed" }
+          & "$env:RUNNER_TEMP\novalab-icon.exe" installer/novalab.ico
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path installer/novalab.ico)) { throw "Application icon generation failed" }
       - name: Build Windows installer
         shell: pwsh
         run: |
