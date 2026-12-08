@@ -1,7 +1,26 @@
 use iced::{Element,widget::image};
 use crate::Message;
 pub fn icon(key:&str,dark:bool,active:bool)->Element<'static,Message>{
+    let color=if active{"#ffffff"}else if dark{"#e6e6e6"}else{"#323232"};
+    image(handle(key,color)).width(20).height(20).into()
+}
+pub fn handle(key:&str,color:&str)->image::Handle{
     let path=match key{
+        "add"=>"M12 5v14M5 12h14",
+        "save"=>"M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8",
+        "edit"=>"M4 16L16 4l4 4L8 20H4zM14 6l4 4",
+        "share"=>"M7 12l10-6M7 12l10 6M4 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
+        "print"=>"M7 9V3h10v6M7 17H3V9h18v8h-4M7 14h10v7H7zM17 11h1",
+        "download"=>"M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
+        "copy"=>"M8 8h12v13H8zM4 16V3h12v2",
+        "trash"=>"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
+        "refresh"=>"M20 8A8 8 0 1 0 20 16M20 3v5h-5",
+        "check"=>"M4 12l5 5L20 6",
+        "close"=>"M5 5l14 14M19 5L5 19",
+        "open"=>"M3 5h7l2 3h9v12H3zM3 11h18",
+        "back"=>"M20 12H4M10 6l-6 6 6 6",
+        "search"=>"M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14M15 15l6 6",
+        "upload"=>"M12 16V4M7 9l5-5 5 5M4 16v5h16v-5",
         "menu"=>"M4 6h16M4 12h16M4 18h16",
         "home"=>"M3 11l9-8 9 8v10h-6v-7H9v7H3z",
         "calendar"=>"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2",
@@ -24,7 +43,6 @@ pub fn icon(key:&str,dark:bool,active:bool)->Element<'static,Message>{
         "logout"=>"M10 3H4v18h6M10 12h12M17 7l5 5-5 5",
         _=>"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 10v7M12 6v1"
     };
-    let color=if active{"#ffffff"}else if dark{"#d5e0e7"}else{"#435563"};
     let data=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{path}' fill='none' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-    image(crate::raster_icons::handle(&data,64,64)).width(20).height(20).into()
+    crate::raster_icons::handle(&data,64,64)
 }

@@ -12,3 +12,5 @@ mod prescription;
 mod date_field;
 
 mod prosthesis_preview;
+
+mod controls;

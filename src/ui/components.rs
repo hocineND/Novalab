@@ -26,7 +26,7 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
         chart=chart.push(line);if label=="Maxillaire"{chart=chart.push(iced::widget::horizontal_rule(1));}
     }
     let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))};
-    container(chart.push(row![button("Maxillaire").style(button::text).on_press(Message::SelectArch(false)),button("Mandibule").style(button::text).on_press(Message::SelectArch(true))].spacing(6)).push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(button::text).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
+    container(chart.push(row![button("Maxillaire").style(crate::ui::theme::quiet).on_press(Message::SelectArch(false)),button("Mandibule").style(crate::ui::theme::quiet).on_press(Message::SelectArch(true))].spacing(6)).push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(crate::ui::theme::quiet).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
 
 pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {
@@ -43,13 +43,13 @@ pub(crate) fn order_line_action(o: &Order,action:Message) -> Element<'_,Message>
     column![row![column![text(&o.reference).size(theme::BODY),text(&o.dentist).size(12)].width(Length::FillPortion(3)),
         text(if o.due.is_empty(){"—".into()}else{crate::order_tools::display_date(&o.due)}).size(13).width(100),
         column![status,text(format!("{}/{}",o.delivered,o.total)).size(theme::CAPTION)].spacing(3).width(Length::FillPortion(2)),
-        button("Ouvrir").style(button::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(action)].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+        button("Ouvrir").style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(action)].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 pub(crate) fn invoice_header()->Element<'static,Message>{
     container(row![text("Facture / Client").size(theme::CAPTION).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(75)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
-    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(button::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button("Ouvrir").style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).width(75).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 
 pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
@@ -59,7 +59,7 @@ pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,m
     for (id,label) in items{
         if selected!=Some(id)&&!label.to_lowercase().contains(&query){continue;}
         count+=1;
-        list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){button::primary}else{button::text}).width(Length::Fill).padding(6).on_press(message(id)));
+        list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){crate::ui::theme::primary}else{crate::ui::theme::quiet}).width(Length::Fill).padding(6).on_press(message(id)));
     }
     if count==0{list=list.push(text("Aucun résultat").size(13));}
     container(scrollable(list).height(144).spacing(6)).style(super::theme::panel).padding(5).width(Length::Fill).into()

@@ -7,25 +7,26 @@ pub const CAPTION:u16=12;
 pub const BODY:u16=14;
 pub const TITLE:u16=24;
 pub const CONTROL_PADDING:[u16;2]=[6,10];
-pub const RADIUS:f32=6.0;
+pub const RADIUS:f32=8.0;
+pub const CONTROL_RADIUS:f32=4.0;
 fn rgb(r:u8,g:u8,b:u8)->Color{Color::from_rgb8(r,g,b)}
 fn dark(theme:&Theme)->bool{theme.palette().background.r<0.5}
-fn surface(theme:&Theme)->Color{if dark(theme){rgb(34,34,37)}else{rgb(255,255,255)}}
-fn outline(theme:&Theme)->Color{if dark(theme){rgb(62,62,67)}else{rgb(221,224,229)}}
+fn surface(theme:&Theme)->Color{if dark(theme){rgb(43,43,43)}else{rgb(255,255,255)}}
+fn outline(theme:&Theme)->Color{if dark(theme){rgb(63,63,63)}else{rgb(221,221,221)}}
 pub fn palette(dark:bool,accent:&str)->Theme{
     let mut p=if dark{
-        iced::theme::Palette{background:rgb(24,24,27),text:rgb(235,236,240),primary:rgb(20,120,128),success:rgb(94,198,145),danger:rgb(245,135,135)}
+        iced::theme::Palette{background:rgb(32,32,32),text:rgb(235,236,240),primary:rgb(20,120,128),success:rgb(94,198,145),danger:rgb(245,135,135)}
     }else{
-        iced::theme::Palette{background:rgb(247,248,250),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),danger:rgb(174,49,49)}
+        iced::theme::Palette{background:rgb(243,243,243),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),danger:rgb(174,49,49)}
     };
-    p.primary=match accent{"blue"=>rgb(43,99,180),"purple"=>rgb(119,76,170),"green"=>rgb(35,126,91),"slate"=>rgb(80,100,120),_=>p.primary};
+    p.primary=match accent{"blue"=>rgb(0,95,184),"purple"=>rgb(119,76,170),"green"=>rgb(35,126,91),"slate"=>rgb(80,100,120),_=>p.primary};
     Theme::custom("Novalab".into(),p)
 }
 pub fn panel(theme:&Theme)->container::Style{
     container::Style{background:Some(surface(theme).into()),border:Border{color:outline(theme),width:1.0,radius:RADIUS.into()},..Default::default()}
 }
 pub fn sidebar(theme:&Theme)->container::Style{
-    let bg=if dark(theme){rgb(29,29,32)}else{rgb(240,242,245)};
+    let bg=if dark(theme){rgb(32,32,32)}else{rgb(243,243,243)};
     container::Style{background:Some(bg.into()),..Default::default()}
 }
 pub fn chrome(theme:&Theme)->container::Style{
@@ -37,7 +38,7 @@ pub fn table_heading(theme:&Theme)->container::Style{
 pub fn muted(theme:&Theme)->Color{if dark(theme){rgb(173,179,190)}else{rgb(90,99,111)}}
 pub fn nav_button(theme:&Theme,status:button::Status,selected:bool)->button::Style{
     let mut s=if selected{button::primary(theme,status)}else{button::text(theme,status)};
-    s.border.radius=RADIUS.into();s
+    s.border.radius=CONTROL_RADIUS.into();s
 }
 #[derive(Clone,Copy)]
 pub enum Tone{Neutral,Success,Warning,Danger}
@@ -53,4 +54,24 @@ pub fn status_surface(theme:&Theme,tone:Tone)->container::Style{
         (true,Tone::Danger)=>(rgb(80,40,43),rgb(255,173,173)),
     };
     container::Style{background:Some(bg.into()),text_color:Some(fg),border:Border{radius:4.0.into(),..Default::default()},..Default::default()}
+}
+
+pub fn primary(theme:&Theme,status:button::Status)->button::Style{
+    let mut s=button::primary(theme,status);
+    s.border.radius=CONTROL_RADIUS.into();s
+}
+pub fn secondary(theme:&Theme,status:button::Status)->button::Style{
+    let mut s=button::secondary(theme,status);
+    if !matches!(status,button::Status::Disabled){
+        s.background=Some(match status{
+            button::Status::Hovered=>if dark(theme){rgb(58,58,58)}else{rgb(249,249,249)},
+            button::Status::Pressed=>if dark(theme){rgb(38,38,38)}else{rgb(240,240,240)},
+            _=>surface(theme),
+        }.into());
+        s.text_color=theme.palette().text;
+    }
+    s.border=Border{color:outline(theme),width:1.0,radius:CONTROL_RADIUS.into()};s
+}
+pub fn quiet(theme:&Theme,status:button::Status)->button::Style{
+    let mut s=button::text(theme,status);s.border.radius=CONTROL_RADIUS.into();s
 }
