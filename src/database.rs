@@ -229,7 +229,10 @@ mod tests {
         assert_eq!(invoice_document(&path,j.id).unwrap().prior,Some(2000000));
         let preview=preview_customer_payment(&path,dentist,2500000).unwrap();
         assert_eq!(preview.iter().map(|p|p.amount).collect::<Vec<_>>(),vec![2000000,500000]);
-        record_payment(&path,i.id,100,"Espèces","").unwrap();
+        let single=preview_payment(&path,PaymentTarget::Invoice(i.id),100).unwrap();
+        assert!(record_payment_checked(&path,PaymentTarget::Invoice(i.id),100,"Invalid","","test",&single).is_err());
+        record_payment_checked(&path,PaymentTarget::Invoice(i.id),100,"Espèces","","test",&single).unwrap();
+        assert!(record_payment_checked(&path,PaymentTarget::Invoice(i.id),100,"Espèces","","test",&single).is_err());
         assert!(record_customer_payment_checked(&path,dentist,2500000,"Espèces","","test",&preview).is_err());
         let preview=preview_customer_payment(&path,dentist,2500000).unwrap();
         record_customer_payment_checked(&path,dentist,2500000,"Espèces","","test",&preview).unwrap();
@@ -238,7 +241,8 @@ mod tests {
         let f=finance(&path,"").unwrap();assert_eq!((f.billed,f.received,f.outstanding),(4700000,2500100,2199900));
         assert!(preview_customer_payment(&path,dentist,2199901).is_err());
         let c=open(&path).unwrap();
-        assert_eq!(c.query_row("SELECT COUNT(*) FROM payments WHERE receipt_id IS NOT NULL",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM payments WHERE receipt_id IS NOT NULL",[],|r|r.get::<_,i64>(0)).unwrap(),3);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM customer_receipts",[],|r|r.get::<_,i64>(0)).unwrap(),2);
         assert!(c.execute("DELETE FROM tariff_history",[]).is_err());
         drop(c);std::fs::remove_file(path).unwrap();
     }

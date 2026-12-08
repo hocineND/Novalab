@@ -30,28 +30,53 @@ pub fn customer_balances(path:&Path)->SqlResult<Vec<CustomerBalance>>{
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub struct PaymentAllocation{pub invoice:i64,pub number:String,pub due:i64,pub amount:i64}
-fn allocation_on(c:&rusqlite::Connection,dentist:i64,amount:i64)->SqlResult<Vec<PaymentAllocation>>{
-    if amount<=0{return Err(rusqlite::Error::InvalidQuery);}
-    let mut q=c.prepare("SELECT i.id,i.number,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) AS balance,EXISTS(SELECT 1 FROM legacy_invoice_map WHERE invoice_id=i.id) FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND balance>0 ORDER BY i.issued_on,i.id")?;
-    let rows=q.query_map([dentist],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,bool>(3)?)))?;
-    let mut left=amount;let mut result=Vec::new();
-    for row in rows{if left==0{break;}let (invoice,number,due,legacy)=row?;if legacy{return Err(rusqlite::Error::InvalidQuery);}let part=left.min(due);result.push(PaymentAllocation{invoice,number,due,amount:part});left-=part;}
-    if left!=0{return Err(rusqlite::Error::InvalidQuery);}Ok(result)
+pub const PAYMENT_METHODS:[&str;4]=["Espèces","Virement","Chèque","Autre"];
+fn payment_allowed(c:&rusqlite::Connection,invoice:i64)->SqlResult<()>{
+    let pending:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM legacy_invoice_map m JOIN invoices i ON i.id=m.invoice_id WHERE i.id=?1 AND i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)<>m.expected_balance AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM legacy_payment_map l WHERE l.payment_id=p.id)))",[invoice],|r|r.get(0))?;
+    if pending{return Err(rusqlite::Error::InvalidQuery);}
+    Ok(())
 }
-pub fn preview_customer_payment(path:&Path,dentist:i64,amount:i64)->SqlResult<Vec<PaymentAllocation>>{allocation_on(&open(path)?,dentist,amount)}
+#[derive(Debug,Clone,Copy)]
+pub enum PaymentTarget{Customer(i64),Invoice(i64)}
+fn allocation_on(c:&rusqlite::Connection,target:PaymentTarget,amount:i64)->SqlResult<(i64,Vec<PaymentAllocation>)>{
+    if amount<=0{return Err(rusqlite::Error::InvalidQuery);}
+    let (dentist,invoice)=match target{
+        PaymentTarget::Customer(id)=>(id,None),
+        PaymentTarget::Invoice(id)=>(c.query_row("SELECT o.dentist_id FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=?1",[id],|r|r.get(0))?,Some(id))
+    };
+    let mut q=c.prepare("SELECT i.id,i.number,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) AS balance FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND (?2 IS NULL OR i.id=?2) AND balance>0 ORDER BY i.issued_on,i.id")?;
+    let rows=q.query_map(params![dentist,invoice],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?)))?;
+    let mut left=amount;let mut result=Vec::new();
+    for row in rows{
+        if left==0{break;}
+        let (invoice,number,due)=row?;
+        payment_allowed(c,invoice)?;
+        let part=left.min(due);result.push(PaymentAllocation{invoice,number,due,amount:part});left-=part;
+    }
+    if left!=0{return Err(rusqlite::Error::InvalidQuery);}
+    Ok((dentist,result))
+}
+pub fn preview_payment(path:&Path,target:PaymentTarget,amount:i64)->SqlResult<Vec<PaymentAllocation>>{
+    Ok(allocation_on(&open(path)?,target,amount)?.1)
+}
+pub fn preview_customer_payment(path:&Path,dentist:i64,amount:i64)->SqlResult<Vec<PaymentAllocation>>{preview_payment(path,PaymentTarget::Customer(dentist),amount)}
 pub fn record_customer_payment(path:&Path,dentist:i64,amount:i64,method:&str,reference:&str,actor:&str)->SqlResult<()>{
-    let expected=preview_customer_payment(path,dentist,amount)?;
-    record_customer_payment_checked(path,dentist,amount,method,reference,actor,&expected)
+    let target=PaymentTarget::Customer(dentist);
+    let expected=preview_payment(path,target,amount)?;
+    record_payment_checked(path,target,amount,method,reference,actor,&expected)
 }
 pub fn record_customer_payment_checked(path:&Path,dentist:i64,amount:i64,method:&str,reference:&str,actor:&str,expected:&[PaymentAllocation])->SqlResult<()>{
-    if !["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
+    record_payment_checked(path,PaymentTarget::Customer(dentist),amount,method,reference,actor,expected)
+}
+pub fn record_payment_checked(path:&Path,target:PaymentTarget,amount:i64,method:&str,reference:&str,actor:&str,expected:&[PaymentAllocation])->SqlResult<()>{
+    if !PAYMENT_METHODS.contains(&method)||reference.chars().count()>250||reference.chars().any(char::is_control){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let actual=allocation_on(&tx,dentist,amount)?;
+    let (dentist,actual)=allocation_on(&tx,target,amount)?;
     if actual!=expected{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO customer_receipts(dentist_id,amount_minor,method,reference,actor) VALUES(?1,?2,?3,?4,?5)",params![dentist,amount,method,reference.trim(),actor])?;
     let receipt=tx.last_insert_rowid();
     for part in actual{tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(?1,?2,?3,?4,?5)",params![part.invoice,part.amount,method,reference.trim(),receipt])?;}
-    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement client réparti',?2)",params![actor,format!("Versement #{receipt} : {amount} centimes")])?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement enregistré',?2)",params![actor,format!("Versement #{receipt} : {amount} centimes")])?;
     tx.commit()
 }
 #[derive(Debug,Clone,Default)]
@@ -213,15 +238,9 @@ pub fn issue_invoice(path:&Path,order_id:i64,number:&str)->SqlResult<()>{
     issue_invoice_checked(path,order_id,number,None).map(|_|()).map_err(|_|rusqlite::Error::InvalidQuery)
 }
 pub fn record_payment(path:&Path,invoice:i64,amount:i64,method:&str,reference:&str)->SqlResult<()> {
-    if amount<=0 || !["Espèces","Virement","Chèque","Autre"].contains(&method){return Err(rusqlite::Error::InvalidQuery);}
-    let mut c=open(path)?;
-    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM legacy_invoice_map m JOIN invoices i ON i.id=m.invoice_id WHERE i.id=?1 AND i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)<>m.expected_balance AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM legacy_payment_map l WHERE l.payment_id=p.id)))",[invoice],|r|r.get(0))?;
-    if pending{return Err(rusqlite::Error::InvalidQuery);}
-    let remaining:i64=tx.query_row("SELECT i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) FROM invoices i WHERE i.id=?1",[invoice],|r|r.get(0))?;
-    if amount>remaining{return Err(rusqlite::Error::InvalidQuery);}
-    tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference) VALUES(?1,?2,?3,?4)",params![invoice,amount,method,reference.trim()])?;
-    tx.commit()
+    let target=PaymentTarget::Invoice(invoice);
+    let expected=preview_payment(path,target,amount)?;
+    record_payment_checked(path,target,amount,method,reference,"",&expected)
 }
 pub fn get_money_mode(path:&Path)->SqlResult<String> {
     let c=open(path)?;

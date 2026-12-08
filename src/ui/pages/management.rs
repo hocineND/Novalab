@@ -331,6 +331,22 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     body
 }
 
+fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
+    use iced::widget::column;
+    use super::super::theme;
+    let mut form=column![text_input("Montant du règlement (DA)",&a.payment_amount).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentAmount)].spacing(theme::SPACE);
+    for method in database::PAYMENT_METHODS{
+        form=form.push(iced::widget::radio(method,method,Some(a.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));
+    }
+    form=form.push(text_input("Référence (facultative)",&a.payment_reference).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentReference))
+        .push(button("Vérifier le règlement").style(theme::secondary).on_press_maybe(database::parse_price(&a.payment_amount).is_some_and(|v|v>0&&v<=remaining).then_some(Message::PreviewCustomerPayment)));
+    for part in &a.payment_preview{
+        form=form.push(row![text(&part.number).width(Length::Fill),text(database::money(part.amount,&a.money_mode)),text(format!("Reste : {}",database::money(part.due-part.amount,&a.money_mode)))]);
+    }
+    if !a.payment_preview.is_empty(){form=form.push(crate::ui::controls::action("Confirmer le versement","check",a.dark,true).on_press(Message::RecordCustomerPayment));}
+    form
+}
+
 pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             use iced::widget::column;
             use super::super::theme;
@@ -344,13 +360,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 let remaining=b.billed-b.paid;
                 let mut form=column![text(&b.name).size(20),text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode))),text(format!("Solde : {}",database::money(remaining,&a.money_mode))).size(22)];
                 if remaining>0{
-                    form=form.push(text("Le versement est réparti sur les factures impayées les plus anciennes.").size(13))
-                    .push(text_input("Montant du versement (DA)",&a.payment_amount).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentAmount));
-                    for method in ["Espèces","Virement","Chèque","Autre"]{form=form.push(iced::widget::radio(method,method,Some(a.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));}
-                    form=form.push(text_input("Référence (facultative)",&a.payment_reference).padding([7,10]).size(14).style(theme::input).on_input(Message::PaymentReference))
-                    .push(button("Vérifier la répartition").style(theme::secondary).on_press_maybe(database::parse_price(&a.payment_amount).is_some_and(|v|v>0&&v<=remaining).then_some(Message::PreviewCustomerPayment)));
-                    for part in &a.payment_preview{form=form.push(row![text(&part.number).width(Length::Fill),text(database::money(part.amount,&a.money_mode)),text(format!("Reste : {}",database::money(part.due-part.amount,&a.money_mode)))]);}
-                    if !a.payment_preview.is_empty(){form=form.push(crate::ui::controls::action("Confirmer le versement","check",a.dark,true).on_press(Message::RecordCustomerPayment));}
+                    form=form.push(text("Le versement est réparti sur les factures impayées les plus anciennes.").size(13)).push(payment_form(a,remaining));
                 }
                 body=body.push(management_panel(form));
             }
@@ -360,10 +370,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             if let Some(i)=a.invoices.iter().find(|i|Some(i.id)==a.invoice_id){
                 body=body.push(text(format!("Solde restant : {}",database::money(i.total-i.paid,&a.money_mode))).size(20));
                 if i.paid<i.total{
-                    body=body.push(text_input("Montant du règlement (DA)",&a.payment_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PaymentAmount));
-                    for method in ["Espèces","Virement","Chèque","Autre"]{body=body.push(iced::widget::radio(method,method,Some(a.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));}
-                    body=body.push(text_input("Référence du règlement",&a.payment_reference).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PaymentReference))
-                        .push(crate::ui::controls::action("Enregistrer le règlement","save",a.dark,true).on_press(Message::RecordPayment));
+                    body=body.push(management_panel(payment_form(a,i.total-i.paid)));
                 }
                 body=body.push(text("Historique des règlements").size(20));
                 for p in &a.payments{body=body.push(text(format!("{} | {} | {} | {}",p.date,p.method,p.reference,database::money(p.amount,&a.money_mode))));}

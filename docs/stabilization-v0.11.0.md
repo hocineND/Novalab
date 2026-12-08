@@ -19,3 +19,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P1 — prescription financial consistency
 - Reception edits that change restoration, material or selected FDI set require explicit administrator reconfirmation of the new total. Technical edits and reordered FDI tokens preserve original pricing. Database rejects unconfirmed commercial edits; updated total, billing snapshot (manual lump sum), cost estimate, audit and changed restoration workflow are transactional. Existing production/invoice restrictions remain. Added regression test. No build yet; payment, navigation, permissions and backup review still pending.
+
+## P1 — payment consistency
+- Single-invoice and customer-account payments share one allocation/validation/transaction path, receipt and audit model, and one form. Both require preview and reject stale balances. Changed amount/method/reference and navigation invalidate the preview. Legacy reconciliation guard shared by both instead of blanket rejection for reconciled legacy invoices. Regression assertions cover invalid method, stale single and grouped previews and receipt counts. Existing compatibility wrappers retained for tests. No migration or build.
