@@ -30,10 +30,11 @@ struct App {
     stock:Vec<database::StockItem>, lots:Vec<database::StockLot>, movements:Vec<database::StockMovement>,
     stock_item:Option<i64>, stock_lot:Option<i64>, stock_name:String, stock_unit:String, stock_threshold:String,
     lot_batch:String, lot_expiry:String, stock_quantity:String, stock_reason:String, stock_prosthesis:String,
+    personnel:Vec<database::Personnel>, staff_name:String, staff_specialty:String, assignments:Vec<database::Assignment>,
     search: String, catalogue: Vec<CatalogueItem>, cat_kind: String, cat_material: String, cat_price: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock }
+enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
@@ -43,6 +44,7 @@ enum Message {
     Teeth(String), Shade(String), Technician(String), AddProsthesis, Advance(i64,String),
     EditTrace(i64), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
+    StaffName(String), StaffSpecialty(String), AddStaff, StaffActive(i64,bool), AssignStaff(i64,i64),
     ExportInvoice(i64),
     InvoiceOrder(i64), InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
     PriceDentist(i64), PriceItem(i64), CustomPrice(String), SavePrice, RemovePrice(i64,i64), ExpenseCategory(String), ExpenseDescription(String), ExpenseAmount(String), ExpenseDate(String), AddExpense, FinanceMonth(String),
@@ -51,6 +53,8 @@ enum Message {
 }
 fn refresh(a: &mut App) -> rusqlite::Result<()> {
     if let Some(p) = &a.path {
+        a.personnel=database::load_personnel(p)?;
+        a.assignments=match a.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
         a.stock=database::stock_items(p)?;
         a.lots=match a.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
         a.movements=match a.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
@@ -94,6 +98,7 @@ fn update(a: &mut App, msg: Message) {
         Message::PriceDentist(id)=>a.price_dentist=Some(id), Message::PriceItem(id)=>a.price_item=Some(id), Message::CustomPrice(s)=>a.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
+        Message::StaffName(s)=>a.staff_name=s, Message::StaffSpecialty(s)=>a.staff_specialty=s,
         Message::StockName(s)=>a.stock_name=s, Message::StockUnit(s)=>a.stock_unit=s, Message::StockThreshold(s)=>a.stock_threshold=s,
         Message::LotBatch(s)=>a.lot_batch=s, Message::LotExpiry(s)=>a.lot_expiry=s, Message::StockQuantity(s)=>a.stock_quantity=s, Message::StockReason(s)=>a.stock_reason=s, Message::StockProsthesis(s)=>a.stock_prosthesis=s,
         Message::SelectStockItem(id)=>{a.stock_item=Some(id);a.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
@@ -137,6 +142,9 @@ fn update(a: &mut App, msg: Message) {
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
+                Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
+                Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
+                Message::AssignStaff(prosthesis,person)=>database::assign_personnel(&p,*prosthesis,*person),
                 Message::AddStockItem if quantity(&a.stock_threshold).is_some()=>database::add_stock_item(&p,&a.stock_name,&a.stock_unit,quantity(&a.stock_threshold).unwrap()),
                 Message::AddStockLot if a.stock_item.is_some() && date_valid(a.lot_expiry.trim())=>database::add_stock_lot(&p,a.stock_item.unwrap(),&a.lot_batch,&a.lot_expiry),
                 Message::MoveStock(inbound) if a.stock_lot.is_some() && quantity(&a.stock_quantity).is_some() && (a.stock_prosthesis.trim().is_empty() || a.stock_prosthesis.trim().parse::<i64>().is_ok())=>{
@@ -162,7 +170,7 @@ fn update(a: &mut App, msg: Message) {
             };
             match result {
                 Ok(())=>{
-                    match action {Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
+                    match action {Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddStockItem=>{a.stock_name.clear();a.stock_unit.clear();a.stock_threshold.clear();},Message::AddStockLot=>{a.lot_batch.clear();a.lot_expiry.clear();},Message::MoveStock(_)=>{a.stock_quantity.clear();a.stock_reason.clear();a.stock_prosthesis.clear();},Message::SavePrice=>a.custom_price.clear(),Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.invoice_order=None;a.invoice_number.clear();},Message::RecordPayment=>{a.payment_amount.clear();a.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.edit_id=None;a.reason.clear();},Message::AddCatalogue=>{a.cat_kind.clear();a.cat_material.clear();a.cat_price.clear();},Message::AddDentist=>a.name.clear(),Message::AddOrder=>{a.reference.clear();a.due.clear();a.notes.clear();},Message::AddProsthesis=>{a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();},_=>{}}
                     a.message=match refresh(a){Ok(())=>"Enregistré.".into(),Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                 },
                 Err(e)=>a.message=format!("Erreur : {e}"),
@@ -184,10 +192,11 @@ fn view(a: &App) -> Element<'_,Message> {
         button("Dépenses").on_press(Message::Navigate(Page::Expenses)).width(Length::Fill),
         button("Statistiques").on_press(Message::Navigate(Page::Statistics)).width(Length::Fill),
         button("Stock").on_press(Message::Navigate(Page::Stock)).width(Length::Fill),
+        button("Personnel").on_press(Message::Navigate(Page::Personnel)).width(Length::Fill),
         button("Paramètres").on_press(Message::Navigate(Page::Settings)).width(Length::Fill),
         button(if a.dark {"Mode clair"}else{"Mode sombre"}).on_press(Message::Theme),
         text("Prototype · données fictives").size(12)].spacing(12).padding(18).width(210);
-    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux"}).size(28),text(&a.message).size(14)].spacing(14);
+    let mut body=column![text(match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel"}).size(28),text(&a.message).size(14)].spacing(14);
     match a.page {
         Page::Home=>{
             body=body.push(text(format!("{} dentistes  •  {} commandes",a.dentists.len(),a.orders.len())).size(22))
@@ -196,6 +205,17 @@ fn view(a: &App) -> Element<'_,Message> {
                 .push(button("Actualiser").on_press(Message::Refresh))
                 .push(text("Commandes prioritaires").size(20));
             for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+        },
+        Page::Personnel=>{
+            body=body.push(text("Nouveau collaborateur").size(20))
+                .push(text_input("Nom complet",&a.staff_name).on_input(Message::StaffName))
+                .push(text_input("Spécialité / fonction",&a.staff_specialty).on_input(Message::StaffSpecialty))
+                .push(button("Ajouter").on_press(Message::AddStaff))
+                .push(text("Annuaire du laboratoire").size(20));
+            for p in &a.personnel{
+                body=body.push(row![text(format!("#{} | {} | {} | {}",p.id,p.name,p.specialty,if p.active{"Actif"}else{"Inactif"})).width(Length::Fill),
+                    button(if p.active{"Désactiver"}else{"Réactiver"}).on_press(Message::StaffActive(p.id,!p.active))].spacing(8));
+            }
         },
         Page::Stock=>{
             body=body.push(text("Nouvel article").size(20))
@@ -341,8 +361,14 @@ fn view(a: &App) -> Element<'_,Message> {
                     if a.edit_id==Some(p.id){
                         if p.stage!="prete" && p.stage!="livree"{
                             body=body.push(text_input("Lot matière",&a.edit_batch).on_input(Message::EditBatch))
-                                .push(text_input("Technicien",&a.edit_tech).on_input(Message::EditTech))
+                                 .push(if p.personnel_id.is_none(){text_input("Technicien (ancien champ)",&a.edit_tech).on_input(Message::EditTech)}else{text_input("Technicien affecté",&p.technician)})
                                 .push(button("Enregistrer la traçabilité").on_press(Message::SaveTrace(p.id,p.stage.clone())));
+                        }
+                        if p.stage!="prete" && p.stage!="livree"{
+                            body=body.push(text("Affectation du technicien").size(16));
+                            for person in a.personnel.iter().filter(|x|x.active){
+                                body=body.push(button(text(format!("{} {}",if p.personnel_id==Some(person.id){"✓"}else{"○"},person.name))).on_press(Message::AssignStaff(p.id,person.id)));
+                            }
                         }
                         body=body.push(text_input("Motif de retouche / résultat du contrôle",&a.reason).on_input(Message::Reason));
                         if p.stage=="finition"{body=body.push(button("Valider le contrôle qualité").on_press(Message::Approve(p.id)));}
@@ -352,7 +378,7 @@ fn view(a: &App) -> Element<'_,Message> {
                             }}
                         }
                     }
-                    if a.history_id==Some(p.id){for h in &a.history{body=body.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(13));}}
+                    if a.history_id==Some(p.id){for x in &a.assignments{body=body.push(text(format!("{} : affectation à {}",x.date,x.name)).size(13));} for h in &a.history{body=body.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(13));}}
                 }
             }else{body=body.push(text("Sélectionnez une commande."));}
         }

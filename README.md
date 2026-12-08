@@ -44,3 +44,6 @@ Export natif Rust A4 des factures, avec pagination, numéro, date, client, comma
 
 ### Stock
 Articles et unités, seuils d’alerte, lots avec expiration, mouvements motivés et liaison optionnelle à une prothèse en production. Quantités stockées en millièmes d’unité, sans flottants. Les sorties liées à une prothèse sont bloquées pour les lots expirés et les prothèses prêtes/livrées. Les sorties sans liaison restent possibles pour élimination ou inventaire. Pas de valorisation comptable ni consommation automatique.
+
+### Personnel
+Annuaire des collaborateurs, spécialités, activation/désactivation et affectation relationnelle aux prothèses en production avec historique. Les anciens noms libres sont conservés sans association automatique. Un collaborateur n’est pas encore un compte utilisateur ; authentification et permissions restent à développer.

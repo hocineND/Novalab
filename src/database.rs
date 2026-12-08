@@ -89,7 +89,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -146,6 +146,20 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         CREATE INDEX stock_movement_lot ON stock_movements(lot_id);
         UPDATE schema_version SET version=6;")?;
     }
+    if version<=6 {
+        tx.execute_batch("CREATE TABLE personnel (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL CHECK(length(trim(name))>0),
+            specialty TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        ALTER TABLE prostheses ADD COLUMN personnel_id INTEGER REFERENCES personnel(id);
+        CREATE TABLE personnel_assignments (
+            id INTEGER PRIMARY KEY, prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id),
+            personnel_id INTEGER REFERENCES personnel(id), assigned_name TEXT NOT NULL,
+            changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        UPDATE schema_version SET version=7;")?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -190,6 +204,7 @@ pub struct Prosthesis {
     pub technician: String,
     pub stage: String,
     pub batch: String,
+    pub personnel_id: Option<i64>,
 }
 
 pub const STAGES: [&str; 7] = ["reception", "preparation", "fabrication", "essayage", "finition", "prete", "livree"];
@@ -229,8 +244,8 @@ pub fn add_prosthesis(path: &Path, order_id: i64, kind: &str, material: &str, te
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?}))?;
+    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?}))?;
     let result = rows.collect();
     result
 }
@@ -323,8 +338,8 @@ pub fn rework(path:&Path,id:i64,from:&str,to:&str,reason:&str)->SqlResult<()> {
 pub fn save_trace(path:&Path,id:i64,expected:&str,batch:&str,technician:&str)->SqlResult<()> {
     let mut c=open(path)?;
     let tx=c.transaction()?;
-    if tx.execute("UPDATE prostheses SET batch=?1,technician=?2 WHERE id=?3 AND stage=?4 AND stage NOT IN ('prete','livree')",params![batch.trim(),technician.trim(),id,expected])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
-    tx.execute("INSERT INTO trace_history(prosthesis_id,batch,technician) VALUES(?1,?2,?3)",params![id,batch.trim(),technician.trim()])?;
+    if tx.execute("UPDATE prostheses SET batch=?1,technician=CASE WHEN personnel_id IS NULL THEN ?2 ELSE technician END WHERE id=?3 AND stage=?4 AND stage NOT IN ('prete','livree')",params![batch.trim(),technician.trim(),id,expected])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO trace_history(prosthesis_id,batch,technician) SELECT id,batch,technician FROM prostheses WHERE id=?1",params![id])?;
     tx.commit()
 }
 #[derive(Debug,Clone)]
@@ -498,6 +513,41 @@ pub fn move_stock(path:&Path,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64
     tx.execute("INSERT INTO stock_movements(lot_id,delta,reason,prosthesis_id) VALUES(?1,?2,?3,?4)",params![lot,delta,reason.trim(),prosthesis])?;
     tx.commit()
 }
+#[derive(Debug,Clone)]
+pub struct Personnel {pub id:i64,pub name:String,pub specialty:String,pub active:bool}
+pub fn load_personnel(path:&Path)->SqlResult<Vec<Personnel>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT id,name,specialty,active FROM personnel ORDER BY active DESC,name,id")?;
+    let rows=s.query_map([],|r|Ok(Personnel{id:r.get(0)?,name:r.get(1)?,specialty:r.get(2)?,active:r.get(3)?}))?;
+    let result=rows.collect();result
+}
+pub fn add_personnel(path:&Path,name:&str,specialty:&str)->SqlResult<()> {
+    if name.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    let c=open(path)?;
+    c.execute("INSERT INTO personnel(name,specialty) VALUES(?1,?2)",params![name.trim(),specialty.trim()])?;
+    Ok(())
+}
+pub fn set_personnel_active(path:&Path,id:i64,active:bool)->SqlResult<()> {
+    let c=open(path)?;
+    if c.execute("UPDATE personnel SET active=?1 WHERE id=?2",params![active,id])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    Ok(())
+}
+pub fn assign_personnel(path:&Path,prosthesis:i64,person:i64)->SqlResult<()> {
+    let mut c=open(path)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let name:String=tx.query_row("SELECT name FROM personnel WHERE id=?1 AND active=1",[person],|r|r.get(0))?;
+    if tx.execute("UPDATE prostheses SET personnel_id=?1,technician=?2 WHERE id=?3 AND stage NOT IN ('prete','livree')",params![person,name,prosthesis])?!=1{return Err(rusqlite::Error::QueryReturnedNoRows);}
+    tx.execute("INSERT INTO personnel_assignments(prosthesis_id,personnel_id,assigned_name) VALUES(?1,?2,?3)",params![prosthesis,person,name])?;
+    tx.commit()
+}
+#[derive(Debug,Clone)]
+pub struct Assignment {pub name:String,pub date:String}
+pub fn load_assignments(path:&Path,prosthesis:i64)->SqlResult<Vec<Assignment>> {
+    let c=open(path)?;
+    let mut s=c.prepare("SELECT assigned_name,datetime(changed_at,'localtime') FROM personnel_assignments WHERE prosthesis_id=?1 ORDER BY id DESC")?;
+    let rows=s.query_map([prosthesis],|r|Ok(Assignment{name:r.get(0)?,date:r.get(1)?}))?;
+    let result=rows.collect();result
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,6 +576,14 @@ mod tests {
         assert_eq!(load_catalogue(&path).unwrap()[0].price_minor,12000);
         add_prosthesis(&path,order,"Couronne","Zircone","11","A2","").unwrap();
         let p=load_prostheses(&path,order).unwrap()[0].id;
+        add_personnel(&path,"Technicien A","Céramique").unwrap();
+        let person=load_personnel(&path).unwrap()[0].id;
+        assign_personnel(&path,p,person).unwrap();
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].personnel_id,Some(person));
+        assert_eq!(load_assignments(&path,p).unwrap().len(),1);
+        set_personnel_active(&path,person,false).unwrap();
+        assert!(assign_personnel(&path,p,person).is_err());
+        assert_eq!(load_prostheses(&path,order).unwrap()[0].technician,"Technicien A");
         advance(&path,p,"reception").unwrap();
         assert!(advance(&path,p,"reception").is_err());
         assert_eq!(load_history(&path,p).unwrap().len(),2);
