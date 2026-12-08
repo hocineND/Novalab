@@ -20,6 +20,7 @@ pub(crate) use connection::open;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
     #[test]
     fn price_and_teeth_validation() {
         assert_eq!(parse_price("123,45"),Some(12345));
