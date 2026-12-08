@@ -1,0 +1,18 @@
+# Novalab v0.11.0 — Stabilization
+
+Baseline: main at 7c9a2a3b36043b8c09c9420176209cf98b29aca4. Windows workflow 48173389683 succeeded. This is a validated build baseline, not a production-ready release.
+
+## Principles
+Correctness → simplification → unification → optimization.
+Workflow first. Automate predictable tasks; expose exceptional actions. Keep native Rust/Iced/SQLite and the existing feature set. No new features, dependencies or schema changes unless needed to correct defects. Prefer deleting duplication over adding abstractions.
+
+## Sequence
+- [x] Establish baseline, preserve history, create stabilization branch.
+- [ ] P1 behavior and integrity: prescription changes versus agreed price snapshots; payment allocation; role checks; navigation and draft lifecycle; safe backup restoration.
+- [ ] P2 architecture: group state by domain, replace contradictory flags with typed states, separate update handlers by responsibility, consolidate redundant entry points. Preserve public behavior and test each coherent batch.
+- [ ] P3 UI: shared input/action/tab/list/detail/confirmation/notification components; consistent spacing, typography, icons, focus, empty/error states. Simplify daily navigation around reception, production, delivery, billing. Preserve access to management functions and roles.
+- [ ] P4 reduction: retire unused ProLab import code after tracing references; keep native case file imports, historical Novalab upgrades and backup safety. Measure and reduce redundant database refreshes, startup and idle memory. Benchmark before renderer/dependency changes.
+- [ ] P5 validation: end-to-end laboratory flow, financial regression tests, Windows light/dark and narrow window checks, native PDF rendering/printing, installer and updates, performance measurements.
+
+## Development discipline
+Work only on stabilization/v0.11.0; main remains the baseline until validation. Manual Windows builds, no automatic compilation on each commit. No stable release or real patient data until workflow, security, fiscal and backup validation. Keep changes reviewable and document outstanding limitations. Report measurements rather than inventing performance improvements.

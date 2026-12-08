@@ -99,7 +99,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
   development:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/refactor/v0.10.0'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/refactor/v0.10.0' || github.ref == 'refs/heads/stabilization/v0.11.0')
     needs: build
     runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
