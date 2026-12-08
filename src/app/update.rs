@@ -398,7 +398,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::InvoiceNumber(s)=>a.invoice_number=s,
         Message::OpenInvoice(id)=>{a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
-        Message::CloseTraceEditor=>{a.edit_id=None;a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();},
+        Message::CloseTraceEditor=>{a.production_editor=0;a.rework_target=None;a.edit_id=None;a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();},
         Message::LotCost(s)=>a.lot_cost=s,
         Message::SaveLotCost=>{if a.page!=Page::Stock||role!=Role::Admin{return;}if let (Some(lot),Some(rate))=(a.stock_lot,database::parse_price(&a.lot_cost)){match database::set_lot_cost(p,lot,rate,&a.account.as_ref().unwrap().username){Ok(())=>{a.lot_cost.clear();a.message="Coût du lot enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e.to_string()}}else{a.message="Saisir un coût unitaire valide.".into();}},
         Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.prostheses.iter().any(|p|p.id==id){return;}a.costing_id=Some(id);a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
@@ -416,7 +416,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             match result{Ok(())=>{a.cost_description.clear();a.cost_minutes.clear();a.cost_amount.clear();a.message="Coût de production mis à jour.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Coût non enregistré : {e}")}
         },
         Message::CloseProductionOrder=>{if a.page!=Page::Production||a.case_job.is_some(){return;}clear_rx(a);a.order=None;a.costing_id=None;a.costing=Default::default();a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();a.edit_id=None;a.reason.clear();a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
-        Message::EditTrace(id)=>{a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
+        Message::EditTrace(id)=>{if !a.prostheses.iter().any(|p|p.id==id&&p.stage!="prete"&&p.stage!="livree"){return;}a.production_editor=0;a.rework_target=None;a.edit_id=Some(id);a.reason.clear();if let Some(p)=a.prostheses.iter().find(|p|p.id==id){a.edit_batch=p.batch.clone();a.edit_tech=p.technician.clone();}},
+        Message::OpenQuality(id)=>{if a.page==Page::Production&&a.prostheses.iter().any(|p|p.id==id&&p.stage=="finition"){a.edit_id=Some(id);a.production_editor=1;a.reason.clear();a.rework_target=None;}},
+        Message::OpenRework(id)=>{if a.page==Page::Production&&a.prostheses.iter().any(|p|p.id==id&&p.stage!="livree"&&p.workflow.iter().position(|s|s==&p.stage).is_some_and(|i|i>1)){a.edit_id=Some(id);a.production_editor=2;a.reason.clear();a.rework_target=None;}},
+        Message::ReworkTarget(s)=>{if a.production_editor==2&&a.edit_id.is_some(){a.rework_target=Some(s);}},
         Message::EditBatch(s)=>a.edit_batch=s, Message::EditTech(s)=>a.edit_tech=s, Message::Reason(s)=>a.reason=s,
         Message::Filter(f)=>a.filter=f,
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
@@ -489,9 +492,9 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::ReferenceActive(id,active)=>database::set_reference_active(&p,*id,*active),
                 Message::AddCatalogue if !a.cat_kind.trim().is_empty() && database::parse_price(&a.cat_price).is_some() && [&a.tariff_material_cost,&a.tariff_labour_cost,&a.tariff_fixed_cost].iter().all(|s|s.trim().is_empty()||database::parse_price(s).is_some())=>database::save_tariff(&p,a.tariff_edit,&a.cat_kind,&a.cat_material,database::parse_price(&a.cat_price).unwrap(),a.tariff_per_element,database::parse_price(&a.tariff_material_cost),database::parse_price(&a.tariff_labour_cost),database::parse_price(&a.tariff_fixed_cost)),
                 Message::SaveDue if a.order.is_some() && crate::order_tools::iso_date(&a.revised_due).is_some()=>database::revise_due(&p,a.order.unwrap(),&crate::order_tools::iso_date(&a.revised_due).unwrap()),
-                Message::SaveTrace(id,stage)=>database::save_trace(&p,*id,stage,&a.edit_batch,&a.edit_tech),
-                Message::Approve(id)=>database::quality_approve(&p,*id,&a.reason),
-                Message::Rework(id,from,to)=>database::rework(&p,*id,from,to,&a.reason),
+                Message::SaveTrace(id,stage) if a.edit_id==Some(*id)&&a.production_editor==0=>database::save_trace(&p,*id,stage,&a.edit_batch,&a.edit_tech),
+                Message::Approve(id) if a.edit_id==Some(*id)&&a.production_editor==1=>database::quality_approve(&p,*id,&a.reason),
+                Message::Rework(id,from,to) if a.edit_id==Some(*id)&&a.production_editor==2&&a.rework_target.as_ref()==Some(to)=>database::rework(&p,*id,from,to,&a.reason),
                 Message::Advance(id,stage)=>database::advance(&p,*id,stage),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };

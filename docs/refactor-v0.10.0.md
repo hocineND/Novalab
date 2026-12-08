@@ -84,3 +84,6 @@ New prescription forms show a responsible-technician selector before technical f
 
 ## Preparation ownership gate (uncompiled)
 Reception remains optional for assignment, but leaving reception requires a linked active personnel record. Enforced in the same immediate SQLite transaction as the stage transition, and reflected in the disabled next-stage action and explanatory text. Existing in-progress and delivered cases are not retroactively blocked. Workflow regression test covers missing assignment, inactive assignment and successful transition after reactivation; rejected transitions leave history unchanged. Manual local Windows build pending.
+
+## Separate production operations (uncompiled)
+Dedicated material traceability, finishing-stage quality approval, and retouch editors with mutually exclusive editor state, mandatory reason for quality/retouch, and explicit previous-stage dropdown. Existing SQLite transition/history rules retained. UI approval and rework messages restricted to matching editor mode and prosthesis. Quality criteria are guidance only; persisted type-specific checklist remains pending. No new dependencies or schema changes. Manual local Windows build pending.

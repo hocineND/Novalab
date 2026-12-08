@@ -158,10 +158,9 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 actions=actions.push(button(text(if p.stage=="prete"{"Confirmer la livraison".into()}else{format!("Suivant : {}",database::stage_label(next))})).style(theme::primary).padding(theme::CONTROL_PADDING).on_press_maybe(can_start.then_some(Message::Advance(p.id,p.stage.clone()))));
             }
         }
-        if p.stage!="livree"{
-            let label=if a.edit_id==Some(p.id){"Fermer les détails"}else if p.stage=="finition"{"Ouvrir le contrôle qualité"}else{"Traçabilité / retouche"};
-            actions=actions.push(crate::ui::controls::action(label,if p.stage=="finition"{"check"}else{"edit"},a.dark,p.stage=="finition"&&a.edit_id!=Some(p.id)).on_press(if a.edit_id==Some(p.id){Message::CloseTraceEditor}else{Message::EditTrace(p.id)}));
-        }
+        if p.stage=="finition"{actions=actions.push(crate::ui::controls::action("Contrôle qualité","check",a.dark,true).on_press(Message::OpenQuality(p.id)));}
+        if p.stage!="prete"&&p.stage!="livree"{actions=actions.push(crate::ui::controls::action("Traçabilité","edit",a.dark,false).on_press(Message::EditTrace(p.id)));}
+        if p.stage!="livree"&&current.is_some_and(|i|i>1){actions=actions.push(crate::ui::controls::action("Retouche","back",a.dark,false).on_press(Message::OpenRework(p.id)));}
         actions=actions.push(crate::ui::controls::icon_action("Historique","audit",a.dark,Some(Message::History(p.id))));
         let mut responsible=column![text("Technicien responsable").size(theme::CAPTION),text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)].spacing(4).width(Length::Fill);
         if p.stage!="prete"&&p.stage!="livree"{
@@ -211,20 +210,33 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             panel=panel.push(text(format!("{} {} · {} · {}",p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method)).size(theme::CAPTION)).push(text(&p.details.instructions).size(theme::BODY));
         }
         if a.edit_id==Some(p.id){
-            let mut controls=column![text("Traçabilité et contrôle").size(17)].spacing(theme::SPACE);
-            if p.stage!="prete"&&p.stage!="livree"{
-                controls=controls.push(text_input("Lot matière",&a.edit_batch).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::EditBatch))
-                    .push(if p.personnel_id.is_none(){text_input("Technicien (ancien champ)",&a.edit_tech).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::EditTech)}else{text_input("Technicien affecté",&p.technician).padding([7,10]).size(14).style(crate::ui::theme::input)})
-                    .push(crate::ui::controls::action("Enregistrer la traçabilité","save",a.dark,true).on_press(Message::SaveTrace(p.id,p.stage.clone())));
+            let mut controls=column![].spacing(theme::SPACE);
+            match a.production_editor{
+                0 if p.stage!="prete"&&p.stage!="livree"=>{
+                    controls=controls.push(text("Traçabilité matière").size(17))
+                        .push(text("Lot de matière utilisé").size(theme::CAPTION))
+                        .push(text_input("Référence du lot",&a.edit_batch).padding([7,10]).size(14).style(theme::input).on_input(Message::EditBatch));
+                    if p.personnel_id.is_none(){controls=controls.push(text_input("Technicien (ancien champ)",&a.edit_tech).padding([7,10]).size(14).style(theme::input).on_input(Message::EditTech));}
+                    controls=controls.push(crate::ui::controls::action("Enregistrer la traçabilité","save",a.dark,true).on_press(Message::SaveTrace(p.id,p.stage.clone())));
+                },
+                1 if p.stage=="finition"=>{
+                    controls=controls.push(text("Contrôle qualité").size(17))
+                        .push(text("Vérifiez la conformité à la prescription, l’adaptation, la teinte et la finition selon le type de prothèse.").size(theme::BODY))
+                        .push(text_input("Résultat du contrôle (obligatoire)",&a.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
+                        .push(crate::ui::controls::action("Valider — prête à livrer","check",a.dark,true).on_press_maybe((!a.reason.trim().is_empty()).then_some(Message::Approve(p.id))));
+                },
+                2 if p.stage!="livree"&&current.is_some_and(|i|i>1)=>{
+                    let choices:Vec<ReworkChoice>=p.workflow.iter().take(current.unwrap_or(0)).skip(1).map(|s|ReworkChoice{code:s.clone(),label:database::stage_label(s).to_owned()}).collect();
+                    let selected=choices.iter().find(|c|a.rework_target.as_ref()==Some(&c.code)).cloned();
+                    controls=controls.push(text("Demander une retouche").size(17))
+                        .push(text("Retour à une étape précédente").size(theme::CAPTION))
+                        .push(iced::widget::pick_list(choices,selected,|c:ReworkChoice|Message::ReworkTarget(c.code)).placeholder("Choisir une étape").padding([7,10]).text_size(14).style(theme::dropdown))
+                        .push(text_input("Motif de la retouche (obligatoire)",&a.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
+                        .push(crate::ui::controls::action("Confirmer la retouche","back",a.dark,true).on_press_maybe(a.rework_target.as_ref().filter(|_|!a.reason.trim().is_empty()).map(|to|Message::Rework(p.id,p.stage.clone(),to.clone()))));
+                },
+                _=>{controls=controls.push(text("Cette opération n’est plus disponible."));}
             }
-            if p.stage=="finition"{controls=controls.push(text("Contrôle qualité — vérifier la conformité avant validation.").size(theme::BODY));}
-            controls=controls.push(text_input(if p.stage=="finition"{"Résultat du contrôle ou motif de retouche"}else{"Motif de retouche (si retour à une étape)"},&a.reason).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Reason));
-            if p.stage=="finition"{controls=controls.push(crate::ui::controls::action("Valider le contrôle qualité","check",a.dark,true).on_press(Message::Approve(p.id)));}
-            if let Some(i)=current{
-                if p.stage!="livree"&&i>1{controls=controls.push(text("Retouche — revenir à une étape précédente").size(theme::BODY));for target in p.workflow.iter().take(i).skip(1){
-                    controls=controls.push(button(text(format!("Retour : {}",database::stage_label(target)))).style(crate::ui::theme::secondary).on_press(Message::Rework(p.id,p.stage.clone(),target.to_string())));
-                }}
-            }
+            controls=controls.push(crate::ui::controls::action("Fermer","close",a.dark,false).on_press(Message::CloseTraceEditor));
             panel=panel.push(container(controls).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
         }
         if a.history_id==Some(p.id){
@@ -255,3 +267,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
 fn scan_field(a:&App)->iced::Element<'_,Message>{
     row![text_input("Scanner le code-barres ou saisir la référence",&a.barcode_input).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),crate::ui::controls::action("Retrouver","search",a.dark,false).on_press(Message::ScanOrder)].spacing(8).into()
 }
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct ReworkChoice{code:String,label:String}
+impl std::fmt::Display for ReworkChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
