@@ -37,7 +37,11 @@ pub fn table_heading(theme:&Theme)->container::Style{
 }
 pub fn muted(theme:&Theme)->Color{if dark(theme){rgb(173,179,190)}else{rgb(90,99,111)}}
 pub fn nav_button(theme:&Theme,status:button::Status,selected:bool)->button::Style{
-    let mut s=if selected{button::primary(theme,status)}else{button::text(theme,status)};
+    let mut s=button::text(theme,status);
+    if selected||matches!(status,button::Status::Hovered|button::Status::Pressed){
+        s.background=Some(if dark(theme){rgb(48,48,48)}else{rgb(232,232,232)}.into());
+        s.text_color=theme.palette().text;
+    }
     s.border.radius=CONTROL_RADIUS.into();s
 }
 #[derive(Clone,Copy)]
@@ -97,4 +101,9 @@ pub fn dropdown(theme:&Theme,status:iced::widget::pick_list::Status)->iced::widg
     s.background=surface(theme).into();
     s.border=Border{radius:CONTROL_RADIUS.into(),width:1.0,color:if matches!(status,Status::Active){outline(theme)}else{theme.palette().primary}};
     s
+}
+
+pub fn danger(theme:&Theme,status:button::Status)->button::Style{
+    let mut s=button::danger(theme,status);
+    s.border.radius=CONTROL_RADIUS.into();s
 }

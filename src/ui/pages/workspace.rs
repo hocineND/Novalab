@@ -90,11 +90,16 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         }
         if a.inspected_prostheses.is_empty(){body=body.push(text("Aucune prescription enregistrée."));}
         body=body.push(text("Documents et actions").size(18)).push(row![
-            crate::ui::controls::action("Bon de travail PDF","print",a.dark,false).on_press(Message::ExportWorkOrder(o.id)),
-            button("Étiquette PDF").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(o.id)),
-            button("Dossier numérique").style(crate::ui::theme::secondary).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans))
+            {
+                let id=o.id;
+                iced::widget::pick_list(["Bon de travail PDF","Étiquette PDF"],None::<&str>,move|choice|match choice{
+                    "Bon de travail PDF"=>Message::ExportWorkOrder(id),
+                    _=>Message::ExportLabel(id),
+                }).placeholder("Documents PDF").padding([7,10]).text_size(14).style(theme::dropdown)
+            },
+            crate::ui::controls::action("Dossier numérique","open",a.dark,false).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans))
         ].spacing(theme::SPACE)).push(row![
-            button("Dupliquer").style(crate::ui::theme::secondary).on_press(Message::DuplicateOrder(o.id)),
+            crate::ui::controls::action("Dupliquer","copy",a.dark,false).on_press(Message::DuplicateOrder(o.id)),
             if admin&&o.status!="cancelled"{iced::Element::from(button("Production").style(crate::ui::theme::secondary).on_press(Message::Order(o.id)))}else{iced::Element::from(iced::widget::Space::with_width(0))},
             if admin{iced::Element::from(button(if o.status=="cancelled"{"Réactiver la commande"}else{"Annuler la commande"}).style(crate::ui::theme::quiet).on_press_maybe((o.status=="cancelled"||editable).then_some(Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)}))))}else{iced::Element::from(iced::widget::Space::with_width(0))}
         ].spacing(theme::SPACE));

@@ -69,3 +69,6 @@ Shared field and ComboBox styling applied to 89 text inputs and 13 dropdowns, wi
 
 ## Fluent compact actions (uncompiled)
 Shared 32px icon-only control with tooltip and disabled appearance, applied to non-destructive navigation, refresh, edit, inspection, file and workflow reorder actions. Invoice membership uses actual checkbox controls; payment method uses radio widgets. Destructive and final confirmation actions retain visible labels. No changes to database, dependencies or authorization. Contextual overflow menus and keyboard accessibility verification remain pending. Self-hosted manual compilation only.
+
+## Fluent navigation and confirmations (uncompiled)
+Shared NavigationView-inspired row with narrow accent selection indicator, neutral selection background, icons and collapsed-navigation tooltips; applied to main navigation, footer and settings. Shared record-action confirmation screen with explicit destructive styling and bounded width, preserving original guard messages. Reception PDF commands grouped in an action dropdown; digital case folder and duplication use labelled icons. This dropdown is an Iced pick list with no retained selection, not a native WinUI menu flyout. Remaining contextual menus, official icons and Windows accessibility/layout validation pending. No new dependencies or schema changes.

@@ -1,4 +1,4 @@
-use crate::{App,Message,Page,nav_icons};
+use crate::{App,Message,Page};
 use crate::app::permissions::page_allowed;
 use iced::{Element,Length};
 use iced::widget::{button,column,container,row,scrollable,text,text_input};
@@ -18,7 +18,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             crate::database::RecordAction::DeletePrescription(id)=>a.prostheses.iter().find(|d|d.id==id).map(|d|format!("{} · {} · {}",d.kind,d.material,d.teeth)).unwrap_or_default()
         };
         let details=if action.deletes(){"Suppression définitive. Les dossiers liés ou déjà utilisés sont protégés. Aucun fichier numérique ne sera supprimé."}else{"L’historique, les commandes et les factures sont conservés."};
-        return container(container(column![text(action.label()).size(24),text(description).size(18),text(details),row![crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelRecordAction),button(if action.deletes(){"Confirmer la suppression"}else{"Confirmer"}).on_press(Message::ConfirmRecordAction)].spacing(12)].spacing(16).padding(24).width(460)).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+        return super::controls::confirmation(action.label(),description,details,a.dark,action.deletes(),Message::CancelRecordAction,Message::ConfirmRecordAction);
     }
     let nav_width=if a.compact_nav{56}else{210};
     let mut header=row![crate::ui::controls::icon_action("Afficher ou réduire la navigation","menu",a.dark,Some(Message::ToggleNavigation))].spacing(8).align_y(iced::Alignment::Center);
@@ -34,19 +34,14 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         if !a.compact_nav{nav=nav.push(text(*heading).size(11).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}));}
         for (page,icon,label) in *items {
             if page_allowed(user.role,*page){
-                let mut content=row![nav_icons::icon(icon,a.dark,a.page==*page)].spacing(8).align_y(iced::Alignment::Center);
-                if !a.compact_nav{content=content.push(text(*label).size(14));}
-                nav=nav.push(button(content)
-                    .style({let selected=a.page==*page;move|t,s|theme::nav_button(t,s,selected)}).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press(Message::Navigate(*page)));
+                nav=nav.push(super::controls::navigation(*label,*icon,a.dark,a.page==*page,a.compact_nav,Message::Navigate(*page)));
             }
         }
     }
     let mut footer=column![iced::widget::horizontal_rule(1)].spacing(6).padding(8);
     if !a.compact_nav{footer=footer.push(text(&user.username).size(14)).push(text(user.role.label()).size(12));}
-    let mut theme_row=row![nav_icons::icon("settings",a.dark,false)].spacing(8);
-    let mut logout_row=row![nav_icons::icon("logout",a.dark,false)].spacing(8);
-    if !a.compact_nav{theme_row=theme_row.push(text("Paramètres").size(14));logout_row=logout_row.push(text("Déconnexion").size(14));}
-    footer=footer.push(button(theme_row).style(crate::ui::theme::quiet).width(Length::Fill).on_press(Message::Navigate(Page::Appearance))).push(button(logout_row).style(crate::ui::theme::quiet).width(Length::Fill).on_press(Message::Logout));
+    footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)))
+        .push(super::controls::navigation("Déconnexion","logout",a.dark,false,a.compact_nav,Message::Logout));
     let nav=container(column![container(header).padding(8),scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
     let page_title=match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence"};
     let page_header=container(row![text(page_title).size(theme::TITLE).width(Length::Fill),crate::ui::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh))].align_y(iced::Alignment::Center).spacing(theme::SPACE)).style(theme::chrome).padding([12,theme::PAGE_PADDING]).width(Length::Fill);
@@ -80,7 +75,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About){
         let mut settings=column![text("Paramètres").size(21)].spacing(8).padding(12).width(190);
         for (page,icon,label) in [(Page::Appearance,"sun","Apparence"),(Page::MyAccount,"user","Mon compte"),(Page::Accounts,"users","Comptes utilisateurs"),(Page::Settings,"settings","Général et données"),(Page::Audit,"audit","Journal"),(Page::About,"info","À propos")]{
-            if page_allowed(user.role,page){settings=settings.push(button(row![nav_icons::icon(icon,a.dark,a.page==page),text(label).size(14)].spacing(8).align_y(iced::Alignment::Center)).style({let selected=a.page==page;move|t,s|theme::nav_button(t,s,selected)}).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press(Message::Navigate(page)));}
+            if page_allowed(user.role,page){settings=settings.push(super::controls::navigation(label,icon,a.dark,a.page==page,false,Message::Navigate(page)));}
         }
         container(row![nav,container(settings).style(theme::sidebar).height(Length::Fill),content].height(Length::Fill)).into()
     }else{container(row![nav,content].height(Length::Fill)).into()}
