@@ -48,7 +48,7 @@ pub(crate) fn screen(a:&App)->Element<'_,Message>{
     let ready=!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&crate::database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth)&&(!a.rx_new_order||(a.dentist.is_some()&&!a.reference.trim().is_empty()&&crate::order_tools::iso_date(&a.due).is_some()));
     let left=administrative(a);
     let footer=row![text(format!("{} · {} · {} · {} {}",a.kind,a.material,a.teeth,a.prescription.shade_system,a.shade)).size(13).width(Length::Fill),button("Enregistrer").padding(12).on_press_maybe(ready.then_some(Message::SavePrescription))].spacing(10).align_y(iced::Alignment::Center);
-    let panes=row![container(scrollable(left).height(Length::Fill)).style(super::theme::panel).padding(12).width(Length::FillPortion(2)),container(scrollable(body).height(Length::Fill)).style(super::theme::panel).padding(12).width(Length::FillPortion(5))].spacing(12).height(Length::Fill);
+    let panes=row![container(scrollable(left).spacing(8).height(Length::Fill)).style(super::theme::panel).padding(12).width(Length::FillPortion(2)),container(scrollable(body).spacing(10).height(Length::Fill)).style(super::theme::panel).padding(12).width(Length::FillPortion(5))].spacing(12).height(Length::Fill);
     container(column![header,text(&a.message).size(13),panes,footer].spacing(10).height(Length::Fill)).padding(16).width(Length::Fill).height(Length::Fill).into()
 }
 

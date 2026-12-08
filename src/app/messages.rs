@@ -7,6 +7,7 @@ pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
+    ToothDragStart(u8),ToothDragEnter(u8),ToothDragEnd,SelectArch(bool),
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,
     ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,

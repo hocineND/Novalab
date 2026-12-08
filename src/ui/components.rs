@@ -12,20 +12,20 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
             if i==8{line=line.push(iced::widget::Space::with_width(8));}
             let active=selected.contains(&n);
             let image=iced::widget::image(crate::raster_icons::tooth(n,active,label=="Mandibule")).width(Length::Fill).height(48);
-            line=line.push(button(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
-                .style(move |theme,status|if active{button::primary(theme,status)}else{button::secondary(theme,status)})
-                .padding([4,2]).width(Length::Fill).on_press(Message::ToggleTooth(n)));
+            let tile=container(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
+                .padding([4,2]).width(Length::Fill)
+                .style(move|theme:&iced::Theme|{
+                    let palette=theme.extended_palette();
+                    let pair=if active{palette.primary.strong}else{palette.background.weak};
+                    container::Style{background:Some(pair.color.into()),text_color:Some(pair.text),border:iced::Border{radius:4.0.into(),..Default::default()},..Default::default()}
+                });
+            let area=iced::widget::mouse_area(tile).on_press(Message::ToothDragStart(n)).on_enter(Message::ToothDragEnter(n)).interaction(iced::mouse::Interaction::Pointer);
+            line=line.push(area);
         }
         chart=chart.push(line);if label=="Maxillaire"{chart=chart.push(iced::widget::horizontal_rule(1));}
     }
-    chart=chart.push(iced::widget::horizontal_rule(1));
-    for arch in [[18,17,16,15,14,13,12,11],[21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41],[31,32,33,34,35,36,37,38]]{
-        let mut line=row![].spacing(5);
-        for n in arch{let active=selected.contains(&n);line=line.push(button(text(n.to_string()).size(14)).style(move|theme,status|{let mut s=if active{button::primary(theme,status)}else{button::secondary(theme,status)};s.border.radius=20.0.into();s}).width(Length::Fill).on_press(Message::ToggleTooth(n)));}
-        chart=chart.push(line);
-    }
     let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))};
-    container(chart.push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(button::text).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
+    container(chart.push(row![button("Maxillaire").style(button::text).on_press(Message::SelectArch(false)),button("Mandibule").style(button::text).on_press(Message::SelectArch(true))].spacing(6)).push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(button::text).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
 
 pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {
@@ -59,5 +59,5 @@ pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,m
         list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){button::primary}else{button::text}).width(Length::Fill).padding(6).on_press(message(id)));
     }
     if count==0{list=list.push(text("Aucun résultat").size(13));}
-    container(scrollable(list).height(144)).style(super::theme::panel).padding(5).width(Length::Fill).into()
+    container(scrollable(list).height(144).spacing(6)).style(super::theme::panel).padding(5).width(Length::Fill).into()
 }

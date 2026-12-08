@@ -61,7 +61,9 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     let Some(p)=a.path.as_ref() else{return;};
     // Draft-only events never access or mutate persisted records. Recheck the
     // account against SQLite on every actual operation, including save.
-    let draft_only=a.rx_open&&matches!(&msg,Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::Shade(_)|Message::Teeth(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Technician(_)|Message::CustomKind|Message::CustomMaterial|Message::ToggleRxAdvanced|Message::ToggleRxUnits|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::ClientQuery(_)|Message::Dentist(_)|Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::ReviewPrescription|Message::BackPrescription);
+    if matches!(&msg,Message::ToothDragEnd){a.tooth_drag=None;return;}
+    if matches!(&msg,Message::ToothDragEnter(_))&&a.tooth_drag.is_none(){return;}
+    let draft_only=a.rx_open&&matches!(&msg,Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::Shade(_)|Message::Teeth(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Technician(_)|Message::CustomKind|Message::CustomMaterial|Message::ToggleRxAdvanced|Message::ToggleRxUnits|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::ClientQuery(_)|Message::Dentist(_)|Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::ReviewPrescription|Message::BackPrescription);
     let account=if draft_only{a.account.as_ref().unwrap().clone()}else{match auth::current(p,id){Ok(u)=>u,Err(_)=>{*a=start();a.message="Session fermée.".into();return;}}};
     if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version){*a=start();a.message="Session expirée.".into();return;}
     let role=account.role;
@@ -302,7 +304,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::CancelReference=>{a.ref_edit=None;a.ref_label.clear();},
         Message::CatKind(s)=>a.cat_kind=s, Message::CatMaterial(s)=>a.cat_material=s, Message::CatPrice(s)=>a.cat_price=s,
         Message::SelectCatalogue(id)=>{if let Some(c)=a.catalogue.iter().find(|c|c.id==id){a.kind=c.kind.clone();a.material=c.material.clone();}},
-        Message::ClearTeeth=>{a.teeth.clear();a.prescription.units.clear();},
+        Message::ToothDragStart(n)=>{if a.rx_open&&!a.rx_review&&crate::dental_catalogue::selected_teeth(&n.to_string()).contains(&n){let add=!crate::dental_catalogue::selected_teeth(&a.teeth).contains(&n);a.tooth_drag=Some((n,add));paint_teeth(a,&[n],add);}},
+        Message::ToothDragEnter(n)=>{if a.rx_open&&!a.rx_review{if let Some((last,add))=a.tooth_drag{let range=drag_range(last,n);paint_teeth(a,&range,add);a.tooth_drag=Some((n,add));}}},
+        Message::SelectArch(lower)=>{if a.rx_open&&!a.rx_review{a.tooth_drag=None;let arch=if lower{LOWER}else{UPPER};paint_teeth(a,&arch,true);}},
+        Message::ToothDragEnd=>a.tooth_drag=None,
+        Message::ClearTeeth=>{a.tooth_drag=None;a.teeth.clear();a.prescription.units.clear();},
         Message::ToggleTooth(n)=>{
             a.prescription.units.remove(&n);
             let mut selected: std::collections::BTreeSet<u8>=a.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
@@ -410,4 +416,19 @@ fn clear_dentist(a:&mut App){a.edit_dentist=None;a.name.clear();a.first_name.cle
 
 fn set_calendar_date(a:&mut App,target:crate::calendar::Target,date:String){match target{crate::calendar::Target::Order=>a.due=date,crate::calendar::Target::Revision=>a.revised_due=date,crate::calendar::Target::Agenda=>a.agenda_date=date};a.calendar=None;}
 
-fn clear_rx(a:&mut App){a.rx_units_open=false;a.rx_open=false;a.rx_new_order=false;a.rx_edit=None;a.rx_advanced=false;a.rx_review=false;a.rx_custom_kind=false;a.rx_custom_material=false;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.prescription=Default::default();}
+fn clear_rx(a:&mut App){a.tooth_drag=None;a.rx_units_open=false;a.rx_open=false;a.rx_new_order=false;a.rx_edit=None;a.rx_advanced=false;a.rx_review=false;a.rx_custom_kind=false;a.rx_custom_material=false;a.kind.clear();a.material.clear();a.teeth.clear();a.shade.clear();a.technician.clear();a.prescription=Default::default();}
+
+const UPPER:[u8;16]=[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
+const LOWER:[u8;16]=[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
+fn drag_range(from:u8,to:u8)->Vec<u8>{
+    for arch in [UPPER,LOWER]{
+        if let (Some(a),Some(b))=(arch.iter().position(|n|*n==from),arch.iter().position(|n|*n==to)){return arch[a.min(b)..=a.max(b)].to_vec();}
+    }
+    if UPPER.contains(&to)||LOWER.contains(&to){vec![to]}else{vec![]}
+}
+fn paint_teeth(a:&mut App,teeth:&[u8],add:bool){
+    let mut selected=crate::dental_catalogue::selected_teeth(&a.teeth);
+    for n in teeth{if add{selected.insert(*n);}else{selected.remove(n);a.prescription.units.remove(n);}}
+    a.teeth=selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
+}
+#[cfg(test)]mod drag_tests{use super::*;#[test]fn ranges(){assert_eq!(drag_range(13,22),vec![13,12,11,21,22]);assert_eq!(drag_range(34,42),vec![42,41,31,32,33,34]);assert_eq!(drag_range(11,31),vec![31]);assert!(drag_range(11,99).is_empty());}}
