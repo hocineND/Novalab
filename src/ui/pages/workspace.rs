@@ -61,10 +61,11 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){body=body.push(super::super::date_field::field(a,crate::calendar::Target::Revision)).push(button("Modifier l’échéance").on_press(Message::SaveDue));}body=body.push(button("Nouvelle prescription").on_press(Message::OpenPrescription(false)));
                 for p in &a.prostheses {
                     let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
-                    if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison"}else{"Étape suivante"}).on_press(Message::Advance(p.id,p.stage.clone())));}
+                    if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison".to_string()}else{format!("Suivant : {}",p.workflow.iter().position(|s|s==&p.stage).and_then(|i|p.workflow.get(i+1)).map(|s|database::stage_label(s)).unwrap_or("—"))}).on_press(Message::Advance(p.id,p.stage.clone())));}
                     if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
                     if p.stage=="reception"{line=line.push(button("Modifier prescription").on_press(Message::EditPrescription(p.id)));}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
+                    body=body.push(text(p.workflow.iter().map(|s|if s==&p.stage{format!("[{}]",database::stage_label(s))}else{database::stage_label(s).to_string()}).collect::<Vec<_>>().join(" → ")).size(12));
                     if !p.details.shade_system.is_empty()||!p.details.brand.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){body=body.push(text(format!("{} {} | {} {} | {} | {} | {}",p.details.shade_system,p.shade,p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method,p.details.instructions)).size(13));}
                     for (n,unit) in &p.details.units{body=body.push(text(format!("Dent {} — {} | {} | {}",n,unit.role,if unit.shade.is_empty(){&p.shade}else{&unit.shade},unit.notes)).size(13));}
                     body=body.push(text(format!("Lot : {}",if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(13));
@@ -82,8 +83,8 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                         }
                         body=body.push(text_input("Motif de retouche / résultat du contrôle",&a.reason).on_input(Message::Reason));
                         if p.stage=="finition"{body=body.push(button("Valider le contrôle qualité").on_press(Message::Approve(p.id)));}
-                        if let Some(i)=database::STAGES.iter().position(|s|*s==p.stage){
-                            if i<6 {for target in database::STAGES.iter().take(i).skip(1){
+                        if let Some(i)=p.workflow.iter().position(|s|s==&p.stage){
+                            if p.stage!="livree" {for target in p.workflow.iter().take(i).skip(1){
                                 body=body.push(button(text(format!("Retour : {}",database::stage_label(target)))).on_press(Message::Rework(p.id,p.stage.clone(),target.to_string())));
                             }}
                         }

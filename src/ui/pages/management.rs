@@ -113,6 +113,16 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 }
 
 pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Circuits de production").size(22))
+                .push(text("Un circuit par type de restauration. Les nouvelles prescriptions utilisent une copie du circuit ; les anciennes restent inchangées.").size(13))
+                .push(iced::widget::pick_list(database::merge_reference(&a.dental_references,"Type de restauration",&[]),(!a.workflow_kind.is_empty()).then(||a.workflow_kind.clone()),Message::WorkflowKind).placeholder("Type de restauration"));
+            if !a.workflow_kind.is_empty(){
+                for (i,s) in a.workflow_steps.iter().enumerate(){let movable=i>=2&&i<a.workflow_steps.len().saturating_sub(3);body=body.push(row![text(format!("{}. {}",i+1,database::stage_label(s))).width(Length::Fill),button("↑").on_press_maybe((movable&&i>2).then_some(Message::WorkflowMove(i,true))),button("↓").on_press_maybe((movable&&i+1<a.workflow_steps.len().saturating_sub(3)).then_some(Message::WorkflowMove(i,false)))].spacing(6));}
+                body=body.push(text("Ajouter / retirer une étape").size(16));
+                for (code,label) in database::OPTIONAL{body=body.push(button(format!("{} {}",if a.workflow_steps.iter().any(|x|x==code){"✓"}else{"+"},label)).style(button::secondary).on_press(Message::WorkflowToggle(code.to_string())));}
+                body=body.push(row![button("Enregistrer le circuit").on_press_maybe(database::valid_steps(&a.workflow_steps).then_some(Message::SaveWorkflow)),button("Circuit standard").on_press(Message::WorkflowReset)].spacing(8));
+            }
+            body=body.push(iced::widget::horizontal_rule(1));
             body=body.push(text("Référentiel dentaire").size(22))
                 .push(text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(13))
                 .push(iced::widget::pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.ref_category.is_empty()).then(||a.ref_category.clone()),Message::ReferenceCategory).placeholder("Catégorie"))

@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 && version!=18 && version!=19 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -272,6 +272,11 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
             role TEXT NOT NULL, shade TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
             PRIMARY KEY(prosthesis_id,tooth)
         ); UPDATE schema_version SET version=18;")?;
+    }
+    if version<=18{
+        tx.execute_batch("CREATE TABLE workflow_templates(kind TEXT PRIMARY KEY,steps TEXT NOT NULL);
+        CREATE TABLE prosthesis_workflows(prosthesis_id INTEGER PRIMARY KEY REFERENCES prostheses(id) ON DELETE CASCADE,steps TEXT NOT NULL);
+        UPDATE schema_version SET version=19;")?;
     }
     tx.commit()?;
     Ok(())
