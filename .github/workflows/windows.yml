@@ -1,10 +1,7 @@
 name: Windows native build
 
+# Manual validation only: development commits do not consume runner minutes.
 on:
-  push:
-    branches: [main, native-rust, "refactor/**"]
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -80,7 +77,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
   development:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/refactor/v0.10.0'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/refactor/v0.10.0'
     needs: build
     runs-on: ubuntu-latest
     permissions:
