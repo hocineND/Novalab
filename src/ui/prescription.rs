@@ -11,11 +11,11 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let makers=crate::database::merge_reference(&a.dental_references,"Fabricant",&[]);
     let mut body=column![text("Prescription technique").size(20),
         text("Type de restauration").size(14),
-        row![pick_list(kinds,(!a.kind.is_empty()).then(||a.kind.clone()),Message::Kind).placeholder("Choisir un type").width(Length::Fill),button("Autre…").style(crate::ui::theme::quiet).on_press(Message::CustomKind)].spacing(5),
-        if a.rx_custom_kind{iced::Element::from(text_input("Type personnalisé",&a.kind).on_input(Message::Kind))}else{iced::Element::from(iced::widget::Space::with_height(0))},
+        row![pick_list(kinds,(!a.kind.is_empty()).then(||a.kind.clone()),Message::Kind).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Choisir un type").width(Length::Fill),button("Autre…").style(crate::ui::theme::quiet).on_press(Message::CustomKind)].spacing(5),
+        if a.rx_custom_kind{iced::Element::from(text_input("Type personnalisé",&a.kind).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Kind))}else{iced::Element::from(iced::widget::Space::with_height(0))},
         text("Matériau — suggestions, à confirmer selon le cas").size(14),
-        row![pick_list(materials,(!a.material.is_empty()).then(||a.material.clone()),Message::Material).placeholder("Choisir un matériau").width(Length::Fill),button("Autre…").style(crate::ui::theme::quiet).on_press(Message::CustomMaterial)].spacing(5),
-        if a.rx_custom_material{iced::Element::from(text_input("Matériau personnalisé",&a.material).on_input(Message::Material))}else{iced::Element::from(iced::widget::Space::with_height(0))},
+        row![pick_list(materials,(!a.material.is_empty()).then(||a.material.clone()),Message::Material).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Choisir un matériau").width(Length::Fill),button("Autre…").style(crate::ui::theme::quiet).on_press(Message::CustomMaterial)].spacing(5),
+        if a.rx_custom_material{iced::Element::from(text_input("Matériau personnalisé",&a.material).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Material))}else{iced::Element::from(iced::widget::Space::with_height(0))},
         super::components::odontogram(a),
         text("Système de teinte").size(16)].spacing(9);
     let mut systems=row![].spacing(6);
@@ -32,18 +32,18 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
             body=body.push(line);
         }
     }else if a.prescription.shade_system=="VITA 3D-Master"{
-        body=body.push(pick_list(options(dc::MASTER),(!a.shade.is_empty()).then(||a.shade.clone()),Message::Shade).placeholder("Choisir la teinte").width(Length::Fill));
-    }else{body=body.push(text_input("Teinte / référence personnalisée",&a.shade).on_input(Message::Shade));}
+        body=body.push(pick_list(options(dc::MASTER),(!a.shade.is_empty()).then(||a.shade.clone()),Message::Shade).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Choisir la teinte").width(Length::Fill));
+    }else{body=body.push(text_input("Teinte / référence personnalisée",&a.shade).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Shade));}
     body=body.push(text("Les couleurs à l’écran sont indicatives. Utiliser un teintier physique.").size(12)).push(button(if a.rx_units_open{"− Détails par dent"}else{"+ Détails par dent (facultatif)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleRxUnits));
     if a.rx_units_open{body=body.push(unit_panel(a));}
     body=body.push(button(if a.rx_advanced{"− Détails techniques"}else{"+ Détails techniques (facultatif)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleRxAdvanced));
     if a.rx_advanced{body=body
-        .push(row![pick_list(brands,(!a.prescription.brand.is_empty()).then(||a.prescription.brand.clone()),Message::MaterialBrand).placeholder("Choisir une marque").width(Length::Fill),pick_list(makers,(!a.prescription.manufacturer.is_empty()).then(||a.prescription.manufacturer.clone()),Message::Manufacturer).placeholder("Choisir un fabricant").width(Length::Fill)].spacing(8))
-        .push(row![text_input("Marque commerciale",&a.prescription.brand).on_input(Message::MaterialBrand),text_input("Fabricant",&a.prescription.manufacturer).on_input(Message::Manufacturer)].spacing(8))
-        .push(pick_list(crate::database::merge_reference(&a.dental_references,"Translucidité",&[]),(!a.prescription.translucency.is_empty()).then(||a.prescription.translucency.clone()),Message::Translucency).placeholder("Translucidité").width(Length::Fill))
-        .push(pick_list(crate::database::merge_reference(&a.dental_references,"Méthode",&[]),(!a.prescription.method.is_empty()).then(||a.prescription.method.clone()),Message::ManufacturingMethod).placeholder("Méthode de fabrication").width(Length::Fill))
-        .push(text_input("Instructions du dentiste",&a.prescription.instructions).on_input(Message::PrescriptionInstructions))
-        .push(text_input("Technicien",&a.technician).on_input(Message::Technician));}
+        .push(row![pick_list(brands,(!a.prescription.brand.is_empty()).then(||a.prescription.brand.clone()),Message::MaterialBrand).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Choisir une marque").width(Length::Fill),pick_list(makers,(!a.prescription.manufacturer.is_empty()).then(||a.prescription.manufacturer.clone()),Message::Manufacturer).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Choisir un fabricant").width(Length::Fill)].spacing(8))
+        .push(row![text_input("Marque commerciale",&a.prescription.brand).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::MaterialBrand),text_input("Fabricant",&a.prescription.manufacturer).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Manufacturer)].spacing(8))
+        .push(pick_list(crate::database::merge_reference(&a.dental_references,"Translucidité",&[]),(!a.prescription.translucency.is_empty()).then(||a.prescription.translucency.clone()),Message::Translucency).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Translucidité").width(Length::Fill))
+        .push(pick_list(crate::database::merge_reference(&a.dental_references,"Méthode",&[]),(!a.prescription.method.is_empty()).then(||a.prescription.method.clone()),Message::ManufacturingMethod).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Méthode de fabrication").width(Length::Fill))
+        .push(text_input("Instructions du dentiste",&a.prescription.instructions).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PrescriptionInstructions))
+        .push(text_input("Technicien",&a.technician).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Technician));}
     let current_valid=(a.agreed_price.trim().is_empty()||crate::database::parse_price(&a.agreed_price).is_some())&&!a.kind.trim().is_empty()&&!a.material.trim().is_empty()&&crate::database::fdi_valid(&a.teeth)&&a.prescription.valid(&a.shade)&&a.prescription.units_valid(&a.teeth);
     let started=!a.agreed_price.is_empty()||!a.kind.is_empty()||!a.material.is_empty()||!a.teeth.is_empty()||!a.shade.is_empty()||!a.technician.is_empty()||!a.prescription.brand.is_empty()||!a.prescription.manufacturer.is_empty()||!a.prescription.translucency.is_empty()||!a.prescription.method.is_empty()||!a.prescription.instructions.is_empty()||!a.prescription.units.is_empty()||(!a.prescription.shade_system.is_empty()&&a.prescription.shade_system!="VITA Classical");
     let dates_valid=crate::order_tools::iso_date(&a.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.due).is_some_and(|d|d.is_empty()||d>=r));
@@ -63,7 +63,7 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         if count>0&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){left=left.push(text(format!("Coût estimé : {}",cost.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(14)).push(text(format!("Marge brute estimée : {}",total.zip(cost).and_then(|(s,c)|s.checked_sub(c)).map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"—".into()))).size(14));}
         if count>0{left=left.push(iced::widget::horizontal_rule(1)).push(text("Total prévisionnel").size(17)).push(text(total.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(23));}
         if a.rx_queue.is_empty(){left=left.push(text("Ajoutez plusieurs prescriptions avant d’enregistrer la commande.").size(12));}
-        body=body.push(text_input("Prix convenu (DA) — facultatif",&a.agreed_price).on_input(Message::AgreedPrice));
+        body=body.push(text_input("Prix convenu (DA) — facultatif",&a.agreed_price).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::AgreedPrice));
         body=body.push(crate::ui::controls::action("+ Ajouter cette prothèse au brouillon","add",a.dark,true).on_press_maybe((current_valid&&a.rx_queue.len()<99).then_some(Message::QueuePrescription)));
     }
     let footer=row![text(format!("{} · {} · {} · {} {}",a.kind,a.material,a.teeth,a.prescription.shade_system,a.shade)).size(13).width(Length::Fill),button(if a.rx_new_order{"Enregistrer la commande"}else{"Enregistrer"}).padding(12).on_press_maybe(ready.then_some(Message::SavePrescription))].spacing(10).align_y(iced::Alignment::Center);
@@ -85,13 +85,13 @@ fn unit_panel(a:&App)->Element<'_,Message>{
         let shade=unit.map(|u|u.shade.as_str()).unwrap_or("");
         let notes=unit.map(|u|u.notes.as_str()).unwrap_or("");
         let shade_field:Element<'_,Message>=if dc::shades(&a.prescription.shade_system).is_empty(){
-            text_input("Teinte individuelle",shade).on_input(move|s|Message::ToothShade(n,s)).into()
+            text_input("Teinte individuelle",shade).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(move|s|Message::ToothShade(n,s)).into()
         }else{
             let mut values=vec!["Teinte commune".to_string()];values.extend(options(dc::shades(&a.prescription.shade_system)));
-            pick_list(values,Some(if shade.is_empty(){"Teinte commune".to_owned()}else{shade.to_owned()}),move|s:String|Message::ToothShade(n,if s=="Teinte commune"{String::new()}else{s})).width(Length::Fill).into()
+            pick_list(values,Some(if shade.is_empty(){"Teinte commune".to_owned()}else{shade.to_owned()}),move|s:String|Message::ToothShade(n,if s=="Teinte commune"{String::new()}else{s})).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).width(Length::Fill).into()
         };
-        body=body.push(row![text(n.to_string()).size(18).width(38),pick_list(options(dc::UNIT_ROLES),Some(role),move|s|Message::ToothRole(n,s)).width(Length::Fill),shade_field].spacing(8).align_y(iced::Alignment::Center))
-            .push(text_input("Observation spécifique (facultative)",notes).on_input(move|s|Message::ToothNotes(n,s)));
+        body=body.push(row![text(n.to_string()).size(18).width(38),pick_list(options(dc::UNIT_ROLES),Some(role),move|s|Message::ToothRole(n,s)).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).width(Length::Fill),shade_field].spacing(8).align_y(iced::Alignment::Center))
+            .push(text_input("Observation spécifique (facultative)",notes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(move|s|Message::ToothNotes(n,s)));
     }
     container(body).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
@@ -99,13 +99,13 @@ fn unit_panel(a:&App)->Element<'_,Message>{
 fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     let mut left=column![text("Commande").size(20)].spacing(9);
     if a.rx_new_order{
-        left=left.push(text("Référence").size(13)).push(row![text_input("Référence",&a.reference).on_input(Message::Reference),button("↻").on_press(Message::GenerateReference)].spacing(5))
-            .push(text("Dentiste").size(14)).push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery))
+        left=left.push(text("Référence").size(13)).push(row![text_input("Référence",&a.reference).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Reference),button("↻").on_press(Message::GenerateReference)].spacing(5))
+            .push(text("Dentiste").size(14)).push(text_input("Rechercher un dentiste",&a.client_query).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::ClientQuery))
             .push(super::components::selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.dentist,Message::Dentist))
-            .push(text_input("Référence patient (code du cabinet)",&a.patient_ref).on_input(Message::PatientRef))
+            .push(text_input("Référence patient (code du cabinet)",&a.patient_ref).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PatientRef))
             .push(super::date_field::field(a,crate::calendar::Target::Reception))
             .push(super::date_field::field(a,crate::calendar::Target::Order))
-            .push(text_input("Observations administratives",&a.notes).on_input(Message::Notes));
+            .push(text_input("Observations administratives",&a.notes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Notes));
     }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.order){
         left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Référence patient : {}",o.patient_ref))).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }

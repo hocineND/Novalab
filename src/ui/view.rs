@@ -6,8 +6,8 @@ use super::{pages,theme};
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let Some(user)=&a.account else{
-        let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),text_input("Identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),text_input("Mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
-        let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
+        let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),text_input("Identifiant",&a.login_name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),text_input("Mot de passe",&a.password).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
+        let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
         return container(container(form.push(button(if a.setup{"Créer le compte"}else{"Se connecter"}).padding(12).width(Length::Fill).on_press(Message::Login))).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     };
     if let Some(action)=a.record_action{

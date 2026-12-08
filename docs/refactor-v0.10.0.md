@@ -63,3 +63,6 @@ Manual workflow uses self-hosted Windows X64 labels for build and publication; n
 
 ## Fluent control foundation (uncompiled)
 Central neutral Windows-inspired surfaces, 4px control corners and common primary/secondary/quiet button styles. Shared icon-plus-label action helper uses original vector symbols through existing raster cache (no new dependency); applied to 50 common action call sites across existing pages and case/prescription controls. Daily backup becomes a switch. Existing messages and permissions retained. Official Fluent icon assets, full dropdown/radio styling, icon-only tooltips and remaining contextual controls are follow-up work. Manual self-hosted Windows compilation only; no main changes.
+
+## Fluent forms (uncompiled)
+Shared field and ComboBox styling applied to 89 text inputs and 13 dropdowns, with consistent padding and theme-aware borders. Settings role, currency, appearance and accent choices use real radio widgets instead of simulated button selections. Existing backup and update switches share dimensions. Existing input and selection messages unchanged. No new dependencies or database migrations. Local compilation pending.

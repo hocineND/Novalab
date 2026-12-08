@@ -2,7 +2,7 @@ use crate::{App,Message,calendar::{Target,MONTHS,weekday,days}};
 use iced::{Element,Length,widget::{button,column,row,text,text_input,container,Space}};
 pub(crate) fn field(a:&App,target:Target)->Element<'_,Message>{
     let (value,change,label)=match target{Target::Reception=>(&a.received,Message::Received as fn(String)->Message,"Date de réception"),Target::Order=>(&a.due,Message::Due as fn(String)->Message,"Date de livraison"),Target::Revision=>(&a.revised_due,Message::RevisedDue as fn(String)->Message,"Échéance"),Target::Agenda=>(&a.agenda_date,Message::AgendaDate as fn(String)->Message,"Date de l’événement")};
-    let mut body=column![text(label).size(14),row![text_input("JJ/MM/AAAA",value).on_input(change),crate::ui::controls::action("Calendrier","calendar",a.dark,false).on_press(Message::ToggleCalendar(target))].spacing(6)].spacing(6);
+    let mut body=column![text(label).size(14),row![text_input("JJ/MM/AAAA",value).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(change),crate::ui::controls::action("Calendrier","calendar",a.dark,false).on_press(Message::ToggleCalendar(target))].spacing(6)].spacing(6);
     if let Some(c)=a.calendar.filter(|c|c.target==target){
         let mut grid=column![row![button("‹").on_press(Message::ShiftCalendar(-1)),container(text(format!("{} {}",MONTHS[(c.month-1) as usize],c.year))).center_x(Length::Fill),button("›").on_press(Message::ShiftCalendar(1))].spacing(4).align_y(iced::Alignment::Center)].spacing(5);
         let mut header=row![].spacing(3);

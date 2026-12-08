@@ -75,3 +75,26 @@ pub fn secondary(theme:&Theme,status:button::Status)->button::Style{
 pub fn quiet(theme:&Theme,status:button::Status)->button::Style{
     let mut s=button::text(theme,status);s.border.radius=CONTROL_RADIUS.into();s
 }
+
+pub fn input(theme:&Theme,status:iced::widget::text_input::Status)->iced::widget::text_input::Style{
+    use iced::widget::text_input::Status;
+    let mut s=iced::widget::text_input::default(theme,status);
+    s.border.radius=CONTROL_RADIUS.into();
+    if !matches!(status,Status::Disabled){
+        s.background=surface(theme).into();
+        s.border.color=match status{
+            Status::Focused=>theme.palette().primary,
+            Status::Hovered=>muted(theme),
+            _=>outline(theme),
+        };
+        s.border.width=if matches!(status,Status::Focused){2.0}else{1.0};
+    }
+    s
+}
+pub fn dropdown(theme:&Theme,status:iced::widget::pick_list::Status)->iced::widget::pick_list::Style{
+    use iced::widget::pick_list::Status;
+    let mut s=iced::widget::pick_list::default(theme,status);
+    s.background=surface(theme).into();
+    s.border=Border{radius:CONTROL_RADIUS.into(),width:1.0,color:if matches!(status,Status::Active){outline(theme)}else{theme.palette().primary}};
+    s
+}
