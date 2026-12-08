@@ -113,6 +113,17 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 }
 
 pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+            body=body.push(text("Référentiel dentaire").size(22))
+                .push(text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(13))
+                .push(iced::widget::pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.ref_category.is_empty()).then(||a.ref_category.clone()),Message::ReferenceCategory).placeholder("Catégorie"))
+                .push(text_input("Libellé",&a.ref_label).on_input(Message::ReferenceLabel))
+                .push(row![button(if a.ref_edit.is_some(){"Enregistrer"}else{"Ajouter au référentiel"}).on_press(Message::SaveReference),button("Annuler").style(button::text).on_press(Message::CancelReference)].spacing(8));
+            for e in &a.dental_references{
+                if a.ref_category.is_empty()||a.ref_category==e.category{
+                    body=body.push(row![text(format!("{} — {}",e.category,e.label)).width(Length::Fill),button("Modifier").on_press(Message::EditReference(e.id)),button(if e.active{"Archiver"}else{"Réactiver"}).on_press(Message::ReferenceActive(e.id,!e.active))].spacing(6));
+                }
+            }
+            body=body.push(iced::widget::horizontal_rule(1));
             body=body.push(text("Nouvelle prestation").size(20))
                 .push(text_input("Type de prothèse",&a.cat_kind).on_input(Message::CatKind))
                 .push(text_input("Matériau",&a.cat_material).on_input(Message::CatMaterial))

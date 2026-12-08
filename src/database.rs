@@ -13,6 +13,8 @@ mod finance;
 pub use finance::*;
 mod inventory;
 pub use inventory::*;
+mod reference;
+pub use reference::*;
 mod personnel;
 pub use personnel::*;
 pub(crate) use connection::open;

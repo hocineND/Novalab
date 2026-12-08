@@ -7,6 +7,7 @@ pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
+    ReferenceCategory(String),ReferenceLabel(String),EditReference(i64),CancelReference,SaveReference,ReferenceActive(i64,bool),
     BarcodeInput(String),ScanOrder,ExportLabel(i64),
     ToggleCalendar(crate::calendar::Target),ShiftCalendar(i32),CalendarDay(u32),CalendarToday,
     ShadeSystem(String),MaterialBrand(String),Manufacturer(String),Translucency(String),ManufacturingMethod(String),PrescriptionInstructions(String),

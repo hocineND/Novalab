@@ -2,9 +2,11 @@ use crate::{App,Message,dental_catalogue as dc};
 use iced::{Element,Length,Color,widget::{button,column,row,text,text_input,pick_list,container}};
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
-    let kinds=options(dc::TYPES);
-    let mut materials=options(dc::suggestions(&a.kind));
-    for m in dc::MATERIALS{if !materials.iter().any(|x|x==m){materials.push(m.to_string());}}
+    let kinds=crate::database::merge_reference(&a.dental_references,"Type de restauration",&[]);
+    let mut materials=crate::database::merge_reference(&a.dental_references,"Matériau",&[]);
+    materials.sort_by_key(|m|!dc::suggestions(&a.kind).contains(&m.as_str()));
+    let brands=crate::database::merge_reference(&a.dental_references,"Marque",&[]);
+    let makers=crate::database::merge_reference(&a.dental_references,"Fabricant",&[]);
     let mut body=column![text("Prescription prothétique").size(21),
         text("Type de restauration").size(14),
         pick_list(kinds,(!a.kind.is_empty()).then(||a.kind.clone()),Message::Kind).placeholder("Choisir un type").width(Length::Fill),
@@ -33,9 +35,10 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     }else{body=body.push(text_input("Teinte / référence personnalisée",&a.shade).on_input(Message::Shade));}
     body=body.push(text("Les couleurs à l’écran sont indicatives. Utiliser un teintier physique.").size(12))
         .push(text("Matériau et fabrication — facultatif").size(16))
+        .push(row![pick_list(brands,(!a.prescription.brand.is_empty()).then(||a.prescription.brand.clone()),Message::MaterialBrand).placeholder("Choisir une marque").width(Length::Fill),pick_list(makers,(!a.prescription.manufacturer.is_empty()).then(||a.prescription.manufacturer.clone()),Message::Manufacturer).placeholder("Choisir un fabricant").width(Length::Fill)].spacing(8))
         .push(row![text_input("Marque commerciale",&a.prescription.brand).on_input(Message::MaterialBrand),text_input("Fabricant",&a.prescription.manufacturer).on_input(Message::Manufacturer)].spacing(8))
-        .push(pick_list(options(dc::TRANSLUCENCY),(!a.prescription.translucency.is_empty()).then(||a.prescription.translucency.clone()),Message::Translucency).placeholder("Translucidité").width(Length::Fill))
-        .push(pick_list(options(dc::METHODS),(!a.prescription.method.is_empty()).then(||a.prescription.method.clone()),Message::ManufacturingMethod).placeholder("Méthode de fabrication").width(Length::Fill))
+        .push(pick_list(crate::database::merge_reference(&a.dental_references,"Translucidité",&[]),(!a.prescription.translucency.is_empty()).then(||a.prescription.translucency.clone()),Message::Translucency).placeholder("Translucidité").width(Length::Fill))
+        .push(pick_list(crate::database::merge_reference(&a.dental_references,"Méthode",&[]),(!a.prescription.method.is_empty()).then(||a.prescription.method.clone()),Message::ManufacturingMethod).placeholder("Méthode de fabrication").width(Length::Fill))
         .push(text_input("Instructions du dentiste",&a.prescription.instructions).on_input(Message::PrescriptionInstructions))
         .push(text_input("Technicien",&a.technician).on_input(Message::Technician))
         .push(text(format!("{} · {} · {} · {} {}",a.kind,a.material,a.teeth,a.prescription.shade_system,a.shade)).size(14))

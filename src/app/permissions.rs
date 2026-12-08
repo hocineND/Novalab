@@ -30,7 +30,7 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
         Message::AddStockItem=>"Article créé",Message::AddStockLot=>"Lot créé",Message::MoveStock(_)=>"Mouvement stock",
         Message::SavePrice=>"Tarif client enregistré",Message::RemovePrice(_,_)=>"Tarif client retiré",Message::AddExpense=>"Dépense enregistrée",
         Message::IssueInvoice=>"Facture créée",Message::RecordPayment=>"Règlement enregistré",Message::MoneyMode(_)=>"Affichage monétaire modifié",
-        Message::AddDentist=>"Dentiste créé",Message::AddOrder=>"Commande créée",Message::AddProsthesis=>"Prothèse créée",Message::AddCatalogue=>"Prestation créée",
+        Message::SaveReference=>"Référentiel dentaire enregistré",Message::ReferenceActive(_,_)=>"Statut du référentiel modifié",Message::AddDentist=>"Dentiste créé",Message::AddOrder=>"Commande créée",Message::AddProsthesis=>"Prothèse créée",Message::AddCatalogue=>"Prestation créée",
         Message::SaveDue=>"Échéance modifiée",Message::SaveTrace(_,_)=>"Traçabilité modifiée",Message::Approve(_)=>"Contrôle qualité validé",Message::Rework(_,_,_)=>"Retouche",Message::Advance(_,_)=>"Étape avancée",_=>"Opération"
     }
 }

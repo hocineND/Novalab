@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 && version!=17 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -255,6 +255,15 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         ALTER TABLE prostheses ADD COLUMN manufacturing_method TEXT NOT NULL DEFAULT '';
         ALTER TABLE prostheses ADD COLUMN instructions TEXT NOT NULL DEFAULT '';
         UPDATE schema_version SET version=16;")?;
+    }
+    if version<=16{
+        tx.execute_batch("CREATE TABLE dental_reference (
+            id INTEGER PRIMARY KEY, category TEXT NOT NULL, label TEXT NOT NULL COLLATE NOCASE,
+            active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), UNIQUE(category,label)
+        ); UPDATE schema_version SET version=17;")?;
+        for (category,labels) in [("Type de restauration",crate::dental_catalogue::TYPES),("Matériau",crate::dental_catalogue::MATERIALS),("Translucidité",crate::dental_catalogue::TRANSLUCENCY),("Méthode",crate::dental_catalogue::METHODS)]{
+            for label in labels{tx.execute("INSERT INTO dental_reference(category,label) VALUES(?1,?2)",rusqlite::params![category,label])?;}
+        }
     }
     tx.commit()?;
     Ok(())
