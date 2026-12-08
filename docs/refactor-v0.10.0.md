@@ -54,3 +54,6 @@ Invoice-period native prosthesis lines show recorded partial costs separately fr
 
 ## Management UI — shared registry foundation (uncompiled)
 Reusable management panels, result headings, semantic status labels, compact rows and multi-field local search. Applied to dentists, agenda, personnel and stock, preserving existing messages, admin controls, stock costing, calendar and record confirmation workflows. Search resets through existing navigation; selected stock item stays visible. Catalogue, tariffs and expenses follow in the next slice. No schema or dependency changes. Search tests added, not run; Windows layout pending.
+
+## Management UI — tariffs, catalogue and expenses (uncompiled)
+Shared panels and compact searchable registries now cover standard and negotiated tariffs, reference values, production circuits and expenses. Standard tariffs expose all three cost inputs and missing-cost status without changing calculation rules. Expense totals follow the visible search results and use checked arithmetic. Existing workflow ordering guards, reference archival, historical snapshots and negotiated tariff actions remain unchanged. No schema or dependency changes. Compilation and layout validation pending.

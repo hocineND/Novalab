@@ -74,39 +74,84 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
 }
 
 pub(crate) fn prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            use iced::widget::{column,container,pick_list};
-            use super::super::theme;
-            let kinds=database::merge_reference(&a.dental_references,"Type de restauration",crate::dental_catalogue::TYPES);
-            let materials=database::merge_reference(&a.dental_references,"Matériau",crate::dental_catalogue::MATERIALS);
-            let identity:iced::Element<'_,Message>=if a.tariff_edit.is_some(){text(format!("{} / {}",a.cat_kind,a.cat_material)).size(17).into()}else{row![pick_list(kinds,(!a.cat_kind.is_empty()).then(||a.cat_kind.clone()),Message::CatKind).placeholder("Restauration").width(Length::Fill),pick_list(materials,(!a.cat_material.is_empty()).then(||a.cat_material.clone()),Message::CatMaterial).placeholder("Matériau").width(Length::Fill)].spacing(8).into()};
-            body=body.push(container(column![text(if a.tariff_edit.is_some(){"Modifier le tarif standard"}else{"Nouveau tarif standard"}).size(20),identity,
-                row![button("Par restauration").style(if !a.tariff_per_element{button::primary}else{button::secondary}).on_press(Message::TariffUnit(false)),button("Par élément FDI").style(if a.tariff_per_element{button::primary}else{button::secondary}).on_press(Message::TariffUnit(true))].spacing(8),
-                text_input("Prix de vente par unité choisie (DA)",&a.cat_price).on_input(Message::CatPrice),
-                text("Coût de production estimé — saisir 0 si aucun coût, laisser vide si inconnu").size(12),
-                text_input("Matière par unité (DA)",&a.tariff_material_cost).on_input(Message::TariffMaterialCost),
-                text_input("Main-d’œuvre par unité (DA)",&a.tariff_labour_cost).on_input(Message::TariffLabourCost),
-                text_input("Frais fixes par restauration (DA)",&a.tariff_fixed_cost).on_input(Message::TariffFixedCost),
-                row![button("Enregistrer le tarif").on_press(Message::AddCatalogue),button("Annuler").style(button::text).on_press(Message::CancelTariff)].spacing(8)
-            ].spacing(8)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
-            body=body.push(text("Tarifs standards du laboratoire").size(20));
-            for c in &a.catalogue{body=body.push(row![text(format!("{} / {} · {} / {}",c.kind,c.material,database::money(c.price_minor,&a.money_mode),if c.per_element{"élément"}else{"restauration"})).width(Length::Fill),button("Modifier").style(button::secondary).on_press(Message::EditTariff(c.id))].spacing(8));}
-            body=body.push(iced::widget::horizontal_rule(1)).push(text("Tarif spécifique par dentiste et prestation").size(20)).push(text("Le tarif négocié utilise la même unité de facturation que le tarif standard.").size(12));
-            body=body.push(text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery)).push(selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.price_dentist,Message::PriceDentist));
-            body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery)).push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} / {}",c.kind,c.material))).collect(),&a.catalogue_query,a.price_item,Message::PriceItem));
-            body=body.push(text_input("Tarif personnalisé (DA)",&a.custom_price).on_input(Message::CustomPrice)).push(button("Enregistrer le tarif").on_press(Message::SavePrice));
-            for p in &a.prices{body=body.push(row![text(format!("{} | {} | {}",p.dentist,p.item,database::money(p.amount,&a.money_mode))).width(Length::Fill),button("Revenir au tarif catalogue").on_press(Message::RemovePrice(p.dentist_id,p.catalogue_id))].spacing(8));}
-    body
+    use iced::widget::{column,pick_list};
+    use super::super::theme::{self,Tone};
+    let kinds=database::merge_reference(&a.dental_references,"Type de restauration",crate::dental_catalogue::TYPES);
+    let materials=database::merge_reference(&a.dental_references,"Matériau",crate::dental_catalogue::MATERIALS);
+    let identity:iced::Element<'_,Message>=if a.tariff_edit.is_some(){
+        text(format!("{} / {}",a.cat_kind,a.cat_material)).size(17).into()
+    }else{
+        row![pick_list(kinds,(!a.cat_kind.is_empty()).then(||a.cat_kind.clone()),Message::CatKind).placeholder("Restauration").width(Length::Fill),
+            pick_list(materials,(!a.cat_material.is_empty()).then(||a.cat_material.clone()),Message::CatMaterial).placeholder("Matériau").width(Length::Fill)].spacing(theme::SPACE).into()
+    };
+    let money=|v|database::money(v,&a.money_mode);
+    let cost=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non renseigné".into());
+    body=body.push(management_panel(column![text(if a.tariff_edit.is_some(){"Modifier le tarif standard"}else{"Nouveau tarif standard"}).size(18),identity,
+        row![button("Par restauration").style(if !a.tariff_per_element{button::primary}else{button::secondary}).padding(theme::CONTROL_PADDING).on_press(Message::TariffUnit(false)),
+            button("Par élément FDI").style(if a.tariff_per_element{button::primary}else{button::secondary}).padding(theme::CONTROL_PADDING).on_press(Message::TariffUnit(true))].spacing(theme::SPACE),
+        text_input("Prix de vente par unité choisie (DA)",&a.cat_price).on_input(Message::CatPrice),
+        text("Coût de production estimé — saisir 0 si aucun coût, laisser vide si inconnu").size(theme::CAPTION),
+        text_input("Matière par unité (DA)",&a.tariff_material_cost).on_input(Message::TariffMaterialCost),
+        text_input("Main-d’œuvre par unité (DA)",&a.tariff_labour_cost).on_input(Message::TariffLabourCost),
+        text_input("Frais fixes par restauration (DA)",&a.tariff_fixed_cost).on_input(Message::TariffFixedCost),
+        row![button("Enregistrer le tarif").padding(theme::CONTROL_PADDING).on_press(Message::AddCatalogue),button("Annuler").style(button::text).on_press(Message::CancelTariff)].spacing(theme::SPACE)
+    ]));
+    let standards:Vec<_>=a.catalogue.iter().filter(|c|Some(c.id)==a.tariff_edit||matches_query(&a.search,&[&c.kind,&c.material])).collect();
+    let negotiated:Vec<_>=a.prices.iter().filter(|p|matches_query(&a.search,&[&p.dentist,&p.item])).collect();
+    body=body.push(row![metric("Tarifs standards",a.catalogue.len()),metric("Tarifs négociés",a.prices.len())].spacing(theme::SPACE))
+        .push(text_input("Filtrer les tarifs par prestation, matériau ou dentiste",&a.search).on_input(Message::Search))
+        .push(management_heading("Tarifs standards du laboratoire",standards.len()));
+    let mut list=column![];
+    if standards.is_empty(){list=list.push(text("Aucun tarif standard correspondant."));}
+    for c in standards{
+        let complete=c.material_cost.is_some()&&c.labour_cost.is_some()&&c.fixed_cost.is_some();
+        list=list.push(management_row(row![
+            column![text(format!("{} / {}",c.kind,c.material)).size(theme::BODY),
+                text(format!("Vente : {} / {}",money(c.price_minor),if c.per_element{"élément"}else{"restauration"})).size(theme::CAPTION),
+                text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost))).size(theme::CAPTION),
+                text(format!("Frais fixes : {}",cost(c.fixed_cost))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+            management_status(if complete{"Coûts renseignés"}else{"Coûts incomplets"},if complete{Tone::Success}else{Tone::Warning}),
+            button("Modifier").style(button::secondary).padding(theme::CONTROL_PADDING).on_press(Message::EditTariff(c.id))]));
+    }
+    body=body.push(management_panel(list))
+        .push(management_panel(column![text("Tarif spécifique par dentiste et prestation").size(18),
+            text("Le tarif négocié utilise la même unité de facturation que le tarif standard.").size(theme::CAPTION),
+            text_input("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery),
+            selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.price_dentist,Message::PriceDentist),
+            text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery),
+            selector(a.catalogue.iter().map(|c|(c.id,format!("{} / {}",c.kind,c.material))).collect(),&a.catalogue_query,a.price_item,Message::PriceItem),
+            text_input("Tarif personnalisé (DA)",&a.custom_price).on_input(Message::CustomPrice),
+            button("Enregistrer le tarif").padding(theme::CONTROL_PADDING).on_press(Message::SavePrice)]))
+        .push(management_heading("Tarifs négociés",negotiated.len()));
+    let mut list=column![];
+    if negotiated.is_empty(){list=list.push(text("Aucun tarif négocié correspondant."));}
+    for p in negotiated{
+        list=list.push(management_row(row![column![text(&p.dentist).size(theme::BODY),text(&p.item).size(theme::CAPTION)].width(Length::Fill),
+            text(money(p.amount)),button("Revenir au standard").style(button::secondary).padding(theme::CONTROL_PADDING).on_press(Message::RemovePrice(p.dentist_id,p.catalogue_id))]));
+    }
+    body.push(management_panel(list))
 }
 
 pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Nouvelle dépense").size(20))
-                .push(text_input("Catégorie (matériaux, loyer, transport…)",&a.expense_category).on_input(Message::ExpenseCategory))
-                .push(text_input("Description",&a.expense_description).on_input(Message::ExpenseDescription))
-                .push(text_input("Montant (DA)",&a.expense_amount).on_input(Message::ExpenseAmount))
-                .push(text_input("Date AAAA-MM-JJ (vide = aujourd’hui)",&a.expense_date).on_input(Message::ExpenseDate))
-                .push(button("Enregistrer").on_press(Message::AddExpense));
-            for e in &a.expenses{body=body.push(text(format!("{} | {} | {} | {}",e.date,e.category,e.description,database::money(e.amount,&a.money_mode))));}
-    body
+    use iced::widget::column;
+    use super::super::theme;
+    let entries:Vec<_>=a.expenses.iter().filter(|e|matches_query(&a.search,&[&e.date,&e.category,&e.description])).collect();
+    let total=entries.iter().try_fold(0i64,|sum,e|sum.checked_add(e.amount));
+    body=body.push(management_panel(column![text("Nouvelle dépense").size(18),
+        text_input("Catégorie (matériaux, loyer, transport…)",&a.expense_category).on_input(Message::ExpenseCategory),
+        text_input("Description",&a.expense_description).on_input(Message::ExpenseDescription),
+        text_input("Montant (DA)",&a.expense_amount).on_input(Message::ExpenseAmount),
+        text_input("Date AAAA-MM-JJ (vide = aujourd’hui)",&a.expense_date).on_input(Message::ExpenseDate),
+        button("Enregistrer").padding(theme::CONTROL_PADDING).on_press(Message::AddExpense)]))
+        .push(text_input("Rechercher par catégorie, description ou date",&a.search).on_input(Message::Search))
+        .push(management_heading("Dépenses enregistrées",entries.len()))
+        .push(text(format!("Total des résultats : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))).size(18));
+    let mut list=column![];
+    if entries.is_empty(){list=list.push(text("Aucune dépense correspondante."));}
+    for e in entries{
+        list=list.push(management_row(row![column![text(&e.description).size(theme::BODY),text(format!("{} · {}",e.date,e.category)).size(theme::CAPTION)].width(Length::Fill),text(database::money(e.amount,&a.money_mode))]));
+    }
+    body.push(management_panel(list))
 }
 
 pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
@@ -257,28 +302,44 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 }
 
 pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Circuits de production").size(22))
-                .push(text("Un circuit par type de restauration. Les nouvelles prescriptions utilisent une copie du circuit ; les anciennes restent inchangées.").size(13))
-                .push(iced::widget::pick_list(database::merge_reference(&a.dental_references,"Type de restauration",&[]),(!a.workflow_kind.is_empty()).then(||a.workflow_kind.clone()),Message::WorkflowKind).placeholder("Type de restauration"));
-            if !a.workflow_kind.is_empty(){
-                for (i,s) in a.workflow_steps.iter().enumerate(){let movable=i>=2&&i<a.workflow_steps.len().saturating_sub(3);body=body.push(row![text(format!("{}. {}",i+1,database::stage_label(s))).width(Length::Fill),button("↑").on_press_maybe((movable&&i>2).then_some(Message::WorkflowMove(i,true))),button("↓").on_press_maybe((movable&&i+1<a.workflow_steps.len().saturating_sub(3)).then_some(Message::WorkflowMove(i,false)))].spacing(6));}
-                body=body.push(text("Ajouter / retirer une étape").size(16));
-                for (code,label) in database::OPTIONAL{body=body.push(button(text(format!("{} {}",if a.workflow_steps.iter().any(|x|x==code){"✓"}else{"+"},label))).style(button::secondary).on_press(Message::WorkflowToggle(code.to_string())));}
-                body=body.push(row![button("Enregistrer le circuit").on_press_maybe(database::valid_steps(&a.workflow_steps).then_some(Message::SaveWorkflow)),button("Circuit standard").on_press(Message::WorkflowReset)].spacing(8));
-            }
-            body=body.push(iced::widget::horizontal_rule(1));
-            body=body.push(text("Référentiel dentaire").size(22))
-                .push(text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(13))
-                .push(iced::widget::pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.ref_category.is_empty()).then(||a.ref_category.clone()),Message::ReferenceCategory).placeholder("Catégorie"))
-                .push(text_input("Libellé",&a.ref_label).on_input(Message::ReferenceLabel))
-                .push(row![button(if a.ref_edit.is_some(){"Enregistrer"}else{"Ajouter au référentiel"}).on_press(Message::SaveReference),button("Annuler").style(button::text).on_press(Message::CancelReference)].spacing(8));
-            for e in &a.dental_references{
-                if a.ref_category.is_empty()||a.ref_category==e.category{
-                    body=body.push(row![text(format!("{} — {}",e.category,e.label)).width(Length::Fill),button("Modifier").on_press(Message::EditReference(e.id)),button(if e.active{"Archiver"}else{"Réactiver"}).on_press(Message::ReferenceActive(e.id,!e.active))].spacing(6));
-                }
-            }
-            body=body.push(iced::widget::horizontal_rule(1));
-            body=body.push(text("Les prix standards et coûts sont configurés dans Tarifs clients.").size(14)).push(button("Ouvrir la tarification").on_press(Message::Navigate(crate::Page::Prices)));
-    body
+    use iced::widget::{column,pick_list};
+    use super::super::theme::{self,Tone};
+    let mut workflow=column![text("Circuits de production").size(18),
+        text("Un circuit par type de restauration. Les nouvelles prescriptions utilisent une copie du circuit ; les anciennes restent inchangées.").size(theme::CAPTION),
+        pick_list(database::merge_reference(&a.dental_references,"Type de restauration",&[]),(!a.workflow_kind.is_empty()).then(||a.workflow_kind.clone()),Message::WorkflowKind).placeholder("Type de restauration").width(Length::Fill)];
+    if !a.workflow_kind.is_empty(){
+        for (i,s) in a.workflow_steps.iter().enumerate(){
+            let movable=i>=2&&i<a.workflow_steps.len().saturating_sub(3);
+            workflow=workflow.push(management_row(row![text(format!("{}. {}",i+1,database::stage_label(s))).width(Length::Fill),
+                management_status(if movable{"Modulable"}else{"Fixe"},Tone::Neutral),
+                button("↑").style(button::secondary).on_press_maybe((movable&&i>2).then_some(Message::WorkflowMove(i,true))),
+                button("↓").style(button::secondary).on_press_maybe((movable&&i+1<a.workflow_steps.len().saturating_sub(3)).then_some(Message::WorkflowMove(i,false)))]));
+        }
+        workflow=workflow.push(text("Ajouter / retirer une étape").size(16));
+        for (code,label) in database::OPTIONAL{
+            let selected=a.workflow_steps.iter().any(|x|x==code);
+            workflow=workflow.push(button(text(format!("{} {}",if selected{"✓"}else{"+"},label))).style(if selected{button::primary}else{button::secondary}).padding(theme::CONTROL_PADDING).on_press(Message::WorkflowToggle(code.to_string())));
+        }
+        workflow=workflow.push(row![button("Enregistrer le circuit").on_press_maybe(database::valid_steps(&a.workflow_steps).then_some(Message::SaveWorkflow)),button("Circuit standard").style(button::secondary).on_press(Message::WorkflowReset)].spacing(theme::SPACE));
+    }else{workflow=workflow.push(text("Sélectionnez un type de restauration pour consulter son circuit.").size(theme::CAPTION));}
+    body=body.push(management_panel(workflow))
+        .push(management_panel(column![text("Référentiel dentaire").size(18),
+            text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(theme::CAPTION),
+            pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.ref_category.is_empty()).then(||a.ref_category.clone()),Message::ReferenceCategory).placeholder("Catégorie").width(Length::Fill),
+            text_input("Libellé",&a.ref_label).on_input(Message::ReferenceLabel),
+            row![button(if a.ref_edit.is_some(){"Enregistrer"}else{"Ajouter au référentiel"}).padding(theme::CONTROL_PADDING).on_press(Message::SaveReference),button("Annuler").style(button::text).on_press(Message::CancelReference)].spacing(theme::SPACE)]));
+    let entries:Vec<_>=a.dental_references.iter().filter(|e|(a.ref_category.is_empty()||a.ref_category==e.category)&&(Some(e.id)==a.ref_edit||matches_query(&a.search,&[&e.category,&e.label]))).collect();
+    body=body.push(text_input("Rechercher dans le référentiel",&a.search).on_input(Message::Search))
+        .push(management_heading("Références",entries.len()));
+    let mut list=column![];
+    if entries.is_empty(){list=list.push(text("Aucune référence correspondante."));}
+    for e in entries{
+        list=list.push(management_row(row![column![text(&e.label).size(theme::BODY),text(&e.category).size(theme::CAPTION)].width(Length::Fill),
+            management_status(if e.active{"Actif"}else{"Archivé"},if e.active{Tone::Success}else{Tone::Neutral}),
+            button("Modifier").style(button::secondary).padding(theme::CONTROL_PADDING).on_press(Message::EditReference(e.id)),
+            button(if e.active{"Archiver"}else{"Réactiver"}).style(button::text).on_press(Message::ReferenceActive(e.id,!e.active))]));
+    }
+    body.push(management_panel(list)).push(management_panel(column![text("Tarification").size(18),
+        text("Les prix standards et coûts sont configurés dans Tarifs clients.").size(theme::CAPTION),
+        button("Ouvrir la tarification").style(button::secondary).on_press(Message::Navigate(crate::Page::Prices))]))
 }
-
