@@ -7,6 +7,7 @@ pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
+    ShadeSystem(String),MaterialBrand(String),Manufacturer(String),Translucency(String),ManufacturingMethod(String),PrescriptionInstructions(String),
     FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
     GenerateReference,
     PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),

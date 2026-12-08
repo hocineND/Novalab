@@ -83,7 +83,7 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 {return Err(rusqlite::Error::InvalidQuery);}
+    } else if version!=3 && version!=4 && version!=5 && version!=6 && version!=7 && version!=8 && version!=9 && version!=10 && version!=11 && version!=12 && version!=13 && version!=14 && version!=15 && version!=16 {return Err(rusqlite::Error::InvalidQuery);}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -246,6 +246,15 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
         ALTER TABLE dentists ADD COLUMN email TEXT NOT NULL DEFAULT '';
         ALTER TABLE dentists ADD COLUMN phone TEXT NOT NULL DEFAULT '';
         UPDATE schema_version SET version=15;")?;
+    }
+    if version<=15{
+        tx.execute_batch("ALTER TABLE prostheses ADD COLUMN shade_system TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN material_brand TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN manufacturer TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN translucency TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN manufacturing_method TEXT NOT NULL DEFAULT '';
+        ALTER TABLE prostheses ADD COLUMN instructions TEXT NOT NULL DEFAULT '';
+        UPDATE schema_version SET version=16;")?;
     }
     tx.commit()?;
     Ok(())

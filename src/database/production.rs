@@ -26,6 +26,7 @@ pub struct Prosthesis {
     pub stage: String,
     pub batch: String,
     pub personnel_id: Option<i64>,
+    pub details:crate::dental_catalogue::Details,
 }
 
 pub const STAGES: [&str; 7] = ["reception", "preparation", "fabrication", "essayage", "finition", "prete", "livree"];
@@ -56,11 +57,15 @@ pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
 }
 
 pub fn add_prosthesis(path: &Path, order_id: i64, kind: &str, material: &str, teeth: &str, shade: &str, technician: &str) -> SqlResult<()> {
+    add_prescription(path,order_id,kind,material,teeth,shade,technician,&crate::dental_catalogue::Details::default())
+}
+pub fn add_prescription(path:&Path,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
+    if !details.valid(shade)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let mut c = open(path)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE order_id=?1)",[order_id],|r|r.get(0))?;
     if invoiced{return Err(rusqlite::Error::InvalidQuery);}
-    tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician) VALUES(?1,?2,?3,?4,?5,?6)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim()])?;
+    tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim()])?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
     tx.commit()
@@ -68,8 +73,8 @@ pub fn add_prosthesis(path: &Path, order_id: i64, kind: &str, material: &str, te
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?}))?;
+    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions FROM prostheses WHERE order_id=?1 ORDER BY id")?;
+    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?}}))?;
     let result = rows.collect();
     result
 }

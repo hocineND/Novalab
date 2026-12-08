@@ -5,7 +5,7 @@ fn check(c:&Connection)->Result<(),String>{
     let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if integrity!="ok"{return Err("Base corrompue.".into());}
     let version:i64=c.query_row("SELECT version FROM schema_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    if version!=15{return Err("Version de sauvegarde incompatible (version 15 requise).".into());}
+    if version!=16{return Err("Version de sauvegarde incompatible (version 16 requise).".into());}
     let admin:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE role='admin' AND active=1)",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if !admin{return Err("Aucun administrateur actif dans la sauvegarde.".into());}
     let mut s=c.prepare("PRAGMA foreign_key_check").map_err(|e|e.to_string())?;

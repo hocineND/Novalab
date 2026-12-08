@@ -23,6 +23,7 @@ pub(crate) struct App {
     pub(crate) prostheses: Vec<Prosthesis>, pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
     pub(crate) name: String, pub(crate) reference: String, pub(crate) due: String, pub(crate) notes: String,
     pub(crate) dentist: Option<i64>, pub(crate) order: Option<i64>,
+    pub(crate) prescription:crate::dental_catalogue::Details,
     pub(crate) kind: String, pub(crate) material: String, pub(crate) teeth: String, pub(crate) shade: String, pub(crate) technician: String,
     pub(crate) edit_id: Option<i64>, pub(crate) edit_batch: String, pub(crate) edit_tech: String, pub(crate) reason: String,
     pub(crate) history_id: Option<i64>, pub(crate) history: Vec<database::HistoryEntry>, pub(crate) revised_due: String, pub(crate) filter: OrderFilter,

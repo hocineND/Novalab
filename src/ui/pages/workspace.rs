@@ -58,19 +58,13 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 body=body.push(text_input("Rechercher une prestation",&a.catalogue_query).on_input(Message::CatalogueQuery));
                 let selected=a.catalogue.iter().find(|c|c.kind==a.kind&&c.material==a.material).map(|c|c.id);
                 body=body.push(selector(a.catalogue.iter().map(|c|(c.id,format!("{} — {}",c.kind,c.material))).collect(),&a.catalogue_query,selected,Message::SelectCatalogue));
-                body=body
-                    .push(text_input("Type (couronne, bridge…)",&a.kind).on_input(Message::Kind))
-                    .push(text_input("Matériau",&a.material).on_input(Message::Material))
-                    .push(odontogram(a))
-                    .push(text_input("Dents FDI séparées par des espaces",&a.teeth).on_input(Message::Teeth))
-                    .push(text_input("Teinte",&a.shade).on_input(Message::Shade))
-                    .push(text_input("Technicien",&a.technician).on_input(Message::Technician))
-                    .push(button("Ajouter la prothèse").on_press(Message::AddProsthesis));
+                body=body.push(super::super::prescription::panel(a));
                 for p in &a.prostheses {
                     let mut line=row![text(format!("#{} | {} | {} | {} | {} | {} — {}",p.id,p.kind,p.material,p.teeth,p.shade,p.technician,database::stage_label(&p.stage))).width(Length::Fill)].spacing(8);
                     if p.stage!="livree" && p.stage!="finition"{line=line.push(button(if p.stage=="prete"{"Confirmer livraison"}else{"Étape suivante"}).on_press(Message::Advance(p.id,p.stage.clone())));}
                     if p.stage!="livree"{line=line.push(button("Contrôle / retouche").on_press(Message::EditTrace(p.id)));}
                     body=body.push(line.push(button("Historique").on_press(Message::History(p.id))));
+                    if !p.details.shade_system.is_empty()||!p.details.brand.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){body=body.push(text(format!("{} {} | {} {} | {} | {} | {}",p.details.shade_system,p.shade,p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method,p.details.instructions)).size(13));}
                     body=body.push(text(format!("Lot : {}",if p.batch.is_empty(){"Non renseigné"}else{&p.batch})).size(13));
                     if a.edit_id==Some(p.id){
                         if p.stage!="prete" && p.stage!="livree"{
