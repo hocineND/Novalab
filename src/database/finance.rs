@@ -225,3 +225,13 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
         assert_eq!(next_invoice_number_on(&c).unwrap(),format!("FAC-{year}-000008"));
     }
 }
+
+#[cfg(test)]mod consolidated_tests{
+    use super::*;
+    #[test]fn rejects_empty_and_duplicate_selection_before_database_access(){
+        let path=Path::new("not-opened.db");
+        assert!(issue_invoice_group(path,&[],"",None).is_err());
+        assert!(issue_invoice_group(path,&[1,1],"",None).is_err());
+        assert!(issue_invoice_group(path,&[1],"",Some(&[])).is_err());
+    }
+}

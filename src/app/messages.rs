@@ -42,7 +42,7 @@ pub(crate) enum Message {
     StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
     StaffName(String), StaffSpecialty(String), AddStaff, StaffActive(i64,bool), AssignStaff(i64,i64),
     ExportInvoice(i64),
-    InvoiceOrder(i64), InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
+    InvoiceOrder(i64), ToggleInvoiceOrder(i64), SelectInvoiceDentist(i64), ClearInvoiceSelection, InvoiceNumber(String), IssueInvoice, OpenInvoice(i64), PaymentAmount(String), PaymentMethod(String), PaymentReference(String), RecordPayment, MoneyMode(String),
     PriceDentist(i64), PriceItem(i64), CustomPrice(String), SavePrice, RemovePrice(i64,i64), ExpenseCategory(String), ExpenseDescription(String), ExpenseAmount(String), ExpenseDate(String), AddExpense, FinanceMonth(String),
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     EditTariff(i64),CancelTariff, TariffUnit(bool),TariffMaterialCost(String),TariffLabourCost(String),TariffFixedCost(String),

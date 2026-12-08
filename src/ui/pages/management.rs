@@ -109,25 +109,50 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     use iced::widget::{column,container};
     use super::super::theme;
     let ready=a.invoice_candidates.iter().filter(|c|c.blocker.is_none()).count();
+    let selected:Vec<_>=a.invoice_selection.iter().filter_map(|id|a.invoice_candidates.iter().find(|c|c.order==*id)).collect();
+    let selected_dentist=selected.first().map(|c|c.dentist);
     body=body.push(text(format!("À facturer : {} · À régulariser : {}",ready,a.invoice_candidates.len()-ready)).size(20))
-        .push(text("Commandes entièrement livrées. Vérifier les lignes et le prix avant émission.").size(13));
+        .push(text("Sélectionnez une ou plusieurs commandes livrées du même dentiste. Vérifiez les prix avant émission.").size(13));
     if a.invoice_candidates.is_empty(){body=body.push(text("Aucune commande livrée en attente de facture.").size(14));}
-    for c in &a.invoice_candidates{
-        let status=c.blocker.as_deref().unwrap_or("Prête à facturer");
-        let amount=c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into());
-        body=body.push(container(row![column![text(format!("{} — {}",c.reference,c.client)).size(16),text(status).size(12)].spacing(4).width(Length::Fill),text(amount),button(if a.invoice_order==Some(c.order){"Sélectionnée"}else{"Vérifier"}).style(button::secondary).on_press(Message::InvoiceOrder(c.order))].spacing(10).align_y(iced::Alignment::Center)).style(theme::panel).padding(10));
+    let mut groups=std::collections::BTreeMap::<(String,i64),Vec<&database::InvoiceCandidate>>::new();
+    for c in &a.invoice_candidates{groups.entry((c.client.clone(),c.dentist)).or_default().push(c);}
+    for ((client,dentist),candidates) in groups{
+        let eligible=candidates.iter().filter(|c|c.blocker.is_none()).count();
+        let same=selected_dentist.is_none_or(|id|id==dentist);
+        let mut group=column![row![text(format!("{client} · {} commande(s)",candidates.len())).size(17).width(Length::Fill),
+            button("Tout sélectionner").style(button::secondary).on_press_maybe((same&&eligible>0&&eligible<=100).then_some(Message::SelectInvoiceDentist(dentist)))].spacing(8)].spacing(6);
+        for c in candidates{
+            let status=c.blocker.as_deref().unwrap_or("Prête à facturer");
+            let amount=c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into());
+            let checked=a.invoice_selection.contains(&c.order);
+            group=group.push(row![button(if checked{"✓"}else{"□"}).style(button::secondary).on_press_maybe((checked||(same&&c.blocker.is_none()&&a.invoice_selection.len()<100)).then_some(Message::ToggleInvoiceOrder(c.order))),
+                column![text(c.reference.clone()).size(15),text(status).size(12)].spacing(3).width(Length::Fill),text(amount),
+                button("Détails").style(button::text).on_press(Message::InvoiceOrder(c.order))].spacing(8).align_y(iced::Alignment::Center));
+        }
+        body=body.push(container(group).style(theme::panel).padding(10).width(Length::Fill));
     }
     if let Some(c)=a.invoice_candidates.iter().find(|c|Some(c.order)==a.invoice_order){
-        let mut detail=column![text(format!("Projet de facture — {}",c.reference)).size(20),text(&c.client)].spacing(8);
-        for line in &c.lines{
-            detail=detail.push(row![column![text(&line.description),text(if line.provisional{"Tarif actuel à confirmer"}else{"Prix convenu enregistré"}).size(12)].width(Length::Fill),text(line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Tarif manquant".into()))].spacing(8));
-        }
-        detail=detail.push(iced::widget::horizontal_rule(1)).push(text(format!("Total : {}",c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(22));
+        let mut detail=column![text(format!("Détails — {}",c.reference)).size(17)].spacing(5);
+        for line in &c.lines{detail=detail.push(row![text(&line.description).width(Length::Fill),text(line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Tarif manquant".into()))].spacing(8));}
         if let Some(reason)=&c.blocker{detail=detail.push(text(reason));}
-        detail=detail.push(text(format!("Numéro automatique proposé : {}",a.suggested_invoice_number)).size(14))
+        body=body.push(container(detail).style(theme::panel).padding(10).width(Length::Fill));
+    }
+    if !selected.is_empty(){
+        let total=selected.iter().try_fold(0i64,|sum,c|sum.checked_add(c.total?));
+        let valid=selected.len()==a.invoice_selection.len()&&selected.iter().all(|c|c.blocker.is_none()&&Some(c.dentist)==selected_dentist)&&total.is_some();
+        let mut detail=column![row![text(if selected.len()==1{"Projet de facture"}else{"Projet de facture groupée"}).size(20).width(Length::Fill),button("Vider la sélection").style(button::text).on_press(Message::ClearInvoiceSelection)].spacing(8),
+            text(format!("{} · {} commande(s)",selected[0].client,selected.len()))].spacing(8);
+        for c in selected{
+            detail=detail.push(iced::widget::horizontal_rule(1)).push(text(c.reference.clone()).size(16));
+            for line in &c.lines{
+                detail=detail.push(row![column![text(&line.description),text(if line.provisional{"Tarif actuel à confirmer"}else{"Prix convenu enregistré"}).size(12)].width(Length::Fill),text(line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Tarif manquant".into()))].spacing(8));
+            }
+        }
+        detail=detail.push(iced::widget::horizontal_rule(1)).push(text(format!("Total : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(22))
+            .push(text(format!("Numéro automatique proposé : {}",a.suggested_invoice_number)).size(14))
             .push(text_input("Numéro manuel (facultatif)",&a.invoice_number).on_input(Message::InvoiceNumber))
             .push(text("Le numéro définitif est attribué lors de la confirmation.").size(12))
-            .push(button("Confirmer et créer la facture").on_press_maybe(c.blocker.is_none().then_some(Message::IssueInvoice)));
+            .push(button("Confirmer et créer la facture").on_press_maybe(valid.then_some(Message::IssueInvoice)));
         body=body.push(container(detail).style(theme::panel).padding(12).width(Length::Fill));
     }
     body=body.push(text("Factures enregistrées").size(20)).push(text_input("Rechercher facture ou client",&a.search).on_input(Message::Search)).push(invoice_header());

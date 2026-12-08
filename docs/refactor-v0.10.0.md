@@ -42,3 +42,6 @@ Automatic annual FAC-YYYY-NNNNNN numbers allocated at issuance inside the existi
 
 ## Consolidated billing — database foundation (uncompiled)
 Schema 24 adds invoice_orders membership, backfills existing invoice anchors and automatically registers future invoice anchors (including imports). Existing invoice and payment IDs remain unchanged. Transactional group issuance validates same dentist, unique orders, delivery, price preview, numbering and membership. Lifecycle and tariff guards use membership. UI selection remains single-order until next batch. Restore requires schema 24; legacy backup migration remains deferred.
+
+## Consolidated billing — selection interface (uncompiled)
+Group eligible delivered orders by dentist ID, select one or several orders (maximum 100), select all eligible orders for a dentist, inspect blocked orders, review line-by-line totals, and issue through the transactional group backend. Clear unavailable selections and keep existing invoice export/payment workflow. No automatic monthly issuance or fiscal certification. Added input validation tests, not run.

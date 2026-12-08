@@ -362,17 +362,41 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             })();
             a.message=match result{Ok(p)=>format!("PDF enregistré : {}",p.display()),Err(e)=>format!("Export impossible : {e}")};
         },
-        Message::InvoiceOrder(id)=>{if a.page==Page::Invoices&&a.invoice_candidates.iter().any(|c|c.order==id){a.invoice_order=Some(id);a.invoice_id=None;}},
+        Message::InvoiceOrder(id)=>{
+            if a.page==Page::Invoices&&a.invoice_candidates.iter().any(|c|c.order==id){
+                a.invoice_order=Some(id);a.invoice_id=None;
+            }
+        },
+        Message::ToggleInvoiceOrder(id)=>{
+            if a.page!=Page::Invoices{return;}
+            if a.invoice_selection.contains(&id){a.invoice_selection.retain(|v|*v!=id);return;}
+            let Some(c)=a.invoice_candidates.iter().find(|c|c.order==id&&c.blocker.is_none())else{return;};
+            if a.invoice_selection.len()>=100{a.message="Maximum 100 commandes par facture.".into();return;}
+            if a.invoice_selection.iter().any(|id|!a.invoice_candidates.iter().any(|v|v.order==*id&&v.dentist==c.dentist&&v.blocker.is_none())){a.message="Sélectionner uniquement les commandes du même dentiste.".into();return;}
+            a.invoice_selection.push(id);a.invoice_order=None;a.invoice_id=None;
+        },
+        Message::SelectInvoiceDentist(id)=>{
+            if a.page!=Page::Invoices{return;}
+            let selected:Vec<i64>=a.invoice_candidates.iter().filter(|c|c.dentist==id&&c.blocker.is_none()).map(|c|c.order).collect();
+            if selected.len()>100{a.message="Plus de 100 commandes : sélectionner manuellement.".into();return;}
+            a.invoice_selection=selected;a.invoice_order=None;a.invoice_id=None;
+        },
+        Message::ClearInvoiceSelection=>{
+            a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();
+        },
         Message::IssueInvoice=>{
             if a.page!=Page::Invoices{return;}
-            let Some(draft)=a.invoice_candidates.iter().find(|c|Some(c.order)==a.invoice_order)else{a.message="Sélectionner une commande livrée.".into();return;};
-            match database::issue_invoice_checked(p,draft.order,&a.invoice_number,Some(draft)){
-                Ok(number)=>{a.invoice_order=None;a.invoice_number.clear();a.message=format!("Facture {number} créée.");if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Facture créée",&number){a.message.push_str(&format!(" | Journal : {e}"));}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}else if let Some(i)=a.invoices.iter().find(|i|i.number==number){a.invoice_id=Some(i.id);if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}},
+            let ids=a.invoice_selection.clone();
+            if ids.is_empty(){a.message="Sélectionner les commandes à facturer.".into();return;}
+            let drafts:Option<Vec<_>>=ids.iter().map(|id|a.invoice_candidates.iter().find(|c|c.order==*id).cloned()).collect();
+            let Some(drafts)=drafts else{a.message="Sélection périmée : actualiser.".into();return;};
+            match database::issue_invoice_group(p,&ids,&a.invoice_number,Some(&drafts)){
+                Ok(number)=>{a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();a.message=format!("Facture {number} créée.");if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Facture créée",&number){a.message.push_str(&format!(" | Journal : {e}"));}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}else if let Some(i)=a.invoices.iter().find(|i|i.number==number){a.invoice_id=Some(i.id);if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}},
                 Err(e)=>a.message=format!("Facturation impossible : {e}")
             }
         },
         Message::InvoiceNumber(s)=>a.invoice_number=s,
-        Message::OpenInvoice(id)=>{a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::OpenInvoice(id)=>{a.invoice_selection.clear();a.invoice_order=None;a.invoice_number.clear();a.invoice_id=Some(id);a.payment_amount.clear();a.payment_reference.clear();a.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::PaymentAmount(s)=>a.payment_amount=s, Message::PaymentMethod(s)=>a.payment_method=s, Message::PaymentReference(s)=>a.payment_reference=s,
         Message::CloseTraceEditor=>{a.edit_id=None;a.reason.clear();a.edit_batch.clear();a.edit_tech.clear();},
         Message::CloseProductionOrder=>{if a.page!=Page::Production||a.case_job.is_some(){return;}clear_rx(a);a.order=None;a.prostheses.clear();a.history_id=None;a.history.clear();a.assignments.clear();a.edit_id=None;a.reason.clear();a.calendar=None;a.case_order=None;a.case_folder=None;a.case_entries.clear();a.case_source.clear();},
