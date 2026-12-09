@@ -4,7 +4,9 @@ use rusqlite::{params,Result as SqlResult};
 use super::open;
 #[derive(Debug,Clone)]
 pub struct ReferenceEntry{pub id:i64,pub category:String,pub label:String,pub active:bool}
-pub const CATEGORIES:&[&str]=&["Type de restauration","Matériau","Marque","Fabricant","Translucidité","Méthode","Qualité · Général","Qualité · Fixe","Qualité · Amovible","Qualité · Gouttière","Qualité · Implant","Retouche · Général","Retouche · Fixe","Retouche · Amovible","Retouche · Gouttière","Retouche · Implant"];
+pub const STAFF_FUNCTION_CATEGORY:&str="Fonction professionnelle";
+pub const STAFF_FUNCTIONS:&[&str]=&["Prothésiste dentaire","Céramiste","Technicien CFAO / CAD-CAM","Technicien polyvalent","Responsable de laboratoire","Secrétaire","Assistant de laboratoire"];
+pub const CATEGORIES:&[&str]=&[STAFF_FUNCTION_CATEGORY,"Type de restauration","Matériau","Marque","Fabricant","Translucidité","Méthode","Qualité · Général","Qualité · Fixe","Qualité · Amovible","Qualité · Gouttière","Qualité · Implant","Retouche · Général","Retouche · Fixe","Retouche · Amovible","Retouche · Gouttière","Retouche · Implant"];
 fn validate(category:&str,label:&str)->bool{
     CATEGORIES.contains(&category)&&!label.trim().is_empty()&&label.chars().count()<=120&&!label.chars().any(char::is_control)
 }
@@ -36,10 +38,18 @@ pub fn merge_reference(entries:&[ReferenceEntry],category:&str,builtins:&[&str])
     #[test]fn merge_respects_archived_and_custom_values(){
         let entries=vec![ReferenceEntry{id:1,category:"Matériau".into(),label:"PMMA".into(),active:false},ReferenceEntry{id:2,category:"Matériau".into(),label:"Résine X".into(),active:true}];
         assert_eq!(merge_reference(&entries,"Matériau",&["PMMA","Zircone"]),vec!["Zircone","Résine X"]);
-        assert!(!validate("unknown","test"));assert!(!validate("Matériau"," "));
+        assert!(validate(STAFF_FUNCTION_CATEGORY,"Responsable qualité"));assert!(!validate("unknown","test"));assert!(!validate("Matériau"," "));
     }
 }
 
+// Seed real reference rows once, so archiving or renaming a default persists.
+pub(super) fn seed_staff_functions(tx:&rusqlite::Transaction<'_>)->SqlResult<()>{
+    let seeded:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM preferences WHERE key='staff_functions_seeded')",[],|r|r.get(0))?;
+    if seeded{return Ok(());}
+    for label in STAFF_FUNCTIONS{tx.execute("INSERT OR IGNORE INTO dental_reference(category,label) VALUES(?1,?2)",params![STAFF_FUNCTION_CATEGORY,label])?;}
+    tx.execute("INSERT INTO preferences(key,value) VALUES('staff_functions_seeded','1')",[])?;
+    Ok(())
+}
 pub const INSPECTION_CATEGORIES:&[&str]=&["Qualité · Général","Qualité · Fixe","Qualité · Amovible","Qualité · Gouttière","Qualité · Implant","Retouche · Général","Retouche · Fixe","Retouche · Amovible","Retouche · Gouttière","Retouche · Implant"];
 pub(super) fn seed_inspection_templates(tx:&rusqlite::Transaction<'_>)->SqlResult<()> {
     let seeded:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM preferences WHERE key='inspection_templates_seeded')",[],|r|r.get(0))?;

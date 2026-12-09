@@ -419,6 +419,7 @@ UPDATE schema_version SET version=22;")?;}
         UPDATE schema_version SET version=30;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
+    super::reference::seed_staff_functions(&tx)?;
     tx.commit()?;
     Ok(())
 }

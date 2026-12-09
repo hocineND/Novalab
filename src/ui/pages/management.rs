@@ -11,12 +11,21 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
     let entries:Vec<_>=a.personnel.iter().filter(|p|matches_query(&a.search,&[&p.name,&p.specialty])).collect();
     let available:Vec<String>=std::iter::once("Sans compte existant".to_string()).chain(a.accounts.iter().filter(|u|u.personnel_id.is_none()).map(|u|format!("{} · #{}",u.username,u.id))).collect();
     let selected=a.accounts.iter().find(|u|Some(u.id)==a.staff_account).map(|u|format!("{} · #{}",u.username,u.id)).unwrap_or_else(||"Sans compte existant".into());
+    // None represents the custom choice, not a stored professional function.
+    #[derive(Debug,Clone,PartialEq,Eq)]
+    enum FunctionChoice{Named(String),Custom}
+    impl std::fmt::Display for FunctionChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self{Self::Named(s)=>f.write_str(s),Self::Custom=>f.write_str("Autre…")}}}
+    let mut functions:Vec<FunctionChoice>=database::merge_reference(&a.catalog.dental_references,database::STAFF_FUNCTION_CATEGORY,&[]).into_iter().map(FunctionChoice::Named).collect();
+    functions.push(FunctionChoice::Custom);
+    let selected_function=if a.staff_custom_function{Some(FunctionChoice::Custom)}else{functions.iter().find(|f|matches!(f,FunctionChoice::Named(s) if s==&a.staff_specialty)).cloned()};
+    let mut function_field=column![crate::ui::controls::labelled("Fonction professionnelle",iced::widget::pick_list(functions,selected_function,|choice|Message::StaffFunctionChoice(match choice{FunctionChoice::Named(s)=>Some(s),FunctionChoice::Custom=>None})).placeholder("Choisir une fonction").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))].spacing(theme::FIELD_GAP);
+    if a.staff_custom_function{function_field=function_field.push(crate::ui::controls::labelled("Préciser la fonction",crate::ui::controls::field("",&a.staff_specialty).on_input(Message::StaffSpecialty)));}
     body=body.push(management_panel(column![text("Nouveau membre de l’équipe").size(theme::HEADING),
         text("Personnel interne du laboratoire. Le compte utilisateur permet l’accès à Novalab ; il est facultatif.").size(theme::CAPTION),
         iced::widget::pick_list(available,Some(selected),|s:String|Message::StaffFromAccount(s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()))).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown),
         crate::ui::controls::labelled("Nom complet",crate::ui::controls::field("",&a.staff_name).on_input(Message::StaffName)),
-        crate::ui::controls::labelled("Spécialité / fonction",crate::ui::controls::field("",&a.staff_specialty).on_input(Message::StaffSpecialty)),
-        crate::ui::controls::action("Ajouter le membre","add",a.dark,true).on_press_maybe((!a.staff_name.trim().is_empty()).then_some(Message::AddStaff))]))
+        function_field,
+        crate::ui::controls::action("Ajouter le membre","add",a.dark,true).on_press_maybe((!a.staff_name.trim().is_empty()&&(!a.staff_custom_function||!a.staff_specialty.trim().is_empty())).then_some(Message::AddStaff))]))
         .push(crate::ui::controls::field("Rechercher un collaborateur",&a.search).on_input(Message::Search))
         .push(management_heading("Annuaire du laboratoire",entries.len()));
     let mut list=column![];
@@ -436,7 +445,7 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
     }else{workflow=workflow.push(text("Sélectionnez un type de restauration pour consulter son circuit.").size(theme::CAPTION));}
     if a.catalog.catalogue_tab==1{return body.push(management_panel(workflow));}
     body=body.push(management_panel(column![text("Contrôles qualité et retouches").size(18),text("Choisissez une catégorie pour ajouter, modifier ou archiver ses observations prédéfinies. Les contrôles déjà enregistrés restent inchangés.").size(theme::CAPTION),pick_list(database::INSPECTION_CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),database::INSPECTION_CATEGORIES.contains(&a.catalog.ref_category.as_str()).then(||a.catalog.ref_category.clone()),Message::ReferenceCategory).placeholder("Famille de contrôle / retouche").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).width(Length::Fill)]))
-        .push(management_panel(column![text(if database::INSPECTION_CATEGORIES.contains(&a.catalog.ref_category.as_str()){"Modifier les observations prédéfinies"}else{"Référentiel dentaire"}).size(18),
+        .push(management_panel(column![text(if database::INSPECTION_CATEGORIES.contains(&a.catalog.ref_category.as_str()){"Modifier les observations prédéfinies"}else{"Référentiel du laboratoire"}).size(18),
             text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(theme::CAPTION),
             pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.catalog.ref_category.is_empty()).then(||a.catalog.ref_category.clone()),Message::ReferenceCategory).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Catégorie").width(Length::Fill),
             crate::ui::controls::labelled("Libellé",crate::ui::controls::field("",&a.catalog.ref_label).on_input(Message::ReferenceLabel)),

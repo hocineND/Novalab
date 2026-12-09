@@ -111,3 +111,6 @@ Reported crash on PDF print, download icon for opening a PDF, and blocked produc
 
 ## P5 — identity and account linkage
 Schema 30 adds nullable unique accounts.personnel_id FK. Existing records remain unlinked until explicitly associated; no inferred merges. Admin-only audited transactional link and create-personnel-from-account operations. Team registry and account list expose both directions; compact role-aware sidebar. Existing account creation and personnel activation remain independent; a unified single-step account creation form and production eligibility separate from active status are deferred. Compilation and migration tests pending.
+
+## P5 — professional-function choices
+Team creation uses active Référentiel entries under Fonction professionnelle plus an explicit Autre… custom field. Seven defaults are inserted once using a preference marker; existing personnel specialty strings are retained. Rename/archive affects future choices only. No schema change beyond existing v30; no dependency added. Build and runtime verification pending.

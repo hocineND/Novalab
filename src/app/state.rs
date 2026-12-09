@@ -56,7 +56,7 @@ pub(crate) struct App {
       
         
         
-    pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_account:Option<i64>, pub(crate) staff_specialty:String, 
+    pub(crate) personnel:Vec<database::Personnel>, pub(crate) staff_name:String, pub(crate) staff_account:Option<i64>, pub(crate) staff_specialty:String, pub(crate) staff_custom_function:bool, 
     
     pub(crate) staff_workload:Vec<database::StaffWorkload>,
     
