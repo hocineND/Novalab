@@ -41,7 +41,7 @@ L'installation par utilisateur utilise normalement `%LOCALAPPDATA%/Programs/Nova
 ## Architecture
 
 - **Rust et Iced** : interface native, sans WebView2.
-- **SQLite et rusqlite** : persistance locale ; schéma source 38.
+- **SQLite et rusqlite** : persistance locale ; schéma source 45.
 - **wgpu et tiny-skia** : rendu graphique.
 - **SVG et resvg** : illustrations et identité visuelle Workflow Matrix.
 - **Argon2id** : hachage des mots de passe locaux.
@@ -81,4 +81,7 @@ La fiche navette compacte (PDF A4, jusqu’à six par page) reprend les dates de
 
 **Atelier thermique :** tickets monochromes 58/80 mm, longueur PDF variable, référence complète et deux dates, un ticket par prothèse. Paramètres → Général et données → Impression thermique : nom exact de la file Windows et largeur. Le pilote doit être configuré pour un rouleau compatible et une longueur suffisante ; coupe et avance dépendent du pilote. Impression directe dans un processus isolé, aperçu thermique et A4 disponibles. Tester avec une imprimante réelle avant utilisation. Pas de protocole ESC/POS imposé.
 
-Catalogue : grilles tarifaires par plages FDI, côtés et groupes contigus/séparés (schéma 39). Aucun tarif 2020 préchargé. Prix total par restauration, règles non chevauchantes, prix convenu prioritaire. Hors grille ou deux arcades : prix manuel. Tarifs clients forfaitaires incompatibles avec une grille ; historique des changements conservé. Validation Windows requise.
+Catalogue : grilles tarifaires par plages FDI, côtés et groupes contigus/séparés (introduites au schéma 39). Aucun tarif 2020 préchargé. Prix total par restauration, règles non chevauchantes, prix convenu prioritaire. Hors grille ou deux arcades : prix manuel. Tarifs clients forfaitaires incompatibles avec une grille ; historique des changements conservé. Validation Windows requise.
+
+
+Inventaire structuré : migration 45 additive et profils de familles en préparation ; aucune classification automatique des articles existants. Interface guidée et recherche externe à venir.

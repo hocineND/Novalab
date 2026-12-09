@@ -19,6 +19,8 @@ mod costing;
 pub use costing::*;
 mod inventory;
 pub use inventory::*;
+mod product_identity;
+pub use product_identity::*;
 mod reference;
 pub use reference::*;
 mod workflow;

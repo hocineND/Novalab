@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=44;
+pub const SCHEMA_VERSION:i64=45;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -626,6 +626,10 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TRIGGER cheque_events_no_update BEFORE UPDATE ON cheque_events BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         CREATE TRIGGER cheque_events_no_delete BEFORE DELETE ON cheque_events BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         UPDATE schema_version SET version=44;")?;
+    }
+    if version<=44 {
+        super::product_identity::migrate(&tx)?;
+        tx.execute("UPDATE schema_version SET version=45", [])?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;
