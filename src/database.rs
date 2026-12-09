@@ -333,7 +333,7 @@ mod tests {
         advance_cheque(&path,rejected,"rejected",&date,"Provision insuffisante","test").unwrap();
         assert_eq!(finance(&path,"").unwrap().received,before+50000);
         assert!(c.execute("DELETE FROM tariff_history",[]).is_err());
-        drop(c);std::fs::remove_file(path).unwrap();
+        drop(db);drop(c);std::fs::remove_file(path).unwrap();
     }
     #[test]
     fn schema_and_dentists_work_in_memory() {
