@@ -440,3 +440,47 @@ pub fn consume_for_prosthesis(path:&Path,actor:&crate::auth::Account,order:i64,p
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Consommation matière',?2)",params![actor.username,format!("prothèse #{prosthesis}, lot #{lot}, quantité {quantity}/1000")]).map_err(err)?;
     tx.commit().map_err(err)
 }
+
+
+/// Reverse traceability is based solely on recorded, linked consumption.
+/// Historical delivered/cancelled orders remain visible.
+#[derive(Debug,Clone)]
+pub struct LotUse{
+    pub prosthesis:i64,pub order:i64,pub reference:String,pub dentist:String,
+    pub kind:String,pub teeth:String,pub stage:String,pub cancelled:bool,
+    pub quantity:i64,pub unit:String,pub first_used:String,pub last_used:String,pub movements:i64,
+}
+pub fn lot_uses(path:&Path,lot:i64)->SqlResult<Vec<LotUse>>{
+    let c=open(path)?;
+    let mut q=c.prepare("SELECT p.id,o.id,o.reference,d.name,p.kind,p.tooth_numbers,p.stage,o.cancelled,SUM(-m.delta),i.unit,datetime(MIN(m.changed_at),'localtime'),datetime(MAX(m.changed_at),'localtime'),COUNT(*) FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id JOIN prostheses p ON p.id=m.prosthesis_id JOIN orders o ON o.id=p.order_id JOIN dentists d ON d.id=o.dentist_id WHERE m.lot_id=?1 AND m.delta<0 GROUP BY p.id ORDER BY MAX(m.changed_at) DESC,p.id")?;
+    let rows=q.query_map([lot],|r|Ok(LotUse{prosthesis:r.get(0)?,order:r.get(1)?,reference:r.get(2)?,dentist:r.get(3)?,kind:r.get(4)?,teeth:r.get(5)?,stage:r.get(6)?,cancelled:r.get(7)?,quantity:r.get(8)?,unit:r.get(9)?,first_used:r.get(10)?,last_used:r.get(11)?,movements:r.get(12)?}))?;
+    rows.collect()
+}
+#[cfg(test)]
+mod reverse_trace_tests{
+    use super::*;
+    #[test]fn groups_linked_exits_only_and_keeps_cancelled_records(){
+        let path=std::env::temp_dir().join(format!("novalab-reverse-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        super::super::initialize(&path).unwrap();
+        super::super::add_dentist(&path,"Dr Test").unwrap();
+        let dentist=super::super::load_dentists(&path).unwrap()[0].id;
+        super::super::add_order(&path,"TRACE-1",dentist,"2027-01-01","").unwrap();
+        let order=super::super::load_orders(&path).unwrap()[0].id;
+        super::super::add_prosthesis(&path,order,"Couronne","Zircone","11","A2","").unwrap();
+        let prosthesis=super::super::load_prostheses(&path,order).unwrap()[0].id;
+        add_stock_item(&path,"Zircone","g",0).unwrap();
+        let item=stock_items(&path).unwrap()[0].id;
+        add_stock_lot(&path,item,"LOT-1","").unwrap();
+        let lot=stock_lots(&path,item).unwrap()[0].id;
+        move_stock(&path,lot,10000,"Réception",None).unwrap();
+        move_stock(&path,lot,-1000,"Utilisation",Some(prosthesis)).unwrap();
+        move_stock(&path,lot,-2000,"Utilisation",Some(prosthesis)).unwrap();
+        move_stock(&path,lot,-500,"Perte",None).unwrap();
+        let rows=lot_uses(&path,lot).unwrap();
+        assert_eq!(rows.len(),1);assert_eq!(rows[0].quantity,3000);assert_eq!(rows[0].movements,2);
+        assert_eq!(rows[0].prosthesis,prosthesis);assert!(!rows[0].cancelled);
+        {let c=open(&path).unwrap();c.execute("UPDATE orders SET cancelled=1 WHERE id=?1",[order]).unwrap();}
+        assert!(lot_uses(&path,lot).unwrap()[0].cancelled);
+        let _=std::fs::remove_file(path);
+    }
+}

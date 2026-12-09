@@ -117,6 +117,22 @@ fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             crate::ui::controls::field("Motif obligatoire",&a.inventory.stock_reason).on_input(Message::StockReason),
             text_input("ID prothèse pour consommation (facultatif)",&a.inventory.stock_prosthesis).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockProsthesis),
             {let valid=crate::quantity(&a.inventory.stock_quantity).is_some_and(|n|n>0)&&!a.inventory.stock_reason.trim().is_empty();let mut actions=row![controls::action_kind("Sortie de stock","upload",a.dark,ActionKind::Primary).on_press_maybe((valid&&!l.expired).then_some(Message::MoveStock(false)))].spacing(theme::SPACE);if admin{actions=actions.push(controls::action_kind("Entrée de stock","add",a.dark,ActionKind::Secondary).on_press_maybe(valid.then_some(Message::MoveStock(true))));}actions}]));
+        let uses=&a.inventory.lot_uses;
+        let orders:std::collections::BTreeSet<_>=uses.iter().map(|u|u.order).collect();
+        let mut trace=column![text("Traçabilité inverse — prothèses concernées").size(theme::HEADING),
+            text(format!("{} prothèse(s) · {} commande(s)",uses.len(),orders.len())).size(theme::BODY),
+            text("Consommations enregistrées pour ce lot, y compris les dossiers livrés ou annulés. Les sorties sans prothèse associée ne sont pas incluses.").size(theme::CAPTION)].spacing(theme::SPACE);
+        if uses.is_empty(){trace=trace.push(text("Aucune consommation liée à une prothèse.").size(theme::CAPTION));}
+        for u in uses{
+            let mut labels=column![text(format!("{} · FDI {}",u.kind,u.teeth)).size(theme::BODY),
+                text(format!("{} · {}",u.reference,u.dentist)).size(theme::CAPTION),
+                text(format!("{} {} · {} mouvement(s)",quantity_label(u.quantity),u.unit,u.movements)).size(theme::BODY),
+                text(if u.first_used==u.last_used{u.first_used.clone()}else{format!("{} → {}",u.first_used,u.last_used)}).size(theme::CAPTION),
+                management_status(if u.cancelled{"Annulée"}else{database::stage_label(&u.stage)},if u.cancelled{Tone::Warning}else if u.stage=="livree"{Tone::Success}else{Tone::Neutral})].spacing(3).width(Length::Fill);
+            if admin{labels=labels.push(controls::action("Consulter la commande","open",a.dark,false).on_press(Message::OpenLotCase(u.prosthesis)));}
+            trace=trace.push(management_row(row![crate::restoration_icons::icon(&u.kind,a.dark,36),labels].spacing(theme::SPACE).align_y(iced::Alignment::Start)));
+        }
+        body=body.push(management_panel(trace));
         let mut history=column![text("Historique des mouvements").size(18)];
         for m in &a.inventory.movements{history=history.push(management_row(row![column![text(&m.reason),text(format!("{} · {}",m.date,m.prosthesis.map(|p|format!("Prothèse #{p}")).unwrap_or_default())).size(theme::CAPTION)].width(Length::Fill),text(quantity_label(m.delta))]));}
         body=body.push(management_panel(history));

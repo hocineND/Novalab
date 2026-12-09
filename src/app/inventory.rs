@@ -18,7 +18,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     match msg{
         Message::StockFilter(f)=>{if a.page==Page::Stock{a.inventory.filter=f;}},
         Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.create_item_open=!a.inventory.create_item_open;}},
-        Message::CloseStockLot=>{if a.page==Page::Stock{a.inventory.stock_lot=None;a.inventory.movements.clear();a.inventory.purchases.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
+        Message::CloseStockLot=>{if a.page==Page::Stock{a.inventory.stock_lot=None;a.inventory.movements.clear();a.inventory.lot_uses.clear();a.inventory.purchases.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
         Message::ToggleStockScan=>{
             if a.page!=Page::Stock||role!=Role::Admin{return;}
             let opening=!a.inventory.scan_open;clear_scan(a);a.inventory.scan_open=opening;
@@ -80,7 +80,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         },
         Message::StockName(s)=>a.inventory.stock_name=s, Message::StockUnit(s)=>a.inventory.stock_unit=s, Message::StockThreshold(s)=>a.inventory.stock_threshold=s,
         Message::LotBatch(s)=>a.inventory.lot_batch=s, Message::LotExpiry(s)=>a.inventory.lot_expiry=s, Message::StockQuantity(s)=>a.inventory.stock_quantity=s, Message::StockReason(s)=>a.inventory.stock_reason=s, Message::StockProsthesis(s)=>a.inventory.stock_prosthesis=s,
-        Message::CloseStockDetail=>{if a.page==Page::Stock{a.inventory.stock_item=None;a.inventory.stock_lot=None;a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.purchases.clear();a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
+        Message::CloseStockDetail=>{if a.page==Page::Stock{a.inventory.stock_item=None;a.inventory.stock_lot=None;a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.lot_uses.clear();a.inventory.purchases.clear();a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
         Message::SelectStockItem(id)=>{if a.page!=Page::Stock||!a.inventory.stock.iter().any(|i|i.id==id){return;}a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();a.inventory.stock_item=Some(id);a.inventory.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::SelectStockLot(id)=>{if a.page!=Page::Stock||!a.inventory.lots.iter().any(|l|l.id==id){return;}a.inventory.lot_cost.clear();a.inventory.stock_lot=Some(id);a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::LotCost(s)=>a.inventory.lot_cost=s,

@@ -55,6 +55,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::OpenProductionStep(_,_,_)|Message::OpenDelivery(_)=>page==Page::Production,
         Message::ConfirmDelivery(_,_)=>page==Page::Deliveries,
         Message::OpenStockNotice(_)=>page==Page::Notifications,
+        Message::OpenLotCase(_)=>page==Page::Stock,
         Message::StockFilter(_)|Message::ToggleStockCreate|Message::CloseStockLot|Message::ToggleStockScan|Message::StockScanCode(_)|Message::LookupStockBarcode|Message::ReceiptItem(_)|Message::ReceiptName(_)|Message::ReceiptUnit(_)|Message::ReceiptThreshold(_)|Message::ReceiptBatch(_)|Message::ReceiptExpiry(_)|Message::ReceiptQuantity(_)|Message::ReceiptSupplier(_)|Message::ReceiptManufacturer(_)|Message::ReceiptPackSize(_)|Message::ReceiptPackCount(_)|Message::ReceiptPurchaseTotal(_)|Message::ReceiptPackages(_)|Message::ConfirmStockReceipt|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)|Message::SaveLotCost=>page==Page::Stock,
         Message::AddStaff|Message::StaffActive(_,_)|Message::StaffFromAccount(_)=>page==Page::Personnel,
         Message::LinkPersonnel(_,_)=>matches!(page,Page::Personnel|Page::Accounts),

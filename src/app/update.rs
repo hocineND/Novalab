@@ -396,6 +396,17 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 }
             }
         },
+        Message::OpenLotCase(prosthesis)=>{
+            if role!=Role::Admin||a.page!=Page::Stock||!can_leave_editor(a){return;}
+            let Some(lot)=a.inventory.stock_lot else{return;};
+            let rows=match database::lot_uses(p,lot){Ok(r)=>r,Err(e)=>{a.message=e.to_string();return;}};
+            let Some(r)=rows.iter().find(|r|r.prosthesis==prosthesis)else{return;};
+            let (order,cancelled)=(r.order,r.cancelled);
+            let items=match database::load_prostheses(p,order){Ok(items)=>items,Err(e)=>{a.message=e.to_string();return;}};
+            if !items.iter().any(|p|p.id==prosthesis){return;}
+            leave_workspace(a);a.page=Page::Orders;a.show_cancelled_orders=cancelled;a.filter=super::OrderFilter::All;a.inspected_order=Some(order);
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
         Message::OpenStockNotice(id)=>{
             if a.page!=Page::Notifications||!super::permissions::page_allowed(role,Page::Stock)||!can_leave_editor(a){return;}
             let Some((item,lot))=a.notices.iter().find(|n|n.id==id).and_then(|n|n.stock_item_id.map(|item|(item,n.stock_lot_id)))else{return;};
