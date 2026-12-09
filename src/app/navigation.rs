@@ -23,7 +23,13 @@ pub(super) fn leave_workspace(a:&mut App){
     a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_number.clear();a.billing.invoice_discount.clear();a.billing.invoice_tab=0;
     a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();
     clear_tariff(a);a.catalog.tariff_history_target=None;a.catalog.price_dentist=None;a.catalog.price_item=None;a.catalog.custom_price.clear();
+    clear_account_draft(a);
     a.search.clear();a.client_query.clear();a.catalog.catalogue_query.clear();
+}
+
+pub(super) fn clear_account_draft(a:&mut App){
+    a.new_first.clear();a.new_last.clear();a.new_function.clear();a.new_function_custom=false;a.new_personnel=None;
+    a.new_name.clear();a.new_password.clear();a.new_password_confirm.clear();a.new_role=None;
 }
 
 #[cfg(test)]

@@ -34,6 +34,52 @@ pub fn create(path:&Path,actor:Option<i64>,username:&str,password:&str,role:Role
     tx.execute("INSERT INTO accounts(username,password_hash,role) VALUES(?1,?2,?3)",params![username,password_hash,role.key()]).map_err(err)?;
     tx.commit().map_err(err)
 }
+/// Create a login and its professional identity in one transaction. Existing
+/// personnel may be explicitly selected; never infer a link from a name.
+pub(crate) enum AccountPerson<'a>{
+    New{first:&'a str,last:&'a str,function:&'a str,custom:bool},
+    Existing(i64),
+}
+pub(crate) fn create_linked(path:&Path,actor:i64,username:&str,password:&str,role:Role,person:AccountPerson<'_>)->Result<(),String>{
+    let username=username.trim();
+    if username.is_empty()||username.len()>64||!username.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-'|b'.')){
+        return Err("Identifiant : lettres ASCII, chiffres, point, tiret ou soulignement.".into());
+    }
+    // Check privilege before expensive hashing, then again inside the write transaction.
+    if current(path,actor)?.role!=Role::Admin{return Err("Accès refusé.".into());}
+    let password_hash=hash(password)?;
+    let mut c=crate::database::open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    require_admin(&tx,actor)?;
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE username=?1)",[username],|r|r.get::<_,bool>(0)).map_err(err)?{
+        return Err("Cet identifiant est déjà utilisé.".into());
+    }
+    let personnel_id=match person{
+        AccountPerson::Existing(id)=>{
+            if !tx.query_row("SELECT EXISTS(SELECT 1 FROM personnel p WHERE p.id=?1 AND p.active=1 AND NOT EXISTS(SELECT 1 FROM accounts a WHERE a.personnel_id=p.id))",[id],|r|r.get::<_,bool>(0)).map_err(err)?{
+                return Err("Membre indisponible ou déjà associé à un compte.".into());
+            }
+            id
+        },
+        AccountPerson::New{first,last,function,custom}=>{
+            let (first,last,function)=(first.trim(),last.trim(),function.trim());
+            if [first,last,function].iter().any(|s|s.is_empty()||s.chars().count()>120||s.chars().any(char::is_control)){
+                return Err("Prénom, nom et fonction sont obligatoires (120 caractères maximum chacun).".into());
+            }
+            if !custom&&!tx.query_row("SELECT EXISTS(SELECT 1 FROM dental_reference WHERE category=?1 AND label=?2 AND active=1)",params![crate::database::STAFF_FUNCTION_CATEGORY,function],|r|r.get::<_,bool>(0)).map_err(err)?{
+                return Err("Fonction indisponible. Choisissez une fonction active.".into());
+            }
+            let name=format!("{first} {last}");
+            tx.execute("INSERT INTO personnel(name,specialty) VALUES(?1,?2)",params![name,function]).map_err(err)?;
+            tx.last_insert_rowid()
+        }
+    };
+    tx.execute("INSERT INTO accounts(username,password_hash,role,personnel_id) VALUES(?1,?2,?3,?4)",params![username,password_hash,role.key(),personnel_id]).map_err(err)?;
+    let account_id=tx.last_insert_rowid();
+    tx.execute("INSERT INTO audit_log(actor,action,target) SELECT username,'Compte créé',?2 FROM accounts WHERE id=?1",params![actor,format!("compte #{account_id}, personnel #{personnel_id}, accès {}",role.key())]).map_err(err)?;
+    tx.commit().map_err(err)
+}
+
 pub fn login(path:&Path,username:&str,password:&str)->Result<Account,String>{
     if password.len()>1024{return Err("Identifiants invalides.".into());}
     let c=crate::database::open(path).map_err(err)?;
@@ -103,6 +149,33 @@ pub fn change_password(path:&Path,id:i64,old:&str,new:&str)->Result<(),String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn linked_creation_is_atomic_and_role_independent(){
+        let root=std::env::temp_dir().join(format!("novalab-linked-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let p=root.join("data").join("novalab.db");
+        crate::database::initialize(&p).unwrap();
+        create(&p,None,"admin","Test-only-password-123",Role::Admin).unwrap();
+        let a=login(&p,"admin","Test-only-password-123").unwrap();
+        let person=||AccountPerson::New{first:"Test",last:"Person",function:"Prothésiste dentaire",custom:false};
+        create_linked(&p,a.id,"manager","Test-only-password-456",Role::Admin,person()).unwrap();
+        let manager=login(&p,"manager","Test-only-password-456").unwrap();
+        assert_eq!(manager.role,Role::Admin);
+        assert_eq!(manager.display_name.as_deref(),Some("Test Person"));
+        assert_eq!(crate::database::load_personnel(&p).unwrap().len(),1);
+        assert!(create_linked(&p,a.id,"manager","Test-only-password-456",Role::Technician,person()).is_err());
+        assert_eq!(crate::database::load_personnel(&p).unwrap().len(),1);
+        assert!(create_linked(&p,a.id,"other","Test-only-password-456",Role::Technician,AccountPerson::Existing(manager.personnel_id.unwrap())).is_err());
+        create(&p,Some(a.id),"tech","Test-only-password-456",Role::Technician).unwrap();
+        let tech=login(&p,"tech","Test-only-password-456").unwrap();
+        assert!(create_linked(&p,tech.id,"denied","Test-only-password-456",Role::Admin,person()).is_err());
+        create_linked(&p,a.id,"custom","Test-only-password-456",Role::Technician,AccountPerson::New{first:"A",last:"B",function:"Spécialiste",custom:true}).unwrap();
+        assert_eq!(crate::database::load_personnel(&p).unwrap().len(),2);
+        crate::database::add_personnel(&p,"Existing Person","Céramiste").unwrap();
+        let existing=crate::database::load_personnel(&p).unwrap().into_iter().find(|p|p.name=="Existing Person").unwrap();
+        create_linked(&p,a.id,"existing","Test-only-password-456",Role::Secretary,AccountPerson::Existing(existing.id)).unwrap();
+        assert_eq!(login(&p,"existing","Test-only-password-456").unwrap().personnel_id,Some(existing.id));
+        assert_eq!(crate::database::load_personnel(&p).unwrap().len(),3);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn accounts(){
         let n=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let p=std::env::temp_dir().join(format!("novalab-auth-{n}.db"));

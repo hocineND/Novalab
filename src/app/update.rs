@@ -364,11 +364,31 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.backup_password.clear();a.backup_confirmation.clear();
             match result{Ok(p)=>{*a=start();a.message=format!("Base restaurée. Reconnectez-vous. Copie de sécurité : {}",p.display());},Err(e)=>a.message=format!("Restauration impossible : {e}")}
         },
-        Message::NewName(s)=>a.new_name=s, Message::NewPassword(s)=>a.new_password=s, Message::NewRole(r)=>a.new_role=Some(r),
+        Message::NewName(s)=>a.new_name=s, Message::NewPassword(s)=>a.new_password=s, Message::NewPasswordConfirm(s)=>a.new_password_confirm=s, Message::NewRole(r)=>a.new_role=Some(r),
+        Message::NewFirst(s)=>a.new_first=s,Message::NewLast(s)=>a.new_last=s,
+        Message::NewFunction(choice)=>{a.new_function_custom=choice.is_none();a.new_function=choice.unwrap_or_default();},
+        Message::NewCustomFunction(s)=>{if a.new_function_custom{a.new_function=s;}},
+        Message::NewPersonnel(person)=>{
+            if person.is_none()||a.personnel.iter().any(|p|Some(p.id)==person&&p.active&&!a.accounts.iter().any(|u|u.personnel_id==person)){
+                a.new_personnel=person;a.new_first.clear();a.new_last.clear();a.new_function.clear();a.new_function_custom=false;
+            }
+        },
+        Message::CancelNewAccount=>super::navigation::clear_account_draft(a),
         Message::CreateAccount=>{
-            let result=auth::create(a.path.as_ref().unwrap(),Some(id),&a.new_name,&a.new_password,a.new_role.unwrap_or(Role::Technician));
-            a.new_password.clear();
-            a.message=match result{Ok(())=>{a.new_name.clear();a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte créé.".into()},Err(e)=>e};
+            let result=(||->Result<(),String>{
+                if a.new_password!=a.new_password_confirm{return Err("Les mots de passe diffèrent.".into());}
+                let role=a.new_role.ok_or("Choisissez les droits d’accès.")?;
+                let person=match a.new_personnel{
+                    Some(person)=>auth::AccountPerson::Existing(person),
+                    None=>auth::AccountPerson::New{first:&a.new_first,last:&a.new_last,function:&a.new_function,custom:a.new_function_custom},
+                };
+                auth::create_linked(p,id,&a.new_name,&a.new_password,role,person)
+            })();
+            a.new_password.clear();a.new_password_confirm.clear();
+            match result{
+                Ok(())=>{super::navigation::clear_account_draft(a);a.message="Compte et identité professionnelle enregistrés.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | Actualisation impossible : {e}"));}},
+                Err(e)=>a.message=e,
+            }
         },
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};

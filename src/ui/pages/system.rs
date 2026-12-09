@@ -47,9 +47,47 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
 }
 
 pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
-            body=body.push(text("Nouveau compte").size(20)).push(crate::ui::controls::field("Identifiant",&a.new_name).on_input(Message::NewName).on_submit(Message::FocusTab(false))).push(crate::ui::controls::field("Mot de passe initial",&a.new_password).secure(true).on_input(Message::NewPassword));
-            for r in [Role::Admin,Role::Secretary,Role::Technician]{body=body.push(iced::widget::radio(r.label(),r,Some(a.new_role.unwrap_or(Role::Technician)),Message::NewRole).size(18).text_size(14));}
-            body=body.push(crate::ui::controls::action("Créer le compte","add",a.dark,true).on_press(Message::CreateAccount));
+            #[derive(Clone,Debug,PartialEq,Eq)]
+            enum PersonChoice{New,Existing(i64,String)}
+            impl std::fmt::Display for PersonChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self{Self::New=>f.write_str("Nouveau membre"),Self::Existing(_,s)=>f.write_str(s)}}}
+            #[derive(Clone,Debug,PartialEq,Eq)]
+            enum FunctionChoice{Named(String),Custom}
+            impl std::fmt::Display for FunctionChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self{Self::Named(s)=>f.write_str(s),Self::Custom=>f.write_str("Autre…")}}}
+            let mut people=vec![PersonChoice::New];
+            people.extend(a.personnel.iter().filter(|p|p.active&&!a.accounts.iter().any(|u|u.personnel_id==Some(p.id))).map(|p|PersonChoice::Existing(p.id,format!("{} · #{}",p.name,p.id))));
+            let selected_person=match a.new_personnel{None=>Some(PersonChoice::New),Some(id)=>people.iter().find(|p|matches!(p,PersonChoice::Existing(i,_) if *i==id)).cloned()};
+            let existing=a.new_personnel.and_then(|id|a.personnel.iter().find(|p|p.id==id));
+            let profession=existing.map(|p|p.specialty.as_str()).unwrap_or(&a.new_function);
+            let mut form=column![
+                text("Nouveau compte").size(theme::HEADING),
+                row![crate::profession_icons::staff(profession,a.dark,56),column![text("Identité professionnelle"),text("La fonction détermine le pictogramme, pas les droits d’accès.").size(theme::CAPTION)].spacing(4)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
+                controls::labelled("Membre de l’équipe",iced::widget::pick_list(people,selected_person.clone(),|choice|Message::NewPersonnel(match choice{PersonChoice::New=>None,PersonChoice::Existing(id,_)=>Some(id)})).placeholder("Choisir un membre").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))
+            ].spacing(theme::SPACE);
+            if a.new_personnel.is_none(){
+                form=form.push(row![
+                    controls::labelled("Prénom",controls::field("",&a.new_first).on_input(Message::NewFirst)),
+                    controls::labelled("Nom",controls::field("",&a.new_last).on_input(Message::NewLast))
+                ].spacing(theme::SPACE));
+                let mut functions:Vec<FunctionChoice>=database::merge_reference(&a.catalog.dental_references,database::STAFF_FUNCTION_CATEGORY,&[]).into_iter().map(FunctionChoice::Named).collect();
+                functions.push(FunctionChoice::Custom);
+                let selected=if a.new_function_custom{Some(FunctionChoice::Custom)}else{functions.iter().find(|f|matches!(f,FunctionChoice::Named(s) if s==&a.new_function)).cloned()};
+                form=form.push(controls::labelled("Fonction professionnelle",iced::widget::pick_list(functions,selected,|choice|Message::NewFunction(match choice{FunctionChoice::Named(s)=>Some(s),FunctionChoice::Custom=>None})).placeholder("Choisir une fonction").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+                if a.new_function_custom{form=form.push(controls::labelled("Préciser la fonction",controls::field("",&a.new_function).on_input(Message::NewCustomFunction)));}
+            }else if let Some(p)=existing{
+                form=form.push(text(format!("{} — {}",p.name,p.specialty)).size(theme::BODY));
+            }
+            form=form.push(iced::widget::horizontal_rule(1)).push(text("Droits d’accès").size(theme::BODY));
+            for r in [Role::Admin,Role::Secretary,Role::Technician]{form=form.push(iced::widget::radio(r.label(),r,a.new_role,Message::NewRole).size(18).text_size(14));}
+            form=form.push(controls::labelled("Identifiant",controls::field("",&a.new_name).on_input(Message::NewName).on_submit(Message::FocusTab(false))))
+                .push(controls::labelled("Mot de passe initial (12 caractères minimum)",controls::field("",&a.new_password).secure(true).on_input(Message::NewPassword).on_submit(Message::FocusTab(false))))
+                .push(controls::labelled("Confirmer le mot de passe",controls::field("",&a.new_password_confirm).secure(true).on_input(Message::NewPasswordConfirm)));
+            let identity_ready=if a.new_personnel.is_some(){selected_person.is_some()}else{!a.new_first.trim().is_empty()&&!a.new_last.trim().is_empty()&&!a.new_function.trim().is_empty()};
+            let ready=identity_ready&&a.new_role.is_some()&&!a.new_name.trim().is_empty()&&a.new_password.chars().count()>=12&&a.new_password==a.new_password_confirm;
+            form=form.push(row![
+                controls::action_kind("Créer le compte","add",a.dark,ActionKind::Primary).on_press_maybe(ready.then_some(Message::CreateAccount)),
+                controls::action("Annuler","close",a.dark,false).on_press(Message::CancelNewAccount)
+            ].spacing(theme::SPACE));
+            body=body.push(management_panel(form)).push(text("Comptes existants").size(theme::HEADING));
             for u in &a.accounts{let mut identity=iced::widget::column![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})),text(u.display_name.as_deref().unwrap_or("Sans membre associé")).size(12)].width(Length::Fill);
                 if u.personnel_id.is_none(){let choices:Vec<String>=a.personnel.iter().filter(|p|!a.accounts.iter().any(|other|other.personnel_id==Some(p.id))).map(|p|format!("{} · #{}",p.name,p.id)).collect();let account=u.id;if !choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(account,s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Associer un membre existant"));}}
                 let profession=a.personnel.iter().find(|p|Some(p.id)==u.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");

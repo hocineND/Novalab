@@ -61,7 +61,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::IssueInvoice=>page==Page::Invoices,
         Message::RecordCustomerPayment|Message::PreviewCustomerPayment=>page==Page::Payments,
         Message::SaveIssuer|Message::SaveOrganization|Message::RestoreBackup|Message::BackupNow=>page==Page::Settings,
-        Message::CreateAccount|Message::AccountActive(_,_)=>page==Page::Accounts,
+        Message::CreateAccount|Message::AccountActive(_,_)|Message::NewName(_)|Message::NewPassword(_)|Message::NewPasswordConfirm(_)|Message::NewRole(_)|Message::NewFirst(_)|Message::NewLast(_)|Message::NewFunction(_)|Message::NewCustomFunction(_)|Message::NewPersonnel(_)|Message::CancelNewAccount=>page==Page::Accounts,
         Message::SavePassword=>page==Page::MyAccount,
         _=>true,
     }
