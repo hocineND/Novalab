@@ -13,10 +13,13 @@ pub(super) fn payment_target(a:&App)->Option<database::PaymentTarget>{
         _=>None
     }
 }
+pub(super) fn receipt_dirty(a:&App)->bool{
+    !a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()
+}
 pub(super) fn clear_receipt(a:&mut App){
     a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();
     a.billing.receipt_plan=None;a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();
-    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
+    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();a.billing.receipt_completed=None;a.billing.receipt_discard=false;
 }
 fn invalidate_receipt(a:&mut App){
     a.billing.payment_preview.clear();a.billing.receipt_plan=None;a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
@@ -38,6 +41,8 @@ pub(super) fn clear_tariff(a:&mut App){a.catalog.rule_target=None;a.catalog.rule
 pub(super) fn handle_billing(a:&mut App,msg:Message){
     let Some(db)=a.path.clone() else{return;};
     let p=db.as_path();
+    if a.billing.receipt_discard&&!matches!(&msg,Message::PaymentKeep|Message::PaymentDiscard){return;}
+    if a.billing.receipt_completed.is_some()&&matches!(&msg,Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::PaymentBack|Message::PaymentToCustomer){return;}
     match msg{
         Message::ExportInvoice(id)=>{
             if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.billing.invoices.iter().any(|i|i.id==id){return;}
@@ -51,7 +56,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             a.message=match result{Ok(path)=>{let status=format!("PDF enregistré : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
         Message::CloseBillingDetail=>{
-            if matches!(a.page,Page::Invoices|Page::Payments){if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()){a.billing.receipt_error="Annulez ou confirmez le règlement avant de fermer.".into();return;}a.billing.invoice_id=None;a.billing.payment_customer=None;clear_receipt(a);a.documents.pdf=None;}
+            if matches!(a.page,Page::Invoices|Page::Payments){if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()){a.billing.receipt_discard=true;return;}a.billing.invoice_id=None;a.billing.payment_customer=None;clear_receipt(a);a.documents.pdf=None;}
         },
         Message::PayInvoice(id)=>{
             if a.page!=Page::Invoices||!a.billing.invoices.iter().any(|i|i.id==id&&i.paid<i.total){return;}
@@ -82,7 +87,11 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
         },
         Message::PaymentAllowAdvance(value)=>{a.billing.receipt_advance=value&&a.billing.receipt_plan.as_ref().is_some_and(|r|r.advance>0&&matches!(r.target,database::PaymentTarget::Customer(_)));},
         Message::PaymentBack=>invalidate_receipt(a),
-        Message::PaymentCancel=>{clear_receipt(a);load_receipt_choices(a,p);},
+        Message::PaymentCancel=>{if receipt_dirty(a){a.billing.receipt_discard=true;}else{clear_receipt(a);load_receipt_choices(a,p);}},
+        Message::PaymentKeep=>a.billing.receipt_discard=false,
+        Message::PaymentDiscard=>{if a.billing.receipt_discard{clear_receipt(a);load_receipt_choices(a,p);}},
+        Message::PaymentFinish=>{if a.billing.receipt_completed.is_some(){clear_receipt(a);a.billing.invoice_id=None;a.billing.payment_customer=None;}},
+
         Message::PaymentToCustomer=>{
             if let Some(database::PaymentTarget::Invoice(id))=payment_target(a){
                 match database::preview_receipt(p,database::PaymentTarget::Invoice(id),1,None){
@@ -112,10 +121,17 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             match database::record_receipt_checked(p,&plan,selection,a.billing.receipt_advance,&a.billing.payment_method,&a.billing.payment_reference,&a.account.as_ref().unwrap().username){
                 Ok(())=>{
                     clear_receipt(a);
+                    a.billing.receipt_completed=Some(plan.clone());
                     a.billing.receipt_success=format!("Règlement enregistré : {}. Avance : {}.",database::money(plan.received,&a.money_mode),database::money(plan.advance,&a.money_mode));
                     if let Err(e)=refresh(a){a.billing.receipt_error=format!("Versement enregistré, actualisation impossible : {e}");}else{load_receipt_choices(a,p);}
                 },
-                Err(e)=>{invalidate_receipt(a);a.billing.receipt_error=format!("Aucun versement enregistré. Vérifiez les soldes et la répartition : {e}");}
+                Err(e)=>{
+                    let selected=a.billing.receipt_selection.clone();
+                    invalidate_receipt(a);
+                    let _=refresh(a);load_receipt_choices(a,p);
+                    a.billing.receipt_selection.retain(|id|selected.contains(id));
+                    a.billing.receipt_error=format!("Aucun versement enregistré. Les soldes ont été actualisés si disponibles. Vérifiez de nouveau la répartition : {e}");
+                }
             }
         },
         Message::InvoiceOrder(id)=>{

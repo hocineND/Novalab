@@ -95,6 +95,8 @@ pub(crate) struct BillingState {
     pub(crate) receipt_advance:bool,
     pub(crate) receipt_error:String,
     pub(crate) receipt_success:String,
+    pub(crate) receipt_completed:Option<database::ReceiptPlan>,
+    pub(crate) receipt_discard:bool,
     pub(crate) invoice_tab:u8,
     pub(crate) customer_balances:Vec<database::CustomerBalance>,
     pub(crate) payment_customer:Option<i64>,

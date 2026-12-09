@@ -92,3 +92,26 @@ pub(crate) fn document_scroll<'a>(content:impl Into<iced::Element<'a,Message>>)-
         horizontal:scrollable::Scrollbar::default().width(8).scroller_width(6)
     }).spacing(6).width(Length::Fill).height(Length::Fill)
 }
+
+
+/// Shared linear task progression. Completed steps have a check mark; the
+/// current step has a label as well as color, including in high-contrast themes.
+pub(crate) fn task_stepper<'a>(labels:&[&'static str],current:usize,dark:bool)->iced::Element<'a,Message>{
+    use iced::{Length,widget::{column,container,Space}};
+    let mut line=row![].align_y(Alignment::Center).spacing(4);
+    for (i,&label) in labels.iter().enumerate(){
+        if i>0{
+            line=line.push(container(Space::with_height(2)).width(Length::Fill).style(move|t:&iced::Theme|container::Style{background:Some(if i<=current{t.palette().primary}else{theme::muted(t)}.into()),..Default::default()}));
+        }
+        let active=i==current;let complete=i<current;
+        let marker=container(text(if complete{"✓".to_owned()}else{(i+1).to_string()}).size(16)).center_x(28).center_y(28).style(move|t:&iced::Theme|{
+            let p=t.extended_palette();
+            let pair=if active||complete{p.primary.strong}else{p.background.weak};
+            container::Style{background:Some(pair.color.into()),text_color:Some(pair.text),border:iced::Border{radius:14.0.into(),..Default::default()},..Default::default()}
+        });
+        let caption=if active{format!("{label} · en cours")}else{label.to_owned()};
+        let _=dark;
+        line=line.push(column![marker,text(caption).size(theme::CAPTION)].spacing(4).align_x(Alignment::Center));
+    }
+    container(line).width(Length::Fill).padding([8,0]).into()
+}

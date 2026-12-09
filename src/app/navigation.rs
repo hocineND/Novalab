@@ -6,7 +6,7 @@ use super::prescription::{stash_order_draft,clear_rx};
 use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
-    if a.page==super::Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()){a.billing.receipt_error="Terminez ou annulez le règlement avant de quitter cette page.".into();return false;}
+    if a.page==super::Page::Payments&&super::commercial::receipt_dirty(a){a.billing.receipt_discard=true;return false;}
     if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx.editor.is_open()&&!a.rx.editor.is_new_order())||a.production.editor.is_open()||a.production.consumption.is_some(){
         a.message="Terminez ou annulez la modification en cours avant de changer de dossier.".into();return false;
     }

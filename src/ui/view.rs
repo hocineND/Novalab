@@ -10,6 +10,9 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let Some(user)=&a.account else{
         return login_view(a);
     };
+    if a.page==Page::Payments&&a.billing.receipt_discard{
+        return super::controls::confirmation("Abandonner le règlement ?","Le versement en cours n’a pas été enregistré.".into(),"Le montant saisi et la répartition seront effacés. Les factures et les règlements déjà enregistrés restent inchangés.",a.dark,false,Message::PaymentKeep,Message::PaymentDiscard);
+    }
     if let Some(action)=a.record_action{
         let description=match action{
             crate::database::RecordAction::DeleteDentist(id)|crate::database::RecordAction::ArchiveDentist(id)|crate::database::RecordAction::RestoreDentist(id)=>a.dentists.iter().find(|d|d.id==id).map(|d|d.name.clone()).unwrap_or_default(),
@@ -76,6 +79,9 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     content=content.push(scrollable(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill));
     if matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.order_metadata_edit.is_none(){
         content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));
+    }
+    if a.page==Page::Payments&&(a.billing.invoice_id.is_some()||a.billing.payment_customer.is_some()){
+        content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
     }
     if !a.message.is_empty(){
         content=content.push(iced::widget::horizontal_rule(1)).push(container(scrollable(text(&a.message).size(theme::CAPTION)).height(Length::Shrink)).max_height(72).padding([8,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
