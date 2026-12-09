@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use crate::{auth,auth::Role,database,appearance,backup,updates,invoice_pdf,date_valid,quantity};
+use crate::{auth,auth::Role,database,appearance,backup,updates,invoice_pdf,date_valid};
 use super::{App,Message,Page,refresh,start};
 use super::permissions::{allowed,audit_action};
 use iced::Task;
@@ -247,7 +247,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             })();
             a.message=match result{Ok(())=>"Dossier ouvert dans l’Explorateur.".into(),Err(e)=>format!("Impossible d’ouvrir le dossier : {e}")};
         },
-        Message::ClientQuery(s)=>a.client_query=s,Message::CatalogueQuery(s)=>a.catalog.catalogue_query=s,
+        Message::ClientQuery(s)=>a.client_query=s,
         Message::ToggleUpdateAdvanced=>{a.update_advanced=!a.update_advanced;if !a.update_advanced{a.update_token.clear();}},
         Message::UpdateToken(s)=>a.update_token=s,
         Message::StoreUpdateToken=>{a.update_status=match updates::store_token(&a.update_token){Ok(())=>{a.update_advanced=false;"Jeton enregistré dans le Gestionnaire d’identifiants Windows.".into()},Err(e)=>e};a.update_token.clear();},
@@ -270,18 +270,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             match database::set_daily_backup(p,enabled){Ok(())=>{a.daily_backup=enabled;a.message="Préférence enregistrée.".into();},Err(e)=>a.message=e.to_string()}
         },
         Message::AgendaTitle(s)=>a.agenda_title=s,Message::AgendaDate(s)=>a.agenda_date=s,Message::AgendaTime(s)=>a.agenda_time=s,
-        Message::CatalogueTab(tab)=>{if a.page==Page::Catalogue&&tab<=2{a.catalog.catalogue_tab=tab;a.search.clear();a.catalog.tariff_history_target=None;clear_tariff(a);}},
-        Message::NewTariff=>{clear_tariff(a);a.catalog.tariff_form=true;},
-        Message::TariffReason(s)=>a.catalog.tariff_reason=s,
-        Message::ShowTariffHistory(id,d)=>a.catalog.tariff_history_target=Some((id,d)),
-        Message::CloseTariffHistory=>a.catalog.tariff_history_target=None,
-        Message::OpenClientTariffs(id)=>{
-            if role!=Role::Admin||a.page!=Page::Dentists||!a.dentists.iter().any(|d|d.id==id&&d.active){return;}
-            if !can_leave_editor(a){return;}leave_workspace(a);
-            a.catalog.price_dentist=Some(id);a.catalog.price_item=None;a.catalog.custom_price.clear();a.catalog.tariff_reason.clear();a.catalog.tariff_history_target=None;
-            a.page=Page::Prices;a.search.clear();a.client_query.clear();a.catalog.catalogue_query.clear();a.documents.pdf=None;
-            if let Err(e)=refresh(a){a.message=e.to_string();}
-        },
+        action @ (Message::CatalogueTab(_)|Message::NewTariff|Message::TariffReason(_)|Message::ShowTariffHistory(_,_)|Message::CloseTariffHistory|Message::OpenClientTariffs(_)|Message::PriceDentist(_)|Message::PriceItem(_)|Message::CustomPrice(_)|Message::WorkflowKind(_)|Message::WorkflowReset|Message::WorkflowToggle(_)|Message::WorkflowMove(_,_)|Message::ReferenceCategory(_)|Message::ReferenceLabel(_)|Message::EditReference(_)|Message::CancelReference|Message::EditTariff(_)|Message::CancelTariff|Message::TariffUnit(_)|Message::TariffMaterialCost(_)|Message::TariffLabourCost(_)|Message::TariffFixedCost(_)|Message::CatKind(_)|Message::CatMaterial(_)|Message::CatPrice(_)|Message::SavePrice|Message::RemovePrice(_,_)|Message::SaveWorkflow|Message::SaveReference|Message::ReferenceActive(_,_)|Message::AddCatalogue|Message::CatalogueQuery(_))=>super::catalogue::handle(a,action,role),
         Message::IssuerField(field,value)=>{match field{0=>a.issuer.name=value,1=>a.issuer.address=value,2=>a.issuer.contact=value,3=>a.issuer.legal=value,_=>{}}},
         Message::OrganizationMode(value)=>{if role==Role::Admin&&a.page==Page::Settings{a.organization.automatic=value;}},
         Message::DefaultTechnician(id)=>{if role==Role::Admin&&a.page==Page::Settings&&a.personnel.iter().any(|v|v.id==id&&v.active){a.organization.default_person=Some(id);}},
@@ -340,18 +329,12 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if page==Page::Orders{restore_order_draft(a);}
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
-        Message::PriceDentist(id)=>{a.catalog.price_dentist=Some(id);a.catalog.custom_price.clear();a.catalog.tariff_reason.clear();}, Message::PriceItem(id)=>{a.catalog.price_item=Some(id);a.catalog.custom_price=a.catalog.price_dentist.and_then(|d|a.catalog.prices.iter().find(|p|p.dentist_id==d&&p.catalogue_id==id)).map(|p|price_input(Some(p.amount))).unwrap_or_default();a.catalog.tariff_reason.clear();}, Message::CustomPrice(s)=>a.catalog.custom_price=s,
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
         Message::StaffName(s)=>a.staff_name=s, Message::StaffSpecialty(s)=>a.staff_specialty=s,
-        Message::StockName(s)=>a.inventory.stock_name=s, Message::StockUnit(s)=>a.inventory.stock_unit=s, Message::StockThreshold(s)=>a.inventory.stock_threshold=s,
-        Message::LotBatch(s)=>a.inventory.lot_batch=s, Message::LotExpiry(s)=>a.inventory.lot_expiry=s, Message::StockQuantity(s)=>a.inventory.stock_quantity=s, Message::StockReason(s)=>a.inventory.stock_reason=s, Message::StockProsthesis(s)=>a.inventory.stock_prosthesis=s,
-        Message::SelectStockItem(id)=>{a.inventory.stock_item=Some(id);a.inventory.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
-        Message::SelectStockLot(id)=>{a.inventory.stock_lot=Some(id);a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
         action @ (Message::ExportInvoice(_)|Message::InvoiceTab(_)|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::FinanceTab(_)|Message::ProfitDentist(_)|Message::ProfitOrder(_)|Message::InvoiceDiscount(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::RecordPayment|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::IssueInvoice|Message::InvoiceNumber(_)|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_))=>super::commercial::handle_billing(a,action),
         action @ (Message::CloseTraceEditor|Message::OpenCosting(_)|Message::CloseCosting|Message::CostDescription(_)|Message::CostMinutes(_)|Message::CostAmount(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost|Message::CloseProductionOrder|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::QualityCheck(_,_)|Message::QualityAll|Message::RetouchCheck(_,_)|Message::ReworkTarget(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::History(_)|Message::RevisedDue(_)|Message::Order(_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_))=>super::production::handle_production(a,action,role),
-        Message::LotCost(s)=>a.inventory.lot_cost=s,
-        Message::SaveLotCost=>{if a.page!=Page::Stock||role!=Role::Admin{return;}if let (Some(lot),Some(rate))=(a.inventory.stock_lot,database::parse_price(&a.inventory.lot_cost)){match database::set_lot_cost(p,lot,rate,&a.account.as_ref().unwrap().username){Ok(())=>{a.inventory.lot_cost.clear();a.message="Coût du lot enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e.to_string()}}else{a.message="Saisir un coût unitaire valide.".into();}},
+        action @ (Message::StockName(_)|Message::StockUnit(_)|Message::StockThreshold(_)|Message::LotBatch(_)|Message::LotExpiry(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::LotCost(_)|Message::SaveLotCost|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_))=>super::inventory::handle(a,action,role),
         Message::Filter(f)=>a.filter=f,
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Theme=>{a.dark=!a.dark;a.appearance_mode=if a.dark{"dark"}else{"light"}.into();if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}},
@@ -365,17 +348,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Due(s)=>a.rx.due=s, Message::Notes(s)=>a.rx.notes=s,
         Message::Received(s)=>a.rx.received=s,Message::PatientRef(s)=>a.rx.patient_ref=s,Message::AgreedPrice(s)=>a.rx.agreed_price=s,
         Message::Dentist(id)=>a.rx.dentist=Some(id),
-        Message::WorkflowKind(s)=>{a.catalog.workflow_steps=a.catalog.workflows.iter().find(|w|w.kind==s).map(|w|w.steps.clone()).unwrap_or_else(database::standard);a.catalog.workflow_kind=s;},
-        Message::WorkflowReset=>a.catalog.workflow_steps=database::standard(),
-        Message::WorkflowToggle(s)=>{if database::OPTIONAL.iter().any(|(k,_)|*k==s){if a.catalog.workflow_steps.is_empty(){a.catalog.workflow_steps=database::standard();}if let Some(i)=a.catalog.workflow_steps.iter().position(|x|x==&s){if a.catalog.workflow_steps.len()>6{a.catalog.workflow_steps.remove(i);}}else{let i=a.catalog.workflow_steps.len()-3;a.catalog.workflow_steps.insert(i,s);}}},
-        Message::WorkflowMove(i,up)=>{let n=a.catalog.workflow_steps.len();if i>=2&&i<n.saturating_sub(3){if up&&i>2{a.catalog.workflow_steps.swap(i,i-1);}else if !up&&i+1<n-3{a.catalog.workflow_steps.swap(i,i+1);}}},
-        Message::ReferenceCategory(s)=>a.catalog.ref_category=s,Message::ReferenceLabel(s)=>a.catalog.ref_label=s,
-        Message::EditReference(id)=>{if let Some(e)=a.catalog.dental_references.iter().find(|e|e.id==id){a.catalog.ref_edit=Some(id);a.catalog.ref_category=e.category.clone();a.catalog.ref_label=e.label.clone();}},
-        Message::CancelReference=>{a.catalog.ref_edit=None;a.catalog.ref_label.clear();},
-        Message::EditTariff(id)=>{if let Some(c)=a.catalog.catalogue.iter().find(|c|c.id==id){a.catalog.tariff_form=true;a.catalog.tariff_reason.clear();a.catalog.tariff_edit=Some(id);a.catalog.cat_kind=c.kind.clone();a.catalog.cat_material=c.material.clone();a.catalog.cat_price=price_input(Some(c.price_minor));a.catalog.tariff_per_element=c.per_element;a.catalog.tariff_material_cost=price_input(c.material_cost);a.catalog.tariff_labour_cost=price_input(c.labour_cost);a.catalog.tariff_fixed_cost=price_input(c.fixed_cost);}},
-        Message::CancelTariff=>clear_tariff(a),
-        Message::TariffUnit(v)=>a.catalog.tariff_per_element=v,Message::TariffMaterialCost(s)=>a.catalog.tariff_material_cost=s,Message::TariffLabourCost(s)=>a.catalog.tariff_labour_cost=s,Message::TariffFixedCost(s)=>a.catalog.tariff_fixed_cost=s,
-        Message::CatKind(s)=>a.catalog.cat_kind=s, Message::CatMaterial(s)=>a.catalog.cat_material=s, Message::CatPrice(s)=>a.catalog.cat_price=s,
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
@@ -383,23 +355,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::CompleteAgenda(id,done)=>database::complete_agenda(&p,*id,*done),
                 Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
-                Message::AddStockItem if quantity(&a.inventory.stock_threshold).is_some()=>database::add_stock_item(&p,&a.inventory.stock_name,&a.inventory.stock_unit,quantity(&a.inventory.stock_threshold).unwrap()),
-                Message::AddStockLot if a.inventory.stock_item.is_some() && date_valid(a.inventory.lot_expiry.trim())=>database::add_stock_lot(&p,a.inventory.stock_item.unwrap(),&a.inventory.lot_batch,&a.inventory.lot_expiry),
-                Message::MoveStock(inbound) if a.inventory.stock_lot.is_some() && quantity(&a.inventory.stock_quantity).is_some() && (a.inventory.stock_prosthesis.trim().is_empty() || a.inventory.stock_prosthesis.trim().parse::<i64>().is_ok())=>{
-                    let n=quantity(&a.inventory.stock_quantity).unwrap();
-                    database::move_stock(&p,a.inventory.stock_lot.unwrap(),if *inbound{n}else{-n},&a.inventory.stock_reason,a.inventory.stock_prosthesis.trim().parse().ok())
-                },
-                Message::SavePrice if a.catalog.price_dentist.is_some() && a.catalog.price_item.is_some() && database::parse_price(&a.catalog.custom_price).is_some()=>database::change_client_price(&p,a.catalog.price_dentist.unwrap(),a.catalog.price_item.unwrap(),database::parse_price(&a.catalog.custom_price),&a.account.as_ref().unwrap().username,&a.catalog.tariff_reason),
-                Message::RemovePrice(d,c)=>database::change_client_price(&p,*d,*c,None,&a.account.as_ref().unwrap().username,&a.catalog.tariff_reason),
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
                 Message::AddDentist if !a.name.trim().is_empty()=>database::save_dentist(&p,a.edit_dentist,&a.name,&a.first_name,&a.practice,&a.email,&a.phone),
                 Message::AddOrder if a.rx.rx_queue.is_empty()&&!current_prescription_started(a)&&!a.rx.reference.trim().is_empty() && a.rx.dentist.is_some() && crate::order_tools::iso_date(&a.rx.due).is_some()=>database::register_order(&p,&a.rx.reference,a.rx.dentist.unwrap(),&crate::order_tools::iso_date(&a.rx.received).unwrap_or_default(),&crate::order_tools::iso_date(&a.rx.due).unwrap(),&a.rx.patient_ref,&a.rx.notes,&[]).map(|_|()),
                 Message::AddProsthesis if !a.rx.kind.trim().is_empty() && a.production.order.is_some() && database::fdi_valid(&a.rx.teeth)=>database::add_prescription(&p,a.production.order.unwrap(),&a.rx.kind,&a.rx.material,&a.rx.teeth,&a.rx.shade,&a.rx.technician,&a.rx.prescription),
-                Message::SaveWorkflow=>database::save_template(&p,&a.catalog.workflow_kind,&a.catalog.workflow_steps),
-                Message::SaveReference=>database::save_reference(&p,a.catalog.ref_edit,&a.catalog.ref_category,&a.catalog.ref_label),
-                Message::ReferenceActive(id,active)=>database::set_reference_active(&p,*id,*active),
-                Message::AddCatalogue if !a.catalog.cat_kind.trim().is_empty() && database::parse_price(&a.catalog.cat_price).is_some() && [&a.catalog.tariff_material_cost,&a.catalog.tariff_labour_cost,&a.catalog.tariff_fixed_cost].iter().all(|s|s.trim().is_empty()||database::parse_price(s).is_some())=>database::save_tariff_audited(&p,a.catalog.tariff_edit,&a.catalog.cat_kind,&a.catalog.cat_material,database::parse_price(&a.catalog.cat_price).unwrap(),a.catalog.tariff_per_element,database::parse_price(&a.catalog.tariff_material_cost),database::parse_price(&a.catalog.tariff_labour_cost),database::parse_price(&a.catalog.tariff_fixed_cost),&a.account.as_ref().unwrap().username,&a.catalog.tariff_reason),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
             match result {
@@ -411,7 +371,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                         })().err()
                     }else{None};
                     let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AddStockItem=>{a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();},Message::AddStockLot=>{a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();},Message::MoveStock(_)=>{a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();},Message::SavePrice|Message::RemovePrice(_,_)=>{a.catalog.custom_price.clear();a.catalog.tariff_reason.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.billing.invoice_order=None;a.billing.invoice_number.clear();},Message::RecordPayment=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();},Message::SaveReference=>{a.catalog.ref_edit=None;a.catalog.ref_label.clear();},Message::AddCatalogue=>clear_tariff(a),Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference=crate::order_tools::reference(&p).unwrap_or_default();a.rx.due=crate::order_tools::today(&p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},Message::AddProsthesis=>{a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();},_=>{}}
+                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.billing.invoice_order=None;a.billing.invoice_number.clear();},Message::RecordPayment=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference=crate::order_tools::reference(&p).unwrap_or_default();a.rx.due=crate::order_tools::today(&p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},Message::AddProsthesis=>{a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();},_=>{}}
                     a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                     if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
                 },

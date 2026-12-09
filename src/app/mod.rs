@@ -8,6 +8,8 @@ mod navigation;
 mod prescription;
 mod commercial;
 mod production;
+mod catalogue;
+mod inventory;
 pub(crate) mod permissions;
 pub(crate) use state::{App,ProductionEditor,PrescriptionEditor,PrescriptionTask};
 pub(crate) use messages::{Message,Page,OrderFilter};

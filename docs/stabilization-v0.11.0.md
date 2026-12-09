@@ -55,3 +55,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — production event dispatch extraction
 - Routed 29 production, traceability, quality, assignment, deadline and recorded-cost event variants to a dedicated application module. Existing database operations, editor guards, audit and refresh behavior retained. Stock lot costing remains in inventory context. No new dependencies or schema changes; build/tests pending.
+
+## P2 — catalogue and inventory event extraction
+- Routed 33 catalogue/tariff/template/reference and 15 inventory/lot/movement event variants to dedicated modules. Existing validations, audit, refresh and authorization retained. No schema or dependency changes. Compilation pending.
