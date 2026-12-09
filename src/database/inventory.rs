@@ -3,21 +3,21 @@ use std::path::Path;
 use super::open;
 
 #[derive(Debug,Clone)]
-pub struct StockItem {pub id:i64,pub name:String,pub unit:String,pub threshold:i64,pub balance:i64,pub manufacturer:String}
+pub struct StockItem {pub id:i64,pub name:String,pub unit:String,pub threshold:i64,pub balance:i64,pub manufacturer:String,pub expiring_lots:i64,pub expired_lots:i64}
 #[derive(Debug,Clone)]
-pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool,pub unit_cost:Option<i64>}
+pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool,pub unit_cost:Option<i64>,pub expiring:bool}
 #[derive(Debug,Clone)]
 pub struct StockMovement {pub delta:i64,pub reason:String,pub date:String,pub prosthesis:Option<i64>}
 pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
     let c=open(path)?;
-    let mut s=c.prepare("SELECT i.id,i.name,i.unit,i.threshold,COALESCE(SUM(CASE WHEN l.expiry='' OR l.expiry>=date('now','localtime') THEN l.balance ELSE 0 END),0),i.manufacturer FROM stock_items i LEFT JOIN stock_lots l ON l.item_id=i.id GROUP BY i.id ORDER BY i.name")?;
-    let rows=s.query_map([],|r|Ok(StockItem{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,threshold:r.get(3)?,balance:r.get(4)?,manufacturer:r.get(5)?}))?;
+    let mut s=c.prepare("SELECT i.id,i.name,i.unit,i.threshold,COALESCE(SUM(CASE WHEN l.expiry='' OR l.expiry>=date('now','localtime') THEN l.balance ELSE 0 END),0),i.manufacturer,COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry>=date('now','localtime') AND l.expiry<=date('now','localtime','+30 days') THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry<date('now','localtime') THEN 1 ELSE 0 END),0) FROM stock_items i LEFT JOIN stock_lots l ON l.item_id=i.id GROUP BY i.id ORDER BY i.name")?;
+    let rows=s.query_map([],|r|Ok(StockItem{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,threshold:r.get(3)?,balance:r.get(4)?,manufacturer:r.get(5)?,expiring_lots:r.get(6)?,expired_lots:r.get(7)?}))?;
     let result=rows.collect();result
 }
 pub fn stock_lots(path:&Path,item:i64)->SqlResult<Vec<StockLot>>{
     let c=open(path)?;
-    let mut s=c.prepare("SELECT id,item_id,batch,expiry,balance,expiry<>'' AND expiry<date('now','localtime'),unit_cost_minor FROM stock_lots WHERE item_id=?1 ORDER BY expiry='',expiry,id")?;
-    let rows=s.query_map([item],|r|Ok(StockLot{id:r.get(0)?,batch:r.get(2)?,expiry:r.get(3)?,balance:r.get(4)?,expired:r.get(5)?,unit_cost:r.get(6)?}))?;
+    let mut s=c.prepare("SELECT id,item_id,batch,expiry,balance,expiry<>'' AND expiry<date('now','localtime'),unit_cost_minor,expiry<>'' AND expiry>=date('now','localtime') AND expiry<=date('now','localtime','+30 days') FROM stock_lots WHERE item_id=?1 ORDER BY expiry='',expiry,id")?;
+    let rows=s.query_map([item],|r|Ok(StockLot{id:r.get(0)?,batch:r.get(2)?,expiry:r.get(3)?,balance:r.get(4)?,expired:r.get(5)?,unit_cost:r.get(6)?,expiring:r.get(7)?}))?;
     let result=rows.collect();result
 }
 pub fn stock_movements(path:&Path,lot:i64)->SqlResult<Vec<StockMovement>>{
@@ -322,4 +322,60 @@ mod barcode_tests{
         assert!(receive_scanned_stock(&path,&tech,StockReceipt{code:"001234",item:ReceiptItem::Existing(item),batch:"L01",expiry:"",quantity:1000}).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+
+/// Evaluate current stock conditions for one authorized recipient. Persistent
+/// alert state prevents repeated notifications after dismissal or restart.
+/// Recovery closes the episode; escalation opens a new notification.
+pub fn sync_stock_alerts(path:&Path,actor:&crate::auth::Account)->SqlResult<()>{
+    use rusqlite::OptionalExtension;
+    if !matches!(actor.role,crate::auth::Role::Admin|crate::auth::Role::Technician){return Ok(());}
+    let mut c=open(path)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role=?2 AND session_version=?3)",params![actor.id,actor.role.key(),actor.session_version],|r|r.get::<_,bool>(0))?{return Err(rusqlite::Error::InvalidQuery);}
+    struct Alert{key:String,item:i64,lot:Option<i64>,severity:i64,title:&'static str,body:String}
+    let mut alerts=Vec::new();
+    {
+        let mut q=tx.prepare("SELECT i.id,i.name,i.unit,i.threshold,COALESCE(SUM(CASE WHEN l.expiry='' OR l.expiry>=date('now','localtime') THEN l.balance ELSE 0 END),0) AS available FROM stock_items i LEFT JOIN stock_lots l ON l.item_id=i.id GROUP BY i.id HAVING available<=i.threshold")?;
+        let rows=q.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?)))?;
+        for row in rows{let (item,name,unit,threshold,balance)=row?;
+            let (severity,title)=if balance==0{(2,"Rupture de stock")}else{(1,"Stock insuffisant")};
+            alerts.push(Alert{key:format!("stock:{item}"),item,lot:None,severity,title,body:format!("{name} : {} {unit} disponible(s), seuil {} {unit}.",crate::validation::quantity_label(balance),crate::validation::quantity_label(threshold))});
+        }
+    }
+    {
+        let mut q=tx.prepare("SELECT l.id,i.id,i.name,l.batch,l.expiry,l.expiry<date('now','localtime') FROM stock_lots l JOIN stock_items i ON i.id=l.item_id WHERE l.balance>0 AND l.expiry<>'' AND l.expiry<=date('now','localtime','+30 days')")?;
+        let rows=q.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,bool>(5)?)))?;
+        for row in rows{let (lot,item,name,batch,expiry,expired)=row?;
+            let (severity,title)=if expired{(2,"Lot expiré")}else{(1,"Expiration prochaine")};
+            alerts.push(Alert{key:format!("expiry:{lot}"),item,lot:Some(lot),severity,title,body:format!("{name} · lot {batch} · expiration {}.",crate::order_tools::display_date(&expiry))});
+        }
+    }
+    let active:std::collections::BTreeSet<_>=alerts.iter().map(|a|a.key.as_str()).collect();
+    let existing={
+        let mut q=tx.prepare("SELECT alert_key,notification_id FROM stock_alert_state WHERE account_id=?1")?;
+        let rows=q.query_map([actor.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?;
+        rows.collect::<SqlResult<Vec<_>>>()?
+    };
+    for (key,notice) in existing{if !active.contains(key.as_str()){
+        tx.execute("UPDATE notifications SET read_at=COALESCE(read_at,datetime('now')) WHERE id=?1 AND account_id=?2",params![notice,actor.id])?;
+        tx.execute("DELETE FROM stock_alert_state WHERE account_id=?1 AND alert_key=?2",params![actor.id,key])?;
+    }}
+    for a in &alerts{
+        let previous:Option<(i64,i64)>=tx.query_row("SELECT severity,notification_id FROM stock_alert_state WHERE account_id=?1 AND alert_key=?2",params![actor.id,a.key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        if let Some((severity,notice))=previous{
+            if severity>=a.severity{
+                // Keep the existing episode and its read status; update the current text.
+                tx.execute("UPDATE notifications SET title=?1,body=?2 WHERE id=?3 AND account_id=?4",params![a.title,a.body,notice,actor.id])?;
+                tx.execute("UPDATE stock_alert_state SET severity=?1 WHERE account_id=?2 AND alert_key=?3",params![a.severity,actor.id,a.key])?;
+                continue;
+            }
+            tx.execute("UPDATE notifications SET read_at=COALESCE(read_at,datetime('now')) WHERE id=?1 AND account_id=?2",params![notice,actor.id])?;
+        }
+        tx.execute("INSERT INTO notifications(account_id,title,body,stock_item_id,stock_lot_id) VALUES(?1,?2,?3,?4,?5)",params![actor.id,a.title,a.body,a.item,a.lot])?;
+        let notice=tx.last_insert_rowid();
+        tx.execute("INSERT INTO stock_alert_state(account_id,alert_key,severity,notification_id) VALUES(?1,?2,?3,?4) ON CONFLICT(account_id,alert_key) DO UPDATE SET severity=excluded.severity,notification_id=excluded.notification_id",params![actor.id,a.key,a.severity,notice])?;
+    }
+    tx.commit()
 }

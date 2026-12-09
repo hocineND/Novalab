@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=36;
+pub const SCHEMA_VERSION:i64=37;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -474,6 +474,17 @@ UPDATE schema_version SET version=22;")?;}
             CHECK((package_quantity IS NULL)=(package_count IS NULL))
         );
         UPDATE schema_version SET version=36;")?;
+    }
+    if version<=36{
+        tx.execute_batch("ALTER TABLE notifications ADD COLUMN stock_item_id INTEGER REFERENCES stock_items(id);
+        ALTER TABLE notifications ADD COLUMN stock_lot_id INTEGER REFERENCES stock_lots(id);
+        CREATE TABLE stock_alert_state(
+            account_id INTEGER NOT NULL REFERENCES accounts(id),
+            alert_key TEXT NOT NULL, severity INTEGER NOT NULL CHECK(severity IN (1,2)),
+            notification_id INTEGER NOT NULL REFERENCES notifications(id),
+            PRIMARY KEY(account_id,alert_key)
+        );
+        UPDATE schema_version SET version=37;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

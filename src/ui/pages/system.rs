@@ -208,6 +208,9 @@ pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'
     for n in &a.notices{
         let content=column![text(&n.title).size(theme::BODY),text(&n.body).size(theme::BODY),text(format!("{} · {}",n.created,if n.read{"Lue"}else{"Non lue"})).size(theme::CAPTION)].spacing(4).width(Length::Fill);
         let mut line=row![content].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        if n.stock_item_id.is_some()&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){
+            line=line.push(controls::icon_action("Consulter le stock","stock",a.dark,Some(Message::OpenStockNotice(n.id))));
+        }
         if !n.read{line=line.push(controls::icon_action("Marquer comme lu","check",a.dark,Some(Message::MarkNoticeRead(Some(n.id)))));}
         inbox=inbox.push(iced::widget::horizontal_rule(1)).push(line);
     }

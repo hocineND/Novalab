@@ -4,6 +4,11 @@ use crate::auth::Role;
 pub(crate) enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Notifications, Agenda, About, Appearance }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
+pub(crate) enum StockFilter{#[default] All,Low,Empty,Expiring,Expired}
+impl std::fmt::Display for StockFilter{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::All=>"Tous les matériaux",Self::Low=>"Stock bas",Self::Empty=>"Rupture",Self::Expiring=>"Expiration sous 30 jours",Self::Expired=>"Lots expirés"})}
+}
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
@@ -44,6 +49,7 @@ pub(crate) enum Message {
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), RxPersonnel(Option<i64>), Advance(i64,String),
     EditTrace(i64), OpenQuality(i64), OpenRework(i64), QualityCheck(i64,Option<bool>), QualityAll, RetouchCheck(i64,bool), ReworkTarget(String), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
+    StockFilter(StockFilter),ToggleStockCreate,OpenStockNotice(i64),CloseStockLot,
     ToggleStockScan,StockScanCode(String),LookupStockBarcode,ReceiptItem(Option<i64>),ReceiptName(String),ReceiptUnit(String),ReceiptThreshold(String),ReceiptBatch(String),ReceiptExpiry(String),ReceiptQuantity(String),ReceiptSupplier(String),ReceiptManufacturer(String),ReceiptPackSize(String),ReceiptPackCount(String),ReceiptPurchaseTotal(String),ReceiptPackages(bool),ConfirmStockReceipt,
     StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, CloseStockDetail,SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
     StaffName(String), StaffSpecialty(String), StaffFunctionChoice(Option<String>), LinkPersonnel(i64,i64), StaffFromAccount(Option<i64>), AddStaff, StaffActive(i64,bool), AssignStaff(i64,i64),

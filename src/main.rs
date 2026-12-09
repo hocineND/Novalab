@@ -9,6 +9,7 @@ mod teeth_art;
 mod nav_icons;
 mod raster_icons;
 mod restoration_icons;
+mod material_icons;
 mod profession_icons;
 mod profiles;
 mod updates;

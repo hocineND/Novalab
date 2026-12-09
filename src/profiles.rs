@@ -53,7 +53,7 @@ pub struct Request{
     pub new_name:Option<String>,pub new_function:Option<String>,pub status:String,pub created:String,pub decision_note:String,
 }
 #[derive(Clone,Debug)]
-pub struct Notice{pub id:i64,pub title:String,pub body:String,pub created:String,pub read:bool}
+pub struct Notice{pub id:i64,pub title:String,pub body:String,pub created:String,pub read:bool,pub stock_item_id:Option<i64>,pub stock_lot_id:Option<i64>}
 fn request_row(r:&rusqlite::Row<'_>)->rusqlite::Result<Request>{
     Ok(Request{id:r.get(0)?,account_id:r.get(1)?,username:r.get(2)?,old_name:r.get(3)?,old_function:r.get(4)?,new_name:r.get(5)?,new_function:r.get(6)?,status:r.get(7)?,created:r.get(8)?,decision_note:r.get(9)?})
 }
@@ -111,8 +111,8 @@ pub fn decide(path:&Path,a:&Account,id:i64,approve:bool,note:&str)->Result<(),St
 pub fn notices(path:&Path,a:&Account)->rusqlite::Result<(Vec<Notice>,i64)>{
     let c=crate::database::open(path)?;session(&c,a)?;
     let count=c.query_row("SELECT count(*) FROM notifications WHERE account_id=?1 AND read_at IS NULL",[a.id],|r|r.get(0))?;
-    let mut q=c.prepare("SELECT id,title,body,created_at,read_at IS NOT NULL FROM notifications WHERE account_id=?1 ORDER BY (read_at IS NULL) DESC,id DESC LIMIT 100")?;
-    let rows=q.query_map([a.id],|r|Ok(Notice{id:r.get(0)?,title:r.get(1)?,body:r.get(2)?,created:r.get(3)?,read:r.get(4)?}))?;
+    let mut q=c.prepare("SELECT id,title,body,created_at,read_at IS NOT NULL,stock_item_id,stock_lot_id FROM notifications WHERE account_id=?1 ORDER BY (read_at IS NULL) DESC,id DESC LIMIT 100")?;
+    let rows=q.query_map([a.id],|r|Ok(Notice{id:r.get(0)?,title:r.get(1)?,body:r.get(2)?,created:r.get(3)?,read:r.get(4)?,stock_item_id:r.get(5)?,stock_lot_id:r.get(6)?}))?;
     Ok((rows.collect::<rusqlite::Result<Vec<_>>>()?,count))
 }
 pub fn mark_read(path:&Path,a:&Account,id:Option<i64>)->Result<(),String>{

@@ -16,6 +16,9 @@ pub(super) fn clear_scan(a:&mut App){
 pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};let p=db.as_path();
     match msg{
+        Message::StockFilter(f)=>{if a.page==Page::Stock{a.inventory.filter=f;}},
+        Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.create_item_open=!a.inventory.create_item_open;}},
+        Message::CloseStockLot=>{if a.page==Page::Stock{a.inventory.stock_lot=None;a.inventory.movements.clear();a.inventory.purchases.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
         Message::ToggleStockScan=>{
             if a.page!=Page::Stock||role!=Role::Admin{return;}
             let opening=!a.inventory.scan_open;clear_scan(a);a.inventory.scan_open=opening;
@@ -92,7 +95,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 },
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            super::mutation::finish(a,p,&action,result,|a|{match &action{Message::AddStockItem=>{a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();},Message::AddStockLot=>{a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();},Message::MoveStock(_)=>{a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();},_=>{}}});
+            super::mutation::finish(a,p,&action,result,|a|{match &action{Message::AddStockItem=>{a.inventory.create_item_open=false;a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();},Message::AddStockLot=>{a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();},Message::MoveStock(_)=>{a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();},_=>{}}});
         }
     }
 }
