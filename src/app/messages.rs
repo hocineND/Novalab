@@ -35,6 +35,7 @@ pub(crate) enum Message {
     OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     SelectLogin(i64), OtherLogin, ForgetLogin(i64), RememberLogin(bool), LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewPasswordConfirm(String), NewRole(Role), NewFirst(String), NewLast(String), NewFunction(Option<String>), NewCustomFunction(String), NewPersonnel(Option<i64>), CancelNewAccount, CreateAccount, AccountActive(i64,bool),
+    ProfileEmail(String),ProfilePhone(String),SaveProfileContact,CancelProfileContact,
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
     CatalogueTab(u8), NewTariff, TariffReason(String), ShowTariffHistory(i64,Option<i64>), CloseTariffHistory, OpenClientTariffs(i64),
     BackupNow, BackupFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,

@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=32;
+pub const SCHEMA_VERSION:i64=33;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -428,6 +428,11 @@ UPDATE schema_version SET version=22;")?;}
         UPDATE dentists SET title=old_title;
         ALTER TABLE dentists DROP COLUMN old_title;
         UPDATE schema_version SET version=32;")?;
+    }
+    if version<=32{
+        tx.execute_batch("ALTER TABLE accounts ADD COLUMN profile_email TEXT NOT NULL DEFAULT '';
+        ALTER TABLE accounts ADD COLUMN profile_phone TEXT NOT NULL DEFAULT '';
+        UPDATE schema_version SET version=33;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

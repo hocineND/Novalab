@@ -24,6 +24,8 @@ pub(super) fn leave_workspace(a:&mut App){
     a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();
     clear_tariff(a);a.catalog.tariff_history_target=None;a.catalog.price_dentist=None;a.catalog.price_item=None;a.catalog.custom_price.clear();
     clear_account_draft(a);
+    a.profile_saved=None;a.profile_email.clear();a.profile_phone.clear();
+    a.old_password.clear();a.change_password.clear();a.change_confirm.clear();
     a.search.clear();a.client_query.clear();a.catalog.catalogue_query.clear();
 }
 

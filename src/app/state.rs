@@ -36,6 +36,7 @@ pub(crate) struct App {
     pub(crate) audit_entries:Vec<String>, pub(crate) daily_backup:bool, pub(crate) old_password:String, pub(crate) change_password:String, pub(crate) change_confirm:String,
     pub(crate) backup_job:Option<u64>,
     pub(crate) backup_source:String, pub(crate) backup_confirmation:String, pub(crate) backup_password:String,
+    pub(crate) profile_saved:Option<auth::ContactDetails>, pub(crate) profile_email:String,pub(crate) profile_phone:String,
     pub(crate) remembered_accounts:Vec<crate::login_memory::Identity>, pub(crate) selected_login:Option<i64>, pub(crate) remember_login:bool,
     pub(crate) account:Option<auth::Account>, pub(crate) setup:bool, pub(crate) login_name:String, pub(crate) password:String, pub(crate) confirm:String, pub(crate) new_first:String,pub(crate) new_last:String,pub(crate) new_function:String,pub(crate) new_function_custom:bool,pub(crate) new_personnel:Option<i64>,pub(crate) new_password_confirm:String,pub(crate) new_name:String, pub(crate) new_password:String, pub(crate) new_role:Option<Role>, pub(crate) accounts:Vec<auth::Account>, pub(crate) failed_until:Option<std::time::Instant>,
     pub(crate) path: Option<PathBuf>, pub(crate) dentists: Vec<Dentist>, pub(crate) orders: Vec<Order>,

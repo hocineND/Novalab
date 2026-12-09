@@ -5,6 +5,12 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     let Some(p)=&a.path else{return Ok(());};
     let page=a.page;
     let role=a.account.as_ref().map(|u|u.role);
+    if page==Page::MyAccount{
+        if let Some(account)=a.account.as_ref(){
+            let contact=auth::contact_details(p,account)?;
+            a.profile_email=contact.email.clone();a.profile_phone=contact.phone.clone();a.profile_saved=Some(contact);
+        }
+    }
     a.money_mode=database::get_money_mode(p)?;
     if page==Page::Catalogue{a.catalog.workflows=database::templates(p)?;}else{a.catalog.workflows.clear();}
     if (matches!(page,Page::Catalogue|Page::Production|Page::Orders|Page::Prices|Page::Personnel|Page::Accounts)||a.rx.editor.is_open()){a.catalog.dental_references=database::reference_entries(p)?;}else{a.catalog.dental_references.clear();}

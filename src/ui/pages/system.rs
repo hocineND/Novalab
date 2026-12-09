@@ -38,12 +38,36 @@ pub(crate) fn audit<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
 }
 
 pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Modifier mon mot de passe").size(theme::HEADING))
-                .push(crate::ui::controls::field("Mot de passe actuel",&a.old_password).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false)))
-                .push(crate::ui::controls::field("Nouveau mot de passe",&a.change_password).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false)))
-                .push(crate::ui::controls::field("Confirmer",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm).on_submit(Message::SavePassword))
-                .push(controls::action_kind("Enregistrer le mot de passe","save",a.dark,ActionKind::Primary).on_press_maybe((!a.old_password.is_empty()&&!a.change_password.is_empty()&&a.change_password==a.change_confirm).then_some(Message::SavePassword)));
-    body
+    let Some(user)=a.account.as_ref() else{return body;};
+    let profession=a.personnel.iter().find(|p|Some(p.id)==user.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
+    body=body.push(management_panel(column![
+        row![crate::profession_icons::staff(profession,a.dark,64),
+            column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(theme::TITLE),
+                text(if profession.is_empty(){"Fonction non renseignée"}else{profession}).size(theme::BODY),
+                text(format!("Accès : {}",user.role.label())).size(theme::CAPTION)].spacing(4)
+        ].spacing(theme::SECTION).align_y(iced::Alignment::Center),
+        iced::widget::horizontal_rule(1),
+        text(format!("Identifiant : {}",user.username)).size(theme::BODY),
+        text("Le nom, la fonction et les droits d’accès ne sont pas modifiables ici.").size(theme::CAPTION)
+    ]));
+    let mut contact=column![text("Coordonnées personnelles").size(theme::HEADING),text("Facultatives. Modifiez ou effacez vos propres coordonnées.").size(theme::CAPTION)];
+    if let Some(saved)=&a.profile_saved{
+        let changed=a.profile_email.trim()!=saved.email||a.profile_phone.trim()!=saved.phone;
+        contact=contact.push(controls::labelled("Adresse e-mail",controls::field("exemple@domaine.dz",&a.profile_email).on_input(Message::ProfileEmail)))
+            .push(controls::labelled("Téléphone",controls::field("+213…",&a.profile_phone).on_input(Message::ProfilePhone)))
+            .push(row![controls::action_kind("Enregistrer","save",a.dark,ActionKind::Primary).on_press_maybe(changed.then_some(Message::SaveProfileContact)),
+                controls::action("Annuler","close",a.dark,false).on_press_maybe(changed.then_some(Message::CancelProfileContact))].spacing(theme::SPACE));
+    }else{
+        contact=contact.push(text("Coordonnées indisponibles.").size(theme::BODY)).push(controls::action("Actualiser","refresh",a.dark,false).on_press(Message::Refresh));
+    }
+    body=body.push(management_panel(contact));
+    let password=column![text("Sécurité").size(theme::HEADING),text("Modifier mon mot de passe").size(theme::BODY),
+        controls::labelled("Mot de passe actuel",controls::field("",&a.old_password).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false))),
+        controls::labelled("Nouveau mot de passe (12 caractères minimum)",controls::field("",&a.change_password).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false))),
+        controls::labelled("Confirmer le mot de passe",controls::field("",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm).on_submit(Message::SavePassword)),
+        controls::action_kind("Enregistrer le mot de passe","save",a.dark,ActionKind::Primary).on_press_maybe((!a.old_password.is_empty()&&a.change_password.chars().count()>=12&&a.change_password==a.change_confirm).then_some(Message::SavePassword))
+    ];
+    body.push(management_panel(password))
 }
 
 pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{

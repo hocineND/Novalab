@@ -323,6 +323,19 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
         Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
         Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},
+        Message::ProfileEmail(s)=>{if a.profile_saved.is_some(){a.profile_email=s;}},
+        Message::ProfilePhone(s)=>{if a.profile_saved.is_some(){a.profile_phone=s;}},
+        Message::CancelProfileContact=>{if let Some(contact)=&a.profile_saved{a.profile_email=contact.email.clone();a.profile_phone=contact.phone.clone();}},
+        Message::SaveProfileContact=>{
+            if a.profile_saved.is_some(){
+                if let Some(account)=a.account.as_ref(){
+                    match auth::save_contact(p,account,&a.profile_email,&a.profile_phone){
+                        Ok(contact)=>{a.profile_email=contact.email.clone();a.profile_phone=contact.phone.clone();a.profile_saved=Some(contact);a.message="Coordonnées enregistrées.".into();},
+                        Err(e)=>a.message=e,
+                    }
+                }
+            }
+        },
         Message::OldPassword(s)=>a.old_password=s,Message::ChangePassword(s)=>a.change_password=s,Message::ChangeConfirm(s)=>a.change_confirm=s,
         Message::SavePassword=>{
             let result=if a.change_password!=a.change_confirm{Err("Les mots de passe diffèrent.".into())}else{auth::change_password(a.path.as_ref().unwrap(),id,&a.old_password,&a.change_password)};

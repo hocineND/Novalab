@@ -12,7 +12,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     if let Message::Navigate(page)=msg{return page_allowed(role,*page);}
     if role==Role::Admin{return true;}
     match msg {
-        Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword=>true,
+        Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact=>true,
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
         Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)=>true,
         Message::InspectOrder(_)|Message::InspectOrderStep(_,_,_)|Message::CloseOrderInspection|Message::ShowCancelledOrders=>role==Role::Secretary,
@@ -62,7 +62,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::RecordCustomerPayment|Message::PreviewCustomerPayment=>page==Page::Payments,
         Message::SaveIssuer|Message::SaveOrganization|Message::RestoreBackup|Message::BackupNow=>page==Page::Settings,
         Message::CreateAccount|Message::AccountActive(_,_)|Message::NewName(_)|Message::NewPassword(_)|Message::NewPasswordConfirm(_)|Message::NewRole(_)|Message::NewFirst(_)|Message::NewLast(_)|Message::NewFunction(_)|Message::NewCustomFunction(_)|Message::NewPersonnel(_)|Message::CancelNewAccount=>page==Page::Accounts,
-        Message::SavePassword=>page==Page::MyAccount,
+        Message::SavePassword|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact=>page==Page::MyAccount,
         _=>true,
     }
 }
@@ -80,5 +80,9 @@ mod tests{
         assert!(!workspace_allowed(Page::Invoices,&Message::RecordCustomerPayment));
         assert!(workspace_allowed(Page::Payments,&Message::RecordCustomerPayment));
         assert!(!workspace_allowed(Page::Home,&Message::RestoreBackup));
+        assert!(allowed(Role::Technician,&Message::SaveProfileContact));
+        assert!(allowed(Role::Secretary,&Message::SaveProfileContact));
+        assert!(workspace_allowed(Page::MyAccount,&Message::SaveProfileContact));
+        assert!(!workspace_allowed(Page::Accounts,&Message::SaveProfileContact));
     }
 }
