@@ -19,6 +19,7 @@ pub(super) fn leave_workspace(a:&mut App){
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.registry_prostheses.clear();
     a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();
     a.production.close_editor();a.production.consumption=None;a.production.revised_due.clear();
+    a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.cost_history.clear();
     a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();
     a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_number.clear();a.billing.invoice_discount.clear();a.billing.invoice_tab=0;
     a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();

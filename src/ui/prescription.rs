@@ -58,6 +58,15 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let current_valid=current_prescription_valid(a);
     let started=current_prescription_started(a);
     let mut left=administrative(a);
+    if current_valid&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+        if let Some(b)=crate::database::cost_benchmark(&a.production.cost_history,&a.rx.kind,&a.rx.material,&a.rx.teeth,None){
+            let money=|v|crate::database::money(v,&a.money_mode);
+            left=left.push(iced::widget::horizontal_rule(1)).push(text("Référence de coût historique").size(theme::HEADING))
+                .push(text(money(b.median)).size(20))
+                .push(text(format!("{} cas vérifiés · {} à {}",b.samples,money(b.low),money(b.high))).size(theme::CAPTION))
+                .push(text("Aide à l’estimation de la prothèse en cours, sans modification du tarif.").size(theme::CAPTION));
+        }
+    }
     if a.rx.editor.is_new_order(){
         left=left.push(iced::widget::horizontal_rule(1)).push(text(format!("Prothèses ajoutées ({})",a.rx.rx_queue.len())).size(theme::HEADING));
         for (i,p) in a.rx.rx_queue.iter().enumerate(){

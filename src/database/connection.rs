@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=37;
+pub const SCHEMA_VERSION:i64=38;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -485,6 +485,18 @@ UPDATE schema_version SET version=22;")?;}
             PRIMARY KEY(account_id,alert_key)
         );
         UPDATE schema_version SET version=37;")?;
+    }
+    if version<=37{
+        tx.execute_batch("CREATE TABLE material_cost_resolutions(
+            movement_id INTEGER PRIMARY KEY REFERENCES stock_movements(id),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+            reason TEXT NOT NULL CHECK(length(trim(reason))>0),
+            actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS stock_movement_prosthesis ON stock_movements(prosthesis_id);
+        CREATE TRIGGER material_resolution_no_update BEFORE UPDATE ON material_cost_resolutions BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
+        CREATE TRIGGER material_resolution_no_delete BEFORE DELETE ON material_cost_resolutions BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
+        UPDATE schema_version SET version=38;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

@@ -326,10 +326,32 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     text(format!("Total enregistré : {}",fmt(c.total()))).size(20),
                     text(format!("{} consommation(s) sans coût · {}",c.unknown_material,if c.reviewed{"Vérifié"}else{"Non vérifié"})).size(12),
                     text(format!("Marge sur coût vérifié : {}",fmt(p.agreed_price.zip(c.complete()).and_then(|(s,c)|s.checked_sub(c))))),
+                    text(format!("Écart réel / estimation (après vérification) : {}",fmt(c.complete().zip(p.estimated_cost).and_then(|(actual,estimate)|actual.checked_sub(estimate))))),
                     text("Saisir les minutes et le taux horaire pour la main-d’œuvre ; laisser les minutes vides pour un autre coût forfaitaire.").size(12),
                     crate::ui::controls::field("Technicien / travail / frais", &a.production.cost_description).on_input(Message::CostDescription),
                     row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8),
                     crate::ui::controls::action("Ajouter le coût","add",a.dark,false).on_press(Message::AddRecordedCost)].spacing(8);
+                if let Some(b)=database::cost_benchmark(&a.production.cost_history,&p.kind,&p.material,&p.teeth,Some(p.id)){
+                    costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Référence historique — aide à l’estimation").size(theme::HEADING))
+                        .push(text(format!("Médiane : {} · {} cas comparables",fmt(Some(b.median)),b.samples)))
+                        .push(text(format!("Minimum : {} · Maximum : {}",fmt(Some(b.low)),fmt(Some(b.high)))).size(theme::CAPTION))
+                        .push(text("Même type, matériau et nombre de dents ; coûts vérifiés. Ne remplace ni le prix convenu ni le coût estimé enregistré.").size(theme::CAPTION));
+                }
+                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Consommations matière").size(theme::HEADING));
+                if c.materials.is_empty(){costs=costs.push(text("Aucune consommation enregistrée.").size(theme::CAPTION));}
+                for m in &c.materials{
+                    costs=costs.push(text(format!("{} · lot {} · {} {}",m.name,m.batch,crate::validation::quantity_label(m.quantity),m.unit)).size(theme::BODY))
+                        .push(text(format!("{} · {}",m.date,fmt(m.amount))).size(theme::CAPTION));
+                    if m.amount.is_none(){
+                        if a.production.cost_resolution==Some(m.id){
+                            costs=costs.push(controls::labelled("Coût total historique de cette consommation (DA)",controls::field("Montant documenté",&a.production.cost_resolution_amount).on_input(Message::ResolveMaterialAmount)))
+                                .push(controls::labelled("Justificatif obligatoire",controls::field("Facture fournisseur, référence…",&a.production.cost_resolution_reason).on_input(Message::ResolveMaterialReason)))
+                                .push(controls::action_kind("Documenter le coût","save",a.dark,ActionKind::Primary).on_press_maybe((database::parse_price(&a.production.cost_resolution_amount).is_some()&&!a.production.cost_resolution_reason.trim().is_empty()).then_some(Message::SaveMaterialResolution)))
+                                .push(controls::action("Annuler","close",a.dark,false).on_press(Message::CancelMaterialResolution));
+                        }else{costs=costs.push(controls::action("Documenter le coût manquant","edit",a.dark,false).on_press(Message::ResolveMaterial(m.id)));}
+                    }
+                }
+                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Main-d’œuvre et frais imputés").size(theme::HEADING));
                 for e in &c.entries{costs=costs.push(row![text(format!("{} · {}{} · {}",if e.category=="labour"{"Main-d’œuvre"}else{"Autres frais"},e.description,e.minutes.map(|m|format!(" ({m} min)")).unwrap_or_default(),fmt(Some(e.amount)))).width(Length::Fill),button("Annuler l’entrée").style(crate::ui::theme::quiet).on_press(Message::VoidRecordedCost(e.id))].spacing(8));}
                 costs=costs.push(text("Vérifiez que toutes les consommations et heures sont enregistrées avant de confirmer.").size(12))
                     .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.unknown_material==0&&c.total().is_some()&&!c.reviewed).then_some(Message::ReviewRecordedCost)));

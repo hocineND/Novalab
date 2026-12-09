@@ -52,11 +52,26 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
         },
         Message::ToggleProductionDetails(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id){a.production.detail_id=if a.production.detail_id==Some(id){None}else{Some(id)};}},
         Message::CloseTraceEditor=>{a.production.close_editor();},
+        Message::ResolveMaterial(id)=>{
+            if role!=Role::Admin||a.page!=Page::Production||a.production.costing_id.is_none()||!a.production.costing.materials.iter().any(|m|m.id==id&&m.amount.is_none()){return;}
+            a.production.cost_resolution=Some(id);a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();
+        },
+        Message::ResolveMaterialAmount(s)=>{if role==Role::Admin&&a.production.cost_resolution.is_some(){a.production.cost_resolution_amount=s;}},
+        Message::ResolveMaterialReason(s)=>{if role==Role::Admin&&a.production.cost_resolution.is_some(){a.production.cost_resolution_reason=s;}},
+        Message::CancelMaterialResolution=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();},
+        Message::SaveMaterialResolution=>{
+            if role!=Role::Admin||a.page!=Page::Production{return;}
+            let (Some(prosthesis),Some(movement),Some(amount))=(a.production.costing_id,a.production.cost_resolution,database::parse_price(&a.production.cost_resolution_amount))else{return;};
+            match database::resolve_material_cost(p,a.account.as_ref().unwrap(),prosthesis,movement,amount,&a.production.cost_resolution_reason){
+                Ok(())=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.message="Coût historique documenté.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                Err(e)=>a.message=e,
+            }
+        },
         Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
-                Ok(costing)=>{a.production.costing=costing;a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+                Ok(costing)=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing=costing;a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
                 Err(e)=>a.message=format!("Coût de production indisponible : {e}"),
             }},
-        Message::CloseCosting=>{a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        Message::CloseCosting=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
         Message::CostDescription(s)=>a.production.cost_description=s,Message::CostMinutes(s)=>a.production.cost_minutes=s,Message::CostAmount(s)=>a.production.cost_amount=s,
         Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>{
             if role!=Role::Admin||a.page!=Page::Production{return;}

@@ -6,7 +6,7 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct CostEntry{pub id:i64,pub category:String,pub description:String,pub minutes:Option<i64>,pub amount:i64}
 #[derive(Debug,Clone,Default)]
-pub struct RecordedCost{pub material:i64,pub labour:i64,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>}
+pub struct RecordedCost{pub material:i64,pub labour:i64,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
 impl RecordedCost{
     pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.other)}
     pub fn complete(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0{self.total()}else{None}}
@@ -30,7 +30,9 @@ pub(crate) fn recorded_cost_on(c:&Connection,id:i64)->SqlResult<RecordedCost>{
     let reviewed=c.query_row("SELECT EXISTS(SELECT 1 FROM production_cost_review WHERE prosthesis_id=?1)",[id],|r|r.get(0))?;
     let mut s=c.prepare("SELECT id,category,description,minutes,amount_minor FROM production_cost_entries WHERE prosthesis_id=?1 AND voided=0 ORDER BY id DESC")?;
     let entries=s.query_map([id],|r|Ok(CostEntry{id:r.get(0)?,category:r.get(1)?,description:r.get(2)?,minutes:r.get(3)?,amount:r.get(4)?}))?.collect::<SqlResult<Vec<_>>>()?;
-    Ok(RecordedCost{material,labour,other,unknown_material,reviewed,entries})
+    let mut q=c.prepare("SELECT m.id,i.name,i.unit,l.batch,-m.delta,m.consumption_cost_minor,datetime(m.changed_at,'localtime') FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id WHERE m.prosthesis_id=?1 AND m.delta<0 ORDER BY m.id DESC")?;
+    let materials=q.query_map([id],|r|Ok(MaterialCostLine{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,batch:r.get(3)?,quantity:r.get(4)?,amount:r.get(5)?,date:r.get(6)?}))?.collect::<SqlResult<Vec<_>>>()?;
+    Ok(RecordedCost{material,labour,other,unknown_material,reviewed,entries,materials})
 }
 pub fn add_recorded_cost(path:&Path,id:i64,description:&str,minutes:Option<i64>,rate_or_amount:i64,actor:&str)->SqlResult<()>{
     if description.trim().is_empty()||description.chars().count()>250||description.chars().any(char::is_control)||rate_or_amount<0||minutes.is_some_and(|m|m<=0||m>10080){return Err(rusqlite::Error::InvalidQuery);}
@@ -61,3 +63,80 @@ pub fn review_recorded_cost(path:&Path,id:i64,actor:&str)->SqlResult<()>{
     tx.commit()
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn centime_rounding(){assert_eq!(proportional_cost(10000,500,1000),Some(5000));assert_eq!(proportional_cost(10000,45,60),Some(7500));assert_eq!(proportional_cost(1,1,2),Some(1));assert_eq!(proportional_cost(i64::MAX,2,1),None);assert_eq!(proportional_cost(-1,1,1),None);}}
+
+
+#[derive(Debug,Clone)]
+pub struct MaterialCostLine{pub id:i64,pub name:String,pub unit:String,pub batch:String,pub quantity:i64,pub amount:Option<i64>,pub date:String}
+
+/// Explicitly resolve a missing historical amount, never rewrite a known
+/// acquisition snapshot or silently use today's lot rate.
+pub fn resolve_material_cost(path:&Path,actor:&crate::auth::Account,prosthesis:i64,movement:i64,amount:i64,reason:&str)->Result<(),String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    let reason=reason.trim();
+    if amount<0||reason.is_empty()||reason.chars().count()>250||reason.chars().any(char::is_control)||actor.role!=crate::auth::Role::Admin{return Err("Montant positif ou nul, justificatif et accès administrateur requis.".into());}
+    let mut c=open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Session expirée.".into());}
+    active(&tx,prosthesis).map_err(err)?;
+    if tx.execute("UPDATE stock_movements SET consumption_cost_minor=?1 WHERE id=?2 AND prosthesis_id=?3 AND delta<0 AND consumption_cost_minor IS NULL",params![amount,movement,prosthesis]).map_err(err)?!=1{return Err("Consommation inconnue ou coût déjà renseigné.".into());}
+    tx.execute("INSERT INTO material_cost_resolutions(movement_id,amount_minor,reason,actor) VALUES(?1,?2,?3,?4)",params![movement,amount,reason,actor.username]).map_err(err)?;
+    invalidate_cost_review(&tx,prosthesis).map_err(err)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Coût matière historique documenté',?2)",params![actor.username,format!("prothèse #{prosthesis}, mouvement #{movement}")]).map_err(err)?;
+    tx.commit().map_err(err)
+}
+
+#[derive(Debug,Clone)]
+pub struct HistoricalCost{pub id:i64,pub kind:String,pub material:String,pub elements:usize,pub amount:i64}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub struct CostBenchmark{pub median:i64,pub low:i64,pub high:i64,pub samples:usize}
+/// Bounded, recent, reviewed cases only. All costs remain in integer centimes.
+pub fn historical_costs(path:&Path)->SqlResult<Vec<HistoricalCost>>{
+    let c=open(path)?;
+    let mut q=c.prepare("WITH eligible AS (
+        SELECT p.id,p.kind,p.material,p.tooth_numbers,r.reviewed_at
+        FROM production_cost_review r JOIN prostheses p ON p.id=r.prosthesis_id JOIN orders o ON o.id=p.order_id
+        WHERE p.stage='livree' AND o.cancelled=0 ORDER BY r.reviewed_at DESC,p.id DESC LIMIT 2000
+    ), material AS (
+        SELECT m.prosthesis_id,COALESCE(SUM(m.consumption_cost_minor),0) AS total,COUNT(*)-COUNT(m.consumption_cost_minor) AS unknown
+        FROM stock_movements m JOIN eligible e ON e.id=m.prosthesis_id WHERE m.delta<0 GROUP BY m.prosthesis_id
+    ), labour AS (
+        SELECT c.prosthesis_id,SUM(c.amount_minor) AS total FROM production_cost_entries c JOIN eligible e ON e.id=c.prosthesis_id WHERE c.voided=0 GROUP BY c.prosthesis_id
+    )
+    SELECT e.id,e.kind,e.material,e.tooth_numbers,COALESCE(m.total,0),COALESCE(l.total,0) FROM eligible e
+    LEFT JOIN material m ON m.prosthesis_id=e.id LEFT JOIN labour l ON l.prosthesis_id=e.id
+    WHERE COALESCE(m.unknown,0)=0 ORDER BY e.reviewed_at DESC,e.id DESC")?;
+    let rows=q.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?)))?;
+    let mut result=Vec::new();
+    for row in rows{
+        let (id,kind,material,teeth,m,l)=row?;
+        if super::fdi_valid(&teeth){
+            let elements=crate::dental_catalogue::selected_teeth(&teeth).len();
+            if elements>0{result.push(HistoricalCost{id,kind,material,elements,amount:m.checked_add(l).ok_or(rusqlite::Error::InvalidQuery)?});}
+        }
+    }
+    Ok(result)
+}
+/// Median avoids one unusually expensive case dominating the estimate. No
+/// extrapolation across restoration type, material or FDI element count.
+pub fn cost_benchmark(history:&[HistoricalCost],kind:&str,material:&str,teeth:&str,exclude:Option<i64>)->Option<CostBenchmark>{
+    if !super::fdi_valid(teeth){return None;}
+    let elements=crate::dental_catalogue::selected_teeth(teeth).len();
+    if elements==0{return None;}
+    let mut values:Vec<_>=history.iter().filter(|h|Some(h.id)!=exclude&&h.kind==kind.trim()&&h.material==material.trim()&&h.elements==elements&&h.amount>=0).take(30).map(|h|h.amount).collect();
+    if values.len()<3{return None;}
+    values.sort_unstable();
+    let n=values.len();
+    let median=if n%2==1{values[n/2]}else{i64::try_from((i128::from(values[n/2-1])+i128::from(values[n/2])+1)/2).ok()?};
+    Some(CostBenchmark{median,low:values[0],high:values[n-1],samples:n})
+}
+#[cfg(test)]mod benchmark_tests{
+    use super::*;
+    #[test]fn median_is_bounded_and_matches_only_comparable_cases(){
+        let mut h:Vec<_>=[100,200,300,10000].into_iter().enumerate().map(|(i,amount)|HistoricalCost{id:i as i64+1,kind:"Couronne".into(),material:"Zircone".into(),elements:1,amount}).collect();
+        h.push(HistoricalCost{id:9,kind:"Couronne".into(),material:"Zircone".into(),elements:2,amount:90000});
+        assert_eq!(cost_benchmark(&h,"Couronne","Zircone","11",None),Some(CostBenchmark{median:250,low:100,high:10000,samples:4}));
+        assert_eq!(cost_benchmark(&h,"Couronne","Zircone","11",Some(4)).unwrap().median,200);
+        assert!(cost_benchmark(&h,"Couronne","Résine","11",None).is_none());
+        assert!(cost_benchmark(&h[..2],"Couronne","Zircone","11",None).is_none());
+    }
+}

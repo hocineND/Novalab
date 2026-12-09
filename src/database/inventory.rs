@@ -54,7 +54,8 @@ fn move_stock_tx(tx:&rusqlite::Transaction<'_>,lot:i64,delta:i64,reason:&str,pro
         let eligible:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=?1 AND o.cancelled=0 AND p.stage NOT IN ('prete','livree'))",[id],|r|r.get(0))?;
         if !eligible{return Err(rusqlite::Error::InvalidQuery);}
     }
-    tx.execute("UPDATE stock_lots SET balance=?1 WHERE id=?2",params![next,lot])?;
+    // An unpriced manual receipt must not inherit the previous known rate.
+    tx.execute("UPDATE stock_lots SET balance=?1,unit_cost_minor=CASE WHEN ?3>0 THEN NULL ELSE unit_cost_minor END WHERE id=?2",params![next,lot,delta])?;
     let cost=match (prosthesis,unit_cost){(Some(_),Some(rate))=>Some(super::proportional_cost(rate,delta.checked_neg().ok_or(rusqlite::Error::InvalidQuery)?,1000).ok_or(rusqlite::Error::InvalidQuery)?),_=>None};
     tx.execute("INSERT INTO stock_movements(lot_id,delta,reason,prosthesis_id,consumption_cost_minor) VALUES(?1,?2,?3,?4,?5)",params![lot,delta,reason.trim(),prosthesis,cost])?;
     if let Some(id)=prosthesis{super::costing::invalidate_cost_review(tx,id)?;}
