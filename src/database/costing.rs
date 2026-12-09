@@ -6,7 +6,7 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct CostEntry{pub id:i64,pub category:String,pub description:String,pub minutes:Option<i64>,pub amount:i64}
 #[derive(Debug,Clone,Default)]
-pub struct RecordedCost{pub material:i64,pub labour:i64,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
+pub struct RecordedCost{pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
 impl RecordedCost{
     pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.other)}
     pub fn complete(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0{self.total()}else{None}}
@@ -32,7 +32,7 @@ pub(crate) fn recorded_cost_on(c:&Connection,id:i64)->SqlResult<RecordedCost>{
     let entries=s.query_map([id],|r|Ok(CostEntry{id:r.get(0)?,category:r.get(1)?,description:r.get(2)?,minutes:r.get(3)?,amount:r.get(4)?}))?.collect::<SqlResult<Vec<_>>>()?;
     let mut q=c.prepare("SELECT m.id,i.name,i.unit,l.batch,-m.delta,m.consumption_cost_minor,datetime(m.changed_at,'localtime') FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id WHERE m.prosthesis_id=?1 AND m.delta<0 ORDER BY m.id DESC")?;
     let materials=q.query_map([id],|r|Ok(MaterialCostLine{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,batch:r.get(3)?,quantity:r.get(4)?,amount:r.get(5)?,date:r.get(6)?}))?.collect::<SqlResult<Vec<_>>>()?;
-    Ok(RecordedCost{material,labour,other,unknown_material,reviewed,entries,materials})
+    Ok(RecordedCost{material_plan:super::material_plan::prescription_material_plan_on(c,id)?,material,labour,other,unknown_material,reviewed,entries,materials})
 }
 pub fn add_recorded_cost(path:&Path,id:i64,description:&str,minutes:Option<i64>,rate_or_amount:i64,actor:&str)->SqlResult<()>{
     if description.trim().is_empty()||description.chars().count()>250||description.chars().any(char::is_control)||rate_or_amount<0||minutes.is_some_and(|m|m<=0||m>10080){return Err(rusqlite::Error::InvalidQuery);}

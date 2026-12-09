@@ -70,7 +70,11 @@ pub fn material_estimate(path:&Path,kind:&str,material:&str,method:&str,elements
     if elements<=0||elements>32{return Err("Nombre d’éléments invalide.".into());}
     let mut c=super::open(path).map_err(err)?;
     let tx=c.transaction().map_err(err)?;
-    let Some((revision,lines))=recipe_on(&tx,kind,material,method).map_err(err)? else{return Ok(None);};
+    material_estimate_on(&tx,kind,material,method,elements)
+}
+fn material_estimate_on(tx:&Connection,kind:&str,material:&str,method:&str,elements:i64)->Result<Option<MaterialEstimate>,String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    let Some((revision,lines))=recipe_on(tx,kind,material,method).map_err(err)? else{return Ok(None);};
     if lines.is_empty(){return Ok(None);}
     for line in &lines{
         let same:bool=tx.query_row("SELECT i.unit=r.unit FROM stock_items i JOIN material_plan_lines r ON r.item_id=i.id WHERE r.revision_id=?1 AND r.item_id=?2 AND r.per_element=?3",params![revision,line.item,line.per_element],|r|r.get(0)).map_err(err)?;
@@ -132,6 +136,85 @@ fn estimate_lines(tx:&Connection,revision:i64,lines:&[RecipeLine],elements:i64)-
         assert_eq!(super::super::stock_lots(&path,item).unwrap()[0].balance,10000);
         assert_eq!(material_estimate(&path,"Couronne","Test","",6).unwrap().unwrap().complete(),None);
         save_material_recipe(&path,&actor,"Couronne","Test","",&[]).unwrap();assert!(material_estimate(&path,"Couronne","Test","",2).unwrap().is_none());
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+pub(super) fn migrate_snapshots(c:&Connection)->SqlResult<()>{
+    c.execute_batch("CREATE TABLE prescription_material_plans(
+        id INTEGER PRIMARY KEY,prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id) ON DELETE CASCADE,
+        recipe_revision INTEGER REFERENCES material_plan_revisions(id),
+        kind TEXT NOT NULL,material TEXT NOT NULL,method TEXT NOT NULL,teeth TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('estimated','incomplete','no_recipe','unavailable')),
+        subtotal_minor INTEGER CHECK(subtotal_minor>=0), missing INTEGER NOT NULL DEFAULT 0 CHECK(missing>=0),
+        created_at TEXT NOT NULL DEFAULT(datetime('now'))
+    );
+    CREATE INDEX prescription_material_plan_lookup ON prescription_material_plans(prosthesis_id,id);
+    CREATE TABLE prescription_material_lines(
+        plan_id INTEGER NOT NULL REFERENCES prescription_material_plans(id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL REFERENCES stock_items(id),name TEXT NOT NULL,unit TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK(quantity>0),available INTEGER NOT NULL CHECK(available>=0),
+        amount_minor INTEGER CHECK(amount_minor>=0),PRIMARY KEY(plan_id,item_id)
+    );")
+}
+#[derive(Debug,Clone)]
+pub struct PrescriptionMaterialPlan{
+    pub id:i64,pub revision:Option<i64>,pub status:String,pub subtotal:Option<i64>,pub missing:i64,pub created_at:String,pub lines:Vec<PlannedLine>,
+}
+/// Called inside the same transaction as the prescription insert or material-relevant edit.
+/// No fallback to a different manufacturing method, no automatic price override.
+pub(super) fn snapshot_material_plan(tx:&Connection,id:i64,kind:&str,material:&str,method:&str,teeth:&str)->SqlResult<()>{
+    let elements=crate::dental_catalogue::selected_teeth(teeth).len() as i64;
+    let (kind,material,method)=(kind.trim(),material.trim(),method.trim());
+    // Distinguish a missing/disabled recipe from an unusable estimate.
+    let recipe=recipe_on(tx,kind,material,method)?;
+    let revision=recipe.as_ref().map(|(id,_)|*id);
+    let result=material_estimate_on(tx,kind,material,method,elements);
+    let (status,subtotal,missing)=match &result{
+        Ok(Some(e))=>(if e.missing==0{"estimated"}else{"incomplete"},Some(e.subtotal),e.missing as i64),
+        Ok(None)=>("no_recipe",None,0),
+        Err(_)=>("unavailable",None,0),
+    };
+    tx.execute("INSERT INTO prescription_material_plans(prosthesis_id,recipe_revision,kind,material,method,teeth,status,subtotal_minor,missing) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![id,revision,kind,material,method,teeth.trim(),status,subtotal,missing])?;
+    let plan=tx.last_insert_rowid();
+    if let Ok(Some(e))=result{
+        for line in e.lines{
+            tx.execute("INSERT INTO prescription_material_lines(plan_id,item_id,name,unit,quantity,available,amount_minor) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![plan,line.item,line.name,line.unit,line.quantity,line.available,line.amount])?;
+        }
+    }
+    Ok(())
+}
+pub(super) fn prescription_material_plan_on(c:&Connection,prosthesis:i64)->SqlResult<Option<PrescriptionMaterialPlan>>{
+    let plan=c.query_row("SELECT id,recipe_revision,status,subtotal_minor,missing,datetime(created_at,'localtime') FROM prescription_material_plans WHERE prosthesis_id=?1 ORDER BY id DESC LIMIT 1",[prosthesis],|r|Ok(PrescriptionMaterialPlan{id:r.get(0)?,revision:r.get(1)?,status:r.get(2)?,subtotal:r.get(3)?,missing:r.get(4)?,created_at:r.get(5)?,lines:vec![]})).optional()?;
+    let Some(mut plan)=plan else{return Ok(None);};
+    let mut q=c.prepare("SELECT item_id,name,unit,quantity,available,amount_minor FROM prescription_material_lines WHERE plan_id=?1 ORDER BY item_id")?;
+    plan.lines=q.query_map([plan.id],|r|Ok(PlannedLine{item:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,quantity:r.get(3)?,available:r.get(4)?,amount:r.get(5)?}))?.collect::<SqlResult<Vec<_>>>()?;
+    Ok(Some(plan))
+}
+#[cfg(test)]mod snapshot_tests{
+    use super::*;
+    #[test]fn snapshots_are_independent_of_later_prices(){
+        let path=std::env::temp_dir().join(format!("novalab-plan-snapshot-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        super::super::initialize(&path).unwrap();
+        crate::auth::create(&path,None,"admin","Test-only-password-123",Role::Admin).unwrap();
+        let actor=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        super::super::add_stock_item(&path,"Test plaster","g",0).unwrap();
+        let item=super::super::stock_items(&path).unwrap()[0].id;
+        super::super::add_stock_lot(&path,item,"LOT","").unwrap();let lot=super::super::stock_lots(&path,item).unwrap()[0].id;
+        super::super::move_stock(&path,lot,10000,"Test",None).unwrap();
+        super::super::set_lot_cost(&path,lot,100,"admin").unwrap();
+        save_material_recipe(&path,&actor,"Couronne","Test","",&[RecipeLine{item,quantity:2000,per_element:true,waste_bps:0}]).unwrap();
+        {
+            let mut c=super::super::open(&path).unwrap();let tx=c.transaction().unwrap();
+            tx.execute("INSERT INTO dentists(id,name) VALUES(900,'Test')",[]).unwrap();
+            tx.execute("INSERT INTO orders(id,reference,dentist_id,received_on) VALUES(900,'PLAN-TEST',900,'2026-01-01')",[]).unwrap();
+            tx.execute("INSERT INTO prostheses(id,order_id,kind,material,tooth_numbers) VALUES(900,900,'Couronne','Test','11')",[]).unwrap();
+            snapshot_material_plan(&tx,900,"Couronne","Test","","11").unwrap();tx.commit().unwrap();
+            assert_eq!(prescription_material_plan_on(&c,900).unwrap().unwrap().subtotal,Some(200));
+        }
+        super::super::set_lot_cost(&path,lot,300,"admin").unwrap();
+        {let c=super::super::open(&path).unwrap();assert_eq!(prescription_material_plan_on(&c,900).unwrap().unwrap().subtotal,Some(200));}
+        assert_eq!(super::super::stock_lots(&path,item).unwrap()[0].balance,10000);
         std::fs::remove_file(path).unwrap();
     }
 }

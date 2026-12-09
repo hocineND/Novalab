@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=46;
+pub const SCHEMA_VERSION:i64=47;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -632,6 +632,7 @@ UPDATE schema_version SET version=22;")?;}
         tx.execute("UPDATE schema_version SET version=45", [])?;
     }
     if version<=45 {super::material_plan::migrate(&tx)?;tx.execute("UPDATE schema_version SET version=46",[])?;}
+    if version<=46 {super::material_plan::migrate_snapshots(&tx)?;tx.execute("UPDATE schema_version SET version=47",[])?;}
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;
     tx.commit()?;

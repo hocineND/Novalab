@@ -435,6 +435,20 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     crate::ui::controls::field("Technicien / travail / frais", &a.production.cost_description).on_input(Message::CostDescription),
                     row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8),
                     crate::ui::controls::action("Ajouter le coût","add",a.dark,false).on_press(Message::AddRecordedCost)].spacing(8);
+                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Plan matière à la confirmation").size(theme::HEADING));
+                if let Some(plan)=&c.material_plan{
+                    costs=costs.push(text(format!("{} · {}",plan.created_at,plan.revision.map(|id|format!("Révision {id}")).unwrap_or_else(||"Sans modèle".into()))).size(theme::CAPTION));
+                    match plan.status.as_str(){
+                        "estimated"=>{costs=costs.push(text(format!("Coût matière prévu : {}",fmt(plan.subtotal))).size(theme::BODY));},
+                        "incomplete"=>{costs=costs.push(text(format!("Sous-total connu : {} · {} matière(s) non chiffrée(s)",fmt(plan.subtotal),plan.missing)).size(theme::BODY));},
+                        "no_recipe"=>{costs=costs.push(text("Aucun modèle correspondant à la confirmation.").size(theme::CAPTION));},
+                        _=>{costs=costs.push(text("Estimation indisponible à la confirmation.").size(theme::CAPTION));},
+                    }
+                    for line in &plan.lines{
+                        costs=costs.push(text(format!("{} · {} {} · {}",line.name,crate::validation::quantity_label(line.quantity),line.unit,fmt(line.amount))).size(theme::CAPTION));
+                    }
+                }else{costs=costs.push(text("Prescription antérieure à l’intégration des modèles. Aucun plan historique.").size(theme::CAPTION));}
+                costs=costs.push(text("Le plan matière est distinct du coût total estimé du tarif. Aucun stock réservé.").size(theme::CAPTION));
                 if let Some(b)=database::cost_benchmark(&a.production.cost_history,&p.kind,&p.material,&p.teeth,Some(p.id)){
                     costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Référence historique — aide à l’estimation").size(theme::HEADING))
                         .push(text(format!("Médiane : {} · {} cas comparables",fmt(Some(b.median)),b.samples)))

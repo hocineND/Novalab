@@ -103,6 +103,7 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     tx.execute("UPDATE prostheses SET agreed_price_minor=?1,estimated_cost_minor=?2,agreed_quantity=?3,agreed_unit_price_minor=?4 WHERE id=?5",params![e.sale,e.cost,quantity,rate,id])?;
     super::snapshot(tx,id,kind.trim())?;
     save_units(tx,id,details)?;
+    super::material_plan::snapshot_material_plan(tx,id,kind,material,&details.method,teeth)?;
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
     Ok(())
 }
@@ -148,7 +149,9 @@ pub fn edit_priced_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&
     if kind.trim().is_empty()||!fdi_valid(teeth)||!details.valid(shade)||!details.units_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let (old_kind,old_material,old_teeth,old_price,dentist):(String,String,String,Option<i64>,i64)=tx.query_row("SELECT p.kind,p.material,p.tooth_numbers,p.agreed_price_minor,o.dentist_id FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=?1 AND o.id=?2",params![id,order],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+    let old_method:String=tx.query_row("SELECT manufacturing_method FROM prostheses WHERE id=?1",[id],|r|r.get(0))?;
     let changed=old_kind!=kind.trim()||old_material!=material.trim()||crate::dental_catalogue::selected_teeth(&old_teeth)!=crate::dental_catalogue::selected_teeth(teeth);
+    let plan_changed=changed||old_method!=details.method.trim();
     if changed&&confirmed_price.is_none()||confirmed_price.is_some_and(|p|p<0)||!changed&&confirmed_price.is_some(){return Err(rusqlite::Error::InvalidQuery);}
     // The existing workflow snapshot belongs to the original restoration type.
     // Rebuild it only while still in reception and before any production steps.
@@ -163,6 +166,7 @@ pub fn edit_priced_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&
         tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Prix reconfirmé après modification',?2)",params![actor,format!("{} | {:?} → {} centimes",id,old_price,price)])?;
     }
     save_units(&tx,id,details)?;
+    if plan_changed{super::material_plan::snapshot_material_plan(&tx,id,kind,material,&details.method,teeth)?;}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Prescription modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }
 
