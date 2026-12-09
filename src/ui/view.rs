@@ -31,8 +31,10 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     }
     let mut footer=column![iced::widget::horizontal_rule(1)].spacing(6).padding(8);
     footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)));
+    let bell=super::controls::icon_action("Notifications","bell",a.dark,Some(Message::Navigate(Page::Notifications)));
+    footer=footer.push(row![bell,text(if a.unread_notices>0{format!("{}",a.unread_notices)}else{String::new()}).size(theme::CAPTION)].spacing(4).align_y(iced::Alignment::Center));
     let profession=a.personnel.iter().find(|p|Some(p.id)==user.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
-    let profile=iced::widget::tooltip(iced::widget::button(crate::profession_icons::staff(profession,a.dark,28)).width(theme::ICON_TARGET).height(theme::ICON_TARGET).padding(4).style(theme::quiet).on_press(Message::Navigate(Page::MyAccount)),text("Mon compte").size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel);
+    let profile=iced::widget::tooltip(iced::widget::button(crate::profiles::avatar(a.profile_photo.as_ref(),profession,a.dark,28)).width(theme::ICON_TARGET).height(theme::ICON_TARGET).padding(4).style(theme::quiet).on_press(Message::Navigate(Page::MyAccount)),text("Mon compte").size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel);
     let logout=super::controls::icon_action("Déconnexion","logout",a.dark,Some(Message::Logout));
     if a.compact_nav{footer=footer.push(profile).push(logout);}else{
         footer=footer.push(iced::widget::horizontal_rule(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
@@ -59,6 +61,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         Page::Catalogue=>pages::management::catalogue(a,body),
         Page::About=>pages::system::about(a,body,user),
         Page::Audit=>pages::system::audit(a,body),
+        Page::Notifications=>pages::system::notifications(a,body),
         Page::MyAccount=>pages::system::my_account(a,body),
         Page::Accounts=>pages::system::accounts(a,body,user),
         Page::Settings=>pages::system::settings(a,body),
@@ -102,7 +105,7 @@ fn login_view(a:&App)->Element<'_,Message>{
         let mut tiles=row![].spacing(theme::SPACE);
         for i in &a.remembered_accounts{
             let chosen=Some(i.id)==a.selected_login;
-            let tile=column![crate::profession_icons::staff(&i.profession,a.dark,48),text(&i.name).size(theme::BODY),text(&i.username).size(theme::CAPTION)].spacing(4).align_x(iced::Alignment::Center);
+            let tile=column![crate::profiles::avatar(i.photo.as_ref(),&i.profession,a.dark,48),text(&i.name).size(theme::BODY),text(&i.username).size(theme::CAPTION)].spacing(4).align_x(iced::Alignment::Center);
             tiles=tiles.push(button(tile).padding(10).width(128).style(move|t,s|theme::nav_button(t,s,chosen)).on_press(Message::SelectLogin(i.id)));
         }
         form=form.push(scrollable(tiles).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));

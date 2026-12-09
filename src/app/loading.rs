@@ -5,6 +5,12 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     let Some(p)=&a.path else{return Ok(());};
     let page=a.page;
     let role=a.account.as_ref().map(|u|u.role);
+    if let Some(account)=a.account.as_ref(){
+        a.profile_photo=crate::profiles::load_photo(p,account)?;
+        let (notices,count)=crate::profiles::notices(p,account)?;a.notices=notices;a.unread_notices=count;
+        a.own_requests=if page==Page::MyAccount{crate::profiles::own_requests(p,account)?}else{vec![]};
+        a.pending_requests=if page==Page::Notifications&&account.role==Role::Admin{crate::profiles::pending_requests(p,account)?}else{vec![]};
+    }
     if page==Page::MyAccount{
         if let Some(account)=a.account.as_ref(){
             let contact=auth::contact_details(p,account)?;

@@ -48,6 +48,7 @@ fn glyph(key:&str)->&'static str{
         "print"=>"M7 9V3h10v6M7 17H3V9h18v8h-4M7 14h10v7H7zM17 11h1",
         "download"=>"M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
         "copy"=>"M8 8h12v13H8zM4 16V3h12v2",
+        "bell"=>"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
         "trash"=>"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
         "refresh"=>"M20 8A8 8 0 1 0 20 16M20 3v5h-5",
         "check"=>"M4 12l5 5L20 6",

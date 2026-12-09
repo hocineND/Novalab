@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=33;
+pub const SCHEMA_VERSION:i64=34;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -433,6 +433,23 @@ UPDATE schema_version SET version=22;")?;}
         tx.execute_batch("ALTER TABLE accounts ADD COLUMN profile_email TEXT NOT NULL DEFAULT '';
         ALTER TABLE accounts ADD COLUMN profile_phone TEXT NOT NULL DEFAULT '';
         UPDATE schema_version SET version=33;")?;
+    }
+    if version<=33{
+        tx.execute_batch("ALTER TABLE accounts ADD COLUMN profile_photo BLOB CHECK(profile_photo IS NULL OR length(profile_photo)=65536);
+        CREATE TABLE identity_requests(
+            id INTEGER PRIMARY KEY,account_id INTEGER NOT NULL REFERENCES accounts(id),
+            personnel_id INTEGER NOT NULL REFERENCES personnel(id),old_name TEXT NOT NULL,old_function TEXT NOT NULL,
+            new_name TEXT,new_function TEXT,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),decided_by INTEGER REFERENCES accounts(id),
+            decided_at TEXT,decision_note TEXT NOT NULL DEFAULT '',CHECK(new_name IS NOT NULL OR new_function IS NOT NULL)
+        );
+        CREATE UNIQUE INDEX identity_one_pending ON identity_requests(account_id) WHERE status='pending';
+        CREATE TABLE notifications(
+            id INTEGER PRIMARY KEY,account_id INTEGER NOT NULL REFERENCES accounts(id),title TEXT NOT NULL,body TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),read_at TEXT
+        );
+        CREATE INDEX notifications_recipient ON notifications(account_id,read_at,id);
+        UPDATE schema_version SET version=34;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

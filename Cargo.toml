@@ -16,6 +16,8 @@ sha2 = "0.10"
 rfd = { version = "0.15", default-features = false }
 futures-channel = "0.3"
 resvg = { version = "0.44", default-features = false }
+# Bounded JPEG/PNG decoding and normalized profile thumbnails.
+image = { version = "0.24.9", default-features = false, features = ["png", "jpeg"] }
 
 # Native HTTPS and Windows Credential Manager for private GitHub updates.
 ureq = { version = "2.12", features = ["json"] }

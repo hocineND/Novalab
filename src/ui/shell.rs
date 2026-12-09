@@ -59,7 +59,7 @@ pub(super) fn page_title(page:Page)->&'static str{
         Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",
         Page::Stock=>"Stock et matériaux",Page::Personnel=>"Équipe du laboratoire",Page::Accounts=>"Comptes utilisateurs",
         Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",
-        Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence",
+        Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence",Page::Notifications=>"Notifications",
     }
 }
 #[cfg(test)]

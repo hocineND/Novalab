@@ -323,6 +323,49 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
         Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
         Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},
+        Message::ChooseProfilePhoto=>{
+            if let Some(path)=rfd::FileDialog::new().set_title("Choisir une photo de profil").add_filter("Image PNG ou JPEG",&["png","jpg","jpeg"]).pick_file(){
+                if let Some(account)=a.account.as_ref(){
+                    match crate::profiles::decode_photo(&path).and_then(|bytes|{crate::profiles::save_photo(p,account,Some(&bytes))?;Ok(bytes)}){
+                        Ok(bytes)=>{a.profile_photo=crate::profiles::photo_handle(Some(bytes));a.message="Photo enregistrée.".into();},Err(e)=>a.message=e,
+                    }
+                }
+            }
+        },
+        Message::RemoveProfilePhoto=>{
+            if let Some(account)=a.account.as_ref(){match crate::profiles::save_photo(p,account,None){Ok(())=>{a.profile_photo=None;a.message="Photo retirée.".into();},Err(e)=>a.message=e}}
+        },
+        Message::IdentityName(s)=>a.identity_name=s,
+        Message::IdentityFunction(s)=>a.identity_function=s,
+        Message::SubmitIdentity=>{
+            if let Some(account)=a.account.as_ref(){
+                match crate::profiles::submit(p,account,&a.identity_name,&a.identity_function){
+                    Ok(())=>{a.identity_name.clear();a.identity_function.clear();a.message="Demande envoyée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                    Err(e)=>a.message=e,
+                }
+            }
+        },
+        Message::ReviewIdentity(target)=>{if role==Role::Admin&&a.pending_requests.iter().any(|r|r.id==target&&r.account_id!=id){a.review_request=Some(target);a.review_note.clear();}},
+        Message::ReviewNote(s)=>{if a.review_request.is_some(){a.review_note=s;}},
+        Message::CancelReviewIdentity=>{a.review_request=None;a.review_note.clear();},
+        Message::DecideIdentity(approve)=>{
+            if let Some(target)=a.review_request{
+                if let Some(account)=a.account.as_ref(){
+                    match crate::profiles::decide(p,account,target,approve,&a.review_note){
+                        Ok(())=>{a.review_request=None;a.review_note.clear();a.message="Décision enregistrée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                        Err(e)=>a.message=e,
+                    }
+                }
+            }
+        },
+        Message::MarkNoticeRead(target)=>{
+            if let Some(account)=a.account.as_ref(){
+                match crate::profiles::mark_read(p,account,target){
+                    Ok(())=>match crate::profiles::notices(p,account){Ok((items,count))=>{a.notices=items;a.unread_notices=count;},Err(e)=>a.message=e.to_string()},
+                    Err(e)=>a.message=e,
+                }
+            }
+        },
         Message::ProfileEmail(s)=>{if a.profile_saved.is_some(){a.profile_email=s;}},
         Message::ProfilePhone(s)=>{if a.profile_saved.is_some(){a.profile_phone=s;}},
         Message::CancelProfileContact=>{if let Some(contact)=&a.profile_saved{a.profile_email=contact.email.clone();a.profile_phone=contact.phone.clone();}},

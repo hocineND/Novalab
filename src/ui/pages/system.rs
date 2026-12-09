@@ -41,14 +41,16 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let Some(user)=a.account.as_ref() else{return body;};
     let profession=a.personnel.iter().find(|p|Some(p.id)==user.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
     body=body.push(management_panel(column![
-        row![crate::profession_icons::staff(profession,a.dark,64),
+        row![crate::profiles::avatar(a.profile_photo.as_ref(),profession,a.dark,64),
             column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(theme::TITLE),
                 text(if profession.is_empty(){"Fonction non renseignée"}else{profession}).size(theme::BODY),
                 text(format!("Accès : {}",user.role.label())).size(theme::CAPTION)].spacing(4)
         ].spacing(theme::SECTION).align_y(iced::Alignment::Center),
         iced::widget::horizontal_rule(1),
         text(format!("Identifiant : {}",user.username)).size(theme::BODY),
-        text("Le nom, la fonction et les droits d’accès ne sont pas modifiables ici.").size(theme::CAPTION)
+        row![controls::action("Choisir une photo","upload",a.dark,false).on_press(Message::ChooseProfilePhoto),
+            controls::action("Retirer la photo","trash",a.dark,false).on_press_maybe(a.profile_photo.is_some().then_some(Message::RemoveProfilePhoto))].spacing(theme::SPACE),
+        text("Le nom et la fonction nécessitent une validation. Les droits d’accès sont indépendants.").size(theme::CAPTION)
     ]));
     let mut contact=column![text("Coordonnées personnelles").size(theme::HEADING),text("Facultatives. Modifiez ou effacez vos propres coordonnées.").size(theme::CAPTION)];
     if let Some(saved)=&a.profile_saved{
@@ -61,6 +63,23 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         contact=contact.push(text("Coordonnées indisponibles.").size(theme::BODY)).push(controls::action("Actualiser","refresh",a.dark,false).on_press(Message::Refresh));
     }
     body=body.push(management_panel(contact));
+    let pending=a.own_requests.iter().any(|r|r.status=="pending");
+    let mut identity=column![text("Modification d’identité").size(theme::HEADING),text("Seuls les champs renseignés seront modifiés après validation par un autre administrateur.").size(theme::CAPTION)];
+    if user.personnel_id.is_none(){identity=identity.push(text("Demandez à un administrateur d’associer votre compte à un membre de l’équipe."));}
+    else if pending{identity=identity.push(text("Une demande est en attente de validation."));}
+    else{
+        identity=identity.push(controls::labelled("Nouveau nom complet",controls::field("Laisser vide pour conserver le nom",&a.identity_name).on_input(Message::IdentityName)))
+            .push(controls::labelled("Nouvelle fonction professionnelle",controls::field("Laisser vide pour conserver la fonction",&a.identity_function).on_input(Message::IdentityFunction)))
+            .push(controls::action_kind("Envoyer la demande","check",a.dark,ActionKind::Primary).on_press_maybe((!a.identity_name.trim().is_empty()||!a.identity_function.trim().is_empty()).then_some(Message::SubmitIdentity)));
+    }
+    for r in &a.own_requests{
+        let status=match r.status.as_str(){"pending"=>"En attente","approved"=>"Acceptée",_=>"Refusée"};
+        identity=identity.push(iced::widget::horizontal_rule(1)).push(text(format!("#{0} · {status} · {1}",r.id,r.created)).size(theme::CAPTION));
+        if let Some(name)=&r.new_name{identity=identity.push(text(format!("Nom : {} → {name}",r.old_name)));}
+        if let Some(function)=&r.new_function{identity=identity.push(text(format!("Fonction : {} → {function}",r.old_function)));}
+        if !r.decision_note.is_empty(){identity=identity.push(text(&r.decision_note).size(theme::CAPTION));}
+    }
+    body=body.push(management_panel(identity));
     let password=column![text("Sécurité").size(theme::HEADING),text("Modifier mon mot de passe").size(theme::BODY),
         controls::labelled("Mot de passe actuel",controls::field("",&a.old_password).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false))),
         controls::labelled("Nouveau mot de passe (12 caractères minimum)",controls::field("",&a.change_password).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false))),
@@ -162,4 +181,35 @@ pub(crate) fn appearance<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     body=body.push(text("Couleur d’accentuation").size(20));
     for (accent,label) in [("teal","Turquoise Novalab"),("blue","Bleu"),("purple","Violet"),("green","Vert"),("slate","Ardoise")]{body=body.push(iced::widget::radio(label,accent,Some(a.accent.as_str()),|v|Message::Accent(v.into())).size(18).text_size(14));}
     body.push(text("Le mode automatique suit le thème Windows au démarrage ou à la sélection.").size(13))
+}
+
+pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+    if a.account.as_ref().is_some_and(|u|u.role==Role::Admin){
+        let mut requests=column![text("Demandes à traiter").size(theme::HEADING)];
+        if a.pending_requests.is_empty(){requests=requests.push(text("Aucune demande en attente.").size(theme::BODY));}
+        for r in &a.pending_requests{
+            let own=a.account.as_ref().is_some_and(|u|u.id==r.account_id);
+            requests=requests.push(iced::widget::horizontal_rule(1)).push(text(format!("{} · #{}",r.username,r.id)).size(theme::BODY)).push(text(&r.created).size(theme::CAPTION));
+            if let Some(name)=&r.new_name{requests=requests.push(text(format!("Nom : {} → {name}",r.old_name)));}
+            if let Some(function)=&r.new_function{requests=requests.push(text(format!("Fonction : {} → {function}",r.old_function)));}
+            if own{requests=requests.push(text("Un autre administrateur doit traiter cette demande.").size(theme::CAPTION));}
+            else if a.review_request==Some(r.id){
+                requests=requests.push(controls::labelled("Motif (obligatoire en cas de refus)",controls::field("",&a.review_note).on_input(Message::ReviewNote)))
+                    .push(row![controls::action_kind("Accepter","check",a.dark,ActionKind::Primary).on_press(Message::DecideIdentity(true)),
+                        controls::action_kind("Refuser","close",a.dark,ActionKind::Destructive).on_press_maybe((!a.review_note.trim().is_empty()).then_some(Message::DecideIdentity(false))),
+                        controls::action("Annuler","close",a.dark,false).on_press(Message::CancelReviewIdentity)].spacing(theme::SPACE));
+            }else{requests=requests.push(controls::action("Examiner","open",a.dark,false).on_press(Message::ReviewIdentity(r.id)));}
+        }
+        body=body.push(management_panel(requests));
+    }
+    let mut inbox=column![row![text(format!("Notifications · {} non lues",a.unread_notices)).size(theme::HEADING).width(Length::Fill),
+        controls::action("Tout marquer comme lu","check",a.dark,false).on_press_maybe((a.unread_notices>0).then_some(Message::MarkNoticeRead(None)))].spacing(theme::SPACE).align_y(iced::Alignment::Center)];
+    if a.notices.is_empty(){inbox=inbox.push(text("Aucune notification.").size(theme::BODY));}
+    for n in &a.notices{
+        let content=column![text(&n.title).size(theme::BODY),text(&n.body).size(theme::BODY),text(format!("{} · {}",n.created,if n.read{"Lue"}else{"Non lue"})).size(theme::CAPTION)].spacing(4).width(Length::Fill);
+        let mut line=row![content].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        if !n.read{line=line.push(controls::icon_action("Marquer comme lu","check",a.dark,Some(Message::MarkNoticeRead(Some(n.id)))));}
+        inbox=inbox.push(iced::widget::horizontal_rule(1)).push(line);
+    }
+    body.push(management_panel(inbox))
 }

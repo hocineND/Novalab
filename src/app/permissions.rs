@@ -2,7 +2,7 @@ use crate::auth::Role;
 use super::{Page,Message};
 
 pub(crate) fn page_allowed(role:Role,page:Page)->bool {
-    role==Role::Admin || matches!(page,Page::MyAccount|Page::About|Page::Appearance) || match role {
+    role==Role::Admin || matches!(page,Page::MyAccount|Page::Notifications|Page::About|Page::Appearance) || match role {
         Role::Secretary=>matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments|Page::Agenda),
         Role::Technician=>matches!(page,Page::Home|Page::Production|Page::Stock),
         Role::Admin=>true
@@ -12,7 +12,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     if let Message::Navigate(page)=msg{return page_allowed(role,*page);}
     if role==Role::Admin{return true;}
     match msg {
-        Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact=>true,
+        Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact|Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::IdentityName(_)|Message::IdentityFunction(_)|Message::SubmitIdentity|Message::MarkNoticeRead(_)=>true,
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
         Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)=>true,
         Message::InspectOrder(_)|Message::InspectOrderStep(_,_,_)|Message::CloseOrderInspection|Message::ShowCancelledOrders=>role==Role::Secretary,
@@ -62,7 +62,8 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::RecordCustomerPayment|Message::PreviewCustomerPayment=>page==Page::Payments,
         Message::SaveIssuer|Message::SaveOrganization|Message::RestoreBackup|Message::BackupNow=>page==Page::Settings,
         Message::CreateAccount|Message::AccountActive(_,_)|Message::NewName(_)|Message::NewPassword(_)|Message::NewPasswordConfirm(_)|Message::NewRole(_)|Message::NewFirst(_)|Message::NewLast(_)|Message::NewFunction(_)|Message::NewCustomFunction(_)|Message::NewPersonnel(_)|Message::CancelNewAccount=>page==Page::Accounts,
-        Message::SavePassword|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact=>page==Page::MyAccount,
+        Message::SavePassword|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact|Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::IdentityName(_)|Message::IdentityFunction(_)|Message::SubmitIdentity=>page==Page::MyAccount,
+        Message::MarkNoticeRead(_)|Message::ReviewIdentity(_)|Message::ReviewNote(_)|Message::CancelReviewIdentity|Message::DecideIdentity(_)=>page==Page::Notifications,
         _=>true,
     }
 }
