@@ -144,7 +144,7 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
     if let Some(found)=&i.scan_match{
         if let Some(gs)=&found.gs1{
             form=form.push(text(format!("GS1 · GTIN {}",gs.gtin)).size(theme::BODY));
-            if let Some(serial)=&gs.serial{form=form.push(text(format!("Numéro de série : {serial} (informatif, non enregistré)").size(theme::CAPTION));}
+            if let Some(serial)=&gs.serial{form=form.push(text(format!("Numéro de série : {serial} (informatif, non enregistré)")).size(theme::CAPTION));}
             form=form.push(text("Lot et expiration lus sur l’étiquette. Vérifiez les données avant validation.").size(theme::CAPTION));
         }
         if found.item_id.is_some(){
