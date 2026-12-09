@@ -1,13 +1,12 @@
 use std::path::PathBuf;
-use crate::{auth,auth::Role,database,appearance,backup,updates,invoice_pdf,date_valid};
+use crate::{auth,auth::Role,database,appearance,backup,updates,date_valid};
 use super::{App,Message,Page,refresh,start};
-use super::permissions::{allowed,audit_action};
+use super::permissions::allowed;
 use iced::Task;
 use super::pdf::*;
 use super::documents::*;
 use super::navigation::*;
 use super::prescription::*;
-use super::commercial::*;
 
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::FocusTab(backwards) = msg {
@@ -358,7 +357,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
                 Message::AddDentist if !a.name.trim().is_empty()=>database::save_dentist(&p,a.edit_dentist,&a.name,&a.first_name,&a.practice,&a.email,&a.phone),
-                Message::AddOrder if a.rx.rx_queue.is_empty()&&!current_prescription_started(a)&&!a.rx.reference.trim().is_empty() && a.rx.dentist.is_some() && crate::order_tools::iso_date(&a.rx.due).is_some()=>database::register_order(&p,&a.rx.reference,a.rx.dentist.unwrap(),&crate::order_tools::iso_date(&a.rx.received).unwrap_or_default(),&crate::order_tools::iso_date(&a.rx.due).unwrap(),&a.rx.patient_ref,&a.rx.notes,&[]).map(|_|()),
+                Message::AddOrder if empty_order_ready(a)=>database::register_order(&p,&a.rx.reference,a.rx.dentist.unwrap(),&crate::order_tools::iso_date(&a.rx.received).unwrap_or_default(),&crate::order_tools::iso_date(&a.rx.due).unwrap(),&a.rx.patient_ref,&a.rx.notes,&[]).map(|_|()),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
             let folder_error=if result.is_ok(){if matches!(&action,Message::AddOrder){

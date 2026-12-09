@@ -70,3 +70,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — remove retired ProLab importer
 - Deleted the nine retired Rust migration source files (including importer-specific tests), removed module registration and the direct CSV dependency. No active call sites found in reviewed application/database/UI paths. Historical documentation retained and marked obsolete. Existing SQLite migrations, legacy table definitions, reconciliation guards and digital case file import remain unchanged. No schema change. Windows compilation and remaining regressions pending. Deferred barcode inventory proposal remains untouched.
+
+## P2 — shared prescription validation
+- UI and persistence handlers now share commercial-change, draft-started, validity, date and empty-order predicates. Empty-order save is disabled if technical-only input or personnel selection exists; avoids silent loss of partially entered prescription. Added regression test. Verified estimated cost field/column names and unified payment API during static review. Phase 2 implementation ready for UI unification; compilation and full regression review pending.

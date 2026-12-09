@@ -5,7 +5,7 @@ mod update;
 mod pdf;
 mod documents;
 mod navigation;
-mod prescription;
+pub(crate) mod prescription;
 mod commercial;
 mod production;
 mod catalogue;
