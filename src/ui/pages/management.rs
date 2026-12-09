@@ -9,16 +9,26 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
     let unassigned=a.staff_workload.iter().find(|w|w.personnel_id.is_none()).map(|w|w.pending).unwrap_or(0);
     body=body.push(row![metric("À affecter",unassigned as usize),metric("Techniciens actifs",a.personnel.iter().filter(|p|p.active).count())].spacing(theme::SPACE));
     let entries:Vec<_>=a.personnel.iter().filter(|p|matches_query(&a.search,&[&p.name,&p.specialty])).collect();
-    body=body.push(management_panel(column![text("Nouveau collaborateur").size(theme::HEADING),
+    let available:Vec<String>=std::iter::once("Sans compte existant".to_string()).chain(a.accounts.iter().filter(|u|u.personnel_id.is_none()).map(|u|format!("{} · #{}",u.username,u.id))).collect();
+    let selected=a.accounts.iter().find(|u|Some(u.id)==a.staff_account).map(|u|format!("{} · #{}",u.username,u.id)).unwrap_or_else(||"Sans compte existant".into());
+    body=body.push(management_panel(column![text("Nouveau membre de l’équipe").size(theme::HEADING),
+        text("Personnel interne du laboratoire. Le compte utilisateur permet l’accès à Novalab ; il est facultatif.").size(theme::CAPTION),
+        iced::widget::pick_list(available,Some(selected),|s:String|Message::StaffFromAccount(s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()))).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown),
         crate::ui::controls::labelled("Nom complet",crate::ui::controls::field("",&a.staff_name).on_input(Message::StaffName)),
         crate::ui::controls::labelled("Spécialité / fonction",crate::ui::controls::field("",&a.staff_specialty).on_input(Message::StaffSpecialty)),
-        crate::ui::controls::action("Ajouter le collaborateur","add",a.dark,true).on_press_maybe((!a.staff_name.trim().is_empty()).then_some(Message::AddStaff))]))
+        crate::ui::controls::action("Ajouter le membre","add",a.dark,true).on_press_maybe((!a.staff_name.trim().is_empty()).then_some(Message::AddStaff))]))
         .push(crate::ui::controls::field("Rechercher un collaborateur",&a.search).on_input(Message::Search))
         .push(management_heading("Annuaire du laboratoire",entries.len()));
     let mut list=column![];
     if entries.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucun collaborateur","Ajoutez un collaborateur ou modifiez la recherche."));}
     for p in entries{
-        list=list.push(management_row(row![column![text(&p.name).size(theme::BODY),text(format!("#{} · {}",p.id,p.specialty)).size(theme::CAPTION),text(format!("{} en cours · {} en réception",a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.pending).unwrap_or(0),a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.reception).unwrap_or(0))).size(theme::CAPTION)].width(Length::Fill),
+        let linked=a.accounts.iter().find(|u|u.personnel_id==Some(p.id));
+        let account_text=linked.map(|u|format!("Compte : {} · {}",u.username,u.role.label())).unwrap_or_else(||"Sans compte utilisateur".into());
+        let choices:Vec<String>=a.accounts.iter().filter(|u|u.personnel_id.is_none()).map(|u|format!("{} · #{}",u.username,u.id)).collect();
+        let person=p.id;
+        let mut identity=column![text(&p.name).size(theme::BODY),text(account_text).size(theme::CAPTION),text(&p.specialty).size(theme::CAPTION),text(format!("{} en cours · {} en réception",a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.pending).unwrap_or(0),a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.reception).unwrap_or(0))).size(theme::CAPTION)].width(Length::Fill);
+        if linked.is_none()&&!choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0),person)).placeholder("Associer un compte existant").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
+        list=list.push(management_row(row![identity,
             management_status(if p.active{"Actif"}else{"Inactif"},if p.active{Tone::Success}else{Tone::Neutral}),
             button(if p.active{"Désactiver"}else{"Réactiver"}).style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::StaffActive(p.id,!p.active))]));
     }

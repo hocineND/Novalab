@@ -23,7 +23,7 @@ const BILLING:Group=Group{label:"Facturation",icon:"invoice",pages:&[
 const MANAGEMENT:Group=Group{label:"Gestion",icon:"catalogue",pages:&[
     (Page::Dentists,"users","Dentistes"),(Page::Catalogue,"catalogue","Catalogue"),
     (Page::Prices,"price","Tarifs clients"),(Page::Stock,"stock","Stock"),
-    (Page::Personnel,"users","Personnel"),(Page::Agenda,"calendar","Agenda"),
+    (Page::Personnel,"users","Équipe"),(Page::Agenda,"calendar","Agenda"),
     (Page::Expenses,"expense","Dépenses"),(Page::Statistics,"chart","Statistiques")
 ]};
 const SETTINGS:Group=Group{label:"Paramètres",icon:"settings",pages:&[
@@ -57,7 +57,7 @@ pub(super) fn page_title(page:Page)->&'static str{
         Page::Production=>"Production",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",
         Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Général et données",
         Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",
-        Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",
+        Page::Stock=>"Stock et matériaux",Page::Personnel=>"Équipe du laboratoire",Page::Accounts=>"Comptes utilisateurs",
         Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",
         Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence",
     }

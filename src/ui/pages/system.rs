@@ -50,7 +50,9 @@ pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate:
             body=body.push(text("Nouveau compte").size(20)).push(crate::ui::controls::field("Identifiant",&a.new_name).on_input(Message::NewName).on_submit(Message::FocusTab(false))).push(crate::ui::controls::field("Mot de passe initial",&a.new_password).secure(true).on_input(Message::NewPassword));
             for r in [Role::Admin,Role::Secretary,Role::Technician]{body=body.push(iced::widget::radio(r.label(),r,Some(a.new_role.unwrap_or(Role::Technician)),Message::NewRole).size(18).text_size(14));}
             body=body.push(crate::ui::controls::action("Créer le compte","add",a.dark,true).on_press(Message::CreateAccount));
-            for u in &a.accounts{let mut line=row![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})).width(Length::Fill)].spacing(8);
+            for u in &a.accounts{let mut identity=iced::widget::column![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})),text(u.display_name.as_deref().unwrap_or("Sans membre associé")).size(12)].width(Length::Fill);
+                if u.personnel_id.is_none(){let choices:Vec<String>=a.personnel.iter().filter(|p|!a.accounts.iter().any(|other|other.personnel_id==Some(p.id))).map(|p|format!("{} · #{}",p.name,p.id)).collect();let account=u.id;if !choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(account,s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Associer un membre existant"));}}
+                let mut line=row![identity].spacing(8);
                 if u.id!=user.id{line=line.push(button(if u.active{"Désactiver"}else{"Réactiver"}).on_press(Message::AccountActive(u.id,!u.active)));}body=body.push(line);}
     body
 }

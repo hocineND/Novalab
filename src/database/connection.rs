@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=29;
+pub const SCHEMA_VERSION:i64=30;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -412,6 +412,11 @@ UPDATE schema_version SET version=22;")?;}
         tx.execute_batch("ALTER TABLE prostheses ADD COLUMN agreed_quantity INTEGER CHECK(agreed_quantity>0);
         ALTER TABLE prostheses ADD COLUMN agreed_unit_price_minor INTEGER CHECK(agreed_unit_price_minor>=0);
         UPDATE schema_version SET version=29;")?;
+    }
+    if version<=29{
+        tx.execute_batch("ALTER TABLE accounts ADD COLUMN personnel_id INTEGER REFERENCES personnel(id);
+        CREATE UNIQUE INDEX account_personnel_unique ON accounts(personnel_id) WHERE personnel_id IS NOT NULL;
+        UPDATE schema_version SET version=30;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     tx.commit()?;

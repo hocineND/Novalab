@@ -18,7 +18,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.production.assignments=match a.production.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
     }else{a.production.prostheses.clear();a.production.history.clear();a.production.assignments.clear();}
     if page==Page::Production&&role==Some(Role::Admin)&&a.production.costing_id.is_some_and(|id|a.production.prostheses.iter().any(|p|p.id==id)){a.production.costing=database::recorded_cost(p,a.production.costing_id.unwrap())?;}else{a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();}
-    if matches!(page,Page::Personnel|Page::Production|Page::Orders|Page::Settings|Page::Home){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
+    if matches!(page,Page::Personnel|Page::Accounts|Page::Production|Page::Orders|Page::Settings|Page::Home){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
     a.staff_workload=if page==Page::Personnel&&role==Some(Role::Admin){database::staff_workload(p)?}else{vec![]};
     if page==Page::Stock{
         a.inventory.stock=database::stock_items(p)?;
@@ -45,7 +45,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     a.organization=database::lab_organization(p)?;
     if role==Some(Role::Admin){
         if page==Page::Home{a.issuer=database::invoice_identity(p)?;}
-        if page==Page::Accounts{if let Some(u)=&a.account{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}else{a.accounts.clear();}
+        if matches!(page,Page::Accounts|Page::Personnel){if let Some(u)=&a.account{a.accounts=auth::list(p,u.id).map_err(|_|rusqlite::Error::InvalidQuery)?;}}else{a.accounts.clear();}
         if page==Page::Audit{a.audit_entries=database::audit_entries(p)?;}else{a.audit_entries.clear();}
         if page==Page::Settings{a.daily_backup=database::daily_backup_enabled(p)?;a.issuer=database::invoice_identity(p)?;}
         if matches!(page,Page::Catalogue|Page::Prices|Page::Dentists){a.catalog.tariff_history=database::tariff_history(p)?;}else{a.catalog.tariff_history.clear();a.catalog.tariff_history_target=None;}

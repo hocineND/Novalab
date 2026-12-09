@@ -10,7 +10,7 @@ impl Role {
     fn parse(s:&str)->Result<Self,String>{match s{"admin"=>Ok(Self::Admin),"secretary"=>Ok(Self::Secretary),"technician"=>Ok(Self::Technician),_=>Err("Rôle invalide".into())}}
 }
 #[derive(Clone,Debug)]
-pub struct Account {pub id:i64,pub username:String,pub role:Role,pub active:bool,pub session_version:i64}
+pub struct Account {pub id:i64,pub username:String,pub role:Role,pub active:bool,pub session_version:i64,pub personnel_id:Option<i64>,pub display_name:Option<String>}
 fn err(e:rusqlite::Error)->String {e.to_string()}
 pub fn needs_setup(path:&Path)->Result<bool,String>{
     crate::database::open(path).map_err(err)?.query_row("SELECT NOT EXISTS(SELECT 1 FROM accounts)",[],|r|r.get(0)).map_err(err)
@@ -41,20 +41,46 @@ pub fn login(path:&Path,username:&str,password:&str)->Result<Account,String>{
     let (id,username,hash,role,active,session_version)=row.ok_or("Identifiants invalides.")?;
     let parsed=PasswordHash::new(&hash).map_err(|_|"Identifiants invalides.")?;
     if Argon2::default().verify_password(password.as_bytes(),&parsed).is_err() || !active{return Err("Identifiants invalides.".into());}
-    Ok(Account{id,username,role:Role::parse(&role)?,active,session_version})
+    current(path,id)
 }
 pub fn current(path:&Path,id:i64)->Result<Account,String>{
     let c=crate::database::open(path).map_err(err)?;
-    let (username,role,active,session_version):(String,String,bool,i64)=c.query_row("SELECT username,role,active,session_version FROM accounts WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(err)?;
+    let (username,role,active,session_version,personnel_id,display_name):(String,String,bool,i64,Option<i64>,Option<String>)=c.query_row("SELECT a.username,a.role,a.active,a.session_version,a.personnel_id,p.name FROM accounts a LEFT JOIN personnel p ON p.id=a.personnel_id WHERE a.id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).map_err(err)?;
     if !active{return Err("Compte désactivé.".into());}
-    Ok(Account{id,username,role:Role::parse(&role)?,active,session_version})
+    Ok(Account{id,username,role:Role::parse(&role)?,active,session_version,personnel_id,display_name})
 }
 pub fn list(path:&Path,actor:i64)->Result<Vec<Account>,String>{
     if current(path,actor)?.role!=Role::Admin{return Err("Accès refusé.".into());}
     let c=crate::database::open(path).map_err(err)?;
-    let mut s=c.prepare("SELECT id,username,role,active,session_version FROM accounts ORDER BY username").map_err(err)?;
-    let rows=s.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,bool>(3)?,r.get::<_,i64>(4)?))).map_err(err)?;
-    rows.map(|r|{let (id,username,role,active,session_version)=r.map_err(err)?;Ok(Account{id,username,role:Role::parse(&role)?,active,session_version})}).collect()
+    let mut s=c.prepare("SELECT a.id,a.username,a.role,a.active,a.session_version,a.personnel_id,p.name FROM accounts a LEFT JOIN personnel p ON p.id=a.personnel_id ORDER BY a.username").map_err(err)?;
+    let rows=s.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,bool>(3)?,r.get::<_,i64>(4)?,r.get::<_,Option<i64>>(5)?,r.get::<_,Option<String>>(6)?))).map_err(err)?;
+    rows.map(|r|{let (id,username,role,active,session_version,personnel_id,display_name)=r.map_err(err)?;Ok(Account{id,username,role:Role::parse(&role)?,active,session_version,personnel_id,display_name})}).collect()
+}
+/// Explicit, audited one-to-one link. Never merge by name or replace an existing link.
+pub fn link_personnel(path:&Path,actor:i64,account:i64,person:i64)->Result<(),String>{
+    let mut c=crate::database::open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    require_admin(&tx,actor)?;
+    if tx.execute("UPDATE accounts SET personnel_id=?1 WHERE id=?2 AND personnel_id IS NULL AND EXISTS(SELECT 1 FROM personnel WHERE id=?1) AND NOT EXISTS(SELECT 1 FROM accounts WHERE personnel_id=?1)",params![person,account]).map_err(err)?!=1{return Err("Compte ou membre déjà associé, ou introuvable.".into());}
+    audit_link(&tx,actor,account,person)?;
+    tx.commit().map_err(err)
+}
+fn require_admin(tx:&rusqlite::Transaction<'_>,actor:i64)->Result<(),String>{
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND role='admin' AND active=1)",[actor],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Accès refusé.".into());}Ok(())
+}
+fn audit_link(tx:&rusqlite::Transaction<'_>,actor:i64,account:i64,person:i64)->Result<(),String>{
+    tx.execute("INSERT INTO audit_log(actor,action,target) SELECT username,'Identité associée',?2 FROM accounts WHERE id=?1",params![actor,format!("compte #{account}, personnel #{person}")]).map_err(err)?;Ok(())
+}
+pub fn create_personnel_for_account(path:&Path,actor:i64,account:i64,name:&str,specialty:&str)->Result<(),String>{
+    if name.trim().is_empty(){return Err("Nom complet obligatoire.".into());}
+    let mut c=crate::database::open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    require_admin(&tx,actor)?;
+    tx.execute("INSERT INTO personnel(name,specialty) VALUES(?1,?2)",params![name.trim(),specialty.trim()]).map_err(err)?;
+    let person=tx.last_insert_rowid();
+    if tx.execute("UPDATE accounts SET personnel_id=?1 WHERE id=?2 AND personnel_id IS NULL",params![person,account]).map_err(err)?!=1{return Err("Compte déjà associé ou introuvable.".into());}
+    audit_link(&tx,actor,account,person)?;
+    tx.commit().map_err(err)
 }
 pub fn set_active(path:&Path,actor:i64,id:i64,active:bool)->Result<(),String>{
     let mut c=crate::database::open(path).map_err(err)?;
@@ -89,6 +115,15 @@ mod tests{
         create(&p,Some(a.id),"tech","Test-only-password-456",Role::Technician).unwrap();
         let t=login(&p,"tech","Test-only-password-456").unwrap();
         assert!(list(&p,t.id).is_err());
+        crate::database::add_personnel(&p,"Test Person","Prothésiste").unwrap();
+        let person=crate::database::load_personnel(&p).unwrap()[0].id;
+        assert!(link_personnel(&p,t.id,t.id,person).is_err());
+        link_personnel(&p,a.id,a.id,person).unwrap();
+        assert_eq!(current(&p,a.id).unwrap().personnel_id,Some(person));
+        assert!(link_personnel(&p,a.id,t.id,person).is_err());
+        create_personnel_for_account(&p,a.id,t.id,"Other Person","Technicien").unwrap();
+        assert!(create_personnel_for_account(&p,a.id,t.id,"Duplicate","").is_err());
+        assert_eq!(crate::database::load_personnel(&p).unwrap().len(),2);
         assert!(set_active(&p,a.id,a.id,false).is_err());
         change_password(&p,t.id,"Test-only-password-456","Test-only-password-789").unwrap();
         assert!(login(&p,"tech","Test-only-password-456").is_err());

@@ -32,9 +32,13 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         }
     }
     let mut footer=column![iced::widget::horizontal_rule(1)].spacing(6).padding(8);
-    if !a.compact_nav{footer=footer.push(text(&user.username).size(14)).push(text(user.role.label()).size(12));}
-    footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)))
-        .push(super::controls::navigation("Déconnexion","logout",a.dark,false,a.compact_nav,Message::Logout));
+    footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)));
+    let profile_icon=match user.role{crate::auth::Role::Admin=>"profile_admin",crate::auth::Role::Technician=>"tooth",crate::auth::Role::Secretary=>"profile_secretary"};
+    let profile=super::controls::icon_action("Mon compte",profile_icon,a.dark,Some(Message::Navigate(Page::MyAccount)));
+    let logout=super::controls::icon_action("Déconnexion","logout",a.dark,Some(Message::Logout));
+    if a.compact_nav{footer=footer.push(profile).push(logout);}else{
+        footer=footer.push(iced::widget::horizontal_rule(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
+    }
     let nav=container(column![container(header).padding(8),scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
     let page_title=super::shell::page_title(a.page);
     let workspace=||{
