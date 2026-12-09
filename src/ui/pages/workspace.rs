@@ -88,7 +88,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             row![crate::ui::controls::action("Enregistrer","save",a.dark,true).on_press(Message::SaveOrderMetadata),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelOrderMetadata)].spacing(theme::SPACE)
         ].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
-    if a.rx.rx_open&&a.rx.rx_new_order{return body.push(super::super::prescription::panel(a));}
+    if a.rx.editor.is_open()&&a.rx.editor.is_new_order(){return body.push(super::super::prescription::panel(a));}
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
         let editable=o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id);
@@ -145,7 +145,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         return body.push(text(format!("{count} commande(s) affichée(s)")).size(theme::CAPTION));
     };
     let order_id=o.id;
-    if a.rx.rx_open&&!a.rx.rx_new_order{return body.push(super::super::prescription::panel(a));}
+    if a.rx.editor.is_open()&&!a.rx.editor.is_new_order(){return body.push(super::super::prescription::panel(a));}
     body=body.push(row![button("‹ Commandes").style(crate::ui::theme::quiet).on_press_maybe(a.documents.case_job.is_none().then_some(Message::CloseProductionOrder)),text(&o.reference).size(22).width(Length::Fill),crate::ui::controls::action("+ Prescription","add",a.dark,true).on_press(Message::OpenPrescription(false))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     for p in &a.production.prostheses{

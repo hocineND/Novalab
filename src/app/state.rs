@@ -116,11 +116,8 @@ pub(crate) struct ReceptionState {
     pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
     pub(crate) tooth_drag:Option<(u8,bool)>,
     pub(crate) rx_units_open:bool,
-    pub(crate) rx_open:bool,
-    pub(crate) rx_new_order:bool,
-    pub(crate) rx_edit:Option<i64>,
+    pub(crate) editor:PrescriptionEditor,
     pub(crate) rx_advanced:bool,
-    pub(crate) rx_review:bool,
     pub(crate) rx_custom_kind:bool,
     pub(crate) rx_custom_material:bool,
     pub(crate) reference:String,
@@ -239,5 +236,41 @@ mod production_editor_tests{
         state.open_editor(ProductionEditor::Rework(9));
         assert_eq!(state.editor.target(),Some(9));assert!(state.inspection_checks.is_empty());assert!(state.reason.is_empty());
         state.close_editor();assert_eq!(state.editor,ProductionEditor::Closed);
+    }
+}
+
+/// A prescription editor is either closed or editing/reviewing exactly one task.
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum PrescriptionTask { NewOrder, AddProsthesis, EditProsthesis(i64) }
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum PrescriptionEditor {
+    #[default]
+    Closed,
+    Editing(PrescriptionTask),
+    Reviewing(PrescriptionTask),
+}
+impl PrescriptionEditor {
+    pub(crate) fn task(self)->Option<PrescriptionTask>{
+        match self{Self::Closed=>None,Self::Editing(task)|Self::Reviewing(task)=>Some(task)}
+    }
+    pub(crate) fn is_open(self)->bool{self.task().is_some()}
+    pub(crate) fn is_new_order(self)->bool{self.task()==Some(PrescriptionTask::NewOrder)}
+    pub(crate) fn edit_id(self)->Option<i64>{
+        match self.task(){Some(PrescriptionTask::EditProsthesis(id))=>Some(id),_=>None}
+    }
+    pub(crate) fn is_reviewing(self)->bool{matches!(self,Self::Reviewing(_))}
+    pub(crate) fn review(&mut self){if let Self::Editing(task)=*self{*self=Self::Reviewing(task);}}
+    pub(crate) fn back(&mut self){if let Self::Reviewing(task)=*self{*self=Self::Editing(task);}}
+}
+#[cfg(test)]
+mod prescription_editor_tests{
+    use super::*;
+    #[test]fn task_survives_review_and_back(){
+        let mut editor=PrescriptionEditor::default();editor.review();assert_eq!(editor,PrescriptionEditor::Closed);
+        for task in [PrescriptionTask::NewOrder,PrescriptionTask::AddProsthesis,PrescriptionTask::EditProsthesis(42)]{
+            editor=PrescriptionEditor::Editing(task);editor.review();assert!(editor.is_reviewing());assert_eq!(editor.task(),Some(task));
+            editor.back();assert_eq!(editor,PrescriptionEditor::Editing(task));
+        }
+        assert_eq!(editor.edit_id(),Some(42));assert!(!editor.is_new_order());
     }
 }

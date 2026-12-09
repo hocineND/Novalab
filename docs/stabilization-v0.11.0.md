@@ -43,3 +43,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — typed production editor
 - Replaced numeric editor mode and optional selected ID with one `ProductionEditor` enum (`Closed`, `Trace(id)`, `Quality(id)`, `Rework(id)`). Centralized form clearing when switching/closing editors; UI and save guards use typed variants. Added state regression test. No build triggered. Prescription editor flags remain for the next focused batch.
+
+## P2 — typed prescription editor
+- Replaced four independent lifecycle fields with `PrescriptionEditor` (`Closed`, `Editing(task)`, `Reviewing(task)`) and `PrescriptionTask` (new order, add prosthesis, edit existing ID). Review/back preserve the task, closing removes it. Existing draft parking/restoration policy retained; optional form visibility flags remain independent. Added lifecycle regression test. Windows compilation still pending.

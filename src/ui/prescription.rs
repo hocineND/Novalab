@@ -2,8 +2,8 @@ use crate::{App,Message,dental_catalogue as dc};
 use iced::{Element,Length,Color,widget::{button,column,row,text,text_input,pick_list,container}};
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
-    let header=row![text(if a.rx.rx_new_order{"Nouvelle commande"}else if a.rx.rx_edit.is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(20).width(Length::Fill),button("Annuler").style(crate::ui::theme::quiet).on_press(Message::ClosePrescription)].spacing(10);
-    if a.rx.rx_review{let summary=column![header,text("Vérification avant enregistrement").size(22),text(&a.message),text(format!("Technicien : {}",if a.rx.technician.is_empty(){"Non affecté"}else{&a.rx.technician})),text(format!("Type : {}",a.rx.kind)),text(format!("Matériau : {}",a.rx.material)),text(format!("Dents FDI : {}",a.rx.teeth)),text(format!("Teinte : {} {}",a.rx.prescription.shade_system,a.rx.shade)),text(format!("Marque / fabricant : {} {}",a.rx.prescription.brand,a.rx.prescription.manufacturer)),text(format!("Fabrication : {} / {}",a.rx.prescription.method,a.rx.prescription.translucency)),text(format!("Instructions : {}",a.rx.prescription.instructions)),text(unit_summary(a)),row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press(Message::BackPrescription),crate::ui::controls::action("Confirmer et enregistrer","save",a.dark,true).on_press(Message::SavePrescription)].spacing(10)].spacing(14).padding(24);return container(summary).style(super::theme::panel).width(Length::Fill).into();}
+    let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(20).width(Length::Fill),button("Annuler").style(crate::ui::theme::quiet).on_press(Message::ClosePrescription)].spacing(10);
+    if a.rx.editor.is_reviewing(){let summary=column![header,text("Vérification avant enregistrement").size(22),text(&a.message),text(format!("Technicien : {}",if a.rx.technician.is_empty(){"Non affecté"}else{&a.rx.technician})),text(format!("Type : {}",a.rx.kind)),text(format!("Matériau : {}",a.rx.material)),text(format!("Dents FDI : {}",a.rx.teeth)),text(format!("Teinte : {} {}",a.rx.prescription.shade_system,a.rx.shade)),text(format!("Marque / fabricant : {} {}",a.rx.prescription.brand,a.rx.prescription.manufacturer)),text(format!("Fabrication : {} / {}",a.rx.prescription.method,a.rx.prescription.translucency)),text(format!("Instructions : {}",a.rx.prescription.instructions)),text(unit_summary(a)),row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press(Message::BackPrescription),crate::ui::controls::action("Confirmer et enregistrer","save",a.dark,true).on_press(Message::SavePrescription)].spacing(10)].spacing(14).padding(24);return container(summary).style(super::theme::panel).width(Length::Fill).into();}
     let kinds=crate::database::merge_reference(&a.catalog.dental_references,"Type de restauration",&[]);
     let mut materials=crate::database::merge_reference(&a.catalog.dental_references,"Matériau",&[]);
     materials.sort_by_key(|m|!dc::suggestions(&a.rx.kind).contains(&m.as_str()));
@@ -45,7 +45,7 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         .push(pick_list(crate::database::merge_reference(&a.catalog.dental_references,"Translucidité",&[]),(!a.rx.prescription.translucency.is_empty()).then(||a.rx.prescription.translucency.clone()),Message::Translucency).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Translucidité").width(Length::Fill))
         .push(pick_list(crate::database::merge_reference(&a.catalog.dental_references,"Méthode",&[]),(!a.rx.prescription.method.is_empty()).then(||a.rx.prescription.method.clone()),Message::ManufacturingMethod).padding([7,10]).text_size(14).style(crate::ui::theme::dropdown).placeholder("Méthode de fabrication").width(Length::Fill))
         .push(text_input("Instructions du dentiste",&a.rx.prescription.instructions).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PrescriptionInstructions));}
-    let commercial_change=a.rx.rx_edit.and_then(|id|a.production.prostheses.iter().find(|p|p.id==id)).filter(|p|p.kind!=a.rx.kind.trim()||p.material!=a.rx.material.trim()||dc::selected_teeth(&p.teeth)!=dc::selected_teeth(&a.rx.teeth));
+    let commercial_change=a.rx.editor.edit_id().and_then(|id|a.production.prostheses.iter().find(|p|p.id==id)).filter(|p|p.kind!=a.rx.kind.trim()||p.material!=a.rx.material.trim()||dc::selected_teeth(&p.teeth)!=dc::selected_teeth(&a.rx.teeth));
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     if let Some(original)=commercial_change{
         if admin{
@@ -58,9 +58,9 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let started=!a.rx.agreed_price.is_empty()||!a.rx.kind.is_empty()||!a.rx.material.is_empty()||!a.rx.teeth.is_empty()||!a.rx.shade.is_empty()||!a.rx.technician.is_empty()||!a.rx.prescription.brand.is_empty()||!a.rx.prescription.manufacturer.is_empty()||!a.rx.prescription.translucency.is_empty()||!a.rx.prescription.method.is_empty()||!a.rx.prescription.instructions.is_empty()||!a.rx.prescription.units.is_empty()||(!a.rx.prescription.shade_system.is_empty()&&a.rx.prescription.shade_system!="VITA Classical");
     let dates_valid=crate::order_tools::iso_date(&a.rx.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.rx.due).is_some_and(|d|d.is_empty()||d>=r));
     let price_confirmed=commercial_change.is_none()||(admin&&crate::database::parse_price(&a.rx.agreed_price).is_some());
-    let ready=price_confirmed&&if a.rx.rx_new_order{(current_valid||(!started&&!a.rx.rx_queue.is_empty()))&&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&dates_valid}else{current_valid};
+    let ready=price_confirmed&&if a.rx.editor.is_new_order(){(current_valid||(!started&&!a.rx.rx_queue.is_empty()))&&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&dates_valid}else{current_valid};
     let mut left=administrative(a);
-    if a.rx.rx_new_order{
+    if a.rx.editor.is_new_order(){
         left=left.push(iced::widget::horizontal_rule(1)).push(text(format!("Prothèses ajoutées ({})",a.rx.rx_queue.len())).size(18));
         for (i,p) in a.rx.rx_queue.iter().enumerate(){
             left=left.push(text(format!("{}. {} · {}",i+1,p.kind,p.material)).size(15))
@@ -78,7 +78,7 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         body=body.push(text_input("Prix convenu (DA) — facultatif",&a.rx.agreed_price).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::AgreedPrice));
         body=body.push(crate::ui::controls::action("+ Ajouter cette prothèse au brouillon","add",a.dark,true).on_press_maybe((current_valid&&a.rx.rx_queue.len()<99).then_some(Message::QueuePrescription)));
     }
-    let footer=row![text(format!("{} · {} · {} · {} {}",a.rx.kind,a.rx.material,a.rx.teeth,a.rx.prescription.shade_system,a.rx.shade)).size(13).width(Length::Fill),button(if a.rx.rx_new_order{"Enregistrer la commande"}else{"Enregistrer"}).padding(12).on_press_maybe(ready.then_some(Message::SavePrescription))].spacing(10).align_y(iced::Alignment::Center);
+    let footer=row![text(format!("{} · {} · {} · {} {}",a.rx.kind,a.rx.material,a.rx.teeth,a.rx.prescription.shade_system,a.rx.shade)).size(13).width(Length::Fill),button(if a.rx.editor.is_new_order(){"Enregistrer la commande"}else{"Enregistrer"}).padding(12).on_press_maybe(ready.then_some(Message::SavePrescription))].spacing(10).align_y(iced::Alignment::Center);
     let panes=row![container(left).style(super::theme::panel).padding(12).width(Length::FillPortion(2)),container(body).style(super::theme::panel).padding(12).width(Length::FillPortion(5))].spacing(12).align_y(iced::Alignment::Start);
     container(column![header,panes,footer].spacing(10)).style(super::theme::panel).padding(12).width(Length::Fill).into()
 }
@@ -110,7 +110,7 @@ fn unit_panel(a:&App)->Element<'_,Message>{
 
 fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     let mut left=column![text("Commande").size(20)].spacing(9);
-    if a.rx.rx_new_order{
+    if a.rx.editor.is_new_order(){
         left=left.push(text("Référence").size(13)).push(row![text_input("Référence",&a.rx.reference).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Reference),button("↻").on_press(Message::GenerateReference)].spacing(5))
             .push(text("Dentiste").size(14)).push(text_input("Rechercher un dentiste",&a.client_query).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::ClientQuery))
             .push(super::components::selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.rx.dentist,Message::Dentist))
@@ -123,7 +123,7 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     }
     if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){
         left=left.push(iced::widget::horizontal_rule(1)).push(text("Tarification prévisionnelle").size(18));
-        let dentist=if a.rx.rx_new_order{a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==a.production.order).map(|o|o.dentist_id)};
+        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==a.production.order).map(|o|o.dentist_id)};
         if let Some(item)=a.catalog.catalogue.iter().find(|c|c.kind==a.rx.kind&&c.material==a.rx.material){
             let custom=a.catalog.prices.iter().find(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id);
             let amount=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price)).sale;
@@ -131,7 +131,7 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
         }else{left=left.push(text("Tarif non renseigné pour cette prestation.").size(13));}
         left=left.push(text("Montant indicatif par prothèse ; ne constitue pas une facture.").size(12));
     }
-    if a.rx.rx_new_order&&a.rx.rx_queue.is_empty(){left=left.push(button("Enregistrer sans prescription").style(crate::ui::theme::secondary).on_press_maybe((a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&a.rx.kind.is_empty()&&a.rx.material.is_empty()&&a.rx.teeth.is_empty()&&a.rx.shade.is_empty()&&a.rx.agreed_price.is_empty()&&a.rx.rx_personnel_id.is_none()&&a.rx.technician.is_empty()&&crate::order_tools::iso_date(&a.rx.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.rx.due).is_some_and(|d|d.is_empty()||d>=r))).then_some(Message::AddOrder)));}
+    if a.rx.editor.is_new_order()&&a.rx.rx_queue.is_empty(){left=left.push(button("Enregistrer sans prescription").style(crate::ui::theme::secondary).on_press_maybe((a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&a.rx.kind.is_empty()&&a.rx.material.is_empty()&&a.rx.teeth.is_empty()&&a.rx.shade.is_empty()&&a.rx.agreed_price.is_empty()&&a.rx.rx_personnel_id.is_none()&&a.rx.technician.is_empty()&&crate::order_tools::iso_date(&a.rx.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.rx.due).is_some_and(|d|d.is_empty()||d>=r))).then_some(Message::AddOrder)));}
     left
 }
 
@@ -141,7 +141,7 @@ impl std::fmt::Display for StaffChoice{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}
 }
 fn responsible_field(a:&App)->Element<'_,Message>{
-    if a.rx.rx_edit.is_some(){return text(if a.rx.technician.is_empty(){"Non affecté"}else{&a.rx.technician}).size(14).into();}
+    if a.rx.editor.edit_id().is_some(){return text(if a.rx.technician.is_empty(){"Non affecté"}else{&a.rx.technician}).size(14).into();}
     let default=a.organization.default_person.filter(|_|a.organization.automatic).and_then(|id|a.personnel.iter().find(|p|p.id==id&&p.active));
     let mut choices=vec![StaffChoice{id:None,label:default.map(|p|format!("Automatique : {}",p.name)).unwrap_or_else(||"À affecter ultérieurement".into())}];
     choices.extend(a.personnel.iter().filter(|p|p.active).map(|p|StaffChoice{id:Some(p.id),label:format!("{} · #{}",p.name,p.id)}));
