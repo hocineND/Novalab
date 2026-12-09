@@ -14,6 +14,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     match msg {
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact|Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::IdentityName(_)|Message::IdentityFunction(_)|Message::SubmitIdentity|Message::MarkNoticeRead(_)=>true,
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
+        Message::ToggleRegistry(_)=>role==Role::Secretary,
         Message::ToggleScan|Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)|Message::ExportNavette(_,_)|Message::ExportThermal(_,_)|Message::PrintThermal(_,_)=>true,
         Message::InspectOrder(_)|Message::InspectOrderStep(_,_,_)|Message::CloseOrderInspection|Message::ShowCancelledOrders=>role==Role::Secretary,
         Message::EditOrderMetadata(_)|Message::SaveOrderMetadata|Message::CancelOrderMetadata|Message::DuplicateOrder(_)|Message::Received(_)|Message::PatientRef(_)|Message::AgreedPrice(_)|Message::ExportWorkOrder(_)=>role==Role::Secretary,
@@ -49,6 +50,7 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
  // Scope checks complement roles; draft-only messages cannot authorize writes.
 pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
+        Message::ToggleRegistry(_)=>matches!(page,Page::Dentists|Page::Personnel|Page::Accounts|Page::Catalogue),
         Message::ToggleScan|Message::BarcodeInput(_)|Message::ScanOrder=>matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries),
         Message::ResolveMaterial(_)|Message::ResolveMaterialAmount(_)|Message::ResolveMaterialReason(_)|Message::CancelMaterialResolution|Message::SaveMaterialResolution=>page==Page::Production,
         Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::History(_)|Message::InspectProductionStep(_,_)|Message::CloseProductionHistory|Message::OpenCosting(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>page==Page::Production,

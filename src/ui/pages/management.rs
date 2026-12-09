@@ -37,9 +37,10 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
         let person=p.id;
         let mut identity=column![text(&p.name).size(theme::BODY),text(account_text).size(theme::CAPTION),text(&p.specialty).size(theme::CAPTION),text(format!("{} en cours · {} en réception",a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.pending).unwrap_or(0),a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.reception).unwrap_or(0))).size(theme::CAPTION)].width(Length::Fill);
         if linked.is_none()&&!choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0),person)).placeholder("Associer un compte existant").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
-        list=list.push(management_row(row![crate::profession_icons::staff(&p.specialty,a.dark,40),identity,
-            management_status(if p.active{"Actif"}else{"Inactif"},if p.active{Tone::Success}else{Tone::Neutral}),
-            button(if p.active{"Désactiver"}else{"Réactiver"}).style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::StaffActive(p.id,!p.active))]));
+        let expanded=a.expanded_registry==Some(p.id);
+        let mut card=registry_header(row![crate::profession_icons::staff(&p.specialty,a.dark,40),column![text(&p.name).size(theme::BODY),text(&p.specialty).size(theme::CAPTION)].width(Length::Fill),management_status(if p.active{"Actif"}else{"Inactif"},if p.active{Tone::Success}else{Tone::Neutral})],expanded,a.dark,Some(Message::ToggleRegistry(p.id)));
+        if expanded{card=card.push(iced::widget::horizontal_rule(1)).push(identity).push(button(if p.active{"Désactiver"}else{"Réactiver"}).style(theme::secondary).on_press(Message::StaffActive(p.id,!p.active)));}
+        list=list.push(registry_panel(card));
     }
     body.push(management_panel(list))
 }
@@ -79,7 +80,7 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         let (status,tone)=if i.balance==0{("Rupture",Tone::Danger)}else if i.balance<=i.threshold{("Stock bas",Tone::Warning)}else{("Disponible",Tone::Success)};
         let mut labels=column![text(&i.name).size(theme::HEADING),text(format!("{} {} disponibles · seuil {}",quantity_label(i.balance),i.unit,quantity_label(i.threshold))).size(theme::CAPTION)].spacing(3).width(Length::Fill);
         if !i.manufacturer.is_empty(){labels=labels.push(text(&i.manufacturer).size(theme::CAPTION));}
-        let mut card=column![button(row![crate::material_icons::icon(&i.name,a.dark,44),labels,management_status(status,tone),crate::nav_icons::icon(if expanded{"chevron_up"}else{"chevron_down"},a.dark,false)].spacing(theme::SPACE).align_y(iced::Alignment::Center)).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press(if expanded{Message::CloseStockDetail}else{Message::SelectStockItem(i.id)})].spacing(theme::SPACE);
+        let mut card=registry_header(row![crate::material_icons::icon(&i.name,a.dark,44),labels,management_status(status,tone)],expanded,a.dark,Some(if expanded{Message::CloseStockDetail}else{Message::SelectStockItem(i.id)}));
         if i.expired_lots>0{card=card.push(management_status(format!("{} lot(s) expiré(s)",i.expired_lots),Tone::Danger));}
         if i.expiring_lots>0{card=card.push(management_status(format!("{} lot(s) à échéance sous 30 jours",i.expiring_lots),Tone::Warning));}
         if expanded{card=card.push(stock_detail(a,column![].spacing(theme::SPACE)));}
@@ -248,14 +249,14 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
     if standards.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucun tarif standard","Créez une prestation ou modifiez la recherche."));}
     for c in standards{
         let complete=c.material_cost.is_some()&&c.labour_cost.is_some()&&c.fixed_cost.is_some();
-        list=list.push(management_row(row![
-            crate::restoration_icons::icon(&c.kind,a.dark,48),
-            column![text(format!("{} / {}",c.kind,c.material)).size(theme::BODY),
-                text(if c.rules.is_empty(){format!("Vente : {} / {}",money(c.price_minor),if c.per_element{"élément"}else{"restauration"})}else{format!("Vente : grille de {} règle(s)",c.rules.len())}).size(theme::CAPTION),
-                text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost))).size(theme::CAPTION),
-                text(format!("Frais fixes : {}",cost(c.fixed_cost))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
-            management_status(if complete{"Coûts renseignés"}else{"Coûts incomplets"},if complete{Tone::Success}else{Tone::Warning}),
-            button("Grille tarifaire").style(theme::secondary).on_press_maybe((!c.per_element).then_some(Message::EditRules(c.id))),crate::ui::controls::icon_action("Modifier le tarif","edit",a.dark,Some(Message::EditTariff(c.id))),button("Historique").style(theme::quiet).on_press(Message::ShowTariffHistory(c.id,None))]));
+        let expanded=a.expanded_registry==Some(c.id);
+        let mut card=registry_header(row![crate::restoration_icons::icon(&c.kind,a.dark,40),column![text(format!("{} / {}",c.kind,c.material)).size(theme::BODY),text(if c.rules.is_empty(){format!("Vente : {} / {}",money(c.price_minor),if c.per_element{"élément"}else{"restauration"})}else{format!("Vente : grille de {} règle(s)",c.rules.len())}).size(theme::CAPTION)].spacing(3).width(Length::Fill),management_status(if complete{"Coûts renseignés"}else{"Coûts incomplets"},if complete{Tone::Success}else{Tone::Warning})],expanded,a.dark,Some(Message::ToggleRegistry(c.id)));
+        if expanded{
+            card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost)))).push(text(format!("Frais fixes : {}",cost(c.fixed_cost))));
+            for r in &c.rules{card=card.push(row![text(r.label()).width(Length::Fill),text(money(r.price))].spacing(theme::SPACE));}
+            card=card.push(row![button("Grille tarifaire").style(theme::secondary).on_press_maybe((!c.per_element).then_some(Message::EditRules(c.id))),crate::ui::controls::icon_action("Modifier le tarif","edit",a.dark,Some(Message::EditTariff(c.id))),button("Historique").style(theme::quiet).on_press(Message::ShowTariffHistory(c.id,None))].spacing(theme::SPACE));
+        }
+        list=list.push(registry_panel(card));
     }
     body.push(management_panel(list))
 }
@@ -415,7 +416,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     }
     body=body.push(row![container(column![text("À facturer").size(theme::CAPTION),text(a.billing.invoice_candidates.iter().filter(|c|c.blocker.is_none()).count().to_string()).size(theme::TITLE)].spacing(4)).style(theme::panel).padding(theme::SECTION).width(Length::Fill),container(column![text("Reste à encaisser").size(theme::CAPTION),text(outstanding.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"—".into())).size(theme::TITLE)].spacing(4)).style(theme::panel).padding(theme::SECTION).width(Length::Fill)].spacing(theme::SPACE))
         .push(iced::widget::scrollable(tabs).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
-    if a.billing.invoice_id.is_none(){body=body.push(controls::labelled("Rechercher",controls::field("Client, facture ou référence",&a.search).on_input(Message::Search)));}
+    body=body.push(controls::labelled("Rechercher",controls::field("Client, facture ou référence",&a.search).on_input(Message::Search)));
     if a.billing.invoice_tab==0{
     let ready=a.billing.invoice_candidates.iter().filter(|c|c.blocker.is_none()).count();
     let selected:Vec<_>=a.billing.invoice_selection.iter().filter_map(|id|a.billing.invoice_candidates.iter().find(|c|c.order==*id)).collect();
@@ -473,16 +474,25 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     }
     return body.push(registry);
     }
-    if let Some(i)=a.billing.invoices.iter().find(|i|Some(i.id)==a.billing.invoice_id){
-        let mut detail=column![row![controls::action_kind("Factures","back",a.dark,ActionKind::Quiet).on_press(Message::CloseBillingDetail),text(format!("Facture {}",i.number)).size(theme::HEADING).width(Length::Fill),management_status(if i.paid>=i.total{"Réglée"}else{"À encaisser"},if i.paid>=i.total{theme::Tone::Success}else{theme::Tone::Warning})].spacing(theme::SPACE),dentist_identity(i.client.as_str(),crate::order_tools::display_date(&i.date),a.dark),text(format!("Reste à encaisser : {}",database::money(i.total-i.paid,&a.money_mode))).size(theme::TITLE),row![controls::action_kind("Enregistrer un règlement","wallet",a.dark,ActionKind::Primary).on_press_maybe((i.paid<i.total).then_some(Message::PayInvoice(i.id))),controls::action_kind("Ouvrir le PDF","eye",a.dark,ActionKind::Secondary).on_press(Message::ExportInvoice(i.id))].spacing(theme::SPACE)].spacing(theme::SPACE);
-        for line in &a.billing.invoice_lines{detail=detail.push(row![text(&line.description).width(Length::Fill),text(database::money(line.amount,"dzd"))].spacing(8));}
-        if a.billing.issued_discount>0{detail=detail.push(text(format!("Remise appliquée : {} (lignes nettes)",database::money(a.billing.issued_discount,"dzd"))));}
-        detail=detail.push(text(format!("Total : {}",database::money(i.total,"dzd"))).size(20)).push(text(format!("Réglé : {} · Reste : {}",database::money(i.paid,"dzd"),database::money(i.total-i.paid,"dzd"))));
-        return body.push(container(detail).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
-    }
-    let visible:Vec<_>=a.billing.invoices.iter().filter(|i|(a.billing.invoice_tab==1||(a.billing.invoice_tab==2&&i.paid<i.total)||(a.billing.invoice_tab==3&&i.paid>=i.total))&&matches_query(&a.search,&[&i.number,&i.client,&i.reference])).collect();
+    let visible:Vec<_>=a.billing.invoices.iter().filter(|i|Some(i.id)==a.billing.invoice_id||((a.billing.invoice_tab==1||(a.billing.invoice_tab==2&&i.paid<i.total)||(a.billing.invoice_tab==3&&i.paid>=i.total))&&matches_query(&a.search,&[&i.number,&i.client,&i.reference]))).collect();
     if visible.is_empty(){return body.push(controls::empty_state("Aucune facture","Modifiez la recherche ou le filtre."));}
-    body=body.push(invoice_header());for i in visible{body=body.push(invoice_row(i,&a.money_mode));}body
+    for i in visible{
+        let expanded=a.billing.invoice_id==Some(i.id);
+        let mut card=invoice_registry(a,i,expanded);
+        if expanded{
+            card=card.push(iced::widget::horizontal_rule(1))
+                .push(row![column![text("Total").size(theme::CAPTION),text(database::money(i.total,&a.money_mode)).size(theme::HEADING)].width(Length::Fill),column![text("Encaissé").size(theme::CAPTION),text(database::money(i.paid,&a.money_mode)).size(theme::HEADING)].width(Length::Fill),column![text("Reste dû").size(theme::CAPTION),text(database::money(i.total-i.paid,&a.money_mode)).size(theme::HEADING)].width(Length::Fill)].spacing(theme::SPACE))
+                .push(text(format!("Commandes : {}",i.reference)).size(theme::BODY));
+            for line in &a.billing.invoice_lines{card=card.push(row![text(&line.description).width(Length::Fill),text(database::money(line.amount,&a.money_mode))].spacing(8));}
+            if a.billing.issued_discount>0{card=card.push(text(format!("Remise appliquée : {} (lignes nettes)",database::money(a.billing.issued_discount,&a.money_mode))).size(theme::CAPTION));}
+            card=card.push(text("Historique des règlements").size(theme::BODY));
+            if a.billing.payments.is_empty(){card=card.push(text("Aucun règlement enregistré.").size(theme::CAPTION));}
+            for p in &a.billing.payments{card=card.push(row![text(crate::order_tools::display_date(&p.date)).width(Length::Fill),text(&p.method),text(database::money(p.amount,&a.money_mode))].spacing(theme::SPACE));if !p.reference.is_empty(){card=card.push(text(&p.reference).size(theme::CAPTION));}}
+            card=card.push(row![controls::action_kind("Aperçu PDF","eye",a.dark,ActionKind::Secondary).on_press(Message::ExportInvoice(i.id)),controls::action_kind("Règlement","wallet",a.dark,ActionKind::Primary).on_press_maybe((i.paid<i.total).then_some(Message::PayInvoice(i.id)))].spacing(theme::SPACE));
+        }
+        body=body.push(registry_panel(card));
+    }
+    body
 }
 
 fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
@@ -505,38 +515,36 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
 pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    if let Some(b)=a.billing.customer_balances.iter().find(|b|Some(b.dentist_id)==a.billing.payment_customer){
-        let remaining=b.billed-b.paid;
-        let mut form=column![controls::action_kind("Comptes clients","back",a.dark,ActionKind::Quiet).on_press(Message::CloseBillingDetail),dentist_identity(b.name.as_str(),"Compte client",a.dark),text("Reste à encaisser").size(theme::CAPTION),text(database::money(remaining,&a.money_mode)).size(theme::TITLE),text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode)))].spacing(theme::SPACE);
-        if remaining>0{form=form.push(text("Le montant reçu sera affecté aux factures impayées les plus anciennes.").size(theme::BODY)).push(payment_form(a,remaining));}
-        else{form=form.push(text("Ce compte est soldé."));}
-        return body.push(management_panel(form));
-    }
-    if let Some(i)=a.billing.invoices.iter().find(|i|Some(i.id)==a.billing.invoice_id){
-        let remaining=i.total-i.paid;
-        body=body.push(controls::action_kind("Règlements","back",a.dark,ActionKind::Quiet).on_press(Message::CloseBillingDetail))
-            .push(text(format!("Facture {}",i.number)).size(theme::HEADING))
-            .push(dentist_identity(i.client.as_str(),crate::order_tools::display_date(&i.date),a.dark))
-            .push(text(format!("Reste à encaisser : {}",database::money(remaining,&a.money_mode))).size(theme::TITLE));
-        if remaining>0{body=body.push(management_panel(payment_form(a,remaining)));}
-        else{body=body.push(text("Cette facture est réglée."));}
-        body=body.push(text("Historique des règlements").size(theme::HEADING));
-        for p in &a.billing.payments{body=body.push(management_row(row![text(&p.date).width(Length::Fill),text(&p.method),text(&p.reference),text(database::money(p.amount,&a.money_mode))]));}
-        return body;
-    }
     body=body.push(controls::labelled("Rechercher",controls::field("Dentiste ou numéro de facture",&a.search).on_input(Message::Search)))
-        .push(text("Encaisser un règlement client").size(theme::HEADING))
-        .push(text("Choisissez le dentiste qui vient de vous régler.").size(theme::BODY));
-    let mut accounts=column![].spacing(theme::SPACE);
+        .push(text("Encaisser un règlement client").size(theme::HEADING));
     let mut count=0;
-    for b in a.billing.customer_balances.iter().filter(|b|b.billed>b.paid&&matches_query(&a.search,&[&b.name])){
-        count+=1;accounts=accounts.push(management_row(row![dentist_identity(b.name.as_str(),"Solde client impayé",a.dark),text(database::money(b.billed-b.paid,&a.money_mode)),controls::action_kind("Encaisser","wallet",a.dark,ActionKind::Secondary).on_press(Message::SelectPaymentCustomer(b.dentist_id))]));
+    for b in a.billing.customer_balances.iter().filter(|b|Some(b.dentist_id)==a.billing.payment_customer||(b.billed>b.paid&&matches_query(&a.search,&[&b.name]))){
+        count+=1;
+        let remaining=b.billed-b.paid;
+        let expanded=a.billing.payment_customer==Some(b.dentist_id);
+        let mut card=registry_header(row![dentist_identity(b.name.as_str(),"Compte client",a.dark),text(database::money(remaining,&a.money_mode))],expanded,a.dark,Some(if expanded{Message::CloseBillingDetail}else{Message::SelectPaymentCustomer(b.dentist_id)}));
+        if expanded{
+            card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode))));
+            if remaining>0{card=card.push(text("Affectation aux factures impayées les plus anciennes.").size(theme::CAPTION)).push(payment_form(a,remaining));}else{card=card.push(text("Ce compte est soldé."));}
+        }
+        body=body.push(registry_panel(card));
     }
-    if count==0{body=body.push(controls::empty_state("Aucun compte débiteur correspondant","Les soldes clients impayés apparaissent ici."));}else{body=body.push(management_panel(accounts));}
+    if count==0{body=body.push(controls::empty_state("Aucun compte débiteur correspondant","Les soldes clients impayés apparaissent ici."));}
     body=body.push(text("Ou régler une facture précise").size(theme::HEADING));
-    let visible:Vec<_>=a.billing.invoices.iter().filter(|i|matches_query(&a.search,&[&i.number,&i.client,&i.reference])).collect();
+    let visible:Vec<_>=a.billing.invoices.iter().filter(|i|Some(i.id)==a.billing.invoice_id||matches_query(&a.search,&[&i.number,&i.client,&i.reference])).collect();
     if visible.is_empty(){return body.push(controls::empty_state("Aucune facture correspondante","Modifiez votre recherche."));}
-    body=body.push(invoice_header());for i in visible{body=body.push(invoice_row(i,&a.money_mode));}
+    for i in visible{
+        let expanded=a.billing.invoice_id==Some(i.id);
+        let mut card=invoice_registry(a,i,expanded);
+        if expanded{
+            card=card.push(iced::widget::horizontal_rule(1));
+            let remaining=i.total-i.paid;
+            if remaining>0{card=card.push(payment_form(a,remaining));}else{card=card.push(text("Cette facture est réglée."));}
+            card=card.push(text("Historique des règlements").size(theme::HEADING));
+            for p in &a.billing.payments{card=card.push(management_row(row![text(&p.date).width(Length::Fill),text(&p.method),text(&p.reference),text(database::money(p.amount,&a.money_mode))]));}
+        }
+        body=body.push(registry_panel(card));
+    }
     body
 }
 
@@ -604,4 +612,11 @@ fn graduated_rules<'a>(a:&'a App,item:&'a database::CatalogueItem)->iced::Elemen
         .push(controls::labelled("Motif obligatoire",controls::field("",&c.rule_reason).on_input(Message::RuleReason)))
         .push(button("Enregistrer la grille").style(theme::primary).on_press_maybe((!c.rule_reason.trim().is_empty()&&database::rules_valid(&c.rule_draft)).then_some(Message::SaveRules)));
     management_panel(form).into()
+}
+
+fn invoice_registry<'a>(a:&'a App,i:&'a database::Invoice,expanded:bool)->Column<'a,Message>{
+    use iced::widget::column;
+    use super::super::theme::{self,Tone};
+    let (status,tone)=if i.paid>=i.total{("Réglée",Tone::Success)}else if i.paid==0{("Non réglée",Tone::Warning)}else{("Partiellement réglée",Tone::Warning)};
+    registry_header(row![crate::profession_icons::dentist(a.dark,32),column![text(&i.number).size(theme::HEADING),text(format!("{} · {}",i.client,crate::order_tools::display_date(&i.date))).size(theme::CAPTION),management_status(status,tone)].spacing(3).width(Length::Fill),column![text(database::money(i.total,&a.money_mode)).size(theme::BODY),text(format!("Reste : {}",database::money(i.total-i.paid,&a.money_mode))).size(theme::CAPTION)].spacing(3)],expanded,a.dark,Some(if expanded{Message::CloseBillingDetail}else{Message::OpenInvoice(i.id)}))
 }

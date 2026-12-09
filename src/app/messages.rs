@@ -12,6 +12,7 @@ impl std::fmt::Display for StockFilter{
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     FocusTab(bool),
+    ToggleRegistry(i64),
     PdfClose,PdfExpand,PdfResize(iced::widget::pane_grid::Split,f32),PdfPage(i32),PdfZoom(i32),PdfFit(bool),PdfActualSize(bool),
     PdfPrint,PdfSave,PdfShare,PdfOpen,
     PdfRendered(u64,Result<crate::pdf_viewer::Rendered,String>),PdfIoDone(u64,Result<String,String>),

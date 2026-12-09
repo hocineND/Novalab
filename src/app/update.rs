@@ -321,6 +321,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             })();
             a.message=match result{Ok(path)=>{let status=format!("Bon de travail créé : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
+        Message::ToggleRegistry(id)=>{
+            let valid=match a.page{Page::Dentists=>a.dentists.iter().any(|d|d.id==id&&(role==Role::Admin||d.active)),Page::Personnel=>a.personnel.iter().any(|p|p.id==id),Page::Accounts=>a.accounts.iter().any(|u|u.id==id),Page::Catalogue=>a.catalog.catalogue.iter().any(|c|c.id==id),_=>false};
+            if valid{a.expanded_registry=if a.expanded_registry==Some(id){None}else{Some(id)};}
+        },
         Message::ThermalWidth(width)=>{if matches!(width,58|80){a.thermal.width=width;}},
         Message::ThermalPrinter(name)=>{if crate::thermal::valid_name(&name){a.thermal.printer=name;}},
         Message::SaveThermal=>{match crate::thermal::save(a.path.as_deref(),&a.thermal){Ok(())=>{a.thermal.printer=a.thermal.printer.trim().to_owned();a.thermal_saved=a.thermal.clone();a.message="Imprimante thermique configurée.".into();},Err(e)=>a.message=e}},

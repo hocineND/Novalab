@@ -133,3 +133,13 @@ mod management_tests{
         assert!(choices.is_empty());assert!(current.is_none());
     }
 }
+
+/// Shared registry header: only the header toggles expansion; nested actions
+/// remain separate controls, so a destructive action never also toggles a row.
+pub(crate) fn registry_header<'a>(header:iced::widget::Row<'a,Message>,expanded:bool,dark:bool,target:Option<Message>)->iced::widget::Column<'a,Message>{
+    let header=header.push(crate::nav_icons::icon(if expanded{"chevron_up"}else{"chevron_down"},dark,false)).spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    column![button(header).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press_maybe(target)].spacing(theme::SPACE)
+}
+pub(crate) fn registry_panel<'a>(card:iced::widget::Column<'a,Message>)->Element<'a,Message>{
+    container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill).into()
+}

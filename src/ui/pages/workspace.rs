@@ -72,7 +72,10 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         }
         if admin&&d.active{actions=actions.push(button("Tarifs personnalisés").style(theme::secondary).on_press(Message::OpenClientTariffs(d.id)));}
         if admin{actions=actions.push(button(if d.active{"Archiver"}else{"Réactiver"}).style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(if d.active{database::RecordAction::ArchiveDentist(d.id)}else{database::RecordAction::RestoreDentist(d.id)}))).push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeleteDentist(d.id))));}
-        list=list.push(column![management_row(row![crate::profession_icons::dentist(a.dark,40),column![text(&d.name).size(theme::BODY),text(&d.practice).size(theme::CAPTION),text(format!("{} · {}",d.email,d.phone)).size(theme::CAPTION)].width(Length::Fill),management_status(if d.active{"Actif"}else{"Archivé"},if d.active{Tone::Success}else{Tone::Neutral})]),actions].spacing(4));
+        let expanded=a.expanded_registry==Some(d.id);
+        let mut card=registry_header(row![crate::profession_icons::dentist(a.dark,40),column![text(&d.name).size(theme::BODY),text(&d.practice).size(theme::CAPTION)].width(Length::Fill),management_status(if d.active{"Actif"}else{"Archivé"},if d.active{Tone::Success}else{Tone::Neutral})],expanded,a.dark,Some(Message::ToggleRegistry(d.id)));
+        if expanded{card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("E-mail : {}",if d.email.is_empty(){"—"}else{&d.email}))).push(text(format!("Téléphone : {}",if d.phone.is_empty(){"—"}else{&d.phone}))).push(actions);}
+        list=list.push(registry_panel(card));
     }
     body.push(management_panel(list))
 }
@@ -166,9 +169,9 @@ fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'
     if kinds.len()==1{identity=identity.push(crate::restoration_icons::icon(items[0].kind.as_str(),a.dark,48));}else{identity=identity.push(crate::restoration_icons::icon("",a.dark,48));}
     let mut labels=column![text(summary).size(theme::HEADING),text(&o.dentist).size(theme::BODY),text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::CAPTION)].spacing(3).width(Length::Fill);
     if items.len()==1{labels=labels.push(text(format!("{} · FDI {}",items[0].material,items[0].teeth)).size(theme::CAPTION));}
-    identity=identity.push(labels).push(column![text("Livraison").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(theme::BODY),order_status(o)].spacing(3)).push(crate::nav_icons::icon(if expanded{"chevron_up"}else{"chevron_down"},a.dark,false));
+    identity=identity.push(labels).push(column![text("Livraison").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(theme::BODY),order_status(o)].spacing(3));
     let msg=if interactive{if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)}}else if expanded{Message::CloseProductionOrder}else{Message::Order(o.id)};
-    let mut card=column![button(identity).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press_maybe(a.documents.case_job.is_none().then_some(msg))].spacing(theme::SPACE);
+    let mut card=registry_header(identity,expanded,a.dark,a.documents.case_job.is_none().then_some(msg));
     if items.len()>1&&!expanded{card=card.push(text(format!("{} prothèses · {} livrée(s) · ouvrir pour les circuits individuels",items.len(),o.delivered)).size(theme::CAPTION));}
     if (interactive&&(items.len()==1||expanded))||(!interactive&&!expanded&&items.len()==1){for p in items{
         if items.len()>1{card=card.push(row![crate::restoration_icons::icon(&p.kind,a.dark,32),text(format!("{} · {} · FDI {}",p.kind,p.material,p.teeth)).size(theme::BODY)].align_y(iced::Alignment::Center).spacing(theme::SPACE));}
@@ -489,10 +492,9 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         let label=if count>0{format!("{count} prête(s) à livrer")}else{"Livrée(s)".into()};
         let header=row![crate::nav_icons::icon("truck",a.dark,false),
             column![text(&o.dentist).size(theme::HEADING),text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::CAPTION)].spacing(4).width(Length::Fill),
-            column![text(label).size(theme::BODY),text(format!("Échéance : {}",crate::order_tools::display_date(&o.due))).size(theme::CAPTION),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::CAPTION)].spacing(3),
-            crate::nav_icons::icon(if expanded{"chevron_up"}else{"chevron_down"},a.dark,false)
+            column![text(label).size(theme::BODY),text(format!("Échéance : {}",crate::order_tools::display_date(&o.due))).size(theme::CAPTION),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::CAPTION)].spacing(3)
         ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-        let mut card=column![button(header).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press(if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)})].spacing(theme::SPACE);
+        let mut card=registry_header(header,expanded,a.dark,Some(if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)}));
         if expanded{
             for p in items{
                 let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),

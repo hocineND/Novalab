@@ -134,8 +134,10 @@ pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate:
             for u in &a.accounts{let mut identity=iced::widget::column![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})),text(u.display_name.as_deref().unwrap_or("Sans membre associé")).size(12)].width(Length::Fill);
                 if u.personnel_id.is_none(){let choices:Vec<String>=a.personnel.iter().filter(|p|!a.accounts.iter().any(|other|other.personnel_id==Some(p.id))).map(|p|format!("{} · #{}",p.name,p.id)).collect();let account=u.id;if !choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(account,s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Associer un membre existant"));}}
                 let profession=a.personnel.iter().find(|p|Some(p.id)==u.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
-                let mut line=row![crate::profession_icons::account(profession,u.role.key(),a.dark,40),identity].spacing(8).align_y(iced::Alignment::Center);
-                if u.id!=user.id{line=line.push(button(if u.active{"Désactiver"}else{"Réactiver"}).on_press(Message::AccountActive(u.id,!u.active)));}body=body.push(line);}
+                let expanded=a.expanded_registry==Some(u.id);
+                let mut card=super::super::components::registry_header(row![crate::profession_icons::account(profession,u.role.key(),a.dark,40),column![text(u.display_name.as_deref().unwrap_or(&u.username)),text(format!("{} · {}",u.role.label(),if u.active{"Actif"}else{"Inactif"})).size(theme::CAPTION)].width(Length::Fill)],expanded,a.dark,Some(Message::ToggleRegistry(u.id)));
+                if expanded{card=card.push(iced::widget::horizontal_rule(1)).push(identity);if u.id!=user.id{card=card.push(button(if u.active{"Désactiver"}else{"Réactiver"}).style(theme::secondary).on_press(Message::AccountActive(u.id,!u.active)));}}
+                body=body.push(super::super::components::registry_panel(card));}
     body
 }
 
