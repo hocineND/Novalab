@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod database;
 mod auth;
+mod login_memory;
 mod backup;
 mod brand;
 mod appearance;

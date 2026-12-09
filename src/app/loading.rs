@@ -65,5 +65,11 @@ pub(crate) fn start() -> App {
         None => Err("Dossier LOCALAPPDATA introuvable".into()),
     };
     a.message = match result { Ok(()) => "Base locale prête.".into(), Err(e) => { a.path=None; format!("Erreur : {e}") } };
+    if !a.setup {
+        if let Some(p)=a.path.as_ref(){match crate::login_memory::load(p){
+            Ok(items)=>{a.remembered_accounts=items;if let Some(i)=a.remembered_accounts.first(){a.selected_login=Some(i.id);a.login_name=i.username.clone();a.remember_login=true;}},
+            Err(_)=>a.message="Comptes mémorisés indisponibles. Saisissez votre identifiant.".into(),
+        }}
+    }
     a
 }

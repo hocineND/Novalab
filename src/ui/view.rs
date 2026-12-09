@@ -8,9 +8,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         return container(container(column![text("Sauvegarde en cours…").size(theme::TITLE),text("Vérification de la base locale. Les autres opérations reprendront après la sauvegarde.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     let Some(user)=&a.account else{
-        let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),crate::ui::controls::field("Identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),crate::ui::controls::field("Mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
-        let form=if a.setup{form.push(crate::ui::controls::field("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
-        return container(container(form.push(super::controls::action(if a.setup{"Créer le compte"}else{"Se connecter"},if a.setup{"add"}else{"login"},a.dark,true).padding(12).width(Length::Fill).on_press(Message::Login))).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+        return login_view(a);
     };
     if let Some(action)=a.record_action{
         let description=match action{
@@ -92,4 +90,34 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             container(row![nav,split].height(Length::Fill)).into()
         }
     }else{container(row![nav,workspace()].height(Length::Fill)).into()}
+}
+
+fn login_view(a:&App)->Element<'_,Message>{
+    use iced::widget::{button,checkbox};
+    use super::controls::{self,ActionKind};
+    let selected=a.remembered_accounts.iter().find(|i|Some(i.id)==a.selected_login);
+    let heading=if a.setup{"Créer le premier administrateur".to_owned()}else if let Some(i)=selected{format!("Bonjour, {}",i.name)}else{"Connexion".to_owned()};
+    let mut form=column![text("Novalab").size(34),text(heading).size(theme::TITLE)].spacing(14);
+    if !a.setup&&!a.remembered_accounts.is_empty(){
+        let mut tiles=row![].spacing(theme::SPACE);
+        for i in &a.remembered_accounts{
+            let chosen=Some(i.id)==a.selected_login;
+            let tile=column![crate::profession_icons::staff(&i.profession,a.dark,48),text(&i.name).size(theme::BODY),text(&i.username).size(theme::CAPTION)].spacing(4).align_x(iced::Alignment::Center);
+            tiles=tiles.push(button(tile).padding(10).width(128).style(move|t,s|theme::nav_button(t,s,chosen)).on_press(Message::SelectLogin(i.id)));
+        }
+        form=form.push(scrollable(tiles).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+    }
+    if selected.is_none(){
+        form=form.push(controls::labelled("Identifiant",controls::field("Votre identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false))));
+    }
+    form=form.push(controls::labelled("Mot de passe",controls::field("Votre mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})));
+    if a.setup{form=form.push(controls::labelled("Confirmer le mot de passe",controls::field("Confirmer",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login)));}
+    if selected.is_none(){form=form.push(checkbox("Mémoriser mon compte sur cet appareil",a.remember_login).on_toggle(Message::RememberLogin));}
+    let ready=a.path.is_some()&&!a.login_name.trim().is_empty()&&!a.password.is_empty()&&(!a.setup||a.password==a.confirm);
+    form=form.push(controls::action_kind(if a.setup{"Créer le compte"}else{"Se connecter"},"login",a.dark,ActionKind::Primary).width(Length::Fill).on_press_maybe(ready.then_some(Message::Login)));
+    if let Some(i)=selected{
+        form=form.push(column![button(text("Utiliser un autre compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::OtherLogin),button(text("Oublier ce compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::ForgetLogin(i.id))].spacing(4));
+    }
+    if !a.message.is_empty(){form=form.push(text(&a.message).size(theme::BODY));}
+    container(scrollable(container(container(form.padding(24)).width(Length::Fill).max_width(480).style(theme::panel)).center_x(Length::Fill).padding(16)).height(Length::Shrink)).center_x(Length::Fill).center_y(Length::Fill).into()
 }

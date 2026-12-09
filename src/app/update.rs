@@ -113,7 +113,22 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
 pub(crate) fn update_state(a: &mut App, msg: Message) {
     match &msg {
         Message::ToggleNavigation=>{a.compact_nav=!a.compact_nav;return;},
-        Message::LoginName(s)=>{a.login_name=s.clone();return;},
+        Message::SelectLogin(id)=>{
+            if a.account.is_none()&&!a.setup{if let Some(i)=a.remembered_accounts.iter().find(|i|i.id==*id){
+                a.selected_login=Some(i.id);a.login_name=i.username.clone();a.password.clear();a.confirm.clear();a.remember_login=true;a.message.clear();
+            }}return;
+        },
+        Message::OtherLogin=>{if a.account.is_none()&&!a.setup{a.selected_login=None;a.login_name.clear();a.password.clear();a.confirm.clear();a.remember_login=false;a.message.clear();}return;},
+        Message::RememberLogin(value)=>{if a.account.is_none(){a.remember_login=*value;}return;},
+        Message::ForgetLogin(id)=>{
+            if a.account.is_none()&&!a.setup&&a.remembered_accounts.iter().any(|i|i.id==*id){
+                if let Some(p)=a.path.as_ref(){match crate::login_memory::forget(p,*id){
+                    Ok(())=>{a.remembered_accounts.retain(|i|i.id!=*id);if a.selected_login==Some(*id){a.selected_login=None;a.login_name.clear();a.password.clear();a.confirm.clear();a.remember_login=false;if let Some(i)=a.remembered_accounts.first(){a.selected_login=Some(i.id);a.login_name=i.username.clone();a.remember_login=true;}}a.message="Compte oublié sur cet appareil.".into();},
+                    Err(_)=>a.message="Impossible de retirer le compte mémorisé.".into(),
+                }}
+            }return;
+        },
+        Message::LoginName(s)=>{if a.account.is_none()&&a.selected_login.is_none(){a.login_name=s.clone();}return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
         Message::Logout=>{if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
@@ -127,10 +142,21 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                     auth::create(p,None,&a.login_name,&a.password,Role::Admin)?;
                     a.setup=false;
                 }
-                auth::login(p,&a.login_name,&a.password)
+                let account=auth::login(p,&a.login_name,&a.password)?;
+                if a.selected_login.is_some_and(|id|id!=account.id){return Err("Identifiants invalides.".into());}
+                Ok(account)
             })();
             a.password.clear();a.confirm.clear();
-            match result{Ok(account)=>{if let Some(p)=&a.path {let _=database::audit(p,&account.username,"Connexion","");}a.account=Some(account);a.message="Connecté.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
+            match result{Ok(account)=>{
+                let mut memory_failed=false;
+                if let Some(p)=&a.path {
+                    let _=database::audit(p,&account.username,"Connexion","");
+                    if a.remember_login{memory_failed=crate::login_memory::remember(p,&account).is_err();}
+                }
+                a.account=Some(account);a.message="Connecté.".into();
+                if let Err(e)=refresh(a){a.message=e.to_string();}
+                if memory_failed{a.message.push_str(" | Impossible de mémoriser le compte sur cet appareil.");}
+            },Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
             return;
         },
         _=>{}
