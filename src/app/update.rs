@@ -1,4 +1,3 @@
-use super::ProductionEditor;
 use std::path::PathBuf;
 use crate::{auth,auth::Role,database,appearance,backup,updates,invoice_pdf,date_valid,quantity};
 use super::{App,Message,Page,refresh,start};
@@ -350,36 +349,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::SelectStockItem(id)=>{a.inventory.stock_item=Some(id);a.inventory.stock_lot=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::SelectStockLot(id)=>{a.inventory.stock_lot=Some(id);a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
         action @ (Message::ExportInvoice(_)|Message::InvoiceTab(_)|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::FinanceTab(_)|Message::ProfitDentist(_)|Message::ProfitOrder(_)|Message::InvoiceDiscount(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::RecordPayment|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::IssueInvoice|Message::InvoiceNumber(_)|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_))=>super::commercial::handle_billing(a,action),
-        Message::CloseTraceEditor=>{a.production.close_editor();},
+        action @ (Message::CloseTraceEditor|Message::OpenCosting(_)|Message::CloseCosting|Message::CostDescription(_)|Message::CostMinutes(_)|Message::CostAmount(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost|Message::CloseProductionOrder|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::QualityCheck(_,_)|Message::QualityAll|Message::RetouchCheck(_,_)|Message::ReworkTarget(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::History(_)|Message::RevisedDue(_)|Message::Order(_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_))=>super::production::handle_production(a,action,role),
         Message::LotCost(s)=>a.inventory.lot_cost=s,
         Message::SaveLotCost=>{if a.page!=Page::Stock||role!=Role::Admin{return;}if let (Some(lot),Some(rate))=(a.inventory.stock_lot,database::parse_price(&a.inventory.lot_cost)){match database::set_lot_cost(p,lot,rate,&a.account.as_ref().unwrap().username){Ok(())=>{a.inventory.lot_cost.clear();a.message="Coût du lot enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e.to_string()}}else{a.message="Saisir un coût unitaire valide.".into();}},
-        Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
-        Message::CloseCosting=>{a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
-        Message::CostDescription(s)=>a.production.cost_description=s,Message::CostMinutes(s)=>a.production.cost_minutes=s,Message::CostAmount(s)=>a.production.cost_amount=s,
-        Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>{
-            if role!=Role::Admin||a.page!=Page::Production{return;}
-            let Some(id)=a.production.costing_id.filter(|id|a.production.prostheses.iter().any(|p|p.id==*id))else{return;};
-            let actor=&a.account.as_ref().unwrap().username;
-            let result=match msg{
-                Message::AddRecordedCost=>{let minutes=if a.production.cost_minutes.trim().is_empty(){Some(None)}else{a.production.cost_minutes.trim().parse::<i64>().ok().map(Some)};match (minutes,database::parse_price(&a.production.cost_amount)){(Some(m),Some(v))=>database::add_recorded_cost(p,id,&a.production.cost_description,m,v,actor),_=>Err(rusqlite::Error::InvalidQuery)}},
-                Message::VoidRecordedCost(entry)=>database::void_recorded_cost(p,id,entry,actor),
-                Message::ReviewRecordedCost=>database::review_recorded_cost(p,id,actor),_=>unreachable!()
-            };
-            match result{Ok(())=>{a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();a.message="Coût de production mis à jour.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Coût non enregistré : {e}")}
-        },
-        Message::CloseProductionOrder=>{if a.page!=Page::Production||!can_leave_editor(a){return;}leave_workspace(a);},
-        Message::EditTrace(id)=>{if !a.production.prostheses.iter().any(|p|p.id==id&&p.stage!="prete"&&p.stage!="livree"){return;}a.production.open_editor(ProductionEditor::Trace(id));if let Some(p)=a.production.prostheses.iter().find(|p|p.id==id){a.production.edit_batch=p.batch.clone();a.production.edit_tech=p.technician.clone();}},
-        Message::OpenQuality(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id&&p.stage=="finition"){a.production.open_editor(ProductionEditor::Quality(id));}},
-        Message::OpenRework(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id&&p.stage!="livree"&&p.workflow.iter().position(|s|s==&p.stage).is_some_and(|i|i>1)){a.production.open_editor(ProductionEditor::Rework(id));}},
-        Message::QualityCheck(id,value)=>{if matches!(a.production.editor,ProductionEditor::Quality(_)){match value{Some(v)=>{a.production.inspection_checks.insert(id,v);},None=>{a.production.inspection_checks.remove(&id);}}}},
-        Message::QualityAll=>{if let ProductionEditor::Quality(id)=a.production.editor{if let Some(p)=a.production.prostheses.iter().find(|p|p.id==id&&p.stage=="finition"){a.production.inspection_checks=database::inspection_options(&a.catalog.dental_references,&p.kind,true).into_iter().map(|e|(e.id,true)).collect();}}},
-        Message::RetouchCheck(id,checked)=>{if matches!(a.production.editor,ProductionEditor::Rework(_)){if checked{a.production.retouch_checks.insert(id);}else{a.production.retouch_checks.remove(&id);}}},
-        Message::ReworkTarget(s)=>{if matches!(a.production.editor,ProductionEditor::Rework(_)){a.production.rework_target=Some(s);}},
-        Message::EditBatch(s)=>a.production.edit_batch=s, Message::EditTech(s)=>a.production.edit_tech=s, Message::Reason(s)=>a.production.reason=s,
         Message::Filter(f)=>a.filter=f,
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
-        Message::History(id)=>{a.production.history_id=if a.production.history_id==Some(id){None}else{Some(id)};if let Err(e)=refresh(a){a.message=e.to_string();}},
-        Message::RevisedDue(s)=>a.production.revised_due=s,
         Message::Theme=>{a.dark=!a.dark;a.appearance_mode=if a.dark{"dark"}else{"light"}.into();if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}},
         Message::FirstName(s)=>a.first_name=s,Message::Practice(s)=>a.practice=s,Message::DentistEmail(s)=>a.email=s,Message::DentistPhone(s)=>a.phone=s,
         Message::EditDentist(id)=>{if let Some(d)=a.dentists.iter().find(|d|d.id==id){a.edit_dentist=Some(id);a.name=if d.last_name.is_empty(){d.name.clone()}else{d.last_name.clone()};a.first_name=d.first_name.clone();a.practice=d.practice.clone();a.email=d.email.clone();a.phone=d.phone.clone();}},
@@ -391,14 +365,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Due(s)=>a.rx.due=s, Message::Notes(s)=>a.rx.notes=s,
         Message::Received(s)=>a.rx.received=s,Message::PatientRef(s)=>a.rx.patient_ref=s,Message::AgreedPrice(s)=>a.rx.agreed_price=s,
         Message::Dentist(id)=>a.rx.dentist=Some(id),
-        Message::Order(id)=>{
-            if a.page==Page::Production&&a.production.order==Some(id){return;}
-            if !matches!(a.page,Page::Orders|Page::Production|Page::Home)||!a.orders.iter().any(|o|o.id==id&&o.status!="cancelled"){a.message="Commande indisponible.".into();return;}
-            if !can_leave_editor(a){return;}
-            let due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();
-            leave_workspace(a);a.production.order=Some(id);a.production.revised_due=due;a.page=Page::Production;
-            if let Err(e)=refresh(a){a.message=e.to_string();}
-        },
         Message::WorkflowKind(s)=>{a.catalog.workflow_steps=a.catalog.workflows.iter().find(|w|w.kind==s).map(|w|w.steps.clone()).unwrap_or_else(database::standard);a.catalog.workflow_kind=s;},
         Message::WorkflowReset=>a.catalog.workflow_steps=database::standard(),
         Message::WorkflowToggle(s)=>{if database::OPTIONAL.iter().any(|(k,_)|*k==s){if a.catalog.workflow_steps.is_empty(){a.catalog.workflow_steps=database::standard();}if let Some(i)=a.catalog.workflow_steps.iter().position(|x|x==&s){if a.catalog.workflow_steps.len()>6{a.catalog.workflow_steps.remove(i);}}else{let i=a.catalog.workflow_steps.len()-3;a.catalog.workflow_steps.insert(i,s);}}},
@@ -417,7 +383,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::CompleteAgenda(id,done)=>database::complete_agenda(&p,*id,*done),
                 Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
-                Message::AssignStaff(prosthesis,person)=>database::assign_personnel(&p,*prosthesis,*person),
                 Message::AddStockItem if quantity(&a.inventory.stock_threshold).is_some()=>database::add_stock_item(&p,&a.inventory.stock_name,&a.inventory.stock_unit,quantity(&a.inventory.stock_threshold).unwrap()),
                 Message::AddStockLot if a.inventory.stock_item.is_some() && date_valid(a.inventory.lot_expiry.trim())=>database::add_stock_lot(&p,a.inventory.stock_item.unwrap(),&a.inventory.lot_batch,&a.inventory.lot_expiry),
                 Message::MoveStock(inbound) if a.inventory.stock_lot.is_some() && quantity(&a.inventory.stock_quantity).is_some() && (a.inventory.stock_prosthesis.trim().is_empty() || a.inventory.stock_prosthesis.trim().parse::<i64>().is_ok())=>{
@@ -435,11 +400,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::SaveReference=>database::save_reference(&p,a.catalog.ref_edit,&a.catalog.ref_category,&a.catalog.ref_label),
                 Message::ReferenceActive(id,active)=>database::set_reference_active(&p,*id,*active),
                 Message::AddCatalogue if !a.catalog.cat_kind.trim().is_empty() && database::parse_price(&a.catalog.cat_price).is_some() && [&a.catalog.tariff_material_cost,&a.catalog.tariff_labour_cost,&a.catalog.tariff_fixed_cost].iter().all(|s|s.trim().is_empty()||database::parse_price(s).is_some())=>database::save_tariff_audited(&p,a.catalog.tariff_edit,&a.catalog.cat_kind,&a.catalog.cat_material,database::parse_price(&a.catalog.cat_price).unwrap(),a.catalog.tariff_per_element,database::parse_price(&a.catalog.tariff_material_cost),database::parse_price(&a.catalog.tariff_labour_cost),database::parse_price(&a.catalog.tariff_fixed_cost),&a.account.as_ref().unwrap().username,&a.catalog.tariff_reason),
-                Message::SaveDue if a.production.order.is_some() && crate::order_tools::iso_date(&a.production.revised_due).is_some()=>database::revise_due(&p,a.production.order.unwrap(),&crate::order_tools::iso_date(&a.production.revised_due).unwrap()),
-                Message::SaveTrace(id,stage) if a.production.editor==ProductionEditor::Trace(*id)=>database::save_trace(&p,*id,stage,&a.production.edit_batch,&a.production.edit_tech),
-                Message::Approve(id) if a.production.editor==ProductionEditor::Quality(*id)=>database::quality_approve_checked(&p,*id,&a.catalog.dental_references,&a.production.inspection_checks,&a.production.reason,&a.account.as_ref().unwrap().username),
-                Message::Rework(id,from,to) if a.production.editor==ProductionEditor::Rework(*id)&&a.production.rework_target.as_ref()==Some(to)=>database::rework_checked(&p,*id,from,to,&a.catalog.dental_references,&a.production.retouch_checks,&a.production.reason,&a.account.as_ref().unwrap().username),
-                Message::Advance(id,stage)=>database::advance(&p,*id,stage),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
             match result {
@@ -451,7 +411,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                         })().err()
                     }else{None};
                     let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AssignStaff(_,_)=>{a.production.close_editor();},Message::AddStockItem=>{a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();},Message::AddStockLot=>{a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();},Message::MoveStock(_)=>{a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();},Message::SavePrice|Message::RemovePrice(_,_)=>{a.catalog.custom_price.clear();a.catalog.tariff_reason.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.billing.invoice_order=None;a.billing.invoice_number.clear();},Message::RecordPayment=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();},Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)=>{a.production.close_editor();},Message::SaveReference=>{a.catalog.ref_edit=None;a.catalog.ref_label.clear();},Message::AddCatalogue=>clear_tariff(a),Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference=crate::order_tools::reference(&p).unwrap_or_default();a.rx.due=crate::order_tools::today(&p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},Message::AddProsthesis=>{a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();},_=>{}}
+                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AddStockItem=>{a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();},Message::AddStockLot=>{a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();},Message::MoveStock(_)=>{a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();},Message::SavePrice|Message::RemovePrice(_,_)=>{a.catalog.custom_price.clear();a.catalog.tariff_reason.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.billing.invoice_order=None;a.billing.invoice_number.clear();},Message::RecordPayment=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();},Message::SaveReference=>{a.catalog.ref_edit=None;a.catalog.ref_label.clear();},Message::AddCatalogue=>clear_tariff(a),Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference=crate::order_tools::reference(&p).unwrap_or_default();a.rx.due=crate::order_tools::today(&p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},Message::AddProsthesis=>{a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();},_=>{}}
                     a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
                     if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
                 },

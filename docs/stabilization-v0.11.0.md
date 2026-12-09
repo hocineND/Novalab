@@ -52,3 +52,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — prescription event dispatch extraction
 - Routed 36 prescription, draft, technical input and FDI event variants to the prescription module after existing centralized authorization. Existing save and pricing logic retained. Fixed module documentation placement in prescription.rs. Build/tests pending; no schema or dependency changes.
+
+## P2 — production event dispatch extraction
+- Routed 29 production, traceability, quality, assignment, deadline and recorded-cost event variants to a dedicated application module. Existing database operations, editor guards, audit and refresh behavior retained. Stock lot costing remains in inventory context. No new dependencies or schema changes; build/tests pending.
