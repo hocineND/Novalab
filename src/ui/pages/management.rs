@@ -48,6 +48,12 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     use iced::widget::column;
     use super::super::{theme::{self,Tone},controls::{self,ActionKind}};
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    if admin{
+        body=body.push(row![text("Réception de matériaux").size(theme::HEADING).width(Length::Fill),
+            controls::action_kind(if a.inventory.scan_open{"Fermer le scanner"}else{"Scanner un matériau"},"barcode",a.dark,ActionKind::Secondary).on_press(Message::ToggleStockScan)
+        ].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+        if a.inventory.scan_open{body=body.push(stock_receipt(a));}
+    }
     let entries:Vec<_>=a.inventory.stock.iter().filter(|i|Some(i.id)==a.inventory.stock_item||matches_query(&a.search,&[&i.name,&i.unit])).collect();
     if a.inventory.stock_item.is_none(){
         body=body.push(row![metric("Articles",a.inventory.stock.len()),metric("Stock bas",a.inventory.stock.iter().filter(|i|i.balance<=i.threshold).count())].spacing(theme::SPACE))
@@ -99,6 +105,41 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         body=body.push(management_panel(history));
     }
     body
+}
+
+fn stock_receipt(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::{column,pick_list};
+    use super::super::{theme,controls::{self,ActionKind}};
+    let i=&a.inventory;
+    let mut form=column![text("Réception par code-barres").size(theme::HEADING),
+        text("Scannez le code produit, puis confirmez le lot et la quantité. Aucun mouvement avant validation.").size(theme::CAPTION),
+        row![controls::field("Code produit",&i.scan_code).id(iced::widget::text_input::Id::new("stock-scanner")).on_input(Message::StockScanCode).on_submit(Message::LookupStockBarcode),
+            controls::action("Identifier","search",a.dark,false).on_press_maybe((!i.scan_code.trim().is_empty()).then_some(Message::LookupStockBarcode))].spacing(theme::SPACE)
+    ];
+    if let Some(found)=&i.scan_match{
+        if found.item_id.is_some(){
+            if let Some(item)=i.stock.iter().find(|x|Some(x.id)==found.item_id){form=form.push(text(format!("Article reconnu : {} · {}",item.name,item.unit)).size(theme::BODY));}
+        }else{
+            form=form.push(text("Code inconnu — associez un article existant ou créez-en un.").size(theme::BODY));
+            #[derive(Clone,Debug,PartialEq,Eq)]
+            enum Choice{Existing(i64,String),New}
+            impl std::fmt::Display for Choice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self{Self::Existing(_,s)=>f.write_str(s),Self::New=>f.write_str("Créer un nouvel article")}}}
+            let mut options:Vec<_>=i.stock.iter().map(|x|Choice::Existing(x.id,format!("{} · {} · #{}",x.name,x.unit,x.id))).collect();
+            options.push(Choice::New);
+            let selected=if i.receipt_new{Some(Choice::New)}else{options.iter().find(|c|matches!(c,Choice::Existing(id,_) if Some(*id)==i.receipt_item)).cloned()};
+            form=form.push(controls::labelled("Article",pick_list(options,selected,|c|Message::ReceiptItem(match c{Choice::Existing(id,_)=>Some(id),Choice::New=>None})).placeholder("Choisir un article").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+            if i.receipt_new{form=form.push(controls::labelled("Nom du matériau",controls::field("",&i.receipt_name).on_input(Message::ReceiptName)))
+                .push(controls::labelled("Unité de stock",controls::field("g, ml, pièce…",&i.receipt_unit).on_input(Message::ReceiptUnit)))
+                .push(controls::labelled("Seuil d’alerte",controls::field("0",&i.receipt_threshold).on_input(Message::ReceiptThreshold)));}
+        }
+        let unit=i.stock.iter().find(|x|Some(x.id)==i.receipt_item).map(|x|x.unit.as_str()).unwrap_or(i.receipt_unit.as_str());
+        form=form.push(controls::labelled("Numéro du lot",controls::field("Référence fournisseur",&i.receipt_batch).on_input(Message::ReceiptBatch)))
+            .push(controls::labelled("Expiration",controls::field("AAAA-MM-JJ, facultatif",&i.receipt_expiry).on_input(Message::ReceiptExpiry)))
+            .push(controls::labelled("Quantité reçue (en unité de stock)",controls::field(unit,&i.receipt_quantity).on_input(Message::ReceiptQuantity)));
+        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&!i.receipt_unit.trim().is_empty()&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&crate::quantity(&i.receipt_quantity).is_some_and(|q|q>0);
+        form=form.push(controls::action_kind("Confirmer la réception","check",a.dark,ActionKind::Primary).on_press_maybe(valid.then_some(Message::ConfirmStockReceipt)));
+    }
+    management_panel(form)
 }
 
 fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{

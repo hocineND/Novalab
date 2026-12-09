@@ -52,7 +52,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::History(_)|Message::InspectProductionStep(_,_)|Message::CloseProductionHistory|Message::OpenCosting(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>page==Page::Production,
         Message::OpenProductionStep(_,_,_)|Message::OpenDelivery(_)=>page==Page::Production,
         Message::ConfirmDelivery(_,_)=>page==Page::Deliveries,
-        Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)|Message::SaveLotCost=>page==Page::Stock,
+        Message::ToggleStockScan|Message::StockScanCode(_)|Message::LookupStockBarcode|Message::ReceiptItem(_)|Message::ReceiptName(_)|Message::ReceiptUnit(_)|Message::ReceiptThreshold(_)|Message::ReceiptBatch(_)|Message::ReceiptExpiry(_)|Message::ReceiptQuantity(_)|Message::ConfirmStockReceipt|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)|Message::SaveLotCost=>page==Page::Stock,
         Message::AddStaff|Message::StaffActive(_,_)|Message::StaffFromAccount(_)=>page==Page::Personnel,
         Message::LinkPersonnel(_,_)=>matches!(page,Page::Personnel|Page::Accounts),
         Message::SavePrice|Message::RemovePrice(_,_)=>page==Page::Prices,

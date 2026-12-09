@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=34;
+pub const SCHEMA_VERSION:i64=35;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -450,6 +450,15 @@ UPDATE schema_version SET version=22;")?;}
         );
         CREATE INDEX notifications_recipient ON notifications(account_id,read_at,id);
         UPDATE schema_version SET version=34;")?;
+    }
+    if version<=34{
+        tx.execute_batch("CREATE TABLE stock_barcodes(
+            code TEXT PRIMARY KEY NOT NULL CHECK(length(code) BETWEEN 1 AND 128),
+            item_id INTEGER NOT NULL REFERENCES stock_items(id),
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX stock_barcode_item ON stock_barcodes(item_id);
+        UPDATE schema_version SET version=35;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

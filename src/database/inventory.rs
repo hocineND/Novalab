@@ -63,3 +63,97 @@ pub fn set_lot_cost(path:&Path,lot:i64,rate:i64,actor:&str)->SqlResult<()>{
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Coût unitaire du lot modifié',?2)",params![actor,lot.to_string()])?;
     tx.commit()
 }
+
+#[derive(Debug,Clone)]
+pub struct BarcodeMatch{pub code:String,pub item_id:Option<i64>}
+fn clean_code(code:&str)->Result<&str,String>{
+    let code=code.trim();
+    if code.is_empty()||code.len()>128||!code.bytes().all(|b|b.is_ascii_graphic()||b==b' '){
+        return Err("Code-barres invalide ou non pris en charge.".into());
+    }
+    // Preserve leading zeros and case. A product identifier is not a quantity.
+    Ok(code)
+}
+pub fn find_stock_barcode(path:&Path,code:&str)->Result<BarcodeMatch,String>{
+    use rusqlite::OptionalExtension;
+    let code=clean_code(code)?;
+    let c=open(path).map_err(|e|e.to_string())?;
+    let item_id=c.query_row("SELECT item_id FROM stock_barcodes WHERE code=?1",[code],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    Ok(BarcodeMatch{code:code.into(),item_id})
+}
+/// Explicit receipt; a scan alone never changes balances. Unknown identifiers
+/// may be associated with an existing article or a newly created article.
+pub enum ReceiptItem<'a>{Existing(i64),New{name:&'a str,unit:&'a str,threshold:i64}}
+pub struct StockReceipt<'a>{pub code:&'a str,pub item:ReceiptItem<'a>,pub batch:&'a str,pub expiry:&'a str,pub quantity:i64}
+pub fn receive_scanned_stock(path:&Path,actor:&crate::auth::Account,receipt:StockReceipt<'_>)->Result<(i64,i64),String>{
+    use rusqlite::OptionalExtension;
+    let err=|e:rusqlite::Error|e.to_string();
+    let code=clean_code(receipt.code)?;
+    let batch=receipt.batch.trim();let expiry=receipt.expiry.trim();
+    if batch.is_empty()||batch.chars().count()>120||batch.chars().any(char::is_control)||!crate::date_valid(expiry)||receipt.quantity<=0{
+        return Err("Vérifiez le lot, la date et la quantité positive.".into());
+    }
+    let mut c=open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    if actor.role!=crate::auth::Role::Admin||!tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Accès refusé.".into());}
+    let mapped:Option<i64>=tx.query_row("SELECT item_id FROM stock_barcodes WHERE code=?1",[code],|r|r.get(0)).optional().map_err(err)?;
+    let item=match receipt.item{
+        ReceiptItem::Existing(id)=>{
+            if mapped.is_some_and(|existing|existing!=id){return Err("Ce code est déjà associé à un autre article.".into());}
+            if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_items WHERE id=?1)",[id],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Article introuvable.".into());}
+            id
+        },
+        ReceiptItem::New{name,unit,threshold}=>{
+            if mapped.is_some(){return Err("Ce code est déjà connu. Sélectionnez son article.".into());}
+            let name=name.trim();let unit=unit.trim();
+            if name.is_empty()||unit.is_empty()||name.chars().count()>160||unit.chars().count()>32||name.chars().any(char::is_control)||unit.chars().any(char::is_control)||threshold<0{return Err("Nom, unité ou seuil invalide.".into());}
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_items WHERE name=?1 COLLATE NOCASE AND unit=?2 COLLATE NOCASE)",params![name,unit],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Article déjà existant. Associez le code à cet article.".into());}
+            tx.execute("INSERT INTO stock_items(name,unit,threshold) VALUES(?1,?2,?3)",params![name,unit,threshold]).map_err(err)?;
+            tx.last_insert_rowid()
+        }
+    };
+    let expired:bool=tx.query_row("SELECT ?1<>'' AND ?1<date('now','localtime')",[expiry],|r|r.get(0)).map_err(err)?;
+    if expired{return Err("Lot expiré : réception refusée.".into());}
+    let existing:Option<(i64,String,i64)>=tx.query_row("SELECT id,expiry,balance FROM stock_lots WHERE item_id=?1 AND batch=?2",params![item,batch],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(err)?;
+    let (lot,balance)=match existing{
+        Some((id,saved,balance))=>{
+            if saved!=expiry{return Err("Date d’expiration différente pour ce lot. Vérifiez l’étiquette.".into());}
+            (id,balance)
+        },
+        None=>{tx.execute("INSERT INTO stock_lots(item_id,batch,expiry) VALUES(?1,?2,?3)",params![item,batch,expiry]).map_err(err)?;(tx.last_insert_rowid(),0)}
+    };
+    let next=balance.checked_add(receipt.quantity).ok_or("Quantité trop grande.")?;
+    if mapped.is_none(){tx.execute("INSERT INTO stock_barcodes(code,item_id) VALUES(?1,?2)",params![code,item]).map_err(err)?;}
+    tx.execute("UPDATE stock_lots SET balance=?1 WHERE id=?2",params![next,lot]).map_err(err)?;
+    tx.execute("INSERT INTO stock_movements(lot_id,delta,reason) VALUES(?1,?2,'Réception par code-barres')",params![lot,receipt.quantity]).map_err(err)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Réception stock par code-barres',?2)",params![actor.username,format!("article #{item}, lot #{lot}")]).map_err(err)?;
+    tx.commit().map_err(err)?;
+    Ok((item,lot))
+}
+#[cfg(test)]
+mod barcode_tests{
+    use super::*;
+    #[test]fn receipt_is_atomic_and_reuses_lots(){
+        let root=std::env::temp_dir().join(format!("novalab-stock-scan-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let path=root.join("data").join("novalab.db");
+        crate::database::initialize(&path).unwrap();
+        crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let admin=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        assert_eq!(find_stock_barcode(&path,"001234").unwrap().item_id,None);
+        let (item,lot)=receive_scanned_stock(&path,&admin,StockReceipt{code:"001234",item:ReceiptItem::New{name:"Zircone",unit:"g",threshold:1000},batch:"L01",expiry:"",quantity:5000}).unwrap();
+        assert_eq!(find_stock_barcode(&path,"001234").unwrap().item_id,Some(item));
+        assert_eq!(find_stock_barcode(&path,"1234").unwrap().item_id,None);
+        assert_eq!(receive_scanned_stock(&path,&admin,StockReceipt{code:"001234",item:ReceiptItem::Existing(item),batch:"L01",expiry:"",quantity:2000}).unwrap(),(item,lot));
+        assert_eq!(stock_items(&path).unwrap()[0].balance,7000);
+        assert_eq!(stock_lots(&path,item).unwrap().len(),1);
+        assert!(receive_scanned_stock(&path,&admin,StockReceipt{code:"001234",item:ReceiptItem::Existing(item),batch:"L01",expiry:"2099-01-01",quantity:1000}).is_err());
+        assert!(receive_scanned_stock(&path,&admin,StockReceipt{code:"bad-lot",item:ReceiptItem::New{name:"Autre",unit:"g",threshold:0},batch:"X",expiry:"2000-01-01",quantity:1000}).is_err());
+        assert_eq!(stock_items(&path).unwrap().len(),1);
+        assert_eq!(find_stock_barcode(&path,"bad-lot").unwrap().item_id,None);
+        assert_eq!(stock_movements(&path,lot).unwrap().len(),2);
+        crate::auth::create(&path,Some(admin.id),"tech","Test-only-password-456",crate::auth::Role::Technician).unwrap();
+        let tech=crate::auth::login(&path,"tech","Test-only-password-456").unwrap();
+        assert!(receive_scanned_stock(&path,&tech,StockReceipt{code:"001234",item:ReceiptItem::Existing(item),batch:"L01",expiry:"",quantity:1000}).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

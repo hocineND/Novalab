@@ -3,10 +3,46 @@ use crate::{auth::Role,database};
 use super::{App,Message,Page,refresh};
 use crate::{quantity,date_valid};
 
+pub(super) fn clear_scan(a:&mut App){
+    let i=&mut a.inventory;
+    i.scan_open=false;i.scan_code.clear();i.scan_match=None;i.receipt_item=None;i.receipt_new=false;
+    i.receipt_name.clear();i.receipt_unit.clear();i.receipt_threshold.clear();i.receipt_batch.clear();i.receipt_expiry.clear();i.receipt_quantity.clear();
+}
+
 // All events arrive after central authorization.
 pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};let p=db.as_path();
     match msg{
+        Message::ToggleStockScan=>{
+            if a.page!=Page::Stock||role!=Role::Admin{return;}
+            let opening=!a.inventory.scan_open;clear_scan(a);a.inventory.scan_open=opening;
+        },
+        Message::StockScanCode(s)=>{if a.inventory.scan_open{a.inventory.scan_code=s;a.inventory.scan_match=None;a.inventory.receipt_item=None;a.inventory.receipt_new=false;a.inventory.receipt_batch.clear();a.inventory.receipt_expiry.clear();a.inventory.receipt_quantity.clear();}},
+        Message::LookupStockBarcode=>{
+            if !a.inventory.scan_open||role!=Role::Admin{return;}
+            match database::find_stock_barcode(p,&a.inventory.scan_code){
+                Ok(found)=>{a.inventory.receipt_item=found.item_id;a.inventory.receipt_new=false;a.inventory.scan_match=Some(found);a.inventory.receipt_name.clear();a.inventory.receipt_unit.clear();a.inventory.receipt_threshold="0".into();a.inventory.receipt_batch.clear();a.inventory.receipt_expiry.clear();a.inventory.receipt_quantity.clear();a.message.clear();},
+                Err(e)=>a.message=e,
+            }
+        },
+        Message::ReceiptItem(id)=>{
+            if a.inventory.scan_match.as_ref().is_some_and(|m|m.item_id.is_none())&&(id.is_none()||a.inventory.stock.iter().any(|i|Some(i.id)==id)){
+                a.inventory.receipt_item=id;a.inventory.receipt_new=id.is_none();
+            }
+        },
+        Message::ReceiptName(s)=>a.inventory.receipt_name=s,Message::ReceiptUnit(s)=>a.inventory.receipt_unit=s,Message::ReceiptThreshold(s)=>a.inventory.receipt_threshold=s,
+        Message::ReceiptBatch(s)=>a.inventory.receipt_batch=s,Message::ReceiptExpiry(s)=>a.inventory.receipt_expiry=s,Message::ReceiptQuantity(s)=>a.inventory.receipt_quantity=s,
+        Message::ConfirmStockReceipt=>{
+            if role!=Role::Admin||!a.inventory.scan_open{return;}
+            let Some(found)=a.inventory.scan_match.as_ref() else{return;};
+            let Some(n)=quantity(&a.inventory.receipt_quantity).filter(|n|*n>0) else{a.message="Quantité positive obligatoire.".into();return;};
+            let item=if let Some(id)=a.inventory.receipt_item{database::ReceiptItem::Existing(id)}else if a.inventory.receipt_new{
+                let Some(threshold)=quantity(&a.inventory.receipt_threshold) else{a.message="Seuil invalide.".into();return;};
+                database::ReceiptItem::New{name:&a.inventory.receipt_name,unit:&a.inventory.receipt_unit,threshold}
+            }else{return;};
+            let result=database::receive_scanned_stock(p,a.account.as_ref().unwrap(),database::StockReceipt{code:&found.code,item,batch:&a.inventory.receipt_batch,expiry:&a.inventory.receipt_expiry,quantity:n});
+            match result{Ok((item,lot))=>{clear_scan(a);a.inventory.stock_item=Some(item);a.inventory.stock_lot=Some(lot);a.message="Réception enregistrée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+        },
         Message::StockName(s)=>a.inventory.stock_name=s, Message::StockUnit(s)=>a.inventory.stock_unit=s, Message::StockThreshold(s)=>a.inventory.stock_threshold=s,
         Message::LotBatch(s)=>a.inventory.lot_batch=s, Message::LotExpiry(s)=>a.inventory.lot_expiry=s, Message::StockQuantity(s)=>a.inventory.stock_quantity=s, Message::StockReason(s)=>a.inventory.stock_reason=s, Message::StockProsthesis(s)=>a.inventory.stock_prosthesis=s,
         Message::CloseStockDetail=>{if a.page==Page::Stock{a.inventory.stock_item=None;a.inventory.stock_lot=None;a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
