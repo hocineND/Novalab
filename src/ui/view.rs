@@ -64,6 +64,9 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
     }
     content=content.push(scrollable(body.padding(theme::PAGE_PADDING)).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill));
+    if matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.order_metadata_edit.is_none(){
+        content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));
+    }
     if !a.message.is_empty(){
         content=content.push(iced::widget::horizontal_rule(1)).push(container(scrollable(text(&a.message).size(theme::CAPTION)).height(Length::Shrink)).max_height(72).padding([8,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
     }

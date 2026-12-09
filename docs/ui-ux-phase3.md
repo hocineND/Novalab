@@ -49,3 +49,6 @@ Reduced main navigation to six task groups without introducing new Page variants
 
 ## 3.3 — Commandes first redesign
 Registry uses multi-term search, existing order filters and explicit result count/empty state. Order details expose key actions before technical content; supporting PDF/duplicate/cancellation actions grouped in a contextual menu. Digital case panel moved before prescriptions. Metadata fields retain labels; patient reference visible in registry rows. Existing single-detail/back pattern retained rather than forcing split layout before DPI validation. Existing access policy and confirmation handlers remain unchanged. No build triggered.
+
+## 3.4 — reception editor
+Moved the primary save operation into a shared shell footer outside the scrollable workspace, with explicit blocking reason and draft count. Empty-order registration shares that same action position; multi-prosthesis queue is secondary. Essential prescription choices remain visible, dentist instructions no longer hidden under advanced details, administrative fields retain labels, and reference generation uses a named icon control. Kept two-column editor and existing review path; narrow-width/DPI adaptation and actual keyboard/runtime checks pending. No new dependencies or schema; no automatic build.
