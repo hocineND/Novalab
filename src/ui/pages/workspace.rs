@@ -55,15 +55,15 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let entries:Vec<_>=a.dentists.iter().filter(|d|d.active!=a.show_archived_dentists&&(admin||d.active)&&matches_query(&a.search,&[&d.name,&d.practice,&d.email,&d.phone])).collect();
     body=body.push(management_panel(column![text(if a.edit_dentist.is_some(){"Modifier le dentiste"}else{"Nouveau dentiste"}).size(18),
-        row![crate::ui::controls::field("Nom",&a.name).on_input(Message::Name),crate::ui::controls::field("Prénom",&a.first_name).on_input(Message::FirstName)].spacing(theme::SPACE),
-        crate::ui::controls::field("Nom du cabinet",&a.practice).on_input(Message::Practice),
-        row![crate::ui::controls::field("Adresse e-mail",&a.email).on_input(Message::DentistEmail),crate::ui::controls::field("Téléphone",&a.phone).on_input(Message::DentistPhone)].spacing(theme::SPACE),
-        row![crate::ui::controls::action("Enregistrer","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddDentist),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelDentistEdit)].spacing(theme::SPACE)]));
+        row![crate::ui::controls::labelled("Nom",crate::ui::controls::field("",&a.name).on_input(Message::Name)),crate::ui::controls::labelled("Prénom",crate::ui::controls::field("",&a.first_name).on_input(Message::FirstName))].spacing(theme::SPACE),
+        crate::ui::controls::labelled("Nom du cabinet",crate::ui::controls::field("",&a.practice).on_input(Message::Practice)),
+        row![crate::ui::controls::labelled("Adresse e-mail",crate::ui::controls::field("",&a.email).on_input(Message::DentistEmail)),crate::ui::controls::labelled("Téléphone",crate::ui::controls::field("",&a.phone).on_input(Message::DentistPhone))].spacing(theme::SPACE),
+        row![crate::ui::controls::action("Enregistrer","save",a.dark,true).on_press_maybe((!a.name.trim().is_empty()).then_some(Message::AddDentist)),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelDentistEdit)].spacing(theme::SPACE)]));
     let mut toolbar=row![crate::ui::controls::field("Rechercher un dentiste ou cabinet",&a.search).on_input(Message::Search)].spacing(theme::SPACE);
     if admin{toolbar=toolbar.push(iced::widget::toggler(a.show_archived_dentists).label("Archivés").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowArchivedDentists));}
     body=body.push(toolbar).push(management_heading(if a.show_archived_dentists{"Dentistes archivés"}else{"Dentistes actifs"},entries.len()));
     let mut list=column![];
-    if entries.is_empty(){list=list.push(text("Aucun dentiste correspondant.").size(theme::BODY));}
+    if entries.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucun dentiste","Ajoutez un dentiste ou modifiez la recherche."));}
     for d in entries{
         let mut actions=row![crate::ui::controls::icon_action("Modifier le dentiste","edit",a.dark,Some(Message::EditDentist(d.id)))].spacing(theme::SPACE);
         if let Some(b)=a.billing.customer_balances.iter().find(|b|b.dentist_id==d.id){
