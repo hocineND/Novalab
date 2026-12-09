@@ -117,6 +117,11 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
             controls::action("Identifier","search",a.dark,false).on_press_maybe((!i.scan_code.trim().is_empty()).then_some(Message::LookupStockBarcode))].spacing(theme::SPACE)
     ];
     if let Some(found)=&i.scan_match{
+        if let Some(gs)=&found.gs1{
+            form=form.push(text(format!("GS1 · GTIN {}",gs.gtin)).size(theme::BODY));
+            if let Some(serial)=&gs.serial{form=form.push(text(format!("Numéro de série : {serial} (informatif, non enregistré)").size(theme::CAPTION));}
+            form=form.push(text("Lot et expiration lus sur l’étiquette. Vérifiez les données avant validation.").size(theme::CAPTION));
+        }
         if found.item_id.is_some(){
             if let Some(item)=i.stock.iter().find(|x|Some(x.id)==found.item_id){form=form.push(text(format!("Article reconnu : {} · {}",item.name,item.unit)).size(theme::BODY));}
         }else{
@@ -133,8 +138,12 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
                 .push(controls::labelled("Seuil d’alerte",controls::field("0",&i.receipt_threshold).on_input(Message::ReceiptThreshold)));}
         }
         let unit=i.stock.iter().find(|x|Some(x.id)==i.receipt_item).map(|x|x.unit.as_str()).unwrap_or(i.receipt_unit.as_str());
-        form=form.push(controls::labelled("Numéro du lot",controls::field("Référence fournisseur",&i.receipt_batch).on_input(Message::ReceiptBatch)))
-            .push(controls::labelled("Expiration",controls::field("AAAA-MM-JJ, facultatif",&i.receipt_expiry).on_input(Message::ReceiptExpiry)))
+        let batch_field=controls::field("Référence fournisseur",&i.receipt_batch);
+        let expiry_field=controls::field("AAAA-MM-JJ, facultatif",&i.receipt_expiry);
+        let batch_field=if found.gs1.as_ref().is_some_and(|g|g.batch.is_some()){batch_field}else{batch_field.on_input(Message::ReceiptBatch)};
+        let expiry_field=if found.gs1.as_ref().is_some_and(|g|g.expiry.is_some()){expiry_field}else{expiry_field.on_input(Message::ReceiptExpiry)};
+        form=form.push(controls::labelled("Numéro du lot",batch_field))
+            .push(controls::labelled("Expiration",expiry_field))
             .push(controls::labelled("Quantité reçue (en unité de stock)",controls::field(unit,&i.receipt_quantity).on_input(Message::ReceiptQuantity)));
         let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&!i.receipt_unit.trim().is_empty()&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&crate::quantity(&i.receipt_quantity).is_some_and(|q|q>0);
         form=form.push(controls::action_kind("Confirmer la réception","check",a.dark,ActionKind::Primary).on_press_maybe(valid.then_some(Message::ConfirmStockReceipt)));

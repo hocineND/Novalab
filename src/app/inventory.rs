@@ -21,7 +21,12 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::LookupStockBarcode=>{
             if !a.inventory.scan_open||role!=Role::Admin{return;}
             match database::find_stock_barcode(p,&a.inventory.scan_code){
-                Ok(found)=>{a.inventory.receipt_item=found.item_id;a.inventory.receipt_new=false;a.inventory.scan_match=Some(found);a.inventory.receipt_name.clear();a.inventory.receipt_unit.clear();a.inventory.receipt_threshold="0".into();a.inventory.receipt_batch.clear();a.inventory.receipt_expiry.clear();a.inventory.receipt_quantity.clear();a.message.clear();},
+                Ok(found)=>{
+                    a.inventory.receipt_item=found.item_id;a.inventory.receipt_new=false;
+                    a.inventory.receipt_batch=found.gs1.as_ref().and_then(|g|g.batch.clone()).unwrap_or_default();
+                    a.inventory.receipt_expiry=found.gs1.as_ref().and_then(|g|g.expiry.clone()).unwrap_or_default();
+                    a.inventory.scan_match=Some(found);a.inventory.receipt_name.clear();a.inventory.receipt_unit.clear();a.inventory.receipt_threshold="0".into();a.inventory.receipt_quantity.clear();a.message.clear();
+                },
                 Err(e)=>a.message=e,
             }
         },
@@ -35,6 +40,11 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::ConfirmStockReceipt=>{
             if role!=Role::Admin||!a.inventory.scan_open{return;}
             let Some(found)=a.inventory.scan_match.as_ref() else{return;};
+            if let Some(gs)=&found.gs1{
+                if gs.batch.as_ref().is_some_and(|b|b!=a.inventory.receipt_batch.trim())||gs.expiry.as_ref().is_some_and(|d|d!=a.inventory.receipt_expiry.trim()){
+                    a.message="Le lot et la date doivent correspondre au code GS1. Scannez de nouveau en cas d’erreur.".into();return;
+                }
+            }
             let Some(n)=quantity(&a.inventory.receipt_quantity).filter(|n|*n>0) else{a.message="Quantité positive obligatoire.".into();return;};
             let item=if let Some(id)=a.inventory.receipt_item{database::ReceiptItem::Existing(id)}else if a.inventory.receipt_new{
                 let Some(threshold)=quantity(&a.inventory.receipt_threshold) else{a.message="Seuil invalide.".into();return;};

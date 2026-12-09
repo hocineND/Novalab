@@ -65,7 +65,9 @@ pub fn set_lot_cost(path:&Path,lot:i64,rate:i64,actor:&str)->SqlResult<()>{
 }
 
 #[derive(Debug,Clone)]
-pub struct BarcodeMatch{pub code:String,pub item_id:Option<i64>}
+pub struct BarcodeMatch{pub code:String,pub item_id:Option<i64>,pub gs1:Option<Gs1Fields>}
+#[derive(Debug,Clone,Default,PartialEq,Eq)]
+pub struct Gs1Fields{pub gtin:String,pub batch:Option<String>,pub expiry:Option<String>,pub serial:Option<String>}
 fn clean_code(code:&str)->Result<&str,String>{
     let code=code.trim();
     if code.is_empty()||code.len()>128||!code.bytes().all(|b|b.is_ascii_graphic()||b==b' '){
@@ -74,12 +76,84 @@ fn clean_code(code:&str)->Result<&str,String>{
     // Preserve leading zeros and case. A product identifier is not a quantity.
     Ok(code)
 }
+// Deliberately bounded subset of GS1 element strings. Unknown AIs are
+// rejected rather than guessed. No network lookup or quantity inference.
+fn gtin_valid(s:&str)->bool{
+    if s.len()!=14||!s.bytes().all(|b|b.is_ascii_digit()){return false;}
+    let sum:u32=s.bytes().rev().enumerate().map(|(i,b)|u32::from(b-b'0')*if i%2==0{1}else{3}).sum();
+    sum%10==0
+}
+fn gs1_expiry(s:&str)->Result<String,String>{
+    if s.len()!=6||!s.bytes().all(|b|b.is_ascii_digit()){return Err("Date GS1 invalide.".into());}
+    // Supported operational century: 2000–2099. Day 00 is deliberately
+    // rejected for healthcare stock; do not invent an expiry day.
+    let date=format!("20{}-{}-{}",&s[..2],&s[2..4],&s[4..]);
+    if !crate::date_valid(&date){return Err("Date GS1 invalide : jour exact requis.".into());}
+    Ok(date)
+}
+fn variable_valid(s:&str)->bool{
+    // GS1 character set 82: digits, letters and the allowed punctuation.
+    !s.is_empty()&&s.len()<=20&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b"!\"%&'()*+,-./:;<=>?_".contains(&b))
+}
+fn apply_ai(out:&mut Gs1Fields,ai:&str,value:&str)->Result<(),String>{
+    match ai{
+        "01" if out.gtin.is_empty()&&gtin_valid(value)=>out.gtin=value.into(),
+        "10" if out.batch.is_none()&&variable_valid(value)=>out.batch=Some(value.into()),
+        "17" if out.expiry.is_none()=>out.expiry=Some(gs1_expiry(value)?),
+        "21" if out.serial.is_none()&&variable_valid(value)=>out.serial=Some(value.into()),
+        "01"|"10"|"17"|"21"=>return Err(format!("Champ GS1 ({ai}) invalide ou répété.")),
+        _=>return Err(format!("Identifiant GS1 ({ai}) non pris en charge.")),
+    }
+    Ok(())
+}
+pub fn decode_gs1(raw:&str)->Result<Option<Gs1Fields>,String>{
+    let s=raw.trim_matches(|c:char|c==' '||c=='\r'||c=='\n'||c=='\t');
+    let prefixed=s.starts_with("]d2")||s.starts_with("]C1")||s.starts_with("]Q3");
+    let s=if prefixed{&s[3..]}else{s};
+    let structured=prefixed||s.starts_with('(')||s.contains('\x1d');
+    if !structured{return Ok(None);}
+    if s.len()>256||!s.is_ascii(){return Err("Code GS1 invalide ou trop long.".into());}
+    let mut out=Gs1Fields::default();
+    if s.starts_with('('){
+        // Human-readable element strings: parentheses delimit AIs.
+        let mut rest=s;
+        while !rest.is_empty(){
+            let ai_end=rest.find(')').ok_or("Identifiant GS1 incomplet.")?;
+            if !rest.starts_with('(')||ai_end!=3{return Err("Identifiant GS1 non pris en charge.".into());}
+            let ai=&rest[1..3];
+            rest=&rest[4..];
+            let end=rest.find('(').unwrap_or(rest.len());
+            apply_ai(&mut out,ai,&rest[..end])?;
+            rest=&rest[end..];
+        }
+    }else{
+        let mut rest=s;
+        if let Some(t)=rest.strip_prefix('\x1d'){rest=t;}
+        while !rest.is_empty(){
+            let ai=rest.get(..2).ok_or("Identifiant GS1 incomplet.")?;
+            rest=&rest[2..];
+            let (end,variable)=match ai{
+                "01"=>(14,false),"17"=>(6,false),
+                "10"|"21"=>(rest.find('\x1d').unwrap_or(rest.len()),true),
+                _=>return Err(format!("Identifiant GS1 ({ai}) non pris en charge.")),
+            };
+            let value=rest.get(..end).ok_or("Données GS1 incomplètes.")?;
+            apply_ai(&mut out,ai,value)?;
+            rest=&rest[end..];
+            if variable{if let Some(t)=rest.strip_prefix('\x1d'){rest=t;}}
+            else if rest.starts_with('\x1d'){return Err("Séparateur GS1 inattendu.".into());}
+        }
+    }
+    if out.gtin.is_empty(){return Err("GTIN GS1 (01) obligatoire.".into());}
+    Ok(Some(out))
+}
 pub fn find_stock_barcode(path:&Path,code:&str)->Result<BarcodeMatch,String>{
     use rusqlite::OptionalExtension;
-    let code=clean_code(code)?;
+    let gs1=decode_gs1(code)?;
+    let code=clean_code(gs1.as_ref().map(|g|g.gtin.as_str()).unwrap_or(code))?;
     let c=open(path).map_err(|e|e.to_string())?;
     let item_id=c.query_row("SELECT item_id FROM stock_barcodes WHERE code=?1",[code],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
-    Ok(BarcodeMatch{code:code.into(),item_id})
+    Ok(BarcodeMatch{code:code.into(),item_id,gs1})
 }
 /// Explicit receipt; a scan alone never changes balances. Unknown identifiers
 /// may be associated with an existing article or a newly created article.
@@ -133,6 +207,19 @@ pub fn receive_scanned_stock(path:&Path,actor:&crate::auth::Account,receipt:Stoc
 #[cfg(test)]
 mod barcode_tests{
     use super::*;
+    #[test]fn gs1_supported_formats_and_validation(){
+        let expected=Gs1Fields{gtin:"09504000059118".into(),batch:Some("7654321D".into()),expiry:Some("2027-12-31".into()),serial:Some("10987".into())};
+        assert_eq!(decode_gs1("(01)09504000059118(17)271231(10)7654321D(21)10987").unwrap(),Some(expected.clone()));
+        assert_eq!(decode_gs1("]d2010950400005911817271231107654321D\x1d2110987").unwrap(),Some(expected));
+        assert!(decode_gs1("(01)09504000059119(17)271231").is_err());
+        assert!(decode_gs1("(01)09504000059118(17)270200").is_err());
+        assert!(decode_gs1("(01)09504000059118(17)270229").is_err());
+        assert!(decode_gs1("(01)09504000059118(10)A(10)B").is_err());
+        assert!(decode_gs1("(01)09504000059118(99)X").is_err());
+        assert!(decode_gs1("]d201123").is_err());
+        assert_eq!(decode_gs1("001234").unwrap(),None);
+        assert_eq!(decode_gs1("09504000059118").unwrap(),None);
+    }
     #[test]fn receipt_is_atomic_and_reuses_lots(){
         let root=std::env::temp_dir().join(format!("novalab-stock-scan-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let path=root.join("data").join("novalab.db");
@@ -151,6 +238,10 @@ mod barcode_tests{
         assert_eq!(stock_items(&path).unwrap().len(),1);
         assert_eq!(find_stock_barcode(&path,"bad-lot").unwrap().item_id,None);
         assert_eq!(stock_movements(&path,lot).unwrap().len(),2);
+        let (gs_item,_)=receive_scanned_stock(&path,&admin,StockReceipt{code:"09504000059118",item:ReceiptItem::Existing(item),batch:"GS1-A",expiry:"2099-12-31",quantity:1000}).unwrap();
+        let gs=find_stock_barcode(&path,"(01)09504000059118(17)991231(10)GS1-A").unwrap();
+        assert_eq!(gs.item_id,Some(gs_item));assert_eq!(gs.code,"09504000059118");
+        assert_eq!(gs.gs1.unwrap().batch.as_deref(),Some("GS1-A"));
         crate::auth::create(&path,Some(admin.id),"tech","Test-only-password-456",crate::auth::Role::Technician).unwrap();
         let tech=crate::auth::login(&path,"tech","Test-only-password-456").unwrap();
         assert!(receive_scanned_stock(&path,&tech,StockReceipt{code:"001234",item:ReceiptItem::Existing(item),batch:"L01",expiry:"",quantity:1000}).is_err());
