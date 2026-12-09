@@ -188,6 +188,7 @@ pub(crate) struct ProductionState {
     pub(crate) revised_due:String,
     pub(crate) assignments:Vec<database::Assignment>,
     pub(crate) costing_id:Option<i64>,
+    pub(crate) usage:ResourceUsageDraft,
     pub(crate) costing:database::RecordedCost,
     pub(crate) cost_history:Vec<database::HistoricalCost>,
     pub(crate) cost_resolution:Option<i64>,pub(crate) cost_resolution_amount:String,pub(crate) cost_resolution_reason:String,
@@ -395,4 +396,13 @@ impl ResourceEditor{
             _=>None,
         }
     }
+}
+
+#[derive(Default)]
+pub(crate) struct ResourceUsageDraft{
+    pub(crate) selection:Option<(i64,i64)>,pub(crate) minutes:String,pub(crate) description:String,
+    pub(crate) void_pending:Option<i64>,pub(crate) manual_open:bool,
+}
+impl ResourceUsageDraft{
+    pub(crate) fn dirty(&self)->bool{self.selection.is_some()||!self.minutes.trim().is_empty()||!self.description.trim().is_empty()}
 }

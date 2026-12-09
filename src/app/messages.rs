@@ -67,6 +67,7 @@ pub(crate) enum Message {
     PriceDentist(i64), PriceItem(i64), CustomPrice(String), SavePrice, RemovePrice(i64,i64), ExpenseCategory(String), ExpenseDescription(String), ExpenseAmount(String), ExpenseDate(String), AddExpense, FinanceMonth(String), FinanceTab(u8), ProfitDentist(i64), ProfitOrder(i64),
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     ResolveMaterial(i64),ResolveMaterialAmount(String),ResolveMaterialReason(String),CancelMaterialResolution,SaveMaterialResolution,
+    UsageSelect(i64,i64),UsageMinutes(String),UsageDescription(String),RecordUsage,CancelUsage,RequestVoidUsage(i64),ConfirmVoidUsage,CancelVoidUsage,ToggleManualCost,
     LotCost(String),SaveLotCost,OpenCosting(i64),CloseCosting,CostDescription(String),CostMinutes(String),CostAmount(String),AddRecordedCost,VoidRecordedCost(i64),ReviewRecordedCost,
     EditRules(i64),CloseRules,RuleMin(String),RuleMax(String),RuleSides(String),RuleGroups(String),RulePrice(String),RuleReason(String),AddRule,RemoveRule(usize),SaveRules,
     EditTariff(i64),CancelTariff, TariffUnit(bool),TariffMaterialCost(String),TariffLabourCost(String),TariffFixedCost(String),

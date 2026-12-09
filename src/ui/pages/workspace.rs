@@ -426,15 +426,20 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                 let fmt=|v:Option<i64>|v.map(|n|database::money(n,&a.money_mode)).unwrap_or_else(||"Non renseigné".into());
                 let mut costs=column![text("Coût de production — suivi interne").size(17),
                     text(format!("Estimé : {} · Prix convenu : {}",fmt(p.estimated_cost),fmt(p.agreed_price))),
-                    text(format!("Matière : {} · Main-d’œuvre : {} · Autres : {}",fmt(Some(c.material)),fmt(Some(c.labour)),fmt(Some(c.other)))),
+                    text(format!("Matière : {} · Main-d’œuvre : {} · Machines : {} · Autres : {}",fmt(Some(c.material)),fmt(Some(c.labour)),fmt(Some(c.machine)),fmt(Some(c.other)))),
                     text(format!("Total enregistré : {}",fmt(c.total()))).size(20),
                     text(format!("{} consommation(s) sans coût · {}",c.unknown_material,if c.reviewed{"Vérifié"}else{"Non vérifié"})).size(12),
                     text(format!("Marge sur coût vérifié : {}",fmt(p.agreed_price.zip(c.complete()).and_then(|(s,c)|s.checked_sub(c))))),
                     text(format!("Écart réel / estimation (après vérification) : {}",fmt(c.complete().zip(p.estimated_cost).and_then(|(actual,estimate)|actual.checked_sub(estimate))))),
-                    text("Saisir les minutes et le taux horaire pour la main-d’œuvre ; laisser les minutes vides pour un autre coût forfaitaire.").size(12),
-                    crate::ui::controls::field("Technicien / travail / frais", &a.production.cost_description).on_input(Message::CostDescription),
-                    row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8),
-                    crate::ui::controls::action("Ajouter le coût","add",a.dark,false).on_press(Message::AddRecordedCost)].spacing(8);
+                    text("Imputez le temps réellement utilisé pour cette prothèse.").size(theme::CAPTION)].spacing(8);
+                costs=costs.push(resource_usage_panel(a));
+                costs=costs.push(controls::action(if a.production.usage.manual_open{"Masquer la saisie manuelle"}else{"Autres frais ou coût manuel"},"add",a.dark,false).on_press(Message::ToggleManualCost));
+                if a.production.usage.manual_open{
+                    costs=costs.push(text("Ne comptabilisez pas deux fois une même durée. Minutes vides = frais forfaitaires.").size(theme::CAPTION))
+                    .push(controls::field("Description", &a.production.cost_description).on_input(Message::CostDescription))
+                    .push(row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8))
+                    .push(controls::action("Ajouter le coût manuel","add",a.dark,false).on_press(Message::AddRecordedCost));
+                }
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Plan matière à la confirmation").size(theme::HEADING));
                 if let Some(plan)=&c.material_plan{
                     costs=costs.push(text(format!("{} · {}",plan.created_at,plan.revision.map(|id|format!("Révision {id}")).unwrap_or_else(||"Sans modèle".into()))).size(theme::CAPTION));
@@ -488,7 +493,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Main-d’œuvre et frais imputés").size(theme::HEADING));
                 for e in &c.entries{costs=costs.push(row![text(format!("{} · {}{} · {}",if e.category=="labour"{"Main-d’œuvre"}else{"Autres frais"},e.description,e.minutes.map(|m|format!(" ({m} min)")).unwrap_or_default(),fmt(Some(e.amount)))).width(Length::Fill),button("Annuler l’entrée").style(crate::ui::theme::quiet).on_press(Message::VoidRecordedCost(e.id))].spacing(8));}
                 costs=costs.push(text("Vérifiez que toutes les consommations et heures sont enregistrées avant de confirmer.").size(12))
-                    .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.unknown_material==0&&c.total().is_some()&&!c.reviewed).then_some(Message::ReviewRecordedCost)));
+                    .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.unknown_material==0&&c.total().is_some()&&!c.reviewed&&!a.production.usage.dirty()&&a.production.usage.void_pending.is_none()).then_some(Message::ReviewRecordedCost)));
                 panel=panel.push(container(costs).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
             }
         }
@@ -552,6 +557,40 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     body=body.push(text("Dossier numérique").size(18)).push(row![button("Ouvrir le dossier complet").style(crate::ui::theme::secondary).on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)),button("Fiches navettes A4").style(crate::ui::theme::secondary).on_press(Message::ExportNavette(order_id,None)),button("Étiquette Code 128").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE)).push(super::super::case_panel::panel(a,order_id));
     if admin{body=body.push(container(column![text("Échéance").size(17),super::super::date_field::field(a,crate::calendar::Target::Revision),crate::ui::controls::action("Modifier l’échéance","calendar",a.dark,false).on_press(Message::SaveDue)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body
+}
+
+fn resource_usage_panel(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::{column,pick_list};
+    use super::super::{theme,controls::{self,ActionKind}};
+    let d=&a.production.usage;
+    #[derive(Debug,Clone,PartialEq,Eq)]
+    struct Choice{id:i64,rate:i64,hourly:i64,label:String}
+    impl std::fmt::Display for Choice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
+    let choices:Vec<_>=a.resources.iter().filter(|r|r.active).filter_map(|r|Some(Choice{id:r.id,rate:r.rate_id?,hourly:r.hourly?,label:format!("{} · {} · {} / h",if r.kind=="labour"{"Main-d’œuvre"}else{"Machine"},r.name,database::money(r.hourly?,&a.money_mode))})).collect();
+    let selected=choices.iter().find(|c|Some((c.id,c.rate))==d.selection).cloned();
+    let mut form=column![text("Temps de main-d’œuvre et de machine").size(theme::HEADING),
+        text("Les deux durées sont indépendantes. Pour une utilisation partagée, saisissez uniquement la part imputable à cette prothèse.").size(theme::CAPTION)].spacing(theme::SPACE);
+    if choices.is_empty(){form=form.push(text("Aucune ressource active avec un taux. Configurez les ressources dans Personnel.").size(theme::CAPTION));}
+    else{
+        form=form.push(controls::labelled("Ressource",pick_list(choices,selected.clone(),|c:Choice|Message::UsageSelect(c.id,c.rate)).placeholder("Choisir un technicien ou une machine").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+            .push(controls::labelled("Durée imputable (minutes)",controls::field("Ex. 45",&d.minutes).on_input(Message::UsageMinutes)))
+            .push(controls::labelled("Opération",controls::field("Ex. Usinage, stratification",&d.description).on_input(Message::UsageDescription)));
+        let minutes=d.minutes.trim().parse::<i64>().ok().filter(|n|(1..=10080).contains(n));
+        let amount=selected.as_ref().zip(minutes).and_then(|(c,m)|database::proportional_cost(c.hourly,m,60));
+        if let Some(amount)=amount{form=form.push(text(format!("Coût à imputer : {}",database::money(amount,&a.money_mode))).size(theme::HEADING));}
+        if d.selection.is_some()&&selected.is_none(){form=form.push(text("Le taux ou la ressource a changé. Sélectionnez de nouveau.").size(theme::CAPTION));}
+        form=form.push(controls::action_kind("Enregistrer le temps","check",a.dark,ActionKind::Primary).on_press_maybe((amount.is_some()&&!d.description.trim().is_empty()&&d.void_pending.is_none()).then_some(Message::RecordUsage)));
+    }
+    if d.dirty(){form=form.push(controls::action("Annuler la saisie","close",a.dark,false).on_press(Message::CancelUsage));}
+    for r in &a.production.costing.resources{
+        form=form.push(text(format!("{} · {} · {} min · {}",if r.kind=="labour"{"Main-d’œuvre"}else{"Machine"},r.name,r.minutes,r.description)).size(theme::BODY))
+            .push(text(format!("{} / h · {} · {}",database::money(r.hourly,&a.money_mode),database::money(r.amount,&a.money_mode),r.date)).size(theme::CAPTION));
+        if d.void_pending==Some(r.id){
+            form=form.push(text("Annuler cette imputation ? Le coût sera retiré du total, sans effacer l’historique.").size(theme::CAPTION))
+                .push(row![controls::action("Confirmer l’annulation","check",a.dark,false).on_press(Message::ConfirmVoidUsage),controls::action("Conserver","close",a.dark,false).on_press(Message::CancelVoidUsage)].spacing(theme::SPACE));
+        }else{form=form.push(controls::action("Annuler l’imputation","trash",a.dark,false).on_press_maybe((!d.dirty()&&d.void_pending.is_none()).then_some(Message::RequestVoidUsage(r.id))));}
+    }
+    form.into()
 }
 
 fn consumption_panel(a:&App)->iced::Element<'_,Message>{

@@ -57,6 +57,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::ToggleRegistry(_)=>matches!(page,Page::Dentists|Page::Personnel|Page::Accounts|Page::Catalogue),
         Message::ToggleScan|Message::BarcodeInput(_)|Message::ScanOrder=>matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries),
         Message::ResolveMaterial(_)|Message::ResolveMaterialAmount(_)|Message::ResolveMaterialReason(_)|Message::CancelMaterialResolution|Message::SaveMaterialResolution=>page==Page::Production,
+        Message::UsageSelect(_,_)|Message::UsageMinutes(_)|Message::UsageDescription(_)|Message::RecordUsage|Message::CancelUsage|Message::RequestVoidUsage(_)|Message::ConfirmVoidUsage|Message::CancelVoidUsage|Message::ToggleManualCost=>page==Page::Production,
         Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::History(_)|Message::InspectProductionStep(_,_)|Message::CloseProductionHistory|Message::OpenCosting(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>page==Page::Production,
         Message::OpenConsumption(_)|Message::CloseConsumption|Message::ConsumptionCode(_)|Message::LookupConsumption|Message::ConsumptionLot(_)|Message::ConsumptionQuantity(_)|Message::ConfirmConsumption=>page==Page::Production,
         Message::OpenProductionStep(_,_,_)|Message::OpenDelivery(_)=>page==Page::Production,

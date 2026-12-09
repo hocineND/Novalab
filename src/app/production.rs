@@ -67,11 +67,45 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Err(e)=>a.message=e,
             }
         },
-        Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
+        Message::OpenCosting(id)=>{if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
                 Ok(costing)=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing=costing;a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
                 Err(e)=>a.message=format!("Coût de production indisponible : {e}"),
             }},
-        Message::CloseCosting=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        Message::CloseCosting=>{if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        action @ (Message::UsageSelect(_,_)|Message::UsageMinutes(_)|Message::UsageDescription(_)|Message::RecordUsage|Message::CancelUsage|Message::RequestVoidUsage(_)|Message::ConfirmVoidUsage|Message::CancelVoidUsage|Message::ToggleManualCost)=>{
+            if role!=Role::Admin||a.page!=Page::Production{return;}
+            let Some(id)=a.production.costing_id.filter(|id|a.production.prostheses.iter().any(|x|x.id==*id))else{return;};
+            match action{
+                Message::UsageSelect(resource,rate)=>{
+                    if a.resources.iter().any(|r|r.id==resource&&r.active&&r.rate_id==Some(rate)&&r.hourly.is_some()){
+                        a.production.usage.selection=Some((resource,rate));a.production.usage.void_pending=None;
+                    }
+                },
+                Message::UsageMinutes(v)=>a.production.usage.minutes=v,
+                Message::UsageDescription(v)=>a.production.usage.description=v,
+                Message::CancelUsage=>{a.production.usage.selection=None;a.production.usage.minutes.clear();a.production.usage.description.clear();},
+                Message::ToggleManualCost=>a.production.usage.manual_open=!a.production.usage.manual_open,
+                Message::RequestVoidUsage(usage)=>{if !a.production.usage.dirty()&&a.production.costing.resources.iter().any(|r|r.id==usage){a.production.usage.void_pending=Some(usage);}},
+                Message::CancelVoidUsage=>a.production.usage.void_pending=None,
+                Message::RecordUsage=>{
+                    let Some((resource,rate))=a.production.usage.selection else{return;};
+                    let Some(minutes)=a.production.usage.minutes.trim().parse::<i64>().ok().filter(|n|(1..=10080).contains(n))else{a.message="Durée invalide.".into();return;};
+                    match database::record_resource_usage(p,a.account.as_ref().unwrap(),id,resource,rate,minutes,&a.production.usage.description){
+                        Ok(_)=>{a.production.usage.selection=None;a.production.usage.minutes.clear();a.production.usage.description.clear();a.production.usage.void_pending=None;a.message="Temps de ressource imputé.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                        Err(e)=>{a.message=e;match database::cost_resources(p){Ok(rows)=>a.resources=rows,Err(e)=>a.message.push_str(&format!(" | {e}"))}}
+                    }
+                },
+                Message::ConfirmVoidUsage=>{
+                    let Some(usage)=a.production.usage.void_pending.take()else{return;};
+                    if !a.production.costing.resources.iter().any(|r|r.id==usage){return;}
+                    match database::void_resource_usage(p,a.account.as_ref().unwrap(),id,usage){
+                        Ok(())=>{a.message="Imputation annulée ; historique conservé.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                        Err(e)=>a.message=e,
+                    }
+                },
+                _=>{}
+            }
+        },
         Message::CostDescription(s)=>a.production.cost_description=s,Message::CostMinutes(s)=>a.production.cost_minutes=s,Message::CostAmount(s)=>a.production.cost_amount=s,
         Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>{
             if role!=Role::Admin||a.page!=Page::Production{return;}
