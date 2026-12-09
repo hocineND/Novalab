@@ -58,3 +58,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — catalogue and inventory event extraction
 - Routed 33 catalogue/tariff/template/reference and 15 inventory/lot/movement event variants to dedicated modules. Existing validations, audit, refresh and authorization retained. No schema or dependency changes. Compilation pending.
+
+## Deferred feature — revisit after refactoring and UI unification
+- Remind the project owner to review scan-driven inventory before starting new features. Concept only, not approved for implementation: USB/Bluetooth 2D HID scanner, offline product barcode registry, GS1 GTIN/LOT/expiry parsing, internal package labels, scan-based stock reception and production consumption, batch-to-prosthesis reverse traceability, material-specific quantities and confirmed cost allocation. Verify actual supplier labels and workflows first. Do not implement during stabilization.
