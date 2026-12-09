@@ -124,7 +124,14 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
                 if count==0{history=history.push(text("Aucun passage enregistré.").size(theme::CAPTION));}
                 detail=detail.push(container(history).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
             }}
-            detail=detail.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,48),text(format!("{} · {}",p.kind,p.material)).size(16).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE),text(format!("FDI : {}   ·   Teinte : {} {}",p.teeth,p.details.shade_system,p.shade)),super::super::prosthesis_preview::preview(p),text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))),text(if p.details.instructions.is_empty(){"—"}else{&p.details.instructions})].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+            let mut prescription=column![
+                row![crate::restoration_icons::icon(&p.kind,a.dark,40),text(format!("{} · {}",p.kind,p.material)).size(16).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
+                text(format!("FDI : {}   ·   Teinte : {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
+                super::super::prosthesis_preview::position(p),
+                text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))).size(theme::BODY)
+            ].spacing(6);
+            if !p.details.instructions.trim().is_empty(){prescription=prescription.push(text(&p.details.instructions).size(theme::BODY));}
+            detail=detail.push(container(prescription).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
         }
         if a.inspected_prostheses.is_empty(){detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
     }
