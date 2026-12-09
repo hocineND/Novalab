@@ -132,14 +132,13 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
     body=body.push(row![text(format!("{} commande(s)",visible.len())).size(theme::BODY).width(Length::Fill),controls::action_kind(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,ActionKind::Primary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
-    body=body.push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search).width(Length::Fill)));
+    body=body.push(scan_field(a));
     let mut filters=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     for (filter,label) in [(OrderFilter::All,"Toutes"),(OrderFilter::Overdue,"En retard"),(OrderFilter::Today,"Aujourd’hui"),(OrderFilter::Ready,"Prêtes"),(OrderFilter::Delivered,"Livrées")]{
         filters=filters.push(button(text(label).size(theme::BODY)).padding(theme::CONTROL_PADDING).style(if !a.show_cancelled_orders&&a.filter==filter{theme::secondary}else{theme::quiet}).on_press(Message::Filter(filter)));
     }
     filters=filters.push(iced::widget::toggler(a.show_cancelled_orders).label("Annulées").size(20).text_size(theme::BODY).spacing(theme::SPACE).on_toggle(|_|Message::ShowCancelledOrders));
     body=body.push(iced::widget::scrollable(filters).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
-    body=body.push(scan_field(a));
     if visible.is_empty(){
         return body.push(controls::empty_state("Aucune commande correspondante","Modifiez la recherche ou les filtres, ou créez une commande."));
     }
@@ -216,7 +215,6 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.production.order&&o.status!="cancelled"){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
     body=body.push(text(format!("{outstanding} commande(s) à traiter")).size(theme::HEADING))
         .push(text("Atelier : prescriptions, affectations, fabrication et contrôle qualité.").size(theme::CAPTION))
-        .push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search)))
         .push(scan_field(a));
     if visible.is_empty(){return body.push(controls::empty_state("Aucun travail en cours","Les commandes prêtes et livrées sont disponibles dans Livraisons."));}
     for o in visible{
@@ -382,7 +380,7 @@ fn delivery_matches(o:&database::Order,items:&[database::RegistryProsthesis],fil
     if o.status=="cancelled"||items.is_empty(){return false;}
     let ready=items.iter().any(|p|p.stage=="prete");
     match filter{
-        OrderFilter::All=>ready||o.status=="delivered",
+        OrderFilter::All=>ready||items.iter().any(|p|p.stage=="livree"),
         OrderFilter::Ready=>ready,
         OrderFilter::Today=>ready&&o.today,
         OrderFilter::Overdue=>ready&&o.overdue,
@@ -406,7 +404,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     }
     body=body.push(text(format!("{ready} commande(s) avec des prothèses à livrer")).size(theme::HEADING))
         .push(text("Expédition et remise au cabinet · uniquement les prothèses prêtes ou déjà livrées.").size(theme::CAPTION))
-        .push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search)))
+        .push(scan_field(a))
         .push(iced::widget::scrollable(filters).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
     if visible.is_empty(){return body.push(controls::empty_state("Aucune livraison correspondante","Les prothèses apparaissent ici après le contrôle qualité. Consultez l’historique pour les livraisons terminées."));}
     for o in visible{
@@ -437,7 +435,24 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
 }
 
 fn scan_field(a:&App)->iced::Element<'_,Message>{
-    row![crate::ui::controls::field("Scanner le code-barres ou saisir la référence",&a.barcode_input).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),crate::ui::controls::action("Retrouver","search",a.dark,false).on_press(Message::ScanOrder)].spacing(8).into()
+    use crate::ui::{controls,theme};
+    use iced::widget::{column,container};
+    let mut field=if a.page==crate::Page::Home{
+        column![controls::action("Scanner une commande","barcode",a.dark,false).on_press(Message::ToggleScan)].spacing(theme::SPACE)
+    }else{
+        column![row![crate::nav_icons::icon("search",a.dark,false),
+            controls::field("Référence, patient ou dentiste…",&a.search).on_input(Message::Search).width(Length::Fill),
+            controls::icon_action("Scanner une commande","barcode",a.dark,Some(Message::ToggleScan))
+        ].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE)
+    };
+    if a.scan_open{
+        field=field.push(container(column![text("Scanner une commande").size(theme::HEADING),
+            text("Scannez le code-barres avec votre lecteur. La validation est automatique si le lecteur envoie Entrée.").size(theme::CAPTION),
+            controls::field("En attente du code-barres…",&a.barcode_input).id(iced::widget::text_input::Id::new("order-scanner")).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),
+            controls::action("Annuler","close",a.dark,false).on_press(Message::ToggleScan)
+        ].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
+    field.into()
 }
 
 #[derive(Debug,Clone,PartialEq,Eq)]

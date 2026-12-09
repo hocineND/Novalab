@@ -27,6 +27,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.identity_name.clear();a.identity_function.clear();a.own_requests.clear();a.pending_requests.clear();a.review_request=None;a.review_note.clear();
     a.profile_saved=None;a.profile_email.clear();a.profile_phone.clear();
     a.old_password.clear();a.change_password.clear();a.change_confirm.clear();
+    a.scan_open=false;a.barcode_input.clear();
     a.search.clear();a.client_query.clear();a.catalog.catalogue_query.clear();
 }
 

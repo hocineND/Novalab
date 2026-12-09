@@ -23,7 +23,7 @@ pub(crate) enum Message {
     ToothRole(u8,String),ToothShade(u8,String),ToothNotes(u8,String),
     OpenPrescription(bool),EditPrescription(i64),ClosePrescription,ToggleRxAdvanced,ReviewPrescription,BackPrescription,SavePrescription,CustomKind,CustomMaterial,
     ReferenceCategory(String),ReferenceLabel(String),EditReference(i64),CancelReference,SaveReference,ReferenceActive(i64,bool),
-    BarcodeInput(String),ScanOrder,ExportLabel(i64),
+    ToggleScan,BarcodeInput(String),ScanOrder,ExportLabel(i64),
     ToggleCalendar(crate::calendar::Target),ShiftCalendar(i32),CalendarDay(u32),CalendarToday,
     ShadeSystem(String),MaterialBrand(String),Manufacturer(String),Translucency(String),ManufacturingMethod(String),PrescriptionInstructions(String),
     DentistTitle(String),FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),

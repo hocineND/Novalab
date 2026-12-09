@@ -42,6 +42,10 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
 
+    if matches!(&msg,Message::ToggleScan){
+        update_state(a,msg);
+        return if a.scan_open{iced::widget::text_input::focus(iced::widget::text_input::Id::new("order-scanner"))}else{Task::none()};
+    }
     if let Message::FocusTab(backwards) = msg {
         return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
     }
@@ -260,18 +264,29 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         action @ (Message::DuplicateOrder(_)|Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::ReviewPrescription|Message::BackPrescription|Message::QueuePrescription|Message::RemoveQueuedPrescription(_)|Message::EditQueuedPrescription(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
         Message::Search(s)=>a.search=s,
-        Message::BarcodeInput(s)=>a.barcode_input=s,
-        Message::ScanOrder=>{let db=p.clone();if !can_leave_editor(a){return;}
+        Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
+        Message::BarcodeInput(s)=>{if a.scan_open{a.barcode_input=s;}},
+        Message::ScanOrder=>{let db=p.clone();if !a.scan_open||!can_leave_editor(a){return;}
             let reference=a.barcode_input.trim().to_string();
             if reference.is_empty(){a.message="Scannez ou saisissez une référence.".into();return;}
             match database::order_id_by_reference(&db,&reference){
                 Ok(order)=>{
-                    if a.orders.iter().any(|o|o.id==order&&o.status=="cancelled"){a.message="Commande annulée : réactivation requise.".into();return;}
-                    leave_workspace(a);
-                    if role==Role::Secretary{a.page=Page::Orders;a.search=reference;a.inspected_order=Some(order);a.documents.case_order=Some(order);a.documents.case_folder=Some(crate::case_files::Folder::Scans);}
-                    else{a.page=Page::Production;a.production.order=Some(order);}
-                    a.barcode_input.clear();
-                    match refresh(a){Ok(())=>{if role==Role::Secretary{reload_case(a);}else{a.production.revised_due=a.orders.iter().find(|o|o.id==order).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();}a.message="Commande retrouvée.".into();},Err(e)=>a.message=e.to_string()}
+                    let found=match database::load_orders(&db){Ok(items)=>items.into_iter().find(|o|o.id==order),Err(e)=>{a.message=e.to_string();return;}};
+                    let Some(found)=found else{a.message="Commande introuvable.".into();return;};
+                    if found.status=="cancelled"{a.message="Commande annulée : réactivation requise.".into();return;}
+                    let destination=match a.page{Page::Orders|Page::Production|Page::Deliveries=>a.page,_ if role==Role::Secretary=>Page::Orders,_=>Page::Production};
+                    if !super::permissions::page_allowed(role,destination){return;}
+                    if destination==Page::Deliveries{
+                        match database::load_prostheses(&db,order){
+                            Ok(items) if items.iter().any(|p|matches!(p.stage.as_str(),"prete"|"livree"))=>{},
+                            Ok(_)=>{a.message="Aucune prothèse prête ou livrée pour cette commande.".into();return;},
+                            Err(e)=>{a.message=e.to_string();return;}
+                        }
+                    }
+                    leave_workspace(a);a.page=destination;a.search=reference;
+                    if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);}
+                    else{a.inspected_order=Some(order);a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;}
+                    match refresh(a){Ok(())=>a.message="Commande retrouvée.".into(),Err(e)=>a.message=e.to_string()}
                 },
                 Err(rusqlite::Error::QueryReturnedNoRows)=>a.message="Aucune commande ne correspond à cette référence.".into(),
                 Err(e)=>a.message=e.to_string()
