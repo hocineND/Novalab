@@ -67,11 +67,21 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Err(e)=>a.message=e,
             }
         },
-        Message::OpenCosting(id)=>{a.production.overhead_edit=false;if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
+        Message::OpenCosting(id)=>{a.production.pricing_open=false;a.production.pricing_margin.clear();a.production.pricing_increment.clear();a.production.pricing_actual=false;a.production.overhead_edit=false;if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
                 Ok(costing)=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing=costing;a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
                 Err(e)=>a.message=format!("Coût de production indisponible : {e}"),
             }},
         Message::CloseCosting=>{a.production.overhead_edit=false;if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        action @ (Message::TogglePriceRecommendation|Message::RecommendationMargin(_)|Message::RecommendationIncrement(_)|Message::RecommendationActual(_))=>{
+            if role!=Role::Admin||a.page!=Page::Production||!a.production.costing_id.is_some_and(|id|a.production.prostheses.iter().any(|p|p.id==id)){return;}
+            match action{
+                Message::TogglePriceRecommendation=>{a.production.pricing_open=!a.production.pricing_open;},
+                Message::RecommendationMargin(v) if a.production.pricing_open=>a.production.pricing_margin=v,
+                Message::RecommendationIncrement(v) if a.production.pricing_open=>a.production.pricing_increment=v,
+                Message::RecommendationActual(v) if a.production.pricing_open=>a.production.pricing_actual=v,
+                _=>{}
+            }
+        },
         action @ (Message::EditActualOverhead|Message::ActualOverheadMinutes(_)|Message::ActualOverheadReason(_)|Message::SaveActualOverhead|Message::CancelActualOverhead)=>{
             if role!=Role::Admin||a.page!=Page::Production{return;}
             let Some(id)=a.production.costing_id.filter(|id|a.production.prostheses.iter().any(|x|x.id==*id))else{return;};

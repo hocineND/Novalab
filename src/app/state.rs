@@ -190,6 +190,7 @@ pub(crate) struct ProductionState {
     pub(crate) assignments:Vec<database::Assignment>,
     pub(crate) costing_id:Option<i64>,
     pub(crate) usage:ResourceUsageDraft,
+    pub(crate) pricing_open:bool,pub(crate) pricing_margin:String,pub(crate) pricing_increment:String,pub(crate) pricing_actual:bool,
     pub(crate) overhead_edit:bool,pub(crate) overhead_minutes:String,pub(crate) overhead_reason:String,pub(crate) overhead_rate:Option<database::OverheadRate>,
     pub(crate) costing:database::RecordedCost,
     pub(crate) cost_history:Vec<database::HistoricalCost>,

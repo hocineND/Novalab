@@ -465,6 +465,30 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     if e.total().is_none(){costs=costs.push(text(format!("Sous-total connu : {} · estimation incomplète",fmt(e.known_subtotal()))).size(theme::CAPTION));}
                     costs=costs.push(text("Estimation historique, distincte du tarif convenu et des coûts réellement imputés.").size(theme::CAPTION));
                 }else{costs=costs.push(text("Aucune estimation complète historique disponible.").size(theme::CAPTION));}
+                costs=costs.push(iced::widget::horizontal_rule(1)).push(controls::action(if a.production.pricing_open{"Masquer la simulation de prix"}else{"Simuler un prix de vente"},"price",a.dark,false).on_press(Message::TogglePriceRecommendation));
+                if a.production.pricing_open{
+                    let planned=c.production_estimate.as_ref().and_then(|e|e.total());
+                    let actual=c.full_actual();
+                    let basis=if a.production.pricing_actual{actual}else{planned};
+                    let target=database::parse_price(&a.production.pricing_margin).filter(|n|*n<10000);
+                    let increment=database::parse_price(&a.production.pricing_increment).filter(|n|*n>0);
+                    costs=costs.push(text("Simulation interne — aucun tarif, prix convenu ou document de facturation ne sera modifié. Utiliser une base de vente hors taxes cohérente avec les coûts.").size(theme::CAPTION))
+                    .push(row![iced::widget::radio("Coût prévu",false,Some(a.production.pricing_actual),Message::RecommendationActual),iced::widget::radio("Coût vérifié",true,Some(a.production.pricing_actual),Message::RecommendationActual)].spacing(theme::SPACE))
+                    .push(text(format!("Base de coût : {}",fmt(basis))))
+                    .push(controls::labelled("Marge cible sur prix de vente (%)",controls::field("Ex. 35",&a.production.pricing_margin).on_input(Message::RecommendationMargin)))
+                    .push(controls::labelled("Pas d’arrondi supérieur (DA)",controls::field("Ex. 100 ou 0,01",&a.production.pricing_increment).on_input(Message::RecommendationIncrement)));
+                    if let Some(cost)=basis{
+                        if let Some(price)=p.agreed_price{
+                            costs=costs.push(text(format!("Prix convenu actuel : {} · Marge sur cette base : {}",fmt(Some(price)),database::sale_margin_bps(cost,price).map(|v|format!("{:.2} %",v as f64/100.0)).unwrap_or_else(||"Non définie".into()))).size(theme::CAPTION));
+                            if price<cost{costs=costs.push(text("Attention : prix convenu inférieur au coût sélectionné.").size(theme::BODY));}
+                        }
+                        if let Some(rec)=target.zip(increment).and_then(|(t,i)|database::recommend_price(cost,t,i)){
+                            costs=costs.push(text(format!("Prix conseillé : {}",fmt(Some(rec.price)))).size(theme::HEADING))
+                                .push(text(format!("Marge prévisionnelle : {} · Taux obtenu : {}",fmt(Some(rec.profit)),database::sale_margin_bps(cost,rec.price).map(|v|format!("{:.2} %",v as f64/100.0)).unwrap_or_else(||"Non défini".into()))));
+                            if let Some(price)=p.agreed_price{costs=costs.push(text(format!("Écart par rapport au prix convenu : {}",fmt(rec.price.checked_sub(price)))).size(theme::CAPTION));}
+                        }
+                    }else{costs=costs.push(text("Base de coût incomplète : aucun prix conseillé.").size(theme::CAPTION));}
+                }
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Plan matière à la confirmation").size(theme::HEADING));
                 if let Some(plan)=&c.material_plan{
                     costs=costs.push(text(format!("{} · {}",plan.created_at,plan.revision.map(|id|format!("Révision {id}")).unwrap_or_else(||"Sans modèle".into()))).size(theme::CAPTION));

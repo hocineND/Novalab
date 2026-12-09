@@ -167,3 +167,35 @@ pub fn save_tariff_audited(path:&Path,id:Option<i64>,kind:&str,material:&str,pri
         drop(c);let _=std::fs::remove_file(path);
     }
 }
+
+/// Target margin is profit / selling price, expressed in basis points (100 = 1%).
+/// Round upward to the chosen price increment, so rounding cannot undercut the target.
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub struct PriceRecommendation{pub cost:i64,pub target_bps:i64,pub price:i64,pub profit:i64}
+pub fn recommend_price(cost:i64,target_bps:i64,increment:i64)->Option<PriceRecommendation>{
+    if cost<0||!(0..10000).contains(&target_bps)||increment<=0{return None;}
+    let denominator=i128::from(10000-target_bps)*i128::from(increment);
+    let numerator=i128::from(cost)*10000;
+    let price=i64::try_from(((numerator+denominator-1)/denominator)*i128::from(increment)).ok()?;
+    Some(PriceRecommendation{cost,target_bps,price,profit:price.checked_sub(cost)?})
+}
+/// Signed margin on sale. A zero selling price has no defined percentage.
+pub fn sale_margin_bps(cost:i64,price:i64)->Option<i64>{
+    if cost<0||price<=0{return None;}
+    i64::try_from((i128::from(price)-i128::from(cost))*10000/i128::from(price)).ok()
+}
+#[cfg(test)]mod recommendation_tests{
+    use super::*;
+    #[test]fn margin_and_rounding(){
+        assert_eq!(recommend_price(500000,3500,10000).unwrap().price,770000);
+        assert_eq!(recommend_price(500000,0,1).unwrap().price,500000);
+        assert_eq!(recommend_price(1,1,1).unwrap().price,2);
+        assert_eq!(sale_margin_bps(500000,800000),Some(3750));
+        assert_eq!(sale_margin_bps(120,100),Some(-2000));
+        assert_eq!(sale_margin_bps(100,0),None);
+        assert!(recommend_price(i64::MAX,9999,1).is_none());
+        assert!(recommend_price(100,10000,1).is_none());
+        assert!(recommend_price(-1,3000,1).is_none());
+        assert!(recommend_price(100,3000,0).is_none());
+    }
+}
