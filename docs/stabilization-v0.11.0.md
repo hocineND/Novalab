@@ -73,3 +73,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — shared prescription validation
 - UI and persistence handlers now share commercial-change, draft-started, validity, date and empty-order predicates. Empty-order save is disabled if technical-only input or personnel selection exists; avoids silent loss of partially entered prescription. Added regression test. Verified estimated cost field/column names and unified payment API during static review. Phase 2 implementation ready for UI unification; compilation and full regression review pending.
+
+## Phase 3 — revised mandate
+Evidence-based UI/UX redesign with delegated design decisions, not cosmetic unification alone. See [Phase 3 source audit and implementation plan](ui-ux-phase3.md). Analysis recorded before UI code changes; Phase 2 build validation pending.

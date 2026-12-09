@@ -1,0 +1,42 @@
+# Phase 3 — Evidence-based UI/UX redesign
+
+## Authority and scope
+Design autonomy delegated to the implementing assistant: choose layout, hierarchy, control semantics, navigation and interaction patterns based on evidence, rather than asking the owner to approve individual aesthetic decisions. The laboratory operator provides workflow requirements and evaluates task success; domain facts are not invented. Native Windows Rust/Iced, French UI, SQLite, role boundaries and lightweight execution remain fixed. No feature expansion, new UI framework, dependencies or schema changes without separate justification. Scan-driven inventory is deferred until after Phase 5.
+
+## References
+- Microsoft Windows app design: https://learn.microsoft.com/en-gb/windows/apps/design/
+- Windows best practices: https://learn.microsoft.com/en-us/windows/apps/get-started/best-practices
+- Inclusive design: https://learn.microsoft.com/en-us/windows/apps/design/accessibility/designing-inclusive-software
+- ISO 9241-110:2020: https://www.iso.org/standard/75258.html
+- ISO 9241-210:2019: https://www.iso.org/standard/77520.html
+- Nielsen usability heuristics: https://www.nngroup.com/articles/ten-usability-heuristics/
+ISO public abstracts reviewed, not licensed full text; no compliance claim. Apply task suitability, predictability, feedback, error prevention, control, recognition, accessibility and iterative evaluation. Microsoft guidance adapted to Iced; no Mica requirement.
+
+## Source audit (baseline 1f296608e3be8dda249a897d1ea03b68ab89c176)
+Reviewed view, theme, controls, workspace, management, system, prescription, messages and permission policy. Four principal screen files contain 58 direct button constructions, 88 text-input constructions, 315 explicit size calls and 146 padding calls (lexical counts, not visible controls). Main navigation contains 13 destinations plus settings/account actions. Common shell uses one scrolling body, generic refresh header and global message footer. Settings adds a fixed-width secondary navigation. Existing theme/controls and production contextual actions are useful foundations.
+- Orders: registry and detail replace one another; selected order actions are below potentially long prescriptions, with multiple document/action controls. Search and scan occupy separate rows. Repeated title and mixed button styling.
+- Reception: administrative and technical forms side by side with fixed proportions, nested panels, optional technical fields and save footer at end of scrolling content. Technical selection should remain central, essential administrative fields first, totals and draft context visible; avoid hidden required inputs.
+- Production: repeated order registry, each prosthesis renders its own full horizontal timeline and commands. Existing next-stage and contextual actions useful; reduce repeated detail and keep current work and blockers visible.
+- Role policy: administrator all pages; secretary orders/dentists/deliveries/invoices/payments/agenda; technician production/stock. Navigation grouping must preserve those routes and authorization. No hidden privilege escalation.
+- Cross-cutting: assess focus order, keyboard use, DPI/resize, contrast, feedback locality, error recovery, empty states. Source review cannot verify actual rendered usability or UI Automation support.
+
+## Implementation order
+3.1 Shared UI primitives and design tokens: semantic action hierarchy, labelled fields, focus/disabled styles, page header with actions, selection/record rows, status, empty state, contextual feedback. Reuse existing controls; avoid elaborate generic abstractions.
+3.2 Navigation and shell: proposed top-level Accueil, Commandes, Production, Livraisons, Facturation, Gestion; settings separate. Reception is a primary action in Commandes, not a duplicate registry. Group supporting pages within Gestion; payments within Facturation; preserve direct contextual routes and role-aware landing pages. Keep stable navigation and avoid excessive nesting. Decide exact hierarchy during implementation based on role policy.
+3.3 Commandes: compact searchable registry with status/date/dentist/patient reference, clear selection and primary new/resume action, contextual detail with key information and relevant actions near top. Prefer list/detail on wide windows and a single detail view with back on narrow windows where feasible. Preserve cancellation/duplicate/document workflows.
+3.4 Reception: clear administrative section and technical editor; FDI and material selection prominent, progressive optional details, explicit pending drafts, consistent validation, predictable save/cancel and always reachable primary action. Preserve commercial integrity.
+3.5 Production and deliveries: prioritize pending work and deadlines, current step and responsible technician; details on demand, direct next valid action, quality/rework/traceability reachable. Keep delivery confirmation and traceability safeguards.
+3.6 Facturation/Gestion/Settings: consistent list/detail/forms; distinguish irreversible issue/payment confirmation from ordinary edits, preserve preview and pricing; management subnavigation and explicit empty/error states.
+3.7 Evaluation: static consistency sweep, then Windows build/test and actual operator workflow checks. Record task success, error counts, clicks/time for representative tasks, layout at narrow and wide sizes and 100/150/200% scaling, light/dark contrast, keyboard focus, accessibility limitations, performance baseline comparison. No unmeasured improvement claims.
+
+## Acceptance criteria
+- Primary tasks discoverable without memorizing page locations; one visually dominant action per task context.
+- Identical controls behave consistently; labels remain visible; status not color-only; disabled operations explain relevant blockers.
+- No silent loss of drafts, incorrect payment, unauthorized action or bypassed quality/traceability gate.
+- No redundant database-table-oriented navigation; contextual links preserve role rules.
+- French domain terminology, native responsive controls and no unnecessary decorative effects.
+- Keyboard and scaling evaluation recorded; formal certification not claimed.
+- Keep existing schema and feature scope; no automatic build per batch. Final validation is mandatory before release.
+
+## Open limitations
+No live screenshots, actual operator observation or Windows runtime testing performed in this audit. Phase 2 has not been compiled since baseline. Layout decisions remain hypotheses until tested. Baseline task timings and resource measurements unavailable. Major visual changes should be documented with their rationale, not individually pre-approved.
