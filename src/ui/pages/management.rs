@@ -598,6 +598,7 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
 
 fn graduated_rules<'a>(a:&'a App,item:&'a database::CatalogueItem)->iced::Element<'a,Message>{
     use super::super::{theme,controls};
+    use iced::widget::column;
     let c=&a.catalog;
     let mut form=column![row![text(format!("Grille — {} / {}",item.kind,item.material)).size(theme::HEADING).width(Length::Fill),button("Fermer").style(theme::quiet).on_press(Message::CloseRules)].spacing(theme::SPACE),
         text("Prix total par prothèse. Les plages ne doivent pas se chevaucher pour une même configuration. Hors grille : prix convenu obligatoire.").size(theme::CAPTION)].spacing(theme::SPACE);
