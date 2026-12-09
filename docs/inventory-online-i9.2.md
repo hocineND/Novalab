@@ -1,0 +1,4 @@
+# I9.2 — secondary discovery and durable cache
+AccessGUDID v2 DI lookup follows a definitive openFDA miss, not transport errors. Both derive from FDA GUDID: not independent coverage. Exact GS1 identity and published record required. No restricted DUNS/GMDN data ingested. NLM attribution in README and UI. Session-only AccessGUDID candidates; durable SQLite cache restricted to selected openFDA public identity fields, 24-hour TTL, maximum 512 rows, separate from operational backup. No automatic manufacturer assignment from company/labeler. No bulk harvesting, no third-party token. User confirmation required. Live service, Windows build, reuse review before bulk catalogue distribution, actual Algerian labels and schema regression remain pending.
+API: https://accessgudid.nlm.nih.gov/resources/developers/device_lookup_api
+Terms: https://accessgudid.nlm.nih.gov/terms

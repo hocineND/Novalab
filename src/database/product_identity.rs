@@ -134,7 +134,7 @@ pub(super) fn insert_structured_stock(tx:&Connection,actor:&Account,d:&ProductDr
     Ok(item)
 }
 pub(super) fn record_openfda_source(tx:&Connection,item:i64,source:&crate::product_lookup::Candidate)->Result<(),String>{
-    tx.execute("INSERT INTO product_sources(variant_id,source_kind,record_id,source_url,retrieved_at,reuse_note,confirmed) SELECT variant_id,'openFDA',?1,'https://api.fda.gov/device/udi.json',datetime(?2,'unixepoch'),'openFDA public UDI; imported identity reviewed by operator',1 FROM stock_items WHERE id=?3",params![source.id,source.retrieved,item]).map_err(|e|e.to_string())?;
+    tx.execute("INSERT INTO product_sources(variant_id,source_kind,record_id,source_url,retrieved_at,reuse_note,confirmed) SELECT variant_id,?1,?2,?3,datetime(?4,'unixepoch'),?5,1 FROM stock_items WHERE id=?6",params![source.provider.label(),source.id,source.provider.url(),source.retrieved,"Public UDI identity reviewed by operator; no restricted fields retained",item]).map_err(|e|e.to_string())?;
     Ok(())
 }
 pub fn product_variants(path:&Path) -> rusqlite::Result<Vec<ProductVariant>> {

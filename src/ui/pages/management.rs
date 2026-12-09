@@ -196,22 +196,23 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
         }else{
             form=form.push(text("Code inconnu — associez un article existant ou créez-en un.").size(theme::BODY));
             if crate::product_lookup::identifier(&found.code).is_some(){
-                if i.online_job.is_some(){form=form.push(row![text("Recherche openFDA en cours…"),controls::action("Annuler","close",a.dark,false).on_press(Message::CancelProductLookup)].spacing(theme::SPACE));}
+                if i.online_job.is_some(){form=form.push(row![text("Recherche openFDA / AccessGUDID en cours…"),controls::action("Annuler","close",a.dark,false).on_press(Message::CancelProductLookup)].spacing(theme::SPACE));}
                 else{form=form.push(controls::action("Rechercher en ligne","search",a.dark,false).on_press(Message::LookupProductOnline));}
-                form=form.push(text("Seul le GTIN est envoyé à openFDA. Vérifiez les résultats sur l’emballage.").size(theme::CAPTION));
+                form=form.push(text("Seul le GTIN est envoyé aux bases publiques. Vérifiez les résultats sur l’emballage.").size(theme::CAPTION));
             }
             if let Some(result)=&i.online_result{
                 match result{
-                    Ok(crate::product_lookup::Lookup::NotFound)=>{form=form.push(text("Aucun résultat openFDA. Créez l’article manuellement.").size(theme::CAPTION));},
+                    Ok(crate::product_lookup::Lookup::NotFound)=>{form=form.push(text("Aucun résultat dans les bases interrogées. Créez l’article manuellement.").size(theme::CAPTION));},
                     Err(e)=>{form=form.push(text(e).size(theme::CAPTION));},
                     Ok(crate::product_lookup::Lookup::Found(candidates))=>{
                         for (index,c) in candidates.iter().enumerate(){
-                            form=form.push(column![text(&c.name).size(theme::BODY),text(format!("{} · REF {} · Modèle {}",c.company,c.reference,c.model)).size(theme::CAPTION),text(&c.description).size(theme::CAPTION),controls::action("Utiliser comme proposition","check",a.dark,false).on_press(Message::UseProductCandidate(index))].spacing(theme::FIELD_GAP));
+                            form=form.push(column![text(&c.name).size(theme::BODY),text(format!("{} · Société déclarée : {} · REF {} · Modèle {}",c.provider.label(),c.company,c.reference,c.model)).size(theme::CAPTION),text(&c.description).size(theme::CAPTION),controls::action("Utiliser comme proposition","check",a.dark,false).on_press(Message::UseProductCandidate(index))].spacing(theme::FIELD_GAP));
                         }
                     }
                 }
             }
-            if i.online_source.is_some(){form=form.push(text("Proposition openFDA importée — vérification et confirmation requises.").size(theme::CAPTION));}
+            form=form.push(text("Données publiques : NLM / NIH / HHS. Aucun soutien ni recommandation de Novalab par la NLM.").size(theme::CAPTION));
+            if i.online_source.is_some(){form=form.push(text("Proposition importée — vérifiez le fabricant sur l’étiquette avant confirmation.").size(theme::CAPTION));}
             #[derive(Clone,Debug,PartialEq,Eq)]
             enum Choice{Existing(i64,String),New}
             impl std::fmt::Display for Choice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self{Self::Existing(_,s)=>f.write_str(s),Self::New=>f.write_str("Créer un nouvel article")}}}

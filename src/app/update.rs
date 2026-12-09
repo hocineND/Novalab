@@ -52,7 +52,8 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
                 if a.inventory.online_job.is_some(){return Task::none();}
                 let Some(di)=crate::product_lookup::identifier(&found.code) else{a.inventory.online_result=Some(Err("GTIN non pris en charge. Utilisez la saisie manuelle.".into()));return Task::none();};
                 let token=crate::pdf_viewer::next_token();let (sender,receiver)=futures_channel::oneshot::channel();
-                let worker=std::thread::Builder::new().name("novalab-product-lookup".into()).spawn(move||{let _=sender.send(crate::product_lookup::lookup(&di));});
+                let cache_path=db.parent().unwrap_or_else(||std::path::Path::new(".")).join("product-discovery-cache.db");
+                let worker=std::thread::Builder::new().name("novalab-product-lookup".into()).spawn(move||{let _=sender.send(crate::product_lookup::lookup(&di,&cache_path));});
                 if let Err(e)=worker{a.inventory.online_result=Some(Err(e.to_string()));return Task::none();}
                 a.inventory.online_job=Some(token);a.inventory.online_result=None;
                 return Task::perform(async move{receiver.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},move|result|Message::ProductLookupFinished(token,result));
@@ -64,7 +65,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
                 if let Some(c)=candidates.get(index).cloned(){
                     // Never overwrite an existing selected article or manually entered identity.
                     if a.inventory.receipt_item.is_some()||!a.inventory.receipt_name.trim().is_empty()||!a.inventory.receipt_manufacturer.trim().is_empty()||!a.inventory.product.reference.trim().is_empty()||!a.inventory.product.brand.trim().is_empty()||!a.inventory.product.line.trim().is_empty()||!a.inventory.product.attributes.is_empty(){a.message="Des données sont déjà saisies. Vérifiez-les ou recommencez le scan avant l’import.".into();return Task::none();}
-                    a.inventory.receipt_new=true;a.inventory.receipt_name=c.name.clone();a.inventory.receipt_manufacturer=c.company.clone();a.inventory.product.brand=c.brand.clone();a.inventory.product.reference=c.reference.clone();
+                    a.inventory.receipt_new=true;a.inventory.receipt_name=c.name.clone();a.inventory.receipt_manufacturer.clear();a.inventory.product.brand=c.brand.clone();a.inventory.product.reference=c.reference.clone();
                     a.inventory.online_source=Some(c);a.message="Vérifiez les données proposées et choisissez la famille et l’unité.".into();
                 }
             },

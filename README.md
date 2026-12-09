@@ -85,3 +85,7 @@ Catalogue : grilles tarifaires par plages FDI, côtés et groupes contigus/sépa
 
 
 Inventaire structuré : migration 45 additive et profils de familles en préparation ; aucune classification automatique des articles existants. Interface guidée et recherche externe à venir.
+
+### External device identification
+This product uses publicly available data from the National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services; NLM is not responsible for the product and does not endorse or recommend this or any other product.
+AccessGUDID terms: https://accessgudid.nlm.nih.gov/terms. No DUNS or GMDN ingestion; no bulk extraction. AccessGUDID candidates are session-only. Only operator-confirmed identity and provenance enter stock records.
