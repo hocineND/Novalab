@@ -6,9 +6,11 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct CostEntry{pub id:i64,pub category:String,pub description:String,pub minutes:Option<i64>,pub amount:i64}
 #[derive(Debug,Clone,Default)]
-pub struct RecordedCost{pub production_estimate:Option<super::ProductionEstimate>,pub material_variance:Option<MaterialVariance>,pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub machine:i64,pub resources:Vec<super::ResourceUsage>,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
+pub struct RecordedCost{pub overhead:Option<super::ActualOverhead>,pub production_estimate:Option<super::ProductionEstimate>,pub material_variance:Option<MaterialVariance>,pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub machine:i64,pub resources:Vec<super::ResourceUsage>,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
 impl RecordedCost{
-    pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.machine)?.checked_add(self.other)}
+    pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.machine)?.checked_add(self.other)?.checked_add(self.overhead.as_ref().map(|o|o.amount).unwrap_or(0))}
+    pub fn full_actual(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0&&self.overhead.is_some(){self.total()}else{None}}
+    pub fn full_variance(&self)->Option<i64>{self.full_actual()?.checked_sub(self.production_estimate.as_ref()?.total()?)}
     pub fn complete(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0{self.total()}else{None}}
 }
 // Round half up using a wide integer, rejecting overflow and invalid values.
@@ -39,7 +41,7 @@ pub(crate) fn recorded_cost_on(c:&Connection,id:i64)->SqlResult<RecordedCost>{
         Some(plan)=>Some(material_variance_on(c,id,plan,reviewed)?),
         None=>None,
     };
-    Ok(RecordedCost{production_estimate:super::production_plan::production_estimate_on(c,id)?,material_variance,material_plan,material,labour,machine,resources,other,unknown_material,reviewed,entries,materials})
+    Ok(RecordedCost{overhead:super::production_plan::actual_overhead_on(c,id)?,production_estimate:super::production_plan::production_estimate_on(c,id)?,material_variance,material_plan,material,labour,machine,resources,other,unknown_material,reviewed,entries,materials})
 }
 pub fn add_recorded_cost(path:&Path,id:i64,description:&str,minutes:Option<i64>,rate_or_amount:i64,actor:&str)->SqlResult<()>{
     if description.trim().is_empty()||description.chars().count()>250||description.chars().any(char::is_control)||rate_or_amount<0||minutes.is_some_and(|m|m<=0||m>10080){return Err(rusqlite::Error::InvalidQuery);}
@@ -64,7 +66,7 @@ pub fn review_recorded_cost(path:&Path,id:i64,actor:&str)->SqlResult<()>{
     active(&tx,id)?;
     let stage:String=tx.query_row("SELECT stage FROM prostheses WHERE id=?1",[id],|r|r.get(0))?;
     let cost=recorded_cost_on(&tx,id)?;
-    if stage!="livree"||cost.unknown_material!=0||cost.total().is_none(){return Err(rusqlite::Error::InvalidQuery);}
+    if stage!="livree"||cost.unknown_material!=0||cost.total().is_none()||(cost.production_estimate.is_some()&&cost.overhead.is_none()){return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO production_cost_review(prosthesis_id,actor) VALUES(?1,?2) ON CONFLICT(prosthesis_id) DO UPDATE SET actor=excluded.actor,reviewed_at=datetime('now')",params![id,actor])?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Coût de production vérifié',?2)",params![actor,id.to_string()])?;
     tx.commit()
@@ -110,6 +112,7 @@ pub fn historical_costs(path:&Path)->SqlResult<Vec<HistoricalCost>>{
         SELECT c.prosthesis_id,SUM(c.amount_minor) AS total FROM (
             SELECT prosthesis_id,amount_minor FROM production_cost_entries WHERE voided=0
             UNION ALL SELECT prosthesis_id,amount_minor FROM resource_usage WHERE voided=0
+            UNION ALL SELECT prosthesis_id,amount_minor FROM actual_overhead_allocations WHERE voided=0
         ) c JOIN eligible e ON e.id=c.prosthesis_id GROUP BY c.prosthesis_id
     )
     SELECT e.id,e.kind,e.material,e.tooth_numbers,COALESCE(m.total,0),COALESCE(l.total,0) FROM eligible e

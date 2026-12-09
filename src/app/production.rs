@@ -67,11 +67,32 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Err(e)=>a.message=e,
             }
         },
-        Message::OpenCosting(id)=>{if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
+        Message::OpenCosting(id)=>{a.production.overhead_edit=false;if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
                 Ok(costing)=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing=costing;a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
                 Err(e)=>a.message=format!("Coût de production indisponible : {e}"),
             }},
-        Message::CloseCosting=>{if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        Message::CloseCosting=>{a.production.overhead_edit=false;if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        action @ (Message::EditActualOverhead|Message::ActualOverheadMinutes(_)|Message::ActualOverheadReason(_)|Message::SaveActualOverhead|Message::CancelActualOverhead)=>{
+            if role!=Role::Admin||a.page!=Page::Production{return;}
+            let Some(id)=a.production.costing_id.filter(|id|a.production.prostheses.iter().any(|x|x.id==*id))else{return;};
+            match action{
+                Message::EditActualOverhead=>match database::overhead_rate(p){
+                    Ok(rate)=>{a.production.overhead_rate=rate;a.production.overhead_edit=true;a.production.overhead_minutes.clear();a.production.overhead_reason.clear();},
+                    Err(e)=>a.message=e.to_string(),
+                },
+                Message::ActualOverheadMinutes(v) if a.production.overhead_edit=>a.production.overhead_minutes=v,
+                Message::ActualOverheadReason(v) if a.production.overhead_edit=>a.production.overhead_reason=v,
+                Message::CancelActualOverhead=>a.production.overhead_edit=false,
+                Message::SaveActualOverhead if a.production.overhead_edit=>{
+                    let Some(minutes)=a.production.overhead_minutes.trim().parse::<i64>().ok().filter(|n|(0..=10080).contains(n))else{return;};
+                    match database::record_actual_overhead(p,a.account.as_ref().unwrap(),id,a.production.costing.overhead.as_ref().map(|o|o.id),a.production.overhead_rate.as_ref().map(|r|r.id),minutes,&a.production.overhead_reason){
+                        Ok(())=>{a.production.overhead_edit=false;a.message="Charges indirectes imputées.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
+                        Err(e)=>a.message=e,
+                    }
+                },
+                _=>{}
+            }
+        },
         action @ (Message::UsageSelect(_,_)|Message::UsageMinutes(_)|Message::UsageDescription(_)|Message::RecordUsage|Message::CancelUsage|Message::RequestVoidUsage(_)|Message::ConfirmVoidUsage|Message::CancelVoidUsage|Message::ToggleManualCost)=>{
             if role!=Role::Admin||a.page!=Page::Production{return;}
             let Some(id)=a.production.costing_id.filter(|id|a.production.prostheses.iter().any(|x|x.id==*id))else{return;};

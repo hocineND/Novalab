@@ -166,3 +166,40 @@ pub(super) fn production_estimate_on(c:&Connection,id:i64)->SqlResult<Option<Pro
         assert_eq!(category(&[],"machine",false),None);assert_eq!(category(&[],"machine",true),Some(0));
     }
 }
+
+pub(super) fn migrate_actual_overhead(c:&Connection)->SqlResult<()>{
+    c.execute_batch("CREATE TABLE actual_overhead_allocations(
+        id INTEGER PRIMARY KEY,prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id),
+        rate_id INTEGER REFERENCES overhead_rates(id),minutes INTEGER NOT NULL CHECK(minutes BETWEEN 0 AND 10080),
+        hourly_minor INTEGER CHECK(hourly_minor>=0),amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+        reason TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now')),
+        voided INTEGER NOT NULL DEFAULT 0 CHECK(voided IN(0,1)),
+        CHECK((minutes=0 AND amount_minor=0 AND rate_id IS NULL AND hourly_minor IS NULL) OR
+              (minutes>0 AND rate_id IS NOT NULL AND hourly_minor IS NOT NULL))
+    );
+    CREATE UNIQUE INDEX actual_overhead_active ON actual_overhead_allocations(prosthesis_id) WHERE voided=0;")
+}
+#[derive(Debug,Clone)]
+pub struct ActualOverhead{pub id:i64,pub rate:Option<i64>,pub minutes:i64,pub hourly:Option<i64>,pub amount:i64,pub reason:String}
+pub(super) fn actual_overhead_on(c:&Connection,id:i64)->SqlResult<Option<ActualOverhead>>{
+    c.query_row("SELECT id,rate_id,minutes,hourly_minor,amount_minor,reason FROM actual_overhead_allocations WHERE prosthesis_id=?1 AND voided=0",[id],|r|Ok(ActualOverhead{id:r.get(0)?,rate:r.get(1)?,minutes:r.get(2)?,hourly:r.get(3)?,amount:r.get(4)?,reason:r.get(5)?})).optional()
+}
+/// Explicit replacement creates a new revision. Zero minutes requires a reason just like a positive allocation.
+pub fn record_actual_overhead(path:&Path,a:&Account,id:i64,expected_previous:Option<i64>,expected_rate:Option<i64>,minutes:i64,reason:&str)->Result<(),String>{
+    let reason=reason.trim();
+    if !(0..=10080).contains(&minutes)||reason.is_empty()||reason.chars().count()>250||reason.chars().any(char::is_control){return Err("Durée ou justificatif invalide.".into());}
+    let mut c=super::open(path).map_err(err)?;let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;admin(&tx,a)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=?1 AND o.cancelled=0)",[id],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Prothèse indisponible.".into());}
+    let previous=actual_overhead_on(&tx,id).map_err(err)?.map(|v|v.id);
+    if previous!=expected_previous{return Err("Imputation modifiée : rechargez le dossier.".into());}
+    let (rate,hourly,amount)=if minutes==0{(None,None,0)}else{
+        let r=overhead_on(&tx).map_err(err)?.ok_or("Configurez le taux de charges indirectes.")?;
+        if expected_rate!=Some(r.id){return Err("Taux modifié : rechargez le dossier.".into());}
+        (Some(r.id),Some(r.hourly),super::proportional_cost(r.hourly,minutes,60).ok_or("Coût hors limites.")?)
+    };
+    tx.execute("UPDATE actual_overhead_allocations SET voided=1 WHERE prosthesis_id=?1 AND voided=0",[id]).map_err(err)?;
+    tx.execute("INSERT INTO actual_overhead_allocations(prosthesis_id,rate_id,minutes,hourly_minor,amount_minor,reason,actor) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![id,rate,minutes,hourly,amount,reason,a.username]).map_err(err)?;
+    super::costing::invalidate_cost_review(&tx,id).map_err(err)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Charges indirectes imputées',?2)",params![a.username,id.to_string()]).map_err(err)?;
+    tx.commit().map_err(err)
+}
