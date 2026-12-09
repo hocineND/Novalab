@@ -133,12 +133,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
     body=body.push(row![text(format!("{} commande(s)",visible.len())).size(theme::BODY).width(Length::Fill),controls::action_kind(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,ActionKind::Primary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(scan_field(a));
-    let mut filters=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    for (filter,label) in [(OrderFilter::All,"Toutes"),(OrderFilter::Overdue,"En retard"),(OrderFilter::Today,"Aujourd’hui"),(OrderFilter::Ready,"Prêtes"),(OrderFilter::Delivered,"Livrées")]{
-        filters=filters.push(button(text(label).size(theme::BODY)).padding(theme::CONTROL_PADDING).style(if !a.show_cancelled_orders&&a.filter==filter{theme::secondary}else{theme::quiet}).on_press(Message::Filter(filter)));
-    }
-    filters=filters.push(iced::widget::toggler(a.show_cancelled_orders).label("Annulées").size(20).text_size(theme::BODY).spacing(theme::SPACE).on_toggle(|_|Message::ShowCancelledOrders));
-    body=body.push(iced::widget::scrollable(filters).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+    body=body.push(registry_filter(a,false));
     if visible.is_empty(){
         return body.push(controls::empty_state("Aucune commande correspondante","Modifiez la recherche ou les filtres, ou créez une commande."));
     }
@@ -398,14 +393,10 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     }).collect();
     visible.sort_by_key(|o|(o.status=="delivered",!o.overdue,!o.today));
     let ready=a.orders.iter().filter(|o|o.status!="cancelled"&&a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|p.stage=="prete"))).count();
-    let mut filters=row![].spacing(theme::SPACE);
-    for (filter,label) in [(OrderFilter::Ready,"À livrer"),(OrderFilter::Today,"Aujourd’hui"),(OrderFilter::Overdue,"En retard"),(OrderFilter::Delivered,"Historique"),(OrderFilter::All,"Toutes les livraisons")]{
-        filters=filters.push(button(text(label).size(theme::BODY)).padding(theme::CONTROL_PADDING).style(if a.filter==filter{theme::secondary}else{theme::quiet}).on_press(Message::Filter(filter)));
-    }
     body=body.push(text(format!("{ready} commande(s) avec des prothèses à livrer")).size(theme::HEADING))
         .push(text("Expédition et remise au cabinet · uniquement les prothèses prêtes ou déjà livrées.").size(theme::CAPTION))
         .push(scan_field(a))
-        .push(iced::widget::scrollable(filters).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+        .push(registry_filter(a,true));
     if visible.is_empty(){return body.push(controls::empty_state("Aucune livraison correspondante","Les prothèses apparaissent ici après le contrôle qualité. Consultez l’historique pour les livraisons terminées."));}
     for o in visible{
         let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
@@ -432,6 +423,27 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
     body
+}
+
+#[derive(Debug,Clone,Copy,PartialEq)]
+struct RegistryFilterChoice{filter:Option<OrderFilter>,label:&'static str}
+impl std::fmt::Display for RegistryFilterChoice{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}
+}
+fn registry_filter(a:&App,delivery:bool)->iced::Element<'_,Message>{
+    use super::super::{theme,controls};
+    let mut options:Vec<_>=if delivery{
+        [(OrderFilter::Ready,"À livrer"),(OrderFilter::Today,"Aujourd’hui"),(OrderFilter::Overdue,"En retard"),(OrderFilter::Delivered,"Historique"),(OrderFilter::All,"Toutes les livraisons")]
+    }else{
+        [(OrderFilter::All,"Toutes les commandes"),(OrderFilter::Today,"Aujourd’hui"),(OrderFilter::Overdue,"En retard"),(OrderFilter::Delivered,"Livrées"),(OrderFilter::Ready,"Prêtes à livrer")]
+    }.into_iter().map(|(filter,label)|RegistryFilterChoice{filter:Some(filter),label}).collect();
+    if !delivery{options.push(RegistryFilterChoice{filter:None,label:"Annulées"});}
+    let current=if !delivery&&a.show_cancelled_orders{None}else{Some(a.filter)};
+    let selected=options.iter().find(|c|c.filter==current).copied();
+    controls::labelled("État",iced::widget::pick_list(options,selected,|choice:RegistryFilterChoice|match choice.filter{
+        Some(filter)=>Message::Filter(filter),
+        None=>Message::ShowCancelledOrders,
+    }).placeholder("Filtrer par état").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))
 }
 
 fn scan_field(a:&App)->iced::Element<'_,Message>{
