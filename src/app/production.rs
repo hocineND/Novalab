@@ -7,7 +7,49 @@ use super::navigation::{can_leave_editor,leave_workspace};
 pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
     let Some(p)=a.path.clone() else{return;};
     let p=p.as_path();
+    if a.production.consumption.is_some()&&!matches!(&msg,Message::OpenConsumption(_)|Message::CloseConsumption|Message::ConsumptionCode(_)|Message::LookupConsumption|Message::ConsumptionLot(_)|Message::ConsumptionQuantity(_)|Message::ConfirmConsumption|Message::ToggleProductionDetails(_)){a.message="Terminez ou annulez la consommation en cours.".into();return;}
     match msg{
+        Message::OpenConsumption(id)=>{
+            if a.page!=Page::Production||a.production.editor.is_open()||a.documents.case_job.is_some()||a.rx.editor.is_open(){return;}
+            let Some(order)=a.production.order else{return;};
+            let Some(item)=a.production.prostheses.iter().find(|x|x.id==id&&!matches!(x.stage.as_str(),"reception"|"prete"|"livree"))else{return;};
+            if a.production.consumption.is_some(){return;}
+            match (database::consumption_choices(p,""),database::prosthesis_consumption(p,id)){
+                (Ok(choices),Ok(history))=>{a.production.consumption=Some(super::state::ConsumptionDraft{prosthesis:id,order,stage:item.stage.clone(),code:String::new(),resolved_code:String::new(),choices,lot:None,quantity:String::new(),history});a.message.clear();},
+                (Err(e),_)=>a.message=e,(_,Err(e))=>a.message=e.to_string(),
+            }
+        },
+        Message::CloseConsumption=>{a.production.consumption=None;},
+        Message::ConsumptionCode(s)=>{if let Some(d)=&mut a.production.consumption{d.code=s;d.choices.clear();d.lot=None;d.quantity.clear();}},
+        Message::LookupConsumption=>{
+            if let Some(d)=&mut a.production.consumption{
+                match database::consumption_choices(p,&d.code){
+                    Ok(choices)=>{
+                        d.lot=if !d.code.trim().is_empty()&&choices.len()==1{Some(choices[0].lot)}else{None};
+                        d.resolved_code=d.code.clone();d.choices=choices;d.quantity.clear();
+                        a.message=if d.choices.is_empty(){"Aucun lot disponible correspondant.".into()}else{String::new()};
+                    },
+                    Err(e)=>{d.choices.clear();d.lot=None;d.quantity.clear();a.message=e;}
+                }
+            }
+        },
+        Message::ConsumptionLot(id)=>{if let Some(d)=&mut a.production.consumption{if d.choices.iter().any(|c|c.lot==id){d.lot=Some(id);d.quantity.clear();}}},
+        Message::ConsumptionQuantity(s)=>{if let Some(d)=&mut a.production.consumption{d.quantity=s;}},
+        Message::ConfirmConsumption=>{
+            let Some(d)=a.production.consumption.as_ref()else{return;};
+            if a.production.order!=Some(d.order)||!a.production.prostheses.iter().any(|x|x.id==d.prosthesis&&x.stage==d.stage)||d.code!=d.resolved_code{return;}
+            let Some(lot)=d.lot.filter(|id|d.choices.iter().any(|c|c.lot==*id))else{return;};
+            let Some(quantity)=crate::quantity(&d.quantity).filter(|n|*n>0)else{a.message="Quantité positive obligatoire.".into();return;};
+            let result=database::consume_for_prosthesis(p,a.account.as_ref().unwrap(),d.order,d.prosthesis,&d.stage,lot,quantity,&d.resolved_code);
+            match result{
+                Ok(())=>{
+                    // Close the draft before refreshing: a second click cannot book twice.
+                    a.production.consumption=None;a.message="Consommation enregistrée.".into();
+                    if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}
+                },
+                Err(e)=>a.message=e,
+            }
+        },
         Message::ToggleProductionDetails(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id){a.production.detail_id=if a.production.detail_id==Some(id){None}else{Some(id)};}},
         Message::CloseTraceEditor=>{a.production.close_editor();},
         Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){

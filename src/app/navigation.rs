@@ -6,7 +6,7 @@ use super::prescription::{stash_order_draft,clear_rx};
 use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
-    if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx.editor.is_open()&&!a.rx.editor.is_new_order())||a.production.editor.is_open(){
+    if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx.editor.is_open()&&!a.rx.editor.is_new_order())||a.production.editor.is_open()||a.production.consumption.is_some(){
         a.message="Terminez ou annulez la modification en cours avant de changer de dossier.".into();return false;
     }
     true
@@ -18,7 +18,7 @@ pub(super) fn leave_workspace(a:&mut App){
     stash_order_draft(a);clear_rx(a);a.documents.pdf=None;a.calendar=None;a.record_action=None;
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.registry_prostheses.clear();
     a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();
-    a.production.close_editor();a.production.revised_due.clear();
+    a.production.close_editor();a.production.consumption=None;a.production.revised_due.clear();
     a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();
     a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_number.clear();a.billing.invoice_discount.clear();a.billing.invoice_tab=0;
     a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();

@@ -47,7 +47,7 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
 pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,container,pick_list};
     use super::super::{theme::{self,Tone},controls::{self,ActionKind}};
-    use crate::app::messages::StockFilter;
+    use crate::app::StockFilter;
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let stock=&a.inventory.stock;
     let low=stock.iter().filter(|i|i.balance>0&&i.balance<=i.threshold).count();

@@ -139,6 +139,7 @@ pub(crate) struct ReceptionState {
 
 #[derive(Default)]
 pub(crate) struct ProductionState {
+    pub(crate) consumption:Option<ConsumptionDraft>,
     pub(crate) detail_id:Option<i64>,
     pub(crate) prostheses:Vec<Prosthesis>,
     pub(crate) order:Option<i64>,
@@ -160,6 +161,12 @@ pub(crate) struct ProductionState {
     pub(crate) cost_amount:String,
 }
 
+#[derive(Debug,Clone)]
+pub(crate) struct ConsumptionDraft{
+    pub(crate) prosthesis:i64,pub(crate) order:i64,pub(crate) stage:String,
+    pub(crate) code:String,pub(crate) resolved_code:String,pub(crate) choices:Vec<database::ConsumptionChoice>,
+    pub(crate) lot:Option<i64>,pub(crate) quantity:String,pub(crate) history:Vec<database::ConsumptionEntry>,
+}
 #[derive(Default)]
 pub(crate) struct CatalogueState {
     pub(crate) workflows:Vec<database::Workflow>,

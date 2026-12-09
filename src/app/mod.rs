@@ -13,6 +13,6 @@ mod inventory;
 mod mutation;
 pub(crate) mod permissions;
 pub(crate) use state::{App,ProductionEditor,PrescriptionEditor,PrescriptionTask};
-pub(crate) use messages::{Message,Page,OrderFilter};
+pub(crate) use messages::{Message,Page,OrderFilter,StockFilter};
 pub(crate) use loading::{refresh,start};
 pub(crate) use update::update;

@@ -17,6 +17,7 @@ pub(crate) enum Message {
     PdfRendered(u64,Result<crate::pdf_viewer::Rendered,String>),PdfIoDone(u64,Result<String,String>),
     ToggleUpdateAdvanced,UpdateToken(String),StoreUpdateToken,ForgetUpdateToken,UpdateChannel(bool),CheckUpdates,UpdatesChecked(Result<Option<crate::updates::Available>,String>),DownloadUpdate,UpdateDownloaded(Result<crate::updates::Downloaded,String>),InstallUpdate,
     ToothDragStart(u8),ToothDragEnter(u8),ToothDragEnd,SelectArch(bool),
+    OpenConsumption(i64),CloseConsumption,ConsumptionCode(String),LookupConsumption,ConsumptionLot(i64),ConsumptionQuantity(String),ConfirmConsumption,
     OpenProductionStep(i64,i64,String),OpenDelivery(i64),ConfirmDelivery(i64,i64),CloseProductionOrder,CloseTraceEditor,ToggleProductionDetails(i64),InspectProductionStep(i64,String),CloseProductionHistory,
     InspectOrder(i64),InspectOrderStep(i64,i64,String),CloseOrderInspection,ShowCancelledOrders,
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,

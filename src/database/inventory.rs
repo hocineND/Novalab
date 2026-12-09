@@ -42,18 +42,23 @@ pub fn move_stock(path:&Path,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64
     if delta==0 || reason.trim().is_empty() || (delta>0 && prosthesis.is_some()){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    move_stock_tx(&tx,lot,delta,reason,prosthesis)?;
+    tx.commit()
+}
+fn move_stock_tx(tx:&rusqlite::Transaction<'_>,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64>)->SqlResult<()>{
+    if delta==0||reason.trim().is_empty()||(delta>0&&prosthesis.is_some()){return Err(rusqlite::Error::InvalidQuery);}
     let (balance,expired,unit_cost):(i64,bool,Option<i64>)=tx.query_row("SELECT balance,expiry<>'' AND expiry<date('now','localtime'),unit_cost_minor FROM stock_lots WHERE id=?1",[lot],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
     let next=balance.checked_add(delta).filter(|n|*n>=0).ok_or(rusqlite::Error::InvalidQuery)?;
     if prosthesis.is_some() && expired{return Err(rusqlite::Error::InvalidQuery);}
     if let Some(id)=prosthesis {
-        let eligible:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses WHERE id=?1 AND stage NOT IN ('prete','livree'))",[id],|r|r.get(0))?;
+        let eligible:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=?1 AND o.cancelled=0 AND p.stage NOT IN ('prete','livree'))",[id],|r|r.get(0))?;
         if !eligible{return Err(rusqlite::Error::InvalidQuery);}
     }
     tx.execute("UPDATE stock_lots SET balance=?1 WHERE id=?2",params![next,lot])?;
     let cost=match (prosthesis,unit_cost){(Some(_),Some(rate))=>Some(super::proportional_cost(rate,delta.checked_neg().ok_or(rusqlite::Error::InvalidQuery)?,1000).ok_or(rusqlite::Error::InvalidQuery)?),_=>None};
     tx.execute("INSERT INTO stock_movements(lot_id,delta,reason,prosthesis_id,consumption_cost_minor) VALUES(?1,?2,?3,?4,?5)",params![lot,delta,reason.trim(),prosthesis,cost])?;
-    if let Some(id)=prosthesis{super::costing::invalidate_cost_review(&tx,id)?;}
-    tx.commit()
+    if let Some(id)=prosthesis{super::costing::invalidate_cost_review(tx,id)?;}
+    Ok(())
 }
 
 pub fn set_lot_cost(path:&Path,lot:i64,rate:i64,actor:&str)->SqlResult<()>{
@@ -378,4 +383,60 @@ pub fn sync_stock_alerts(path:&Path,actor:&crate::auth::Account)->SqlResult<()>{
         tx.execute("INSERT INTO stock_alert_state(account_id,alert_key,severity,notification_id) VALUES(?1,?2,?3,?4) ON CONFLICT(account_id,alert_key) DO UPDATE SET severity=excluded.severity,notification_id=excluded.notification_id",params![actor.id,a.key,a.severity,notice])?;
     }
     tx.commit()
+}
+
+
+#[derive(Debug,Clone)]
+pub struct ConsumptionChoice{
+    pub item:i64,pub name:String,pub unit:String,pub lot:i64,pub batch:String,pub expiry:String,pub available:i64,
+}
+impl std::fmt::Display for ConsumptionChoice{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        write!(f,"{} · lot {} · {} {}",self.name,self.batch,crate::validation::quantity_label(self.available),self.unit)
+    }
+}
+impl PartialEq for ConsumptionChoice{fn eq(&self,other:&Self)->bool{self.item==other.item&&self.lot==other.lot}}
+impl Eq for ConsumptionChoice{}
+/// Only positive, nonexpired lots. Earliest expiry first; no-expiry last.
+pub fn consumption_choices(path:&Path,raw:&str)->Result<Vec<ConsumptionChoice>,String>{
+    let found=if raw.trim().is_empty(){None}else{Some(find_stock_barcode(path,raw)?)};
+    if found.as_ref().is_some_and(|f|f.item_id.is_none()){return Err("Code produit inconnu. Demandez son enregistrement dans Stock.".into());}
+    let item=found.as_ref().and_then(|f|f.item_id);
+    let batch=found.as_ref().and_then(|f|f.gs1.as_ref()).and_then(|g|g.batch.as_deref());
+    let expiry=found.as_ref().and_then(|f|f.gs1.as_ref()).and_then(|g|g.expiry.as_deref());
+    let err=|e:rusqlite::Error|e.to_string();
+    let c=open(path).map_err(err)?;
+    let mut q=c.prepare("SELECT i.id,i.name,i.unit,l.id,l.batch,l.expiry,l.balance FROM stock_lots l JOIN stock_items i ON i.id=l.item_id WHERE l.balance>0 AND (l.expiry='' OR l.expiry>=date('now','localtime')) AND (?1 IS NULL OR i.id=?1) AND (?2 IS NULL OR l.batch=?2) AND (?3 IS NULL OR l.expiry=?3) ORDER BY l.expiry='',l.expiry,i.name,l.id").map_err(err)?;
+    let rows=q.query_map(params![item,batch,expiry],|r|Ok(ConsumptionChoice{item:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,lot:r.get(3)?,batch:r.get(4)?,expiry:r.get(5)?,available:r.get(6)?})).map_err(err)?;
+    rows.collect::<SqlResult<Vec<_>>>().map_err(err)
+}
+#[derive(Debug,Clone)]
+pub struct ConsumptionEntry{pub name:String,pub unit:String,pub batch:String,pub quantity:i64,pub date:String}
+pub fn prosthesis_consumption(path:&Path,id:i64)->SqlResult<Vec<ConsumptionEntry>>{
+    let c=open(path)?;
+    let mut q=c.prepare("SELECT i.name,i.unit,l.batch,-m.delta,datetime(m.changed_at,'localtime') FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id WHERE m.prosthesis_id=?1 AND m.delta<0 ORDER BY m.id DESC")?;
+    let rows=q.query_map([id],|r|Ok(ConsumptionEntry{name:r.get(0)?,unit:r.get(1)?,batch:r.get(2)?,quantity:r.get(3)?,date:r.get(4)?}))?;
+    rows.collect()
+}
+/// Confirm a specific physical lot against the current barcode, production
+/// stage, account and balance. No write occurs during lookup.
+pub fn consume_for_prosthesis(path:&Path,actor:&crate::auth::Account,order:i64,prosthesis:i64,expected_stage:&str,lot:i64,quantity:i64,raw:&str)->Result<(),String>{
+    use rusqlite::OptionalExtension;
+    let err=|e:rusqlite::Error|e.to_string();
+    if quantity<=0||!matches!(actor.role,crate::auth::Role::Admin|crate::auth::Role::Technician){return Err("Quantité positive et accès atelier requis.".into());}
+    let mut c=open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND role=?2 AND active=1 AND session_version=?3)",params![actor.id,actor.role.key(),actor.session_version],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Session expirée.".into());}
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE p.id=?1 AND o.id=?2 AND p.stage=?3 AND p.stage NOT IN ('reception','prete','livree') AND o.cancelled=0)",params![prosthesis,order,expected_stage],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("La prothèse ou son étape a changé. Rechargez la commande.".into());}
+    let (item,batch,expiry,balance,expired):(i64,String,String,i64,bool)=tx.query_row("SELECT item_id,batch,expiry,balance,expiry<>'' AND expiry<date('now','localtime') FROM stock_lots WHERE id=?1",[lot],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(err)?;
+    if expired||quantity>balance{return Err("Lot expiré ou quantité disponible insuffisante.".into());}
+    if !raw.trim().is_empty(){
+        let gs=decode_gs1(raw)?;
+        let code=clean_code(gs.as_ref().map(|g|g.gtin.as_str()).unwrap_or(raw))?;
+        let mapped:Option<i64>=tx.query_row("SELECT item_id FROM stock_barcodes WHERE code=?1",[code],|r|r.get(0)).optional().map_err(err)?;
+        if mapped!=Some(item)||gs.as_ref().is_some_and(|g|g.batch.as_ref().is_some_and(|b|b!=&batch)||g.expiry.as_ref().is_some_and(|d|d!=&expiry)){return Err("Le lot ne correspond pas au code scanné.".into());}
+    }
+    move_stock_tx(&tx,lot,-quantity,"Consommation atelier",Some(prosthesis)).map_err(err)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Consommation matière',?2)",params![actor.username,format!("prothèse #{prosthesis}, lot #{lot}, quantité {quantity}/1000")]).map_err(err)?;
+    tx.commit().map_err(err)
 }

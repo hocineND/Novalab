@@ -231,7 +231,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         let current=p.workflow.iter().position(|s|s==&p.stage);
         let active_editor=a.production.editor.target()==Some(p.id);
         let expanded=a.production.detail_id==Some(p.id);
-        let editing=a.production.editor.is_open()||a.documents.case_job.is_some();
+        let editing=a.production.editor.is_open()||a.documents.case_job.is_some()||a.production.consumption.is_some();
         let progress=current.map(|n|format!("Étape {} / {}",n+1,p.workflow.len())).unwrap_or_else(||"Circuit indisponible".into());
         let next_label=current.and_then(|n|p.workflow.get(n+1)).map(|stage|database::stage_label(stage));
         let progress_text=if p.stage=="livree"{format!("{progress} · Terminée")}else if let Some(next)=next_label{format!("{progress} · Ensuite : {next}")}else{progress};
@@ -245,10 +245,11 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         if p.stage=="prete"&&admin{actions=actions.push(controls::action_kind("Voir les livraisons","truck",a.dark,ActionKind::Secondary).on_press_maybe((!editing).then_some(Message::OpenDelivery(o.id))));}
         if p.stage=="finition"{actions=actions.push(crate::ui::controls::action("Contrôle qualité","check",a.dark,true).on_press_maybe((!editing).then_some(Message::OpenQuality(p.id))));}
         // Keep the primary next-stage action visible; secondary operations depend on the stage and role.
-        if p.stage=="fabrication"{actions=actions.push(crate::ui::controls::action("Traçabilité","stock",a.dark,false).on_press_maybe((!editing).then_some(Message::EditTrace(p.id))));}
+        if p.stage=="fabrication"{actions=actions.push(crate::ui::controls::action("Consommer une matière","barcode",a.dark,false).on_press_maybe((!editing).then_some(Message::OpenConsumption(p.id))));}
         if p.stage=="finition"&&current.is_some_and(|i|i>1){actions=actions.push(crate::ui::controls::action("Retouche","back",a.dark,false).on_press_maybe((!editing).then_some(Message::OpenRework(p.id))));}
         let mut menu=vec![ProductionAction{label:if a.production.history_id==Some(p.id)&&a.production.history_step.is_none(){"Masquer l’historique"}else{"Historique complet"},message:Message::History(p.id)}];
-        if p.stage!="prete"&&p.stage!="livree"&&p.stage!="fabrication"{menu.push(ProductionAction{label:"Traçabilité matière",message:Message::EditTrace(p.id)});}
+        if !matches!(p.stage.as_str(),"reception"|"prete"|"livree"|"fabrication"){menu.push(ProductionAction{label:"Consommer une matière",message:Message::OpenConsumption(p.id)});}
+        if p.stage!="prete"&&p.stage!="livree"{menu.push(ProductionAction{label:"Traçabilité manuelle",message:Message::EditTrace(p.id)});}
         if p.stage!="livree"&&p.stage!="finition"&&current.is_some_and(|i|i>1){menu.push(ProductionAction{label:"Demander une retouche",message:Message::OpenRework(p.id)});}
         if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
         if admin{menu.push(ProductionAction{label:if a.production.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"},message:if a.production.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}});}
@@ -287,6 +288,9 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         ].spacing(theme::SECTION);
         if expanded{
             panel=panel.push(super::super::prosthesis_preview::position(p));
+        }
+        if a.production.consumption.as_ref().is_some_and(|d|d.prosthesis==p.id){
+            panel=panel.push(consumption_panel(a));
         }
         if admin{
             if a.production.costing_id==Some(p.id){
@@ -368,6 +372,33 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     body=body.push(text("Dossier numérique").size(18)).push(row![button("Ouvrir le dossier complet").style(crate::ui::theme::secondary).on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)),button("Étiquette Code 128").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE)).push(super::super::case_panel::panel(a,order_id));
     if admin{body=body.push(container(column![text("Échéance").size(17),super::super::date_field::field(a,crate::calendar::Target::Revision),crate::ui::controls::action("Modifier l’échéance","calendar",a.dark,false).on_press(Message::SaveDue)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body
+}
+
+fn consumption_panel(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::{column,container,pick_list};
+    use super::super::{theme,controls::{self,ActionKind}};
+    let Some(d)=a.production.consumption.as_ref()else{return column![].into();};
+    let selected=d.choices.iter().find(|x|Some(x.lot)==d.lot).cloned();
+    let mut form=column![text("Consommation de matière").size(theme::HEADING),
+        text("Scannez un produit ou choisissez le lot réellement utilisé. Le stock ne change qu’après confirmation.").size(theme::CAPTION),
+        row![controls::field("Code-barres (facultatif)",&d.code).id(iced::widget::text_input::Id::new("production-material-scanner")).on_input(Message::ConsumptionCode).on_submit(Message::LookupConsumption).width(Length::Fill),
+            controls::icon_action("Identifier ou afficher les lots","barcode",a.dark,Some(Message::LookupConsumption))].spacing(theme::SPACE),
+        controls::labelled("Lot utilisé",pick_list(d.choices.clone(),selected.clone(),|c:database::ConsumptionChoice|Message::ConsumptionLot(c.lot)).placeholder("Choisir un lot").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))
+    ].spacing(theme::SPACE);
+    if d.choices.is_empty(){form=form.push(text("Aucun lot disponible. Identifiez un produit ou videz le code pour afficher tous les lots.").size(theme::CAPTION));}
+    let mut valid=false;
+    if let Some(c)=selected{
+        form=form.push(text(format!("Disponible : {} {} · Expiration : {}",crate::validation::quantity_label(c.available),c.unit,if c.expiry.is_empty(){"Non renseignée".into()}else{crate::order_tools::display_date(&c.expiry)})).size(theme::BODY))
+            .push(controls::labelled("Quantité réellement utilisée",controls::field("Quantité",&d.quantity).on_input(Message::ConsumptionQuantity)));
+        valid=d.code==d.resolved_code&&crate::quantity(&d.quantity).is_some_and(|n|n>0&&n<=c.available);
+    }
+    form=form.push(controls::action_kind("Confirmer la consommation","check",a.dark,ActionKind::Primary).on_press_maybe(valid.then_some(Message::ConfirmConsumption)))
+        .push(controls::action("Annuler","close",a.dark,false).on_press(Message::CloseConsumption));
+    if !d.history.is_empty(){
+        form=form.push(text("Matières déjà consommées").size(theme::HEADING));
+        for h in &d.history{form=form.push(text(format!("{} · lot {} · {} {} · {}",h.name,h.batch,crate::validation::quantity_label(h.quantity),h.unit,h.date)).size(theme::CAPTION));}
+    }
+    container(form).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill).into()
 }
 
 // Delivery is a dispatch queue, not a second order registry.
