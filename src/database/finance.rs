@@ -528,7 +528,7 @@ pub fn load_expenses(path:&Path)->SqlResult<Vec<Expense>> {
 pub struct ProfitLine {
     pub dentist_id:i64,pub dentist:String,pub order_id:i64,pub reference:String,
     pub description:String,pub sale:i64,pub estimated:Option<i64>,
-    pub recorded:i64,pub actual:Option<i64>,pub unknown_material:i64,
+    pub recorded:i64,pub actual:Option<i64>,pub unknown_material:i64,pub overhead_recorded:bool,pub reviewed:bool,
 }
 impl ProfitLine {
     pub fn variance(&self)->Option<i64>{self.actual?.checked_sub(self.estimated?)}
@@ -539,13 +539,20 @@ impl ProfitLine {
 pub struct ProfitGroup {
     pub lines:usize,pub verified:usize,pub comparable:usize,
     pub sale:i64,pub verified_sale:i64,pub verified_cost:i64,
+    pub planned:usize,pub planned_sale:i64,pub planned_cost:i64,pub loss_cases:usize,
     pub comparable_estimated:i64,pub comparable_actual:i64,
 }
 impl ProfitGroup {
     pub fn add(&mut self,line:&ProfitLine)->Option<()> {
         self.lines=self.lines.checked_add(1)?;
         self.sale=self.sale.checked_add(line.sale)?;
+        if let Some(estimated)=line.estimated{
+            self.planned=self.planned.checked_add(1)?;
+            self.planned_sale=self.planned_sale.checked_add(line.sale)?;
+            self.planned_cost=self.planned_cost.checked_add(estimated)?;
+        }
         if let Some(actual)=line.actual {
+            if actual>line.sale{self.loss_cases=self.loss_cases.checked_add(1)?;}
             self.verified=self.verified.checked_add(1)?;
             self.verified_sale=self.verified_sale.checked_add(line.sale)?;
             self.verified_cost=self.verified_cost.checked_add(actual)?;
@@ -558,14 +565,18 @@ impl ProfitGroup {
         Some(())
     }
     pub fn margin(&self)->Option<i64>{if self.verified==0{None}else{self.verified_sale.checked_sub(self.verified_cost)}}
+    pub fn planned_margin(&self)->Option<i64>{if self.planned==0{None}else{self.planned_sale.checked_sub(self.planned_cost)}}
+    pub fn margin_bps(&self)->Option<i64>{if self.verified==0{None}else{super::sale_margin_bps(self.verified_cost,self.verified_sale)}}
     pub fn variance(&self)->Option<i64>{if self.comparable==0{None}else{self.comparable_actual.checked_sub(self.comparable_estimated)}}
 }
 fn profit_lines(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<ProfitLine>>{
-    // Aggregate each source independently before joining, avoiding multiplication of costs.
+    // Invoice line amounts already include allocated discounts. Aggregate costs once per
+    // prosthesis; never join several raw cost streams together.
     let mut s=c.prepare("WITH selected AS (
-        SELECT l.prosthesis_id,l.description,l.amount_minor
+        SELECT l.prosthesis_id,MIN(l.description) AS description,SUM(l.amount_minor) AS amount_minor
         FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
-        WHERE ?1='' OR substr(i.issued_on,1,7)=?1
+        WHERE (?1='' OR substr(i.issued_on,1,7)=?1) AND l.prosthesis_id IS NOT NULL
+        GROUP BY l.prosthesis_id
     ), material AS (
         SELECT m.prosthesis_id,COALESCE(SUM(m.consumption_cost_minor),0) AS cost,
                COUNT(*)-COUNT(m.consumption_cost_minor) AS unknown
@@ -573,25 +584,34 @@ fn profit_lines(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<ProfitLine>>{
         WHERE m.delta<0 GROUP BY m.prosthesis_id
     ), entries AS (
         SELECT e.prosthesis_id,SUM(e.amount_minor) AS cost
-        FROM production_cost_entries e JOIN selected s ON s.prosthesis_id=e.prosthesis_id
-        WHERE e.voided=0 GROUP BY e.prosthesis_id
+        FROM (
+            SELECT prosthesis_id,amount_minor FROM production_cost_entries WHERE voided=0
+            UNION ALL SELECT prosthesis_id,amount_minor FROM resource_usage WHERE voided=0
+        ) e JOIN selected s ON s.prosthesis_id=e.prosthesis_id GROUP BY e.prosthesis_id
     )
-    SELECT d.id,d.name,o.id,o.reference,s.description,s.amount_minor,p.estimated_cost_minor,
+    SELECT d.id,d.name,o.id,o.reference,s.description,s.amount_minor,
+           pe.material_minor,pe.labour_minor,pe.machine_minor,pe.overhead_minor,
            COALESCE(m.cost,0),COALESCE(e.cost,0),COALESCE(m.unknown,0),
-           r.prosthesis_id IS NOT NULL AND p.stage='livree' AND o.cancelled=0
+           r.prosthesis_id IS NOT NULL AND p.stage='livree' AND o.cancelled=0,
+           oh.amount_minor
     FROM selected s JOIN prostheses p ON p.id=s.prosthesis_id
     JOIN orders o ON o.id=p.order_id JOIN dentists d ON d.id=o.dentist_id
     LEFT JOIN material m ON m.prosthesis_id=p.id
     LEFT JOIN entries e ON e.prosthesis_id=p.id
     LEFT JOIN production_cost_review r ON r.prosthesis_id=p.id
+    LEFT JOIN actual_overhead_allocations oh ON oh.prosthesis_id=p.id AND oh.voided=0
+    LEFT JOIN production_estimates pe ON pe.id=(SELECT MAX(id) FROM production_estimates WHERE prosthesis_id=p.id)
     ORDER BY d.name,d.id,o.reference,o.id,p.id")?;
     let rows=s.query_map([month],|r|{
-        let recorded=r.get::<_,i64>(7)?.checked_add(r.get::<_,i64>(8)?).ok_or(rusqlite::Error::InvalidQuery)?;
-        let unknown_material:i64=r.get(9)?;
-        let reviewed:bool=r.get(10)?;
+        let components=[r.get::<_,Option<i64>>(6)?,r.get(7)?,r.get(8)?,r.get(9)?];
+        let estimated=components.into_iter().try_fold(0i64,|sum,v|sum.checked_add(v?));
+        let overhead:Option<i64>=r.get(14)?;
+        let recorded=r.get::<_,i64>(10)?.checked_add(r.get::<_,i64>(11)?).and_then(|v|v.checked_add(overhead.unwrap_or(0))).ok_or(rusqlite::Error::InvalidQuery)?;
+        let unknown_material:i64=r.get(12)?;
+        let reviewed:bool=r.get(13)?;
         Ok(ProfitLine{dentist_id:r.get(0)?,dentist:r.get(1)?,order_id:r.get(2)?,reference:r.get(3)?,
-            description:r.get(4)?,sale:r.get(5)?,estimated:r.get(6)?,recorded,
-            actual:(reviewed&&unknown_material==0).then_some(recorded),unknown_material})
+            description:r.get(4)?,sale:r.get(5)?,estimated,recorded,
+            actual:(reviewed&&unknown_material==0&&overhead.is_some()).then_some(recorded),unknown_material,overhead_recorded:overhead.is_some(),reviewed})
     })?;
     rows.collect()
 }
@@ -647,13 +667,16 @@ mod profitability_tests {
     fn line(estimated:Option<i64>,actual:Option<i64>)->ProfitLine{
         ProfitLine{dentist_id:1,dentist:"D".into(),order_id:1,reference:"C".into(),
             description:"P".into(),sale:1000,estimated,recorded:actual.unwrap_or(200),
-            actual,unknown_material:0}
+            actual,unknown_material:0,overhead_recorded:actual.is_some(),reviewed:actual.is_some()}
     }
     #[test]fn matched_cohorts_exclude_incomplete_costs(){
         let mut g=ProfitGroup::default();
         for l in [line(Some(400),Some(500)),line(Some(300),None),line(None,Some(200))]{g.add(&l).unwrap();}
         assert_eq!((g.lines,g.verified,g.comparable),(3,2,1));
         assert_eq!(g.sale,3000);
+        assert_eq!((g.planned,g.planned_sale,g.planned_cost),(2,2000,700));
+        assert_eq!(g.planned_margin(),Some(1300));
+        assert_eq!(g.margin_bps(),Some(6500));
         assert_eq!(g.margin(),Some(1300));
         assert_eq!(g.variance(),Some(100));
         assert_eq!(line(Some(300),None).margin(),None);

@@ -576,16 +576,23 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(text("Commandes livrées — situation actuelle").size(20))
         .push(row![metric("Prêtes à facturer",money(f.pending_billing)),metric("Commandes à régulariser",f.blocked_orders.to_string())].spacing(8))
         .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)));}
-    if a.finance_tab==1{body=body
-        .push(text("Rentabilité estimée — lignes facturées avec coût connu").size(20))
-        .push(row![metric("Ventes correspondantes",money(f.matched_sales)),metric("Coûts estimés",money(f.known_cost))].spacing(8))
-        .push(metric("Marge brute estimée",if f.costed_lines==0{"Non disponible".into()}else{f.matched_sales.checked_sub(f.known_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
-        .push(text(format!("{} lignes avec coût estimé · {} lignes sans coût estimé (hors détails historiques importés).",f.costed_lines,f.uncosted_lines)).size(13))
-        .push(text("Estimation partielle, distincte du résultat comptable.").size(12))
-        .push(text("Rentabilité sur coûts enregistrés et vérifiés").size(20))
-        .push(row![metric("Ventes correspondantes",money(f.reviewed_actual_sales)),metric("Coûts vérifiés",money(f.reviewed_actual_cost))].spacing(8))
-        .push(metric("Marge sur coûts vérifiés",if f.reviewed_actual_lines==0{"Non disponible".into()}else{f.reviewed_actual_sales.checked_sub(f.reviewed_actual_cost).map(money).unwrap_or_else(||"Hors limites".into())}))
-        .push(text(format!("{} lignes facturées avec coût complet confirmé. Ne constitue pas un bénéfice comptable.",f.reviewed_actual_lines)).size(12));}
+    if a.finance_tab==1{
+        let g=&f.comparison;
+        let show=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non disponible".into());
+        let coverage=|n:usize|if g.lines==0{"—".to_owned()}else{format!("{:.1} %",100.0*n as f64/g.lines as f64)};
+        body=body.push(text("Rentabilité de production — ventes facturées nettes de remises").size(20))
+            .push(row![metric("Prothèses facturées",g.lines.to_string()),metric("Couverture des coûts vérifiés",coverage(g.verified))].spacing(8))
+            .push(text(format!("{} / {} prothèses avec coût complet vérifié · {} hors cohorte vérifiée",g.verified,g.lines,g.lines.saturating_sub(g.verified))).size(13))
+            .push(text("Coûts complets vérifiés").size(20))
+            .push(row![metric("Ventes correspondantes",show((g.verified>0).then_some(g.verified_sale))),metric("Coûts vérifiés",show((g.verified>0).then_some(g.verified_cost)))].spacing(8))
+            .push(row![metric("Marge de production",show(g.margin())),metric("Marge sur vente",g.margin_bps().map(|n|format!("{:.2} %",n as f64/100.0)).unwrap_or_else(||"Non disponible".into()))].spacing(8))
+            .push(metric("Prothèses vendues à perte",g.loss_cases.to_string()))
+            .push(text("Prévisions complètes historiques").size(20))
+            .push(row![metric("Ventes correspondantes",show((g.planned>0).then_some(g.planned_sale))),metric("Coûts prévus",show((g.planned>0).then_some(g.planned_cost)))].spacing(8))
+            .push(metric("Marge prévisionnelle",show(g.planned_margin())))
+            .push(text(format!("{} / {} prothèses avec prévision complète ({})",g.planned,g.lines,coverage(g.planned))).size(13))
+            .push(text("Cohortes distinctes : ne pas soustraire les deux marges. Les frais indirects sont imputés ; ce résultat n’est pas le bénéfice comptable ni la trésorerie. Les détails historiques non liés sont exclus.").size(12));
+    }
     let optional=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non disponible".into());
     let summary=|g:&database::ProfitGroup|format!(
         "{} / {} prothèses vérifiées · Facturé : {} · Marge vérifiée : {} · Écart comparable : {}",
@@ -597,7 +604,7 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(metric("Écart réel − prévision",optional(g.variance())))
         .push(text(format!("{} / {} prothèses avec prévision et coût vérifié. Écart positif = surcoût.",g.comparable,g.lines)).size(12));}
     body=body.push(text("Détail par dentiste et commande").size(20))
-        .push(text("Période de facturation sélectionnée. Les coûts partiels ne participent pas aux marges. Hors détails historiques sans lien prothétique.").size(12));
+        .push(text("Période de facturation sélectionnée. Ventes nettes de remises ; seuls les coûts complets participent aux marges. Hors détails historiques sans lien prothétique.").size(12));
     let mut dentists=std::collections::BTreeMap::<(String,i64),std::collections::BTreeMap<(String,i64),Vec<&database::ProfitLine>>>::new();
     for l in &f.profitability {
         dentists.entry((l.dentist.clone(),l.dentist_id)).or_default()
@@ -618,7 +625,7 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             if a.profit_order==Some(order_id){for l in lines {
                 let status=if l.actual.is_some(){"Vérifié".to_owned()}else if l.unknown_material>0{
                     format!("Incomplet · {} sortie(s) sans coût",l.unknown_material)
-                }else{"À vérifier".into()};
+                }else if !l.overhead_recorded{"Charges indirectes non imputées".into()}else if !l.reviewed{"À vérifier".into()}else{"Coût complet indisponible".into()};
                 panel=panel.push(column![
                     text(l.description.clone()).size(14),
                     text(format!("Facturé : {} · Prévu : {} · Enregistré : {}",money(l.sale),optional(l.estimated),money(l.recorded))).size(12),
