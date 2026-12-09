@@ -1,7 +1,7 @@
 //! Task-oriented navigation: group presentation without changing Page or permissions.
 use crate::{Message,Page,auth::Role};
 use crate::app::permissions::page_allowed;
-use iced::{Element,Length,widget::{row,container,scrollable}};
+use iced::{Element,Length,widget::{row,container}};
 use super::{controls,theme};
 
 #[derive(Clone,Copy)]
@@ -48,7 +48,7 @@ pub(super) fn section_tabs(group:Group,role:Role,current:Page,dark:bool)->Elemen
             tabs=tabs.push(controls::action_kind(label,icon,dark,if page==current{controls::ActionKind::Primary}else{controls::ActionKind::Quiet}).on_press(Message::Navigate(page)));
         }
     }
-    container(scrollable(tabs).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill))
+    container(crate::ui::controls::horizontal(tabs))
         .padding([4,theme::PAGE_PADDING]).width(Length::Fill).into()
 }
 pub(super) fn page_title(page:Page)->&'static str{

@@ -415,7 +415,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         tabs=tabs.push(button(text(label)).style(if a.billing.invoice_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::InvoiceTab(tab)));
     }
     body=body.push(row![container(column![text("À facturer").size(theme::CAPTION),text(a.billing.invoice_candidates.iter().filter(|c|c.blocker.is_none()).count().to_string()).size(theme::TITLE)].spacing(4)).style(theme::panel).padding(theme::SECTION).width(Length::Fill),container(column![text("Reste à encaisser").size(theme::CAPTION),text(outstanding.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"—".into())).size(theme::TITLE)].spacing(4)).style(theme::panel).padding(theme::SECTION).width(Length::Fill)].spacing(theme::SPACE))
-        .push(iced::widget::scrollable(tabs).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+        .push(crate::ui::controls::horizontal(tabs));
     body=body.push(controls::labelled("Rechercher",controls::field("Client, facture ou référence",&a.search).on_input(Message::Search)));
     if a.billing.invoice_tab==0{
     let ready=a.billing.invoice_candidates.iter().filter(|c|c.blocker.is_none()).count();

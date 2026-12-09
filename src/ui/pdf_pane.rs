@@ -27,7 +27,7 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
         action("Ajuster à la page","fit_page",Some(Message::PdfFit(false))),
         action("Ajuster à la largeur","fit_width",Some(Message::PdfFit(true))),
     ].spacing(2).align_y(iced::Alignment::Center);
-    let horizontal=|r:iced::widget::Row<'a,Message>|scrollable(r).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default())).width(Length::Fill);
+    let horizontal=|r:iced::widget::Row<'a,Message>|crate::ui::controls::horizontal(r);
     let mut bar=column![title,horizontal(tools),horizontal(row![navigation,zoom].spacing(10).align_y(iced::Alignment::Center)),checkbox("Rappel : imprimer à 100 % (taille réelle)",p.actual_size).size(16).text_size(12).on_toggle(Message::PdfActualSize)].spacing(4).padding(8);
     if p.actual_size{bar=bar.push(text("Dans le lecteur PDF, sélectionnez Taille réelle (100 %) et le bon format papier.").size(11));}
     if !p.io_status.is_empty(){bar=bar.push(text(&p.io_status).size(12));}
@@ -37,8 +37,7 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
             Fit::Width=>scrollable(container(image(bitmap.clone()).width(Length::Fill).height(Length::Shrink).content_fit(ContentFit::Contain)).padding(8).width(Length::Fill)).width(Length::Fill).height(Length::Fill).into(),
             Fit::Zoom=>{
                 let scale=p.zoom as f32/100.0;
-                scrollable(container(image(bitmap.clone()).width((p.width*scale).max(1.0)).height((p.height*scale).max(1.0))).padding(8))
-                    .direction(scrollable::Direction::Both{vertical:scrollable::Scrollbar::default(),horizontal:scrollable::Scrollbar::default()}).width(Length::Fill).height(Length::Fill).into()
+                controls::document_scroll(container(image(bitmap.clone()).width((p.width*scale).max(1.0)).height((p.height*scale).max(1.0))).padding(8)).into()
             }
         }
     }else{container(column![text(&p.status).size(14),text(if p.error{"Vous pouvez toujours ouvrir le PDF dans votre application habituelle."}else{""}).size(12)].spacing(6)).padding(12).center_x(Length::Fill).center_y(Length::Fill).into()};

@@ -108,7 +108,7 @@ fn login_view(a:&App)->Element<'_,Message>{
             let tile=column![crate::profiles::avatar(i.photo.as_ref(),&i.profession,&i.role,a.dark,48),text(&i.name).size(theme::BODY).width(Length::Fill).align_x(iced::alignment::Horizontal::Center)].spacing(4).align_x(iced::Alignment::Center);
             tiles=tiles.push(button(tile).padding(10).width(128).style(move|t,s|theme::nav_button(t,s,chosen)).on_press(Message::SelectLogin(i.id)));
         }
-        form=form.push(scrollable(container(tiles).center_x(Length::Fill)).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+        form=form.push(crate::ui::controls::horizontal(container(tiles).center_x(Length::Fill)));
     }
     if selected.is_none(){
         form=form.push(controls::labelled("Identifiant",controls::field("Votre identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false))));

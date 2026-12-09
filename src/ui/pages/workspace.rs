@@ -16,7 +16,7 @@ pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
     if production{shortcuts=shortcuts.push(controls::action_kind("Production","tooth",a.dark,if office{ActionKind::Secondary}else{ActionKind::Primary}).on_press(Message::Navigate(crate::Page::Production)));}
     if office{shortcuts=shortcuts.push(controls::action_kind("Livraisons","truck",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Deliveries)));}
     body=body.push(text("Aujourd’hui au laboratoire").size(theme::TITLE)).push(text(crate::order_tools::display_date(&a.home_date)).size(theme::CAPTION))
-        .push(iced::widget::scrollable(shortcuts).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill))
+        .push(crate::ui::controls::horizontal(shortcuts))
         .push(scan_field(a));
     let active:Vec<_>=a.orders.iter().filter(|o|!matches!(o.status.as_str(),"cancelled"|"delivered")).collect();
     let mut jobs=Vec::new();let mut ready=Vec::new();let mut reception=Vec::new();
@@ -197,7 +197,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
         }
         if !busy{actions=actions.push(iced::widget::pick_list(more,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
-        detail=detail.push(iced::widget::scrollable(actions).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+        detail=detail.push(crate::ui::controls::horizontal(actions));
         if !editable{detail=detail.push(text("Modification administrative indisponible : commande annulée, livrée ou facturée.").size(theme::CAPTION));}
         let info=column![text(&o.dentist).size(18),text(format!("Patient : {}",if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})),text(format!("Réception : {}   ·   Livraison : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))),text(if o.notes.is_empty(){"Aucune observation"}else{&o.notes}).size(theme::BODY)].spacing(theme::SPACE);
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};
@@ -406,7 +406,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
             workflow_stepper(a,&p.workflow,&p.stage,if a.production.history_id==Some(p.id){a.production.history_step.as_deref()}else{None},|step|(!editing).then(||Message::InspectProductionStep(p.id,step.to_owned()))),
             responsible,
             text(if !can_start{"Avant de poursuivre, affectez un technicien actif à cette prothèse."}else if editing{"Terminez ou fermez la modification en cours avant de poursuivre."}else{""}).size(theme::BODY),
-            iced::widget::scrollable(actions).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill)
+            crate::ui::controls::horizontal(actions)
         ].spacing(theme::SECTION);
         if expanded{
             panel=panel.push(super::super::prosthesis_preview::position(p));
