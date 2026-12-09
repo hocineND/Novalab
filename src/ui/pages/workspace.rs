@@ -449,6 +449,22 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     }
                 }else{costs=costs.push(text("Prescription antérieure à l’intégration des modèles. Aucun plan historique.").size(theme::CAPTION));}
                 costs=costs.push(text("Le plan matière est distinct du coût total estimé du tarif. Aucun stock réservé.").size(theme::CAPTION));
+                if let Some(v)=&c.material_variance{
+                    costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Écarts de consommation").size(theme::HEADING))
+                        .push(text(if v.reviewed{"Comparaison après vérification des coûts."}else{"Comparaison provisoire : les quantités non encore enregistrées ne constituent pas une économie."}).size(theme::CAPTION));
+                    for line in &v.lines{
+                        let quantity=crate::validation::quantity_label;
+                        let status=if line.unit!=line.actual_unit{"Unités différentes — comparaison indisponible"}else if line.planned_quantity.is_none(){"Matière hors modèle"}else if line.actual_quantity==0{"Aucune consommation enregistrée"}else if line.actual_quantity>line.planned_quantity.unwrap_or(0){"Dépassement du modèle"}else if line.actual_quantity<line.planned_quantity.unwrap_or(0){"Sous la quantité prévue"}else{"Conforme à la quantité prévue"};
+                        let planned=line.planned_quantity.map(|q|format!("{} {}",quantity(q),line.unit)).unwrap_or_else(||"Hors modèle".into());
+                        costs=costs.push(text(&line.name).size(theme::BODY))
+                            .push(text(format!("Prévu : {} · Enregistré : {} {} · {}",planned,quantity(line.actual_quantity),line.actual_unit,status)).size(theme::CAPTION))
+                            .push(text(format!("Coût prévu : {} · Coût enregistré : {}",fmt(line.planned_amount),fmt(line.actual_amount))).size(theme::CAPTION));
+                        if let Some(delta)=line.quantity_delta(){costs=costs.push(text(format!("Écart quantité : {}{} {}",if delta>0{"+"}else{""},quantity(delta),line.unit)).size(theme::CAPTION));}
+                        if line.unknown_movements>0{costs=costs.push(text(format!("{} mouvement(s) sans coût",line.unknown_movements)).size(theme::CAPTION));}
+                        if v.reviewed{if let Some(delta)=line.cost_delta(){costs=costs.push(text(format!("Écart coût : {}",fmt(Some(delta)))).size(theme::CAPTION));}}
+                    }
+                    costs=costs.push(text(format!("Écart matière final : {}",fmt(v.total_delta))).size(theme::HEADING));
+                }
                 if let Some(b)=database::cost_benchmark(&a.production.cost_history,&p.kind,&p.material,&p.teeth,Some(p.id)){
                     costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Référence historique — aide à l’estimation").size(theme::HEADING))
                         .push(text(format!("Médiane : {} · {} cas comparables",fmt(Some(b.median)),b.samples)))

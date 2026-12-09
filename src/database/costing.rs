@@ -6,7 +6,7 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct CostEntry{pub id:i64,pub category:String,pub description:String,pub minutes:Option<i64>,pub amount:i64}
 #[derive(Debug,Clone,Default)]
-pub struct RecordedCost{pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
+pub struct RecordedCost{pub material_variance:Option<MaterialVariance>,pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
 impl RecordedCost{
     pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.other)}
     pub fn complete(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0{self.total()}else{None}}
@@ -32,7 +32,12 @@ pub(crate) fn recorded_cost_on(c:&Connection,id:i64)->SqlResult<RecordedCost>{
     let entries=s.query_map([id],|r|Ok(CostEntry{id:r.get(0)?,category:r.get(1)?,description:r.get(2)?,minutes:r.get(3)?,amount:r.get(4)?}))?.collect::<SqlResult<Vec<_>>>()?;
     let mut q=c.prepare("SELECT m.id,i.name,i.unit,l.batch,-m.delta,m.consumption_cost_minor,datetime(m.changed_at,'localtime') FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id WHERE m.prosthesis_id=?1 AND m.delta<0 ORDER BY m.id DESC")?;
     let materials=q.query_map([id],|r|Ok(MaterialCostLine{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,batch:r.get(3)?,quantity:r.get(4)?,amount:r.get(5)?,date:r.get(6)?}))?.collect::<SqlResult<Vec<_>>>()?;
-    Ok(RecordedCost{material_plan:super::material_plan::prescription_material_plan_on(c,id)?,material,labour,other,unknown_material,reviewed,entries,materials})
+    let material_plan=super::material_plan::prescription_material_plan_on(c,id)?;
+    let material_variance=match material_plan.as_ref().filter(|p|matches!(p.status.as_str(),"estimated"|"incomplete")){
+        Some(plan)=>Some(material_variance_on(c,id,plan,reviewed)?),
+        None=>None,
+    };
+    Ok(RecordedCost{material_variance,material_plan,material,labour,other,unknown_material,reviewed,entries,materials})
 }
 pub fn add_recorded_cost(path:&Path,id:i64,description:&str,minutes:Option<i64>,rate_or_amount:i64,actor:&str)->SqlResult<()>{
     if description.trim().is_empty()||description.chars().count()>250||description.chars().any(char::is_control)||rate_or_amount<0||minutes.is_some_and(|m|m<=0||m>10080){return Err(rusqlite::Error::InvalidQuery);}
@@ -138,5 +143,59 @@ pub fn cost_benchmark(history:&[HistoricalCost],kind:&str,material:&str,teeth:&s
         assert_eq!(cost_benchmark(&h,"Couronne","Zircone","11",Some(4)).unwrap().median,200);
         assert!(cost_benchmark(&h,"Couronne","Résine","11",None).is_none());
         assert!(cost_benchmark(&h[..2],"Couronne","Zircone","11",None).is_none());
+    }
+}
+
+/// Quantities are in thousandths of the stock unit; monetary values in centimes.
+#[derive(Debug,Clone)]
+pub struct MaterialVarianceLine{
+    pub item:i64,pub name:String,pub unit:String,pub actual_unit:String,
+    pub planned_quantity:Option<i64>,pub actual_quantity:i64,
+    pub planned_amount:Option<i64>,pub actual_amount:Option<i64>,pub unknown_movements:i64,
+}
+impl MaterialVarianceLine{
+    pub fn quantity_delta(&self)->Option<i64>{
+        if self.unit!=self.actual_unit{return None;}
+        self.actual_quantity.checked_sub(self.planned_quantity.unwrap_or(0))
+    }
+    pub fn cost_delta(&self)->Option<i64>{
+        if self.unit!=self.actual_unit{return None;}
+        self.actual_amount?.checked_sub(if self.planned_quantity.is_some(){self.planned_amount?}else{0})
+    }
+}
+#[derive(Debug,Clone)]
+pub struct MaterialVariance{
+    pub lines:Vec<MaterialVarianceLine>,pub reviewed:bool,pub total_delta:Option<i64>,
+}
+fn material_variance_on(c:&Connection,id:i64,plan:&super::PrescriptionMaterialPlan,reviewed:bool)->SqlResult<MaterialVariance>{
+    // Aggregate by immutable stock item identity, not display name or unit.
+    // Unknown movement costs poison the item total; zero recorded movements is distinct.
+    let mut actual=c.prepare("SELECT i.id,i.name,i.unit,SUM(-m.delta),COALESCE(SUM(m.consumption_cost_minor),0),COUNT(*)-COUNT(m.consumption_cost_minor) FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id WHERE m.prosthesis_id=?1 AND m.delta<0 GROUP BY i.id,i.name,i.unit")?;
+    let rows=actual.query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?)))?;
+    let mut lines=std::collections::BTreeMap::new();
+    for p in &plan.lines{
+        lines.insert(p.item,MaterialVarianceLine{item:p.item,name:p.name.clone(),unit:p.unit.clone(),actual_unit:p.unit.clone(),planned_quantity:Some(p.quantity),actual_quantity:0,planned_amount:p.amount,actual_amount:Some(0),unknown_movements:0});
+    }
+    for row in rows{
+        let (item,name,unit,quantity,amount,unknown)=row?;
+        let line=lines.entry(item).or_insert_with(||MaterialVarianceLine{item,name,unit:unit.clone(),actual_unit:unit.clone(),planned_quantity:None,actual_quantity:0,planned_amount:None,actual_amount:Some(0),unknown_movements:0});
+        line.actual_unit=unit;line.actual_quantity=quantity;line.actual_amount=(unknown==0).then_some(amount);line.unknown_movements=unknown;
+    }
+    let lines:Vec<_>=lines.into_values().collect();
+    // In-progress quantities are not savings. Only reviewed cases receive a final aggregate delta.
+    let total_delta=if reviewed&&plan.status=="estimated"{
+        lines.iter().try_fold(0i64,|sum,l|sum.checked_add(l.cost_delta()?))
+    }else{None};
+    Ok(MaterialVariance{lines,reviewed,total_delta})
+}
+#[cfg(test)]mod variance_tests{
+    use super::*;
+    #[test]fn unknown_and_unplanned(){
+        let mut l=MaterialVarianceLine{item:1,name:"Test".into(),unit:"g".into(),actual_unit:"g".into(),planned_quantity:Some(2000),actual_quantity:2500,planned_amount:Some(100),actual_amount:Some(130),unknown_movements:0};
+        assert_eq!(l.quantity_delta(),Some(500));assert_eq!(l.cost_delta(),Some(30));
+        l.actual_amount=None;assert_eq!(l.cost_delta(),None);
+        l.actual_amount=Some(130);l.planned_amount=None;assert_eq!(l.cost_delta(),None);
+        l.planned_quantity=None;assert_eq!(l.cost_delta(),Some(130));assert_eq!(l.quantity_delta(),Some(2500));
+        l.actual_unit="mL".into();assert_eq!(l.quantity_delta(),None);assert_eq!(l.cost_delta(),None);
     }
 }
