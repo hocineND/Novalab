@@ -115,7 +115,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         if a.documents.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}
         body=body.push(text(format!("Prescriptions techniques ({})",a.inspected_prostheses.len())).size(theme::HEADING));
         for p in &a.inspected_prostheses{
-            body=body.push(container(column![row![text(format!("{} · {}",p.kind,p.material)).size(16).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE),text(format!("FDI : {}   ·   Teinte : {} {}",p.teeth,p.details.shade_system,p.shade)),super::super::prosthesis_preview::preview(p),text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))),text(if p.details.instructions.is_empty(){"—"}else{&p.details.instructions})].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+            body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,48),text(format!("{} · {}",p.kind,p.material)).size(16).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE),text(format!("FDI : {}   ·   Teinte : {} {}",p.teeth,p.details.shade_system,p.shade)),super::super::prosthesis_preview::preview(p),text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))),text(if p.details.instructions.is_empty(){"—"}else{&p.details.instructions})].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
         }
         if a.inspected_prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
         return body;
@@ -216,7 +216,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17));}
         let tone=if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else if !can_start{theme::Tone::Warning}else{theme::Tone::Neutral};
         let mut panel=column![
-            row![text(format!("{} · {}",p.kind,p.material)).size(theme::HEADING).width(Length::Fill),management_status(database::stage_label(&p.stage),tone)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
+            row![crate::restoration_icons::icon(&p.kind,a.dark,48),text(format!("{} · {}",p.kind,p.material)).size(theme::HEADING).width(Length::Fill),management_status(database::stage_label(&p.stage),tone)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
             text(format!("FDI : {} · {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
             text(progress_text).size(theme::CAPTION),
             responsible,

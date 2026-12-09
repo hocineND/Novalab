@@ -135,6 +135,7 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
     for c in standards{
         let complete=c.material_cost.is_some()&&c.labour_cost.is_some()&&c.fixed_cost.is_some();
         list=list.push(management_row(row![
+            crate::restoration_icons::icon(&c.kind,a.dark,48),
             column![text(format!("{} / {}",c.kind,c.material)).size(theme::BODY),
                 text(format!("Vente : {} / {}",money(c.price_minor),if c.per_element{"élément"}else{"restauration"})).size(theme::CAPTION),
                 text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost))).size(theme::CAPTION),

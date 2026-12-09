@@ -123,3 +123,6 @@ Schema 31 adds a constrained separate title (Dr, Pr, or none). New UI forms defa
 
 ## P5 — French civilité / title
 Schema 32 expands the single title field to Dr, Pr, M., Mme or none, preserving stored titles and names through migration. No stacked title selection. New forms still default to Dr. Build and migration tests pending.
+
+## P5 — restoration illustration library
+Original twelve approved SVG category pictograms plus neutral fallback. Shared theme-aware 192px cached raster rendering via existing infrastructure. Integrated into reception selection preview, prescription review and draft queue, order detail, production cards and standard tariff list. Labels retained; no patient anatomy inferred. Registry/stepper redesign and PDF/statistics integration remain pending; no invented type for multi-restoration orders. No new dependencies or schema changes. Compilation pending.
