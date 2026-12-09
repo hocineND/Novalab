@@ -27,6 +27,8 @@ pub(crate) struct App {
     pub(crate) calendar:Option<crate::calendar::Calendar>,
     pub(crate) dentist_title:Option<String>,pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,
     pub(crate) appearance_mode:String,pub(crate) accent:String,
+    pub(crate) thermal:crate::thermal::Settings,
+    pub(crate) thermal_saved:crate::thermal::Settings,
 
     pub(crate) compact_nav:bool, pub(crate) client_query:String, 
     pub(crate) update_advanced:bool,

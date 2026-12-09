@@ -129,3 +129,87 @@ pub fn export_navette(db:&Path,o:&crate::database::Order,items:&[crate::database
     }}
     Err("Trop de copies de fiche navette.".into())
 }
+
+#[derive(Debug,Clone)]
+struct TicketLine{value:String,size:i32,bold:bool}
+fn ticket_lines(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>,width:u16)->Vec<TicketLine>{
+    let mut lines=Vec::new();
+    let mut add=|value:&str,size:i32,bold:bool|{
+        // Conservative maximum glyph width, no clipping or omitted technical instructions.
+        let usable=if width==58{130}else{192};
+        let limit=(usable/size).max(1) as usize;
+        let clean=value.split_whitespace().collect::<Vec<_>>().join(" ");
+        let chars:Vec<char>=clean.chars().collect();
+        if chars.is_empty(){return;}
+        for chunk in chars.chunks(limit){lines.push(TicketLine{value:chunk.iter().collect(),size,bold});}
+    };
+    add("NOVALAB / FICHE NAVETTE",8,true);
+    add(&o.reference,14,true);
+    if let Some(p)=p{add(&format!("Prothèse P{}",p.id),10,true);}
+    let date=|s:&str|if s.is_empty(){"Non définie".into()}else{crate::order_tools::display_date(s)};
+    add("RÉCEPTION",8,true);add(&date(&o.received),12,true);
+    add("LIVRAISON PRÉVUE",8,true);add(&date(&o.due),12,true);
+    add(&format!("Dr : {}",o.dentist),9,false);
+    if !o.patient_ref.is_empty(){add(&format!("Patient : {}",o.patient_ref),9,false);}
+    if let Some(p)=p{
+        add(&format!("{} / {}",p.kind,p.material),10,true);
+        let arch=crate::dental_catalogue::tooth_configuration(&p.teeth).map(|c|c.arch()).unwrap_or("Arcade non précisée");
+        add(arch,10,true);add(&format!("FDI : {}",p.teeth),9,false);
+        add(&format!("Teinte : {} {}",p.details.shade_system,p.shade),9,true);
+        if !p.details.instructions.is_empty(){add(&format!("Rem. : {}",p.details.instructions),9,false);}
+        for (n,u) in &p.details.units{
+            if !u.shade.is_empty()||!u.notes.is_empty()||(!u.role.is_empty()&&u.role!="Non précisé"){
+                add(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),9,false);
+            }
+        }
+    }else{add("Prescription à compléter",10,true);}
+    if !o.notes.is_empty(){add(&format!("Obs. commande : {}",o.notes),9,false);}
+    lines
+}
+pub fn thermal_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis],width:u16)->Result<Vec<u8>,String>{
+    if !matches!(width,58|80){return Err("Largeur thermique invalide.".into());}
+    let page_w=(f64::from(width)*72./25.4).round() as i32;
+    let margin=17;
+    let mut pages=Vec::new();
+    for i in 0..items.len().max(1){
+        let lines=ticket_lines(o,items.get(i),width);
+        let height=lines.iter().map(|l|l.size+3).sum::<i32>()+57;
+        if height>2800{return Err("Ticket trop long pour le rouleau ; utilisez le bon de travail PDF.".into());}
+        let mut out=String::from("0 g\n");let mut y=height-13;
+        for l in lines{crate::invoice_pdf::line(&mut out,margin,y,l.size,l.bold,&l.value).map_err(|e|e.to_string())?;y-=l.size+3;}
+        let barcode=symbols(&o.reference).ok().and_then(|s|{
+            let modules:usize=s.iter().map(|&i|PATTERNS[i].bytes().map(|b|(b-b'0') as usize).sum::<usize>()).sum();
+            let module=((page_w-2*margin) as f64/(modules+20) as f64).min(1.42);
+            (module>=0.70866).then_some((s,modules,module))
+        });
+        if let Some((symbols,modules,module))=barcode{
+            let mut x=(page_w as f64-(modules+20) as f64*module)/2.+10.*module;
+            for i in symbols{for(j,b)in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(out,"{x:.4} 14 {w:.4} 24 re f").unwrap();}x+=w;}}
+        }else{crate::invoice_pdf::line(&mut out,margin,22,8,false,"Scanner indisponible").map_err(|e|e.to_string())?;}
+        pages.push((page_w,height,out));
+    }
+    crate::invoice_pdf::encode_sized_pages(pages).map_err(|e|e.to_string())
+}
+pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database::Prosthesis],width:u16)->Result<PathBuf,String>{
+    let bytes=thermal_pdf(o,items,width)?;
+    let dir=crate::case_files::ensure(db,o.id,&o.reference)?.join("01_Prescription");
+    for n in 0..10000{let p=dir.join(format!("Ticket-{}-{width}mm-{n}.pdf",o.id));match std::fs::OpenOptions::new().write(true).create_new(true).open(&p){
+        Ok(mut f)=>{if let Err(e)=f.write_all(&bytes).and_then(|_|f.sync_all()){drop(f);let _=std::fs::remove_file(&p);return Err(e.to_string());}return Ok(p);},
+        Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,Err(e)=>return Err(e.to_string())
+    }}
+    Err("Trop de tickets.".into())
+}
+#[cfg(test)]mod thermal_tests{
+    use super::*;
+    #[test]fn roll_geometry_and_dates(){
+        let o=crate::database::Order{id:42,reference:"CMD-0042".into(),dentist:"Dr Exemple".into(),dentist_id:1,received:"2026-12-09".into(),due:"2026-12-16".into(),notes:"".into(),patient_ref:"PAT-012".into(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};
+        for (width,points) in [(58,164),(80,227)]{
+            let lines=ticket_lines(&o,None,width);
+            assert!(lines.iter().any(|l|l.value=="09/12/2026"));
+            assert!(lines.iter().any(|l|l.value=="16/12/2026"));
+            let bytes=thermal_pdf(&o,&[],width).unwrap();
+            assert!(String::from_utf8_lossy(&bytes).contains(&format!("/MediaBox [0 0 {points} ")));
+        }
+        assert!(thermal_pdf(&o,&[],60).is_err());
+    }
+}

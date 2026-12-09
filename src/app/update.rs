@@ -105,6 +105,18 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             a.documents.pdf_io_job=None;
             if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.documents.pdf{v.io_status=status.clone();}a.message=status;}
         },
+        Message::PrintThermal(order,prosthesis)=>{
+            if !pdf_session_valid(a)||!allowed(a.account.as_ref().unwrap().role,&msg)||!case_order_selected(a,order)||a.documents.pdf_io_job.is_some(){return Task::none();}
+            let settings=a.thermal_saved.clone();
+            if settings.printer.trim().is_empty(){a.message="Configurez l’imprimante thermique dans Paramètres.".into();return Task::none();}
+            let path=match thermal_ticket(a,order,prosthesis){Ok(p)=>p,Err(e)=>{a.message=e;return Task::none();}};
+            let token=crate::pdf_viewer::next_token();
+            let (tx,rx)=futures_channel::oneshot::channel();
+            let worker=std::thread::Builder::new().name("novalab-thermal-dispatch".into()).spawn(move||{let _=tx.send(crate::thermal::print(&path,&settings.printer,settings.width));});
+            if let Err(e)=worker{a.message=e.to_string();return Task::none();}
+            a.documents.pdf_io_job=Some(token);a.message="Envoi du ticket à l’imprimante…".into();
+            return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Impression interrompue ; vérifiez la file Windows.".into()))},move|r|Message::PdfIoDone(token,r));
+        },
         Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>{
             if !pdf_session_valid(a)||a.documents.pdf_io_job.is_some(){return Task::none();}
             let Some(v)=&a.documents.pdf else{return Task::none();};
@@ -308,6 +320,12 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 crate::invoice_pdf::export_work_order(&root.join("01_Prescription"),&o,&items).map_err(|e|e.to_string())
             })();
             a.message=match result{Ok(path)=>{let status=format!("Bon de travail créé : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
+        },
+        Message::ThermalWidth(width)=>{if matches!(width,58|80){a.thermal.width=width;}},
+        Message::ThermalPrinter(name)=>{if crate::thermal::valid_name(&name){a.thermal.printer=name;}},
+        Message::SaveThermal=>{match crate::thermal::save(a.path.as_deref(),&a.thermal){Ok(())=>{a.thermal.printer=a.thermal.printer.trim().to_owned();a.thermal_saved=a.thermal.clone();a.message="Imprimante thermique configurée.".into();},Err(e)=>a.message=e}},
+        Message::ExportThermal(order,prosthesis)=>{
+            match thermal_ticket(a,order,prosthesis){Ok(path)=>{show_pdf(a,path);a.message="Ticket thermique créé — taille réelle, sans ajustement.".into();},Err(e)=>a.message=e}
         },
         Message::ExportNavette(order,prosthesis)=>{
             if !case_order_selected(a,order){return;}
@@ -599,4 +617,14 @@ fn start_backup(a:&mut App,p:PathBuf,daily:bool)->Task<Message>{
     if let Err(e)=worker{a.message=format!("Sauvegarde impossible : {e}");return Task::none();}
     a.backup_job=Some(token);
     Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Sauvegarde interrompue.".into()))},move|result|Message::BackupFinished(token,result))
+}
+
+fn thermal_ticket(a:&App,order:i64,prosthesis:Option<i64>)->Result<PathBuf,String>{
+    if !case_order_selected(a,order){return Err("Commande non sélectionnée.".into());}
+    let db=a.path.as_ref().ok_or("Base indisponible.")?;
+    let o=database::load_orders(db).map_err(|e|e.to_string())?.into_iter().find(|o|o.id==order).ok_or("Commande introuvable.")?;
+    if o.status=="cancelled"{return Err("Commande annulée.".into());}
+    let mut items=database::load_prostheses(db,order).map_err(|e|e.to_string())?;
+    if let Some(id)=prosthesis{items.retain(|p|p.id==id);if items.is_empty(){return Err("Prothèse introuvable.".into());}}
+    crate::barcode::export_thermal(db,&o,&items,a.thermal_saved.width)
 }

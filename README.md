@@ -78,3 +78,5 @@ Le [workflow Windows](https://github.com/hocineND/Novalab/actions/workflows/wind
 Approfondissement de l'estimation des coûts, intégration des flux CAD/CAM et consultation légère sur navigateur mobile en réseau local. Ces perspectives ne sont pas des fonctionnalités promises pour la version 1.0.
 
 La fiche navette compacte (PDF A4, jusqu’à six par page) reprend les dates de réception et de livraison prévue, la référence, l’identifiant prothétique, le dentiste, le code patient et les données techniques. Le code-barres ouvre la commande ; les textes longs sont signalés par « voir bon ». Les étiquettes Code 128 restent disponibles.
+
+**Atelier thermique :** tickets monochromes 58/80 mm, longueur PDF variable, référence complète et deux dates, un ticket par prothèse. Paramètres → Général et données → Impression thermique : nom exact de la file Windows et largeur. Le pilote doit être configuré pour un rouleau compatible et une longueur suffisante ; coupe et avance dépendent du pilote. Impression directe dans un processus isolé, aperçu thermique et A4 disponibles. Tester avec une imprimante réelle avant utilisation. Pas de protocole ESC/POS imposé.

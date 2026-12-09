@@ -145,6 +145,11 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         currency=currency.push(iced::widget::radio(label,mode,Some(a.money_mode.as_str()),|v|Message::MoneyMode(v.into())).size(18).text_size(theme::BODY));
     }
     body=body.push(management_panel(currency.push(text(database::money(1500000,&a.money_mode)).size(theme::TITLE))));
+    body=body.push(management_panel(column![text("Impression thermique — atelier").size(theme::HEADING),
+        text("Configurez le pilote Windows avec le rouleau choisi. Saisissez le nom exact de la file d’impression Windows.").size(theme::CAPTION),
+        row![iced::widget::radio("58 mm",58u16,Some(a.thermal.width),Message::ThermalWidth),iced::widget::radio("80 mm",80u16,Some(a.thermal.width),Message::ThermalWidth)].spacing(theme::SPACE),
+        controls::labelled("Imprimante Windows",controls::field("Nom exact de l’imprimante",&a.thermal.printer).on_input(Message::ThermalPrinter)),
+        controls::action_kind("Enregistrer l’imprimante","save",a.dark,ActionKind::Secondary).on_press(Message::SaveThermal)].spacing(theme::SPACE)));
     body=body.push(management_panel(column![text("Identité du laboratoire").size(theme::HEADING),
         text("Ces coordonnées figurent sur les nouvelles factures. Les anciennes restent inchangées.").size(theme::CAPTION),
         controls::labelled("Raison sociale",controls::field("Nom du laboratoire",&a.issuer.name).on_input(|v|Message::IssuerField(0,v))),

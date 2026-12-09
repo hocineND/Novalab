@@ -102,10 +102,14 @@ mod native{
     }
     struct Printer{dc:HDC}
     impl Drop for Printer{fn drop(&mut self){unsafe{let _=DeleteDC(self.dc);}}}
-    pub(super) fn print(path:&Path,actual:bool)->Result<String,String>{
+    pub(super) fn print(path:&Path,actual:bool,named:Option<(&str,u16)>)->Result<String,String>{
         let _apartment=Apartment::enter().map_err(|e|e.to_string())?;
         let doc=document(path)?;let count=doc.PageCount().map_err(|e|e.to_string())?;
         if count==0||count>500{return Err("Impression limitée à 500 pages par document.".into());}
+        let dc=if let Some((name,_))=named{
+            let device:Vec<u16>=name.encode_utf16().chain(Some(0)).collect();
+            unsafe{CreateDCW(PCWSTR::null(),PCWSTR(device.as_ptr()),PCWSTR::null(),None)}
+        }else{
         let owner=unsafe{let window=GetForegroundWindow();let mut pid=0u32;GetWindowThreadProcessId(window,Some(&mut pid));if pid==std::process::id(){window}else{HWND::default()}};
         let mut dlg=PRINTDLGW{hwndOwner:owner,lStructSize:std::mem::size_of::<PRINTDLGW>() as u32,
             Flags:PD_RETURNDC|PD_NOSELECTION|PD_NOPAGENUMS|PD_USEDEVMODECOPIESANDCOLLATE|PD_DISABLEPRINTTOFILE|PD_HIDEPRINTTOFILE,nCopies:1,nMinPage:1,nMaxPage:count as u16,..Default::default()};
@@ -113,16 +117,22 @@ mod native{
         let dialog_error=if accepted{0}else{unsafe{CommDlgExtendedError().0}};
         unsafe{if !dlg.hDevMode.0.is_null(){let _=GlobalFree(dlg.hDevMode);}if !dlg.hDevNames.0.is_null(){let _=GlobalFree(dlg.hDevNames);}}
         if !accepted{if !dlg.hDC.0.is_null(){unsafe{let _=DeleteDC(dlg.hDC);}}return if dialog_error==0{Ok("Impression annulée.".into())}else{Err(format!("Dialogue d’impression : erreur {dialog_error}."))};}
-        if dlg.hDC.0.is_null(){return Err("Imprimante indisponible.".into());}
-        let printer=Printer{dc:dlg.hDC};let dc=printer.dc;
+        dlg.hDC};
+        if dc.0.is_null(){return Err("Imprimante indisponible.".into());}
+        let printer=Printer{dc};let dc=printer.dc;
         let (dpi_x,dpi_y,area_w,area_h,off_x,off_y,physical_w,physical_h)=unsafe{(GetDeviceCaps(dc,LOGPIXELSX),GetDeviceCaps(dc,LOGPIXELSY),GetDeviceCaps(dc,HORZRES),GetDeviceCaps(dc,VERTRES),GetDeviceCaps(dc,PHYSICALOFFSETX),GetDeviceCaps(dc,PHYSICALOFFSETY),GetDeviceCaps(dc,PHYSICALWIDTH),GetDeviceCaps(dc,PHYSICALHEIGHT))};
         if dpi_x<=0||dpi_y<=0||area_w<=0||area_h<=0{return Err("Dimensions de l’imprimante indisponibles.".into());}
+        if let Some((_,width))=named{
+            let physical_mm=f64::from(physical_w)*25.4/f64::from(dpi_x);
+            if (physical_mm-f64::from(width)).abs()>3.0{return Err(format!("Format du pilote : {physical_mm:.0} mm. Configurez le rouleau {width} mm dans Windows."));}
+        }
         // Preflight all page sizes before starting the job. At 100%, keep the
         // physical PDF coordinates; printer hardware margins may clip the edges.
         let mut sizes=Vec::new();
         for index in 0..count{let page=doc.GetPage(index).map_err(|e|e.to_string())?;let (w,h)=dims(&page)?;let _=page.Close();
             let desired_w=w as f64*f64::from(dpi_x)/96.0;let desired_h=h as f64*f64::from(dpi_y)/96.0;
             if actual&&(desired_w>f64::from(physical_w)+f64::from(dpi_x)/25.4*2.0||desired_h>f64::from(physical_h)+f64::from(dpi_y)/25.4*2.0){return Err("Papier trop petit pour une impression à 100 %. Choisissez le format de papier correct.".into());}
+            if named.is_some()&&(desired_h>f64::from(physical_h)||off_x>dpi_x*5/25||off_y>dpi_y*4/25||physical_w-area_w-off_x>dpi_x*5/25){return Err("Marges ou longueur du rouleau incompatibles. Ajustez le format du pilote Windows.".into());}
             let scale=if actual{1.0}else{(f64::from(area_w)/desired_w).min(f64::from(area_h)/desired_h).min(1.0)};
             let dw=(desired_w*scale).round().max(1.0) as i32;let dh=(desired_h*scale).round().max(1.0) as i32;
             let (x,y)=if actual{(-off_x,-off_y)}else{((area_w-dw)/2,(area_h-dh)/2)};
@@ -170,6 +180,10 @@ pub(crate) fn print(path:&Path,actual:bool)->Result<String,String>{
         Ok(if actual{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer → Taille réelle (100 %), sans ajustement."}else{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer (Ctrl+P). "}.trim().into())
     }
     #[cfg(not(windows))]{let _=(path,actual);Err("Impression disponible sous Windows.".into())}
+}
+pub(crate) fn print_thermal(path:&Path,printer:&str,width:u16)->Result<String,String>{
+    #[cfg(windows)]{native::print(path,true,Some((printer,width)))}
+    #[cfg(not(windows))]{let _=(path,printer,width);Err("Impression thermique disponible sous Windows.".into())}
 }
 pub(crate) fn open(path:&Path)->Result<String,String>{
     #[cfg(windows)]{native::open(path)}

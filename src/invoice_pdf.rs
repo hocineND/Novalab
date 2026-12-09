@@ -113,6 +113,9 @@ pub fn render_document(invoice:&Invoice,doc:&crate::database::InvoiceDocument)->
     encode_pages(pages)
 }
 pub(crate) fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
+    encode_sized_pages(pages.into_iter().map(|s|(595,842,s)).collect())
+}
+pub(crate) fn encode_sized_pages(pages:Vec<(i32,i32,String)>)->io::Result<Vec<u8>>{
     let mut objects=vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         Vec::new(),
@@ -120,10 +123,10 @@ pub(crate) fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".to_vec()
     ];
     let mut kids=Vec::new();
-    for stream in pages {
+    for (width,height,stream) in pages {
         let pid=objects.len()+1;let sid=pid+1;
         kids.push(format!("{pid} 0 R"));
-        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {sid} 0 R >>").into_bytes());
+        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {sid} 0 R >>").into_bytes());
         let mut bytes=format!("<< /Length {} >>\nstream\n",stream.len()).into_bytes();
         bytes.extend_from_slice(stream.as_bytes());
         bytes.extend_from_slice(b"endstream");

@@ -20,10 +20,12 @@ mod case_files;
 mod order_tools;
 mod calendar;
 mod barcode;
+mod thermal;
 mod dental_catalogue;
 use iced::Task;
 
 pub fn main() -> iced::Result {
+    if let Some(code)=thermal::worker_entry(){std::process::exit(code);}
     iced::application("Novalab", update, view)
         .subscription(|_: &App| iced::Subscription::batch([iced::keyboard::on_key_press(|key, modifiers| {
             match key {
