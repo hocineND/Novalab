@@ -397,7 +397,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::OpenLotCase(prosthesis)=>{
-            if role!=Role::Admin||a.page!=Page::Stock||!can_leave_editor(a){return;}
+            if role!=Role::Admin||a.page!=Page::Stock{return;}
+            let path=p.clone();
+            if !can_leave_editor(a){return;}
+            let p=&path;
             let Some(lot)=a.inventory.stock_lot else{return;};
             let rows=match database::lot_uses(p,lot){Ok(r)=>r,Err(e)=>{a.message=e.to_string();return;}};
             let Some(r)=rows.iter().find(|r|r.prosthesis==prosthesis)else{return;};
@@ -408,7 +411,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::OpenStockNotice(id)=>{
-            if a.page!=Page::Notifications||!super::permissions::page_allowed(role,Page::Stock)||!can_leave_editor(a){return;}
+            if a.page!=Page::Notifications||!super::permissions::page_allowed(role,Page::Stock){return;}
+            let path=p.clone();
+            if !can_leave_editor(a){return;}
+            let p=&path;
             let Some((item,lot))=a.notices.iter().find(|n|n.id==id).and_then(|n|n.stock_item_id.map(|item|(item,n.stock_lot_id)))else{return;};
             let valid=database::stock_items(p).is_ok_and(|items|items.iter().any(|i|i.id==item));
             if !valid{return;}
