@@ -15,3 +15,5 @@ mod prosthesis_preview;
 
 mod controls;
 mod pdf_pane;
+
+mod shell;
