@@ -6,7 +6,7 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct CostEntry{pub id:i64,pub category:String,pub description:String,pub minutes:Option<i64>,pub amount:i64}
 #[derive(Debug,Clone,Default)]
-pub struct RecordedCost{pub material_variance:Option<MaterialVariance>,pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub machine:i64,pub resources:Vec<super::ResourceUsage>,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
+pub struct RecordedCost{pub production_estimate:Option<super::ProductionEstimate>,pub material_variance:Option<MaterialVariance>,pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub machine:i64,pub resources:Vec<super::ResourceUsage>,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
 impl RecordedCost{
     pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.machine)?.checked_add(self.other)}
     pub fn complete(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0{self.total()}else{None}}
@@ -39,7 +39,7 @@ pub(crate) fn recorded_cost_on(c:&Connection,id:i64)->SqlResult<RecordedCost>{
         Some(plan)=>Some(material_variance_on(c,id,plan,reviewed)?),
         None=>None,
     };
-    Ok(RecordedCost{material_variance,material_plan,material,labour,machine,resources,other,unknown_material,reviewed,entries,materials})
+    Ok(RecordedCost{production_estimate:super::production_plan::production_estimate_on(c,id)?,material_variance,material_plan,material,labour,machine,resources,other,unknown_material,reviewed,entries,materials})
 }
 pub fn add_recorded_cost(path:&Path,id:i64,description:&str,minutes:Option<i64>,rate_or_amount:i64,actor:&str)->SqlResult<()>{
     if description.trim().is_empty()||description.chars().count()>250||description.chars().any(char::is_control)||rate_or_amount<0||minutes.is_some_and(|m|m<=0||m>10080){return Err(rusqlite::Error::InvalidQuery);}

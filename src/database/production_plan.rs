@@ -1,0 +1,153 @@
+//! Comprehensive planned costing, separate from agreed prices and actual accounting.
+use rusqlite::{params,Connection,OptionalExtension,TransactionBehavior,Result as SqlResult};
+use std::path::Path;
+use crate::auth::{Account,Role};
+
+pub(super) fn migrate(c:&Connection)->SqlResult<()>{
+    c.execute_batch("CREATE TABLE overhead_rates(
+        id INTEGER PRIMARY KEY,annual_minor INTEGER NOT NULL CHECK(annual_minor>=0),
+        productive_minutes INTEGER NOT NULL CHECK(productive_minutes BETWEEN 1 AND 525600000),
+        hourly_minor INTEGER NOT NULL CHECK(hourly_minor>=0),actor TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT(datetime('now'))
+    );
+    CREATE TABLE production_recipe_revisions(
+        id INTEGER PRIMARY KEY,kind TEXT NOT NULL,material TEXT NOT NULL,method TEXT NOT NULL,
+        labour_complete INTEGER NOT NULL CHECK(labour_complete IN(0,1)),
+        machine_complete INTEGER NOT NULL CHECK(machine_complete IN(0,1)),
+        overhead_fixed_minutes INTEGER NOT NULL CHECK(overhead_fixed_minutes>=0),
+        overhead_element_minutes INTEGER NOT NULL CHECK(overhead_element_minutes>=0),
+        overhead_complete INTEGER NOT NULL CHECK(overhead_complete IN(0,1)),
+        actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now'))
+    );
+    CREATE INDEX production_recipe_key ON production_recipe_revisions(kind,material,method,id);
+    CREATE TABLE production_recipe_lines(
+        revision_id INTEGER NOT NULL REFERENCES production_recipe_revisions(id),
+        resource_id INTEGER NOT NULL REFERENCES cost_resources(id),
+        fixed_minutes INTEGER NOT NULL CHECK(fixed_minutes>=0),
+        element_minutes INTEGER NOT NULL CHECK(element_minutes>=0),
+        CHECK(fixed_minutes>0 OR element_minutes>0),PRIMARY KEY(revision_id,resource_id)
+    );
+    CREATE TABLE production_estimates(
+        id INTEGER PRIMARY KEY,prosthesis_id INTEGER NOT NULL REFERENCES prostheses(id) ON DELETE CASCADE,
+        material_plan_id INTEGER REFERENCES prescription_material_plans(id),
+        recipe_id INTEGER REFERENCES production_recipe_revisions(id),overhead_rate_id INTEGER REFERENCES overhead_rates(id),
+        material_minor INTEGER CHECK(material_minor>=0),labour_minor INTEGER CHECK(labour_minor>=0),
+        machine_minor INTEGER CHECK(machine_minor>=0),overhead_minor INTEGER CHECK(overhead_minor>=0),
+        overhead_minutes INTEGER CHECK(overhead_minutes>=0),overhead_hourly INTEGER CHECK(overhead_hourly>=0),
+        created_at TEXT NOT NULL DEFAULT(datetime('now'))
+    );
+    CREATE INDEX production_estimate_case ON production_estimates(prosthesis_id,id);
+    CREATE TABLE production_estimate_lines(
+        estimate_id INTEGER NOT NULL REFERENCES production_estimates(id) ON DELETE CASCADE,
+        resource_id INTEGER NOT NULL REFERENCES cost_resources(id),rate_id INTEGER REFERENCES resource_rates(id),
+        kind TEXT NOT NULL CHECK(kind IN('labour','machine')),name TEXT NOT NULL,
+        minutes INTEGER NOT NULL CHECK(minutes>0),hourly_minor INTEGER CHECK(hourly_minor>=0),
+        amount_minor INTEGER CHECK(amount_minor>=0),PRIMARY KEY(estimate_id,resource_id)
+    );")
+}
+fn admin(c:&Connection,a:&Account)->Result<(),String>{
+    if a.role!=Role::Admin||!c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![a.id,a.session_version],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Accès administrateur requis.".into());}Ok(())
+}
+fn err(e:rusqlite::Error)->String{e.to_string()}
+fn text_ok(s:&str)->bool{s.chars().count()<=160&&!s.chars().any(char::is_control)}
+#[derive(Debug,Clone)]
+pub struct PlannedResourceTime{pub resource:i64,pub fixed_minutes:i64,pub element_minutes:i64}
+#[derive(Debug,Clone,Default)]
+pub struct ProductionRecipe{
+    pub labour_complete:bool,pub machine_complete:bool,pub overhead_complete:bool,
+    pub overhead_fixed_minutes:i64,pub overhead_element_minutes:i64,pub resources:Vec<PlannedResourceTime>
+}
+#[derive(Debug,Clone)]
+pub struct OverheadRate{pub id:i64,pub annual:i64,pub productive_minutes:i64,pub hourly:i64}
+pub fn overhead_rate(path:&Path)->SqlResult<Option<OverheadRate>>{overhead_on(&super::open(path)?)}
+fn overhead_on(c:&Connection)->SqlResult<Option<OverheadRate>>{
+    c.query_row("SELECT id,annual_minor,productive_minutes,hourly_minor FROM overhead_rates ORDER BY id DESC LIMIT 1",[],|r|Ok(OverheadRate{id:r.get(0)?,annual:r.get(1)?,productive_minutes:r.get(2)?,hourly:r.get(3)?})).optional()
+}
+pub fn save_overhead_rate(path:&Path,a:&Account,annual:i64,productive_minutes:i64)->Result<i64,String>{
+    if !(1..=525600000).contains(&productive_minutes){return Err("Capacité productive annuelle invalide.".into());}
+    let hourly=super::proportional_cost(annual,60,productive_minutes).ok_or("Budget invalide.")?;
+    let mut c=super::open(path).map_err(err)?;let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;admin(&tx,a)?;
+    tx.execute("INSERT INTO overhead_rates(annual_minor,productive_minutes,hourly_minor,actor) VALUES(?1,?2,?3,?4)",params![annual,productive_minutes,hourly,a.username]).map_err(err)?;
+    let id=tx.last_insert_rowid();tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Taux de charges indirectes enregistré',?2)",params![a.username,id.to_string()]).map_err(err)?;tx.commit().map_err(err)?;Ok(id)
+}
+fn minutes(fixed:i64,per:i64,n:i64)->Option<i64>{
+    if fixed<0||per<0||!(1..=32).contains(&n){return None;}
+    fixed.checked_add(per.checked_mul(n)?).filter(|v|*v<=10080)
+}
+pub fn save_production_recipe(path:&Path,a:&Account,kind:&str,material:&str,method:&str,recipe:&ProductionRecipe)->Result<i64,String>{
+    if kind.trim().is_empty()||material.trim().is_empty()||![kind,material,method].iter().all(|s|text_ok(s))||recipe.resources.len()>100||minutes(recipe.overhead_fixed_minutes,recipe.overhead_element_minutes,32).is_none(){return Err("Modèle de production invalide.".into());}
+    let mut c=super::open(path).map_err(err)?;let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;admin(&tx,a)?;
+    tx.execute("INSERT INTO production_recipe_revisions(kind,material,method,labour_complete,machine_complete,overhead_fixed_minutes,overhead_element_minutes,overhead_complete,actor) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![kind.trim(),material.trim(),method.trim(),recipe.labour_complete,recipe.machine_complete,recipe.overhead_fixed_minutes,recipe.overhead_element_minutes,recipe.overhead_complete,a.username]).map_err(err)?;
+    let id=tx.last_insert_rowid();
+    for r in &recipe.resources{
+        if minutes(r.fixed_minutes,r.element_minutes,32).filter(|v|*v>0).is_none()||!tx.query_row("SELECT EXISTS(SELECT 1 FROM cost_resources WHERE id=?1 AND active=1)",[r.resource],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Ressource ou durée invalide.".into());}
+        tx.execute("INSERT INTO production_recipe_lines(revision_id,resource_id,fixed_minutes,element_minutes) VALUES(?1,?2,?3,?4)",params![id,r.resource,r.fixed_minutes,r.element_minutes]).map_err(err)?;
+    }
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Modèle de production enregistré',?2)",params![a.username,id.to_string()]).map_err(err)?;tx.commit().map_err(err)?;Ok(id)
+}
+fn recipe_on(c:&Connection,kind:&str,material:&str,method:&str)->SqlResult<Option<(i64,ProductionRecipe)>>{
+    let row=c.query_row("SELECT id,labour_complete,machine_complete,overhead_complete,overhead_fixed_minutes,overhead_element_minutes FROM production_recipe_revisions WHERE kind=?1 AND material=?2 AND method=?3 ORDER BY id DESC LIMIT 1",params![kind.trim(),material.trim(),method.trim()],|r|Ok((r.get::<_,i64>(0)?,ProductionRecipe{labour_complete:r.get(1)?,machine_complete:r.get(2)?,overhead_complete:r.get(3)?,overhead_fixed_minutes:r.get(4)?,overhead_element_minutes:r.get(5)?,resources:vec![]}))).optional()?;
+    let Some((id,mut recipe))=row else{return Ok(None);};
+    let mut q=c.prepare("SELECT resource_id,fixed_minutes,element_minutes FROM production_recipe_lines WHERE revision_id=?1 ORDER BY resource_id")?;
+    recipe.resources=q.query_map([id],|r|Ok(PlannedResourceTime{resource:r.get(0)?,fixed_minutes:r.get(1)?,element_minutes:r.get(2)?}))?.collect::<SqlResult<Vec<_>>>()?;
+    Ok(Some((id,recipe)))
+}
+pub fn production_recipe(path:&Path,kind:&str,material:&str,method:&str)->SqlResult<Option<(i64,ProductionRecipe)>>{recipe_on(&super::open(path)?,kind,material,method)}
+#[derive(Debug,Clone)]
+pub struct PlannedResourceCost{pub resource:i64,pub rate:Option<i64>,pub kind:String,pub name:String,pub minutes:i64,pub hourly:Option<i64>,pub amount:Option<i64>}
+#[derive(Debug,Clone,Default)]
+pub struct ProductionEstimate{
+    pub id:i64,pub material_plan:Option<i64>,pub recipe:Option<i64>,pub overhead_rate:Option<i64>,
+    pub material:Option<i64>,pub labour:Option<i64>,pub machine:Option<i64>,pub overhead:Option<i64>,
+    pub overhead_minutes:Option<i64>,pub overhead_hourly:Option<i64>,pub lines:Vec<PlannedResourceCost>,pub date:String
+}
+impl ProductionEstimate{
+    pub fn total(&self)->Option<i64>{self.material?.checked_add(self.labour?)?.checked_add(self.machine?)?.checked_add(self.overhead?)}
+    pub fn known_subtotal(&self)->Option<i64>{[self.material,self.labour,self.machine,self.overhead].into_iter().flatten().try_fold(0i64,i64::checked_add)}
+}
+fn category(lines:&[PlannedResourceCost],kind:&str,complete:bool)->Option<i64>{
+    if !complete{return None;}
+    lines.iter().filter(|l|l.kind==kind).try_fold(0i64,|sum,l|sum.checked_add(l.amount?))
+}
+fn estimate_on(c:&Connection,kind:&str,material:&str,method:&str,n:i64,material_plan:Option<i64>,material_minor:Option<i64>)->SqlResult<ProductionEstimate>{
+    let mut e=ProductionEstimate{material_plan,material:material_minor,..Default::default()};
+    let Some((revision,recipe))=recipe_on(c,kind,material,method)? else{return Ok(e);};e.recipe=Some(revision);
+    for line in &recipe.resources{
+        let (kind,name,active,rate,hourly):(String,String,bool,Option<i64>,Option<i64>)=c.query_row("SELECT r.kind,r.name,r.active,v.id,v.hourly_minor FROM cost_resources r LEFT JOIN resource_rates v ON v.id=(SELECT MAX(id) FROM resource_rates WHERE resource_id=r.id) WHERE r.id=?1",[line.resource],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+        let time=minutes(line.fixed_minutes,line.element_minutes,n).ok_or(rusqlite::Error::InvalidQuery)?;
+        let amount=if active{hourly.and_then(|h|super::proportional_cost(h,time,60))}else{None};
+        e.lines.push(PlannedResourceCost{resource:line.resource,rate,kind,name,minutes:time,hourly,amount});
+    }
+    e.labour=category(&e.lines,"labour",recipe.labour_complete);e.machine=category(&e.lines,"machine",recipe.machine_complete);
+    if recipe.overhead_complete{
+        let time=minutes(recipe.overhead_fixed_minutes,recipe.overhead_element_minutes,n).ok_or(rusqlite::Error::InvalidQuery)?;
+        e.overhead_minutes=Some(time);
+        if time==0{e.overhead=Some(0);}else if let Some(rate)=overhead_on(c)?{e.overhead_rate=Some(rate.id);e.overhead_hourly=Some(rate.hourly);e.overhead=super::proportional_cost(rate.hourly,time,60);}
+    }
+    Ok(e)
+}
+pub(super) fn snapshot_production_estimate(c:&Connection,prosthesis:i64,kind:&str,material:&str,method:&str,teeth:&str)->SqlResult<()>{
+    let plan=super::material_plan::prescription_material_plan_on(c,prosthesis)?;
+    let material_minor=plan.as_ref().filter(|p|p.status=="estimated").and_then(|p|p.subtotal);
+    let n=crate::dental_catalogue::selected_teeth(teeth).len() as i64;
+    let e=estimate_on(c,kind,material,method,n,plan.as_ref().map(|p|p.id),material_minor)?;
+    c.execute("INSERT INTO production_estimates(prosthesis_id,material_plan_id,recipe_id,overhead_rate_id,material_minor,labour_minor,machine_minor,overhead_minor,overhead_minutes,overhead_hourly) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![prosthesis,e.material_plan,e.recipe,e.overhead_rate,e.material,e.labour,e.machine,e.overhead,e.overhead_minutes,e.overhead_hourly])?;
+    let id=c.last_insert_rowid();
+    for l in e.lines{c.execute("INSERT INTO production_estimate_lines(estimate_id,resource_id,rate_id,kind,name,minutes,hourly_minor,amount_minor) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![id,l.resource,l.rate,l.kind,l.name,l.minutes,l.hourly,l.amount])?;}
+    Ok(())
+}
+pub(super) fn production_estimate_on(c:&Connection,id:i64)->SqlResult<Option<ProductionEstimate>>{
+    let e=c.query_row("SELECT id,material_plan_id,recipe_id,overhead_rate_id,material_minor,labour_minor,machine_minor,overhead_minor,overhead_minutes,overhead_hourly,datetime(created_at,'localtime') FROM production_estimates WHERE prosthesis_id=?1 ORDER BY id DESC LIMIT 1",[id],|r|Ok(ProductionEstimate{id:r.get(0)?,material_plan:r.get(1)?,recipe:r.get(2)?,overhead_rate:r.get(3)?,material:r.get(4)?,labour:r.get(5)?,machine:r.get(6)?,overhead:r.get(7)?,overhead_minutes:r.get(8)?,overhead_hourly:r.get(9)?,date:r.get(10)?,lines:vec![]})).optional()?;
+    let Some(mut e)=e else{return Ok(None);};let mut q=c.prepare("SELECT resource_id,rate_id,kind,name,minutes,hourly_minor,amount_minor FROM production_estimate_lines WHERE estimate_id=?1 ORDER BY resource_id")?;
+    e.lines=q.query_map([e.id],|r|Ok(PlannedResourceCost{resource:r.get(0)?,rate:r.get(1)?,kind:r.get(2)?,name:r.get(3)?,minutes:r.get(4)?,hourly:r.get(5)?,amount:r.get(6)?}))?.collect::<SqlResult<Vec<_>>>()?;
+    Ok(Some(e))
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn complete_means_explicit_components(){
+        let mut e=ProductionEstimate{material:Some(100),labour:Some(200),machine:Some(0),..Default::default()};
+        assert_eq!(e.total(),None);assert_eq!(e.known_subtotal(),Some(300));e.overhead=Some(50);assert_eq!(e.total(),Some(350));
+        assert_eq!(minutes(10,20,3),Some(70));assert_eq!(minutes(0,0,1),Some(0));assert_eq!(minutes(10,10080,32),None);
+        assert_eq!(category(&[],"machine",false),None);assert_eq!(category(&[],"machine",true),Some(0));
+    }
+}

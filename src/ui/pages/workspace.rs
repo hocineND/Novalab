@@ -440,6 +440,15 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     .push(row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8))
                     .push(controls::action("Ajouter le coût manuel","add",a.dark,false).on_press(Message::AddRecordedCost));
                 }
+                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Coût de revient prévisionnel").size(theme::HEADING));
+                if let Some(e)=&c.production_estimate{
+                    for (label,amount) in [("Matières",e.material),("Main-d’œuvre",e.labour),("Machines",e.machine),("Charges indirectes",e.overhead)]{
+                        costs=costs.push(text(format!("{label} : {}",fmt(amount))).size(theme::BODY));
+                    }
+                    costs=costs.push(text(format!("Coût complet prévu : {}",fmt(e.total()))).size(theme::HEADING));
+                    if e.total().is_none(){costs=costs.push(text(format!("Sous-total connu : {} · estimation incomplète",fmt(e.known_subtotal()))).size(theme::CAPTION));}
+                    costs=costs.push(text("Estimation historique, distincte du tarif convenu et des coûts réellement imputés.").size(theme::CAPTION));
+                }else{costs=costs.push(text("Aucune estimation complète historique disponible.").size(theme::CAPTION));}
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Plan matière à la confirmation").size(theme::HEADING));
                 if let Some(plan)=&c.material_plan{
                     costs=costs.push(text(format!("{} · {}",plan.created_at,plan.revision.map(|id|format!("Révision {id}")).unwrap_or_else(||"Sans modèle".into()))).size(theme::CAPTION));

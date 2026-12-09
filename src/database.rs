@@ -25,6 +25,8 @@ mod material_plan;
 pub use material_plan::*;
 mod resource_cost;
 pub use resource_cost::*;
+mod production_plan;
+pub use production_plan::*;
 mod reference;
 pub use reference::*;
 mod workflow;

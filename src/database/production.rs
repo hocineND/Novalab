@@ -104,6 +104,7 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     super::snapshot(tx,id,kind.trim())?;
     save_units(tx,id,details)?;
     super::material_plan::snapshot_material_plan(tx,id,kind,material,&details.method,teeth)?;
+    super::production_plan::snapshot_production_estimate(tx,id,kind,material,&details.method,teeth)?;
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
     Ok(())
 }
@@ -166,7 +167,7 @@ pub fn edit_priced_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&
         tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Prix reconfirmé après modification',?2)",params![actor,format!("{} | {:?} → {} centimes",id,old_price,price)])?;
     }
     save_units(&tx,id,details)?;
-    if plan_changed{super::material_plan::snapshot_material_plan(&tx,id,kind,material,&details.method,teeth)?;}
+    if plan_changed{super::material_plan::snapshot_material_plan(&tx,id,kind,material,&details.method,teeth)?;super::production_plan::snapshot_production_estimate(&tx,id,kind,material,&details.method,teeth)?;}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Prescription modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }
 
