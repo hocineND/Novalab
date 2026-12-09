@@ -59,15 +59,6 @@ fn allocation_on(c:&rusqlite::Connection,target:PaymentTarget,amount:i64)->SqlRe
 pub fn preview_payment(path:&Path,target:PaymentTarget,amount:i64)->SqlResult<Vec<PaymentAllocation>>{
     Ok(allocation_on(&open(path)?,target,amount)?.1)
 }
-pub fn preview_customer_payment(path:&Path,dentist:i64,amount:i64)->SqlResult<Vec<PaymentAllocation>>{preview_payment(path,PaymentTarget::Customer(dentist),amount)}
-pub fn record_customer_payment(path:&Path,dentist:i64,amount:i64,method:&str,reference:&str,actor:&str)->SqlResult<()>{
-    let target=PaymentTarget::Customer(dentist);
-    let expected=preview_payment(path,target,amount)?;
-    record_payment_checked(path,target,amount,method,reference,actor,&expected)
-}
-pub fn record_customer_payment_checked(path:&Path,dentist:i64,amount:i64,method:&str,reference:&str,actor:&str,expected:&[PaymentAllocation])->SqlResult<()>{
-    record_payment_checked(path,PaymentTarget::Customer(dentist),amount,method,reference,actor,expected)
-}
 pub fn record_payment_checked(path:&Path,target:PaymentTarget,amount:i64,method:&str,reference:&str,actor:&str,expected:&[PaymentAllocation])->SqlResult<()>{
     if !PAYMENT_METHODS.contains(&method)||reference.chars().count()>250||reference.chars().any(char::is_control){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -236,11 +227,6 @@ pub fn issue_discounted_invoice_group(path:&Path,orders:&[i64],number:&str,expec
 pub fn issue_invoice(path:&Path,order_id:i64,number:&str)->SqlResult<()>{
     if number.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
     issue_invoice_checked(path,order_id,number,None).map(|_|()).map_err(|_|rusqlite::Error::InvalidQuery)
-}
-pub fn record_payment(path:&Path,invoice:i64,amount:i64,method:&str,reference:&str)->SqlResult<()> {
-    let target=PaymentTarget::Invoice(invoice);
-    let expected=preview_payment(path,target,amount)?;
-    record_payment_checked(path,target,amount,method,reference,"",&expected)
 }
 pub fn get_money_mode(path:&Path)->SqlResult<String> {
     let c=open(path)?;

@@ -55,7 +55,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
                 match database::preview_payment(p,target,amount){Ok(v)=>a.billing.payment_preview=v,Err(e)=>a.message=format!("Répartition impossible : {e}")}
             }
         },
-        Message::RecordCustomerPayment|Message::RecordPayment=>{
+        Message::RecordCustomerPayment=>{
             if a.page!=Page::Payments{return;}
             let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.billing.payment_amount))else{a.message="Sélectionner un compte ou une facture et saisir un montant valide.".into();return;};
             if a.billing.payment_preview.is_empty(){a.message="Vérifier le règlement avant confirmation.".into();return;}

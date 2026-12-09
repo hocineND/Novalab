@@ -64,3 +64,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — shared mutation completion
 - Consolidated four repeated save/audit/refresh completion blocks into one helper, keeping domain-specific cleanup and order folder creation. Both audit and refresh warnings are now preserved when both fail. Removed unreachable fallback cleanup for already-routed invoice and payment events. Fixed navigation module documentation placement. No schema or dependency changes; compilation pending. Further dead-code removal requires verified call-site review.
+
+## P2 — obsolete payment and prescription entry points
+- Removed unused `AddProsthesis` and `RecordPayment` application events; the active UI uses the validated SavePrescription and shared RecordCustomerPayment paths. Removed redundant database payment wrappers, updated existing tests to use the unified preview/checked transaction API. Kept historical database compatibility and legacy migration module for separate verified removal. No build triggered.

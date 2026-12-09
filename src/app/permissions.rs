@@ -28,8 +28,8 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Reception|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},
         Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::CalendarToday=>role==Role::Secretary,
         Message::OpenCaseFolder(_,_)|Message::BrowseCase(_,_)|Message::CaseSource(_)|Message::ImportCaseFile|Message::RevealCaseFile(_)|Message::CloseCase|Message::RefreshCase=>matches!(role,Role::Technician|Role::Secretary),
-        Message::AgendaTitle(_)|Message::AgendaDate(_)|Message::AgendaTime(_)|Message::AddAgenda|Message::CompleteAgenda(_,_)|Message::FirstName(_)|Message::Practice(_)|Message::DentistEmail(_)|Message::DentistPhone(_)|Message::EditDentist(_)|Message::CancelDentistEdit|Message::GenerateReference|Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::RecordPayment|Message::InvoiceTab(_)|Message::InvoiceDiscount(_)|Message::PreviewCustomerPayment|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::RecordCustomerPayment|Message::ExportInvoice(_)=>role==Role::Secretary,
-        Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::AddProsthesis|Message::Advance(_,_)|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::QualityCheck(_,_)|Message::QualityAll|Message::RetouchCheck(_,_)|Message::ReworkTarget(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::AssignStaff(_,_)|Message::History(_)|Message::SelectCatalogue(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::MoveStock(false)=>role==Role::Technician || (role==Role::Secretary && matches!(msg,Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::ToggleTooth(_)|Message::ClearTeeth)),
+        Message::AgendaTitle(_)|Message::AgendaDate(_)|Message::AgendaTime(_)|Message::AddAgenda|Message::CompleteAgenda(_,_)|Message::FirstName(_)|Message::Practice(_)|Message::DentistEmail(_)|Message::DentistPhone(_)|Message::EditDentist(_)|Message::CancelDentistEdit|Message::GenerateReference|Message::Name(_)|Message::AddDentist|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::Dentist(_)|Message::AddOrder|Message::Filter(_)|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::InvoiceNumber(_)|Message::IssueInvoice|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::InvoiceTab(_)|Message::InvoiceDiscount(_)|Message::PreviewCustomerPayment|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::RecordCustomerPayment|Message::ExportInvoice(_)=>role==Role::Secretary,
+        Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::Advance(_,_)|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::QualityCheck(_,_)|Message::QualityAll|Message::RetouchCheck(_,_)|Message::ReworkTarget(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::AssignStaff(_,_)|Message::History(_)|Message::SelectCatalogue(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::MoveStock(false)=>role==Role::Technician || (role==Role::Secretary && matches!(msg,Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Kind(_)|Message::Material(_)|Message::Teeth(_)|Message::Shade(_)|Message::Technician(_)|Message::ToggleTooth(_)|Message::ClearTeeth)),
         _=>false
     }
 }
@@ -39,8 +39,8 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
         Message::AddAgenda=>"Événement créé",Message::CompleteAgenda(_,_)=>"État agenda modifié",Message::AddStaff=>"Personnel créé",Message::StaffActive(_,_)=>"Statut personnel modifié",Message::AssignStaff(_,_)=>"Affectation technicien",
         Message::AddStockItem=>"Article créé",Message::AddStockLot=>"Lot créé",Message::MoveStock(_)=>"Mouvement stock",
         Message::SavePrice=>"Tarif client enregistré",Message::RemovePrice(_,_)=>"Tarif client retiré",Message::AddExpense=>"Dépense enregistrée",
-        Message::IssueInvoice=>"Facture créée",Message::RecordPayment=>"Règlement enregistré",Message::MoneyMode(_)=>"Affichage monétaire modifié",
-        Message::SaveWorkflow=>"Circuit de production enregistré",Message::SaveReference=>"Référentiel dentaire enregistré",Message::ReferenceActive(_,_)=>"Statut du référentiel modifié",Message::AddDentist=>"Dentiste créé",Message::AddOrder=>"Commande créée",Message::AddProsthesis=>"Prothèse créée",Message::AddCatalogue=>"Prestation créée",
+        Message::IssueInvoice=>"Facture créée",Message::RecordCustomerPayment=>"Règlement enregistré",Message::MoneyMode(_)=>"Affichage monétaire modifié",
+        Message::SaveWorkflow=>"Circuit de production enregistré",Message::SaveReference=>"Référentiel dentaire enregistré",Message::ReferenceActive(_,_)=>"Statut du référentiel modifié",Message::AddDentist=>"Dentiste créé",Message::AddOrder=>"Commande créée",Message::AddCatalogue=>"Prestation créée",
         Message::SaveDue=>"Échéance modifiée",Message::SaveTrace(_,_)=>"Traçabilité modifiée",Message::Approve(_)=>"Contrôle qualité validé",Message::Rework(_,_,_)=>"Retouche",Message::Advance(_,_)=>"Étape avancée",_=>"Opération"
     }
 }
@@ -48,7 +48,7 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
  // Scope checks complement roles; draft-only messages cannot authorize writes.
 pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
-        Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_)|Message::AssignStaff(_,_)|Message::AddProsthesis|Message::SaveDue|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::History(_)|Message::OpenCosting(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>page==Page::Production,
+        Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::History(_)|Message::OpenCosting(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>page==Page::Production,
         Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)|Message::SaveLotCost=>page==Page::Stock,
         Message::AddStaff|Message::StaffActive(_,_)=>page==Page::Personnel,
         Message::SavePrice|Message::RemovePrice(_,_)=>page==Page::Prices,
@@ -58,7 +58,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::AddAgenda|Message::CompleteAgenda(_,_)=>page==Page::Agenda,
         Message::AddExpense=>page==Page::Expenses,
         Message::IssueInvoice=>page==Page::Invoices,
-        Message::RecordPayment|Message::RecordCustomerPayment|Message::PreviewCustomerPayment=>page==Page::Payments,
+        Message::RecordCustomerPayment|Message::PreviewCustomerPayment=>page==Page::Payments,
         Message::SaveIssuer|Message::SaveOrganization|Message::RestoreBackup|Message::BackupNow=>page==Page::Settings,
         Message::CreateAccount|Message::AccountActive(_,_)=>page==Page::Accounts,
         Message::SavePassword=>page==Page::MyAccount,
@@ -76,8 +76,8 @@ mod tests{
         assert!(allowed(Role::Technician,&Message::AssignStaff(1,2)));
         assert!(!workspace_allowed(Page::Orders,&Message::Advance(1,"reception".into())));
         assert!(workspace_allowed(Page::Production,&Message::Advance(1,"reception".into())));
-        assert!(!workspace_allowed(Page::Invoices,&Message::RecordPayment));
-        assert!(workspace_allowed(Page::Payments,&Message::RecordPayment));
+        assert!(!workspace_allowed(Page::Invoices,&Message::RecordCustomerPayment));
+        assert!(workspace_allowed(Page::Payments,&Message::RecordCustomerPayment));
         assert!(!workspace_allowed(Page::Home,&Message::RestoreBackup));
     }
 }
