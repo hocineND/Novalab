@@ -40,3 +40,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — operational state grouping
 - Grouped 84 existing fields into reception/prescription, production, catalogue and inventory state. Explicit field ownership; no duplicated state or new allocations. Existing defaults and workflows retained. Typed editor modes and handler extraction remain next. Windows compilation pending.
+
+## P2 — typed production editor
+- Replaced numeric editor mode and optional selected ID with one `ProductionEditor` enum (`Closed`, `Trace(id)`, `Quality(id)`, `Rework(id)`). Centralized form clearing when switching/closing editors; UI and save guards use typed variants. Added state regression test. No build triggered. Prescription editor flags remain for the next focused batch.

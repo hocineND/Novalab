@@ -1,3 +1,4 @@
+use crate::app::ProductionEditor;
 use crate::{App,Message,database,OrderFilter};
 use iced::{Length,widget::{Column,button,row,text,text_input}};
 use super::super::components::*;
@@ -225,17 +226,17 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         if !p.details.brand.is_empty()||!p.details.manufacturer.is_empty()||!p.details.translucency.is_empty()||!p.details.method.is_empty()||!p.details.instructions.is_empty(){
             panel=panel.push(text(format!("{} {} · {} · {}",p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method)).size(theme::CAPTION)).push(text(&p.details.instructions).size(theme::BODY));
         }
-        if a.production.edit_id==Some(p.id){
+        if a.production.editor.target()==Some(p.id){
             let mut controls=column![].spacing(theme::SPACE);
-            match a.production.production_editor{
-                0 if p.stage!="prete"&&p.stage!="livree"=>{
+            match a.production.editor{
+                ProductionEditor::Trace(_) if p.stage!="prete"&&p.stage!="livree"=>{
                     controls=controls.push(text("Traçabilité matière").size(17))
                         .push(text("Lot de matière utilisé").size(theme::CAPTION))
                         .push(text_input("Référence du lot",&a.production.edit_batch).padding([7,10]).size(14).style(theme::input).on_input(Message::EditBatch));
                     if p.personnel_id.is_none(){controls=controls.push(text_input("Technicien (ancien champ)",&a.production.edit_tech).padding([7,10]).size(14).style(theme::input).on_input(Message::EditTech));}
                     controls=controls.push(crate::ui::controls::action("Enregistrer la traçabilité","save",a.dark,true).on_press(Message::SaveTrace(p.id,p.stage.clone())));
                 },
-                1 if p.stage=="finition"=>{
+                ProductionEditor::Quality(_) if p.stage=="finition"=>{
                     let options=database::inspection_options(&a.catalog.dental_references,&p.kind,true);
                     let ready=(!options.is_empty()&&options.iter().all(|e|a.production.inspection_checks.contains_key(&e.id))&&(!options.iter().any(|e|a.production.inspection_checks.get(&e.id)==Some(&false))||!a.production.reason.trim().is_empty()))||(options.is_empty()&&!a.production.reason.trim().is_empty());
                     controls=controls.push(text("Contrôle qualité").size(17))
@@ -249,7 +250,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     controls=controls.push(text_input("Observations complémentaires / justification N/A",&a.production.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
                         .push(crate::ui::controls::action("Valider — prête à livrer","check",a.dark,true).on_press_maybe(ready.then_some(Message::Approve(p.id))));
                 },
-                2 if p.stage!="livree"&&current.is_some_and(|i|i>1)=>{
+                ProductionEditor::Rework(_) if p.stage!="livree"&&current.is_some_and(|i|i>1)=>{
                     let choices:Vec<ReworkChoice>=p.workflow.iter().take(current.unwrap_or(0)).skip(1).map(|s|ReworkChoice{code:s.clone(),label:database::stage_label(s).to_owned()}).collect();
                     let selected=choices.iter().find(|c|a.production.rework_target.as_ref()==Some(&c.code)).cloned();
                     controls=controls.push(text("Demander une retouche").size(17))

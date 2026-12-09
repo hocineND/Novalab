@@ -140,8 +140,7 @@ pub(crate) struct ReceptionState {
 pub(crate) struct ProductionState {
     pub(crate) prostheses:Vec<Prosthesis>,
     pub(crate) order:Option<i64>,
-    pub(crate) edit_id:Option<i64>,
-    pub(crate) production_editor:u8,
+    pub(crate) editor:ProductionEditor,
     pub(crate) inspection_checks:std::collections::BTreeMap<i64,bool>,
     pub(crate) retouch_checks:std::collections::BTreeSet<i64>,
     pub(crate) rework_target:Option<String>,
@@ -205,4 +204,40 @@ pub(crate) struct InventoryState {
     pub(crate) stock_reason:String,
     pub(crate) stock_prosthesis:String,
     pub(crate) lot_cost:String,
+}
+
+/// The editor and its selected record form a single state.
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum ProductionEditor {
+    #[default]
+    Closed,
+    Trace(i64),
+    Quality(i64),
+    Rework(i64),
+}
+impl ProductionEditor {
+    pub(crate) fn target(self)->Option<i64>{
+        match self{Self::Closed=>None,Self::Trace(id)|Self::Quality(id)|Self::Rework(id)=>Some(id)}
+    }
+    pub(crate) fn is_open(self)->bool{self.target().is_some()}
+}
+impl ProductionState {
+    pub(crate) fn close_editor(&mut self){
+        self.editor=ProductionEditor::Closed;
+        self.inspection_checks.clear();self.retouch_checks.clear();self.rework_target=None;
+        self.edit_batch.clear();self.edit_tech.clear();self.reason.clear();
+    }
+    pub(crate) fn open_editor(&mut self,editor:ProductionEditor){self.close_editor();self.editor=editor;}
+}
+#[cfg(test)]
+mod production_editor_tests{
+    use super::*;
+    #[test]fn editor_switch_discards_previous_form(){
+        let mut state=ProductionState::default();
+        assert!(!state.editor.is_open());
+        state.open_editor(ProductionEditor::Quality(7));state.inspection_checks.insert(1,true);state.reason="note".into();
+        state.open_editor(ProductionEditor::Rework(9));
+        assert_eq!(state.editor.target(),Some(9));assert!(state.inspection_checks.is_empty());assert!(state.reason.is_empty());
+        state.close_editor();assert_eq!(state.editor,ProductionEditor::Closed);
+    }
 }

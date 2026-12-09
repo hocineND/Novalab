@@ -8,7 +8,7 @@ mod navigation;
 mod prescription;
 mod commercial;
 pub(crate) mod permissions;
-pub(crate) use state::App;
+pub(crate) use state::{App,ProductionEditor};
 pub(crate) use messages::{Message,Page,OrderFilter};
 pub(crate) use loading::{refresh,start};
 pub(crate) use update::update;
