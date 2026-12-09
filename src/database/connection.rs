@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=35;
+pub const SCHEMA_VERSION:i64=36;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -459,6 +459,21 @@ UPDATE schema_version SET version=22;")?;}
         );
         CREATE INDEX stock_barcode_item ON stock_barcodes(item_id);
         UPDATE schema_version SET version=35;")?;
+    }
+    if version<=35{
+        tx.execute_batch("ALTER TABLE stock_items ADD COLUMN manufacturer TEXT NOT NULL DEFAULT '';
+        ALTER TABLE stock_barcodes ADD COLUMN package_quantity INTEGER CHECK(package_quantity>0);
+        CREATE TABLE stock_suppliers(id INTEGER PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+        CREATE TABLE stock_receipts(
+            id INTEGER PRIMARY KEY,movement_id INTEGER NOT NULL UNIQUE REFERENCES stock_movements(id),
+            supplier_id INTEGER REFERENCES stock_suppliers(id),supplier_name TEXT NOT NULL DEFAULT '',
+            manufacturer TEXT NOT NULL DEFAULT '',barcode TEXT NOT NULL,
+            package_quantity INTEGER CHECK(package_quantity>0),package_count INTEGER CHECK(package_count>0),
+            purchase_total_minor INTEGER CHECK(purchase_total_minor>=0),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            CHECK((package_quantity IS NULL)=(package_count IS NULL))
+        );
+        UPDATE schema_version SET version=36;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

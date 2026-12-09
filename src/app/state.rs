@@ -193,6 +193,8 @@ pub(crate) struct CatalogueState {
 #[derive(Default)]
 pub(crate) struct InventoryState {
     pub(crate) scan_open:bool,pub(crate) scan_code:String,pub(crate) scan_match:Option<database::BarcodeMatch>,pub(crate) receipt_item:Option<i64>,pub(crate) receipt_new:bool,
+    pub(crate) receipt_supplier:String,pub(crate) receipt_manufacturer:String,pub(crate) receipt_pack_size:String,pub(crate) receipt_pack_count:String,pub(crate) receipt_purchase_total:String,pub(crate) receipt_packages:bool,
+    pub(crate) suppliers:Vec<String>,pub(crate) purchases:Vec<database::PurchaseRecord>,
     pub(crate) receipt_name:String,pub(crate) receipt_unit:String,pub(crate) receipt_threshold:String,pub(crate) receipt_batch:String,pub(crate) receipt_expiry:String,pub(crate) receipt_quantity:String,
     pub(crate) stock:Vec<database::StockItem>,
     pub(crate) lots:Vec<database::StockLot>,

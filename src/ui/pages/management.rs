@@ -103,6 +103,14 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         let mut history=column![text("Historique des mouvements").size(18)];
         for m in &a.inventory.movements{history=history.push(management_row(row![column![text(&m.reason),text(format!("{} · {}",m.date,m.prosthesis.map(|p|format!("Prothèse #{p}")).unwrap_or_default())).size(theme::CAPTION)].width(Length::Fill),text(quantity_label(m.delta))]));}
         body=body.push(management_panel(history));
+        if admin&&!a.inventory.purchases.is_empty(){
+            let mut purchases=column![text("Historique des achats").size(theme::HEADING)];
+            for r in &a.inventory.purchases{
+                purchases=purchases.push(management_row(row![column![text(if r.supplier.is_empty(){"Fournisseur non renseigné"}else{&r.supplier}),text(format!("{} · Quantité {}",r.date,quantity_label(r.quantity))).size(theme::CAPTION)].width(Length::Fill),
+                    text(r.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Coût inconnu".into()))]));
+            }
+            body=body.push(management_panel(purchases));
+        }
     }
     body
 }
@@ -143,9 +151,31 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
         let batch_field=if found.gs1.as_ref().is_some_and(|g|g.batch.is_some()){batch_field}else{batch_field.on_input(Message::ReceiptBatch)};
         let expiry_field=if found.gs1.as_ref().is_some_and(|g|g.expiry.is_some()){expiry_field}else{expiry_field.on_input(Message::ReceiptExpiry)};
         form=form.push(controls::labelled("Numéro du lot",batch_field))
-            .push(controls::labelled("Expiration",expiry_field))
-            .push(controls::labelled("Quantité reçue (en unité de stock)",controls::field(unit,&i.receipt_quantity).on_input(Message::ReceiptQuantity)));
-        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&!i.receipt_unit.trim().is_empty()&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&crate::quantity(&i.receipt_quantity).is_some_and(|q|q>0);
+            .push(controls::labelled("Expiration",expiry_field));
+        form=form.push(controls::labelled("Fabricant (facultatif)",controls::field("Fabricant",&i.receipt_manufacturer).on_input(Message::ReceiptManufacturer)));
+        if !i.suppliers.is_empty(){
+            form=form.push(controls::labelled("Fournisseur connu",pick_list(i.suppliers.clone(),i.suppliers.iter().find(|s|*s==&i.receipt_supplier).cloned(),Message::ReceiptSupplier).placeholder("Choisir un fournisseur").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+        }
+        form=form.push(controls::labelled("Fournisseur (facultatif)",controls::field("Nom du fournisseur",&i.receipt_supplier).on_input(Message::ReceiptSupplier)))
+            .push(iced::widget::checkbox("Réception par conditionnement",i.receipt_packages).on_toggle(Message::ReceiptPackages));
+        let received=if i.receipt_packages{
+            let size_field=controls::field(unit,&i.receipt_pack_size);
+            let size_field=if found.package_quantity.is_some(){size_field}else{size_field.on_input(Message::ReceiptPackSize)};
+            form=form.push(controls::labelled("Quantité par conditionnement",size_field))
+                .push(controls::labelled("Nombre de conditionnements",controls::field("1, 2, 3…",&i.receipt_pack_count).on_input(Message::ReceiptPackCount)));
+            crate::quantity(&i.receipt_pack_size).zip(i.receipt_pack_count.trim().parse::<i64>().ok()).and_then(|(size,count)|database::package_total(size,count))
+        }else{
+            form=form.push(controls::labelled("Quantité reçue (en unité de stock)",controls::field(unit,&i.receipt_quantity).on_input(Message::ReceiptQuantity)));
+            crate::quantity(&i.receipt_quantity)
+        };
+        if let Some(q)=received.filter(|q|*q>0){form=form.push(text(format!("Total reçu : {} {}",quantity_label(q),unit)).size(theme::BODY));}
+        form=form.push(controls::labelled("Coût total d’achat (DA, facultatif)",controls::field("Montant total pour cette réception",&i.receipt_purchase_total).on_input(Message::ReceiptPurchaseTotal)));
+        let total=database::parse_price(&i.receipt_purchase_total);
+        if let Some(rate)=total.zip(received).and_then(|(t,q)|database::purchase_unit_rate(t,q)){
+            form=form.push(text(format!("Coût de cette réception : {} / {}",database::money(rate,&a.money_mode),unit)).size(theme::CAPTION));
+        }
+        form=form.push(text("Le coût moyen du stock restant est recalculé si les deux coûts sont connus. Sinon, le coût reste à vérifier.").size(theme::CAPTION));
+        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&!i.receipt_unit.trim().is_empty()&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&received.is_some_and(|q|q>0)&&(i.receipt_purchase_total.trim().is_empty()||total.is_some());
         form=form.push(controls::action_kind("Confirmer la réception","check",a.dark,ActionKind::Primary).on_press_maybe(valid.then_some(Message::ConfirmStockReceipt)));
     }
     management_panel(form)

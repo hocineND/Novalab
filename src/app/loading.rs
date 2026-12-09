@@ -36,9 +36,11 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     a.staff_workload=if page==Page::Personnel&&role==Some(Role::Admin){database::staff_workload(p)?}else{vec![]};
     if page==Page::Stock{
         a.inventory.stock=database::stock_items(p)?;
+        a.inventory.suppliers=if role==Some(Role::Admin){database::supplier_names(p)?}else{vec![]};
+        a.inventory.purchases=if role==Some(Role::Admin){match a.inventory.stock_lot{Some(id)=>database::stock_purchases(p,id)?,None=>vec![]}}else{vec![]};
         a.inventory.lots=match a.inventory.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
         a.inventory.movements=match a.inventory.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
-    }else{a.inventory.stock.clear();a.inventory.lots.clear();a.inventory.movements.clear();}
+    }else{a.inventory.stock.clear();a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.suppliers.clear();a.inventory.purchases.clear();}
     if matches!(page,Page::Orders|Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
         a.billing.invoices=database::load_invoices(p)?;
         a.billing.issued_discount=match a.billing.invoice_id{Some(id)=>database::invoice_discount(p,id)?,None=>0};
