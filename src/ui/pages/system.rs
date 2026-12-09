@@ -41,7 +41,7 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let Some(user)=a.account.as_ref() else{return body;};
     let profession=a.personnel.iter().find(|p|Some(p.id)==user.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
     body=body.push(management_panel(column![
-        row![crate::profiles::avatar(a.profile_photo.as_ref(),profession,a.dark,64),
+        row![crate::profiles::avatar(a.profile_photo.as_ref(),profession,user.role.key(),a.dark,64),
             column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(theme::TITLE),
                 text(if profession.is_empty(){"Fonction non renseignée"}else{profession}).size(theme::BODY),
                 text(format!("Accès : {}",user.role.label())).size(theme::CAPTION)].spacing(4)
@@ -134,7 +134,7 @@ pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate:
             for u in &a.accounts{let mut identity=iced::widget::column![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})),text(u.display_name.as_deref().unwrap_or("Sans membre associé")).size(12)].width(Length::Fill);
                 if u.personnel_id.is_none(){let choices:Vec<String>=a.personnel.iter().filter(|p|!a.accounts.iter().any(|other|other.personnel_id==Some(p.id))).map(|p|format!("{} · #{}",p.name,p.id)).collect();let account=u.id;if !choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(account,s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Associer un membre existant"));}}
                 let profession=a.personnel.iter().find(|p|Some(p.id)==u.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
-                let mut line=row![crate::profession_icons::staff(profession,a.dark,40),identity].spacing(8).align_y(iced::Alignment::Center);
+                let mut line=row![crate::profession_icons::account(profession,u.role.key(),a.dark,40),identity].spacing(8).align_y(iced::Alignment::Center);
                 if u.id!=user.id{line=line.push(button(if u.active{"Désactiver"}else{"Réactiver"}).on_press(Message::AccountActive(u.id,!u.active)));}body=body.push(line);}
     body
 }

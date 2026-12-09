@@ -27,8 +27,8 @@ pub fn decode_photo(path:&Path)->Result<Vec<u8>,String>{
 pub fn photo_handle(bytes:Option<Vec<u8>>)->Option<Handle>{
     bytes.filter(|b|b.len()==PHOTO_BYTES).map(|b|Handle::from_rgba(PHOTO_SIZE,PHOTO_SIZE,b))
 }
-pub fn avatar(photo:Option<&Handle>,profession:&str,dark:bool,size:u16)->Element<'static,crate::Message>{
-    match photo{Some(h)=>image::Image::new(h.clone()).width(size).height(size).into(),None=>crate::profession_icons::staff(profession,dark,size)}
+pub fn avatar(photo:Option<&Handle>,profession:&str,role:&str,dark:bool,size:u16)->Element<'static,crate::Message>{
+    match photo{Some(h)=>image::Image::new(h.clone()).width(size).height(size).into(),None=>crate::profession_icons::account(profession,role,dark,size)}
 }
 pub fn load_photo(path:&Path,a:&Account)->rusqlite::Result<Option<Handle>>{
     let c=crate::database::open(path)?;session(&c,a)?;

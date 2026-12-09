@@ -226,6 +226,19 @@ fn save_units(tx:&rusqlite::Transaction<'_>,id:i64,details:&crate::dental_catalo
     Ok(())
 }
 
+/// Confirm one actual ready item, within the selected order, with an atomic audit.
+pub fn confirm_delivery(path:&Path,order:i64,id:i64,actor:&str)->SqlResult<()>{
+    let mut c=open(path)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE username=?1 AND role='admin' AND active=1)",[actor],|r|r.get::<_,bool>(0))?{return Err(rusqlite::Error::InvalidQuery);}
+    let steps=super::steps_for(&tx,id)?;
+    if !steps.windows(2).any(|s|s[0]=="prete"&&s[1]=="livree"){return Err(rusqlite::Error::InvalidQuery);}
+    if tx.execute("UPDATE prostheses SET stage='livree' WHERE id=?1 AND order_id=?2 AND stage='prete' AND EXISTS(SELECT 1 FROM orders WHERE id=?2 AND cancelled=0)",params![id,order])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO stage_history(prosthesis_id,previous_stage,new_stage,reason) VALUES(?1,'prete','livree','Remise confirmée')",[id])?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Remise confirmée',?2)",params![actor,format!("commande #{order}, prothèse #{id}")])?;
+    tx.commit()
+}
+
 pub fn advance(path: &Path, id: i64, expected: &str) -> SqlResult<()> {
     if expected=="finition" {return Err(rusqlite::Error::InvalidQuery);}
     let mut c = open(path)?;

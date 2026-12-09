@@ -160,18 +160,18 @@ fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'
     let mut kinds=std::collections::BTreeMap::<&str,usize>::new();
     for p in items{*kinds.entry(&p.kind).or_default()+=1;}
     let summary=if kinds.is_empty(){"Sans prescription".into()}else{kinds.iter().map(|(k,n)|if *n==1{k.to_string()}else{format!("{n} × {k}")}).collect::<Vec<_>>().join(" · ")};
-    let expanded=interactive&&a.inspected_order==Some(o.id);
+    let expanded=if interactive{a.inspected_order==Some(o.id)}else{a.production.order==Some(o.id)};
     let mut identity=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     if kinds.len()==1{identity=identity.push(crate::restoration_icons::icon(items[0].kind.as_str(),a.dark,48));}else{identity=identity.push(crate::restoration_icons::icon("",a.dark,48));}
     let mut labels=column![text(summary).size(theme::HEADING),text(&o.dentist).size(theme::BODY),text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::CAPTION)].spacing(3).width(Length::Fill);
     if items.len()==1{labels=labels.push(text(format!("{} · FDI {}",items[0].material,items[0].teeth)).size(theme::CAPTION));}
     identity=identity.push(labels).push(column![text("Livraison").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(theme::BODY),order_status(o)].spacing(3)).push(crate::nav_icons::icon(if expanded{"chevron_up"}else{"chevron_down"},a.dark,false));
-    let msg=if expanded{Message::CloseOrderInspection}else if interactive{Message::InspectOrder(o.id)}else if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Secretary){Message::InspectOrder(o.id)}else{Message::Order(o.id)};
+    let msg=if interactive{if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)}}else if expanded{Message::CloseProductionOrder}else{Message::Order(o.id)};
     let mut card=column![button(identity).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press_maybe(a.documents.case_job.is_none().then_some(msg))].spacing(theme::SPACE);
     if items.len()>1&&!expanded{card=card.push(text(format!("{} prothèses · {} livrée(s) · ouvrir pour les circuits individuels",items.len(),o.delivered)).size(theme::CAPTION));}
-    if items.len()==1||expanded{for p in items{
+    if (interactive&&(items.len()==1||expanded))||(!interactive&&!expanded&&items.len()==1){for p in items{
         if items.len()>1{card=card.push(row![crate::restoration_icons::icon(&p.kind,a.dark,32),text(format!("{} · {} · FDI {}",p.kind,p.material,p.teeth)).size(theme::BODY)].align_y(iced::Alignment::Center).spacing(theme::SPACE));}
-        card=card.push(workflow_stepper(a,&p.workflow,&p.stage,a.inspected_step.as_ref().filter(|(id,_)|*id==p.id).map(|(_,s)|s.as_str()),|step| (interactive&&a.documents.case_job.is_none()).then(||Message::InspectOrderStep(o.id,p.id,step.to_owned()))));
+        card=card.push(workflow_stepper(a,&p.workflow,&p.stage,a.inspected_step.as_ref().filter(|(id,_)|*id==p.id).map(|(_,s)|s.as_str()),|step| if a.documents.case_job.is_some(){None}else if interactive{Some(Message::InspectOrderStep(o.id,p.id,step.to_owned()))}else{Some(Message::OpenProductionStep(o.id,p.id,step.to_owned()))}));
     }}
     card
 }
@@ -206,23 +206,33 @@ fn order_matches_registry(o:&database::Order,cancelled:bool,query:&str,filter:Or
 
 pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,container};
+    use super::super::{theme,controls};
+    // Keep actual prescription editing as a dedicated form; opening a card is not navigation.
+    if a.rx.editor.is_open()&&!a.rx.editor.is_new_order(){return body.push(super::super::prescription::panel(a));}
+    let mut visible:Vec<_>=a.orders.iter().filter(|o|matches!(o.status.as_str(),"active"|"empty")&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
+    visible.sort_by_key(|o|(!o.overdue,!o.today));
+    let outstanding=visible.len();
+    // An explicitly opened order remains visible even after its final quality check.
+    if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.production.order&&o.status!="cancelled"){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
+    body=body.push(text(format!("{outstanding} commande(s) à traiter")).size(theme::HEADING))
+        .push(text("Atelier : prescriptions, affectations, fabrication et contrôle qualité.").size(theme::CAPTION))
+        .push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search)))
+        .push(scan_field(a));
+    if visible.is_empty(){return body.push(controls::empty_state("Aucun travail en cours","Les commandes prêtes et livrées sont disponibles dans Livraisons."));}
+    for o in visible{
+        let mut card=registry_card(a,o,false);
+        if a.production.order==Some(o.id){card=card.push(production_detail(a,o,column![].spacing(theme::SECTION)));}
+        body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
+    body
+}
+
+fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Message>)->Column<'a,Message>{
+    use iced::widget::{column,container};
     use super::super::{theme,controls::{self,ActionKind}};
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
-    let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.production.order&&o.status!="cancelled") else{
-        let mut visible:Vec<_>=a.orders.iter().filter(|o|o.status!="cancelled"&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
-        // Keep outstanding work first; delivered orders remain accessible.
-        visible.sort_by_key(|o|(o.status=="delivered",!o.overdue,!o.today));
-        let outstanding=visible.iter().filter(|o|o.status!="delivered").count();
-        body=body.push(text(format!("{outstanding} commande(s) à traiter")).size(theme::HEADING))
-            .push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search)))
-            .push(scan_field(a));
-        if visible.is_empty(){return body.push(controls::empty_state("Aucune commande","Modifiez la recherche ou retrouvez une commande par son code-barres."));}
-        for o in visible{body=body.push(container(registry_card(a,o,false)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
-        return body;
-    };
     let order_id=o.id;
-    if a.rx.editor.is_open()&&!a.rx.editor.is_new_order(){return body.push(super::super::prescription::panel(a));}
-    body=body.push(row![controls::action_kind("Commandes","back",a.dark,ActionKind::Quiet).on_press_maybe(a.documents.case_job.is_none().then_some(Message::CloseProductionOrder)),text(&o.reference).size(theme::TITLE).width(Length::Fill),controls::action_kind("Ajouter une prescription","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="delivered"&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    body=body.push(row![text("Travail technique").size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prescription","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="delivered"&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     for p in &a.production.prostheses{
         let current=p.workflow.iter().position(|s|s==&p.stage);
@@ -234,11 +244,12 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         let progress_text=if p.stage=="livree"{format!("{progress} · Terminée")}else if let Some(next)=next_label{format!("{progress} · Ensuite : {next}")}else{progress};
         let can_start=p.stage!="reception"||a.personnel.iter().any(|person|person.active&&Some(person.id)==p.personnel_id);
         let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-        if p.stage!="livree"&&p.stage!="finition"{
+        if p.stage!="livree"&&p.stage!="finition"&&(p.stage!="prete"||!admin){
             if let Some(next)=current.and_then(|i|p.workflow.get(i+1)){
                 actions=actions.push(controls::action_kind(if p.stage=="prete"{"Confirmer la livraison".into()}else{format!("Passer à : {}",database::stage_label(next))},"check",a.dark,ActionKind::Primary).on_press_maybe((can_start&&!editing).then_some(Message::Advance(p.id,p.stage.clone()))));
             }
         }
+        if p.stage=="prete"&&admin{actions=actions.push(controls::action_kind("Voir les livraisons","truck",a.dark,ActionKind::Secondary).on_press_maybe((!editing).then_some(Message::OpenDelivery(o.id))));}
         if p.stage=="finition"{actions=actions.push(crate::ui::controls::action("Contrôle qualité","check",a.dark,true).on_press_maybe((!editing).then_some(Message::OpenQuality(p.id))));}
         // Keep the primary next-stage action visible; secondary operations depend on the stage and role.
         if p.stage=="fabrication"{actions=actions.push(crate::ui::controls::action("Traçabilité","stock",a.dark,false).on_press_maybe((!editing).then_some(Message::EditTrace(p.id))));}
@@ -366,20 +377,62 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     body
 }
 
+// Delivery is a dispatch queue, not a second order registry.
+fn delivery_matches(o:&database::Order,items:&[database::RegistryProsthesis],filter:OrderFilter)->bool{
+    if o.status=="cancelled"||items.is_empty(){return false;}
+    let ready=items.iter().any(|p|p.stage=="prete");
+    match filter{
+        OrderFilter::All=>ready||o.status=="delivered",
+        OrderFilter::Ready=>ready,
+        OrderFilter::Today=>ready&&o.today,
+        OrderFilter::Overdue=>ready&&o.overdue,
+        OrderFilter::Delivered=>o.status=="delivered"||items.iter().any(|p|p.stage=="livree"),
+    }
+}
+
 pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-    use super::super::{theme,controls};
-    let role=a.account.as_ref().map(|u|u.role);
-    let visible:Vec<_>=a.orders.iter().filter(|o|order_matches_registry(o,false,&a.search,a.filter)).collect();
+    use super::super::{theme,controls::{self,ActionKind}};
+    use iced::widget::{column,container};
+    let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    let mut visible:Vec<_>=a.orders.iter().filter(|o|{
+        let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
+        delivery_matches(o,items,a.filter)&&matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])
+    }).collect();
+    visible.sort_by_key(|o|(o.status=="delivered",!o.overdue,!o.today));
+    let ready=a.orders.iter().filter(|o|o.status!="cancelled"&&a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|p.stage=="prete"))).count();
     let mut filters=row![].spacing(theme::SPACE);
-    for (filter,label) in [(OrderFilter::All,"Toutes"),(OrderFilter::Ready,"Prêtes"),(OrderFilter::Today,"Aujourd’hui"),(OrderFilter::Overdue,"En retard"),(OrderFilter::Delivered,"Livrées")]{
+    for (filter,label) in [(OrderFilter::Ready,"À livrer"),(OrderFilter::Today,"Aujourd’hui"),(OrderFilter::Overdue,"En retard"),(OrderFilter::Delivered,"Historique"),(OrderFilter::All,"Toutes les livraisons")]{
         filters=filters.push(button(text(label).size(theme::BODY)).padding(theme::CONTROL_PADDING).style(if a.filter==filter{theme::secondary}else{theme::quiet}).on_press(Message::Filter(filter)));
     }
-    body=body.push(text(format!("{} commande(s) · {} prête(s) à livrer",visible.len(),visible.iter().filter(|o|o.status=="ready").count())).size(theme::HEADING))
+    body=body.push(text(format!("{ready} commande(s) avec des prothèses à livrer")).size(theme::HEADING))
+        .push(text("Expédition et remise au cabinet · uniquement les prothèses prêtes ou déjà livrées.").size(theme::CAPTION))
         .push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search)))
         .push(iced::widget::scrollable(filters).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
-    if visible.is_empty(){return body.push(controls::empty_state("Aucune commande correspondante","Modifiez les filtres ou la recherche."));}
-    if role==Some(crate::auth::Role::Secretary){body=body.push(text("Consultez les commandes ; la confirmation de livraison reste réservée au personnel autorisé.").size(theme::CAPTION));}
-    for o in visible{body=body.push(iced::widget::container(registry_card(a,o,false)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
+    if visible.is_empty(){return body.push(controls::empty_state("Aucune livraison correspondante","Les prothèses apparaissent ici après le contrôle qualité. Consultez l’historique pour les livraisons terminées."));}
+    for o in visible{
+        let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
+        let count=items.iter().filter(|p|p.stage=="prete").count();
+        let expanded=a.inspected_order==Some(o.id);
+        let label=if count>0{format!("{count} prête(s) à livrer")}else{"Livrée(s)".into()};
+        let header=row![crate::nav_icons::icon("truck",a.dark,false),
+            column![text(&o.dentist).size(theme::HEADING),text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::CAPTION)].spacing(4).width(Length::Fill),
+            column![text(label).size(theme::BODY),text(format!("Échéance : {}",crate::order_tools::display_date(&o.due))).size(theme::CAPTION),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::CAPTION)].spacing(3),
+            crate::nav_icons::icon(if expanded{"chevron_up"}else{"chevron_down"},a.dark,false)
+        ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        let mut card=column![button(header).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press(if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)})].spacing(theme::SPACE);
+        if expanded{
+            for p in items{
+                let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
+                    column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",p.teeth)).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+                    management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
+                ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+                if p.stage=="prete"&&admin{line=line.push(controls::action_kind("Confirmer la remise","check",a.dark,ActionKind::Primary).on_press(Message::ConfirmDelivery(o.id,p.id)));}
+                card=card.push(iced::widget::horizontal_rule(1)).push(line);
+            }
+            if !admin&&count>0{card=card.push(text("La confirmation de remise est réservée à l’administrateur.").size(theme::CAPTION));}
+        }
+        body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
     body
 }
 

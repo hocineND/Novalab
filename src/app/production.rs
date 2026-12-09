@@ -27,7 +27,11 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
             };
             match result{Ok(())=>{a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();a.message="Coût de production mis à jour.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Coût non enregistré : {e}")}
         },
-        Message::CloseProductionOrder=>{if a.page!=Page::Production||!can_leave_editor(a){return;}leave_workspace(a);},
+        Message::CloseProductionOrder=>{
+            if a.page!=Page::Production||!can_leave_editor(a){return;}
+            let search=a.search.clone();leave_workspace(a);a.search=search;
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
         Message::EditTrace(id)=>{if !a.production.prostheses.iter().any(|p|p.id==id&&p.stage!="prete"&&p.stage!="livree"){return;}a.production.open_editor(ProductionEditor::Trace(id));if let Some(p)=a.production.prostheses.iter().find(|p|p.id==id){a.production.edit_batch=p.batch.clone();a.production.edit_tech=p.technician.clone();}},
         Message::OpenQuality(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id&&p.stage=="finition"){a.production.open_editor(ProductionEditor::Quality(id));}},
         Message::OpenRework(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id&&p.stage!="livree"&&p.workflow.iter().position(|s|s==&p.stage).is_some_and(|i|i>1)){a.production.open_editor(ProductionEditor::Rework(id));}},
@@ -71,7 +75,8 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
             if !matches!(a.page,Page::Orders|Page::Production|Page::Home|Page::Deliveries)||!a.orders.iter().any(|o|o.id==id&&o.status!="cancelled"){a.message="Commande indisponible.".into();return;}
             if !can_leave_editor(a){return;}
             let due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();
-            leave_workspace(a);a.production.order=Some(id);a.production.revised_due=due;a.page=Page::Production;
+            let search=if a.page==Page::Production{a.search.clone()}else{String::new()};
+            leave_workspace(a);a.search=search;a.production.order=Some(id);a.production.revised_due=due;a.page=Page::Production;
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         action=>{
@@ -82,6 +87,7 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Message::Approve(id) if a.production.editor==ProductionEditor::Quality(*id)=>database::quality_approve_checked(p,*id,&a.catalog.dental_references,&a.production.inspection_checks,&a.production.reason,&a.account.as_ref().unwrap().username),
                 Message::Rework(id,from,to) if a.production.editor==ProductionEditor::Rework(*id)&&a.production.rework_target.as_ref()==Some(to)=>database::rework_checked(p,*id,from,to,&a.catalog.dental_references,&a.production.retouch_checks,&a.production.reason,&a.account.as_ref().unwrap().username),
                 Message::Advance(id,stage)=>{
+                    if stage=="prete"&&role==Role::Admin{a.message="Confirmez la remise depuis Livraisons.".into();return;}
                     if stage=="reception"&&!a.production.prostheses.iter().find(|item|item.id==*id).is_some_and(|item|a.personnel.iter().any(|person|person.active&&Some(person.id)==item.personnel_id)){
                         a.message="Affectez un technicien actif avant de commencer la préparation.".into();return;
                     }

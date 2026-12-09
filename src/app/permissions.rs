@@ -24,7 +24,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::ToothDragEnd|Message::SelectArch(_)=>true,
         Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)=>true,
         Message::ToggleRxUnits|Message::ClosePrescription|Message::ToggleRxAdvanced|Message::ReviewPrescription|Message::BackPrescription|Message::SavePrescription|Message::CustomKind|Message::CustomMaterial=>true,
-        Message::Order(_)|Message::CloseProductionOrder|Message::CloseTraceEditor|Message::ToggleProductionDetails(_)|Message::InspectProductionStep(_,_)|Message::CloseProductionHistory=>role==Role::Technician,
+        Message::OpenProductionStep(_,_,_)|Message::Order(_)|Message::CloseProductionOrder|Message::CloseTraceEditor|Message::ToggleProductionDetails(_)|Message::InspectProductionStep(_,_)|Message::CloseProductionHistory=>role==Role::Technician,
         Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Reception|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},
         Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::CalendarToday=>role==Role::Secretary,
         Message::OpenCaseFolder(_,_)|Message::BrowseCase(_,_)|Message::CaseSource(_)|Message::ImportCaseFile|Message::RevealCaseFile(_)|Message::CloseCase|Message::RefreshCase=>matches!(role,Role::Technician|Role::Secretary),
@@ -49,6 +49,8 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
 pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
         Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::History(_)|Message::InspectProductionStep(_,_)|Message::CloseProductionHistory|Message::OpenCosting(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>page==Page::Production,
+        Message::OpenProductionStep(_,_,_)|Message::OpenDelivery(_)=>page==Page::Production,
+        Message::ConfirmDelivery(_,_)=>page==Page::Deliveries,
         Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)|Message::SaveLotCost=>page==Page::Stock,
         Message::AddStaff|Message::StaffActive(_,_)|Message::StaffFromAccount(_)=>page==Page::Personnel,
         Message::LinkPersonnel(_,_)=>matches!(page,Page::Personnel|Page::Accounts),

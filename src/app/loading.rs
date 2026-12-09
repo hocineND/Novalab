@@ -25,7 +25,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders|Page::Dentists|Page::Home){a.catalog.catalogue=database::load_catalogue(p)?;}else{a.catalog.catalogue.clear();}
     a.registry_prostheses=if matches!(page,Page::Orders|Page::Deliveries|Page::Production){database::registry_prostheses(p)?}else{Default::default()};
     a.inspected_step=None;a.inspected_history.clear();
-    a.inspected_prostheses=if page==Page::Orders{match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
+    a.inspected_prostheses=if matches!(page,Page::Orders|Page::Deliveries){match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
     if page==Page::Production{
         a.production.prostheses=match a.production.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
         a.production.history=match a.production.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};
@@ -46,7 +46,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.billing.payments=match a.billing.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
     }else{a.billing.invoices.clear();a.billing.invoice_lines.clear();a.billing.payments.clear();}
     a.billing.customer_balances=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Dentists|Page::Invoices|Page::Payments){database::customer_balances(p)?}else{vec![]};
-    a.billing.invoiced_order_ids=if page==Page::Orders&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
+    a.billing.invoiced_order_ids=if matches!(page,Page::Orders|Page::Production)&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
     a.billing.invoice_candidates=if page==Page::Invoices&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};
     // Never silently change a selected invoice group when a candidate disappears.
     if page!=Page::Invoices{a.billing.invoice_selection.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.billing.invoice_discount.clear();}

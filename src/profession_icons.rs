@@ -18,6 +18,16 @@ fn render(path:&str,view:u16,dark:bool,size:u16)->Element<'static,Message>{
     image(crate::raster_icons::handle(&svg,192,192)).width(size).height(size).into()
 }
 pub(crate) fn staff(function:&str,dark:bool,size:u16)->Element<'static,Message>{render(staff_glyph(function),40,dark,size)}
+pub(crate) fn account(function:&str,role:&str,dark:bool,size:u16)->Element<'static,Message>{
+    if !function.trim().is_empty(){return staff(function,dark,size);}
+    let path=match role{
+        "admin"=>"M20 3L35 9V21Q35 31 20 37Q5 31 5 21V9ZM20 11L26 14V20L20 23L14 20V14ZM14 27H26M20 23V30",
+        "secretary"=>staff_glyph("Secrétaire"),
+        "technician"=>staff_glyph("Prothésiste dentaire"),
+        _=>GENERIC,
+    };
+    render(path,40,dark,size)
+}
 pub(crate) fn dentist(dark:bool,size:u16)->Element<'static,Message>{
     render("M24 5A7 7 0 1 0 24 19A7 7 0 1 0 24 5ZM7 43V33Q7 24 18 23L24 31L30 23Q41 24 41 33V43ZM18 23L14 33L24 43L34 33L30 23M31 34Q34 31 37 34L36 39L34 37L32 39Z",48,dark,size)
 }

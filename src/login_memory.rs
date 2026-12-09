@@ -5,7 +5,7 @@ use crate::auth::Account;
 const LIMIT:usize=16;
 #[derive(Clone,Debug)]
 pub(crate) struct Identity{
-    pub id:i64,pub username:String,pub name:String,pub profession:String,pub photo:Option<iced::widget::image::Handle>,
+    pub id:i64,pub username:String,pub name:String,pub profession:String,pub role:String,pub photo:Option<iced::widget::image::Handle>,
 }
 type Key=(i64,String);
 fn file(db:&Path)->Result<PathBuf,String>{
@@ -41,11 +41,11 @@ pub(crate) fn load(db:&Path)->Result<Vec<Identity>,String>{
     let keys=read(db)?;
     if keys.is_empty(){return Ok(vec![]);}
     let c=crate::database::open(db).map_err(|e|e.to_string())?;
-    let mut q=c.prepare("SELECT a.id,a.username,COALESCE(p.name,a.username),COALESCE(p.specialty,''),a.profile_photo FROM accounts a LEFT JOIN personnel p ON p.id=a.personnel_id WHERE a.id=?1 AND a.username=?2 AND a.active=1").map_err(|e|e.to_string())?;
+    let mut q=c.prepare("SELECT a.id,a.username,COALESCE(p.name,a.username),COALESCE(p.specialty,''),a.role,a.profile_photo FROM accounts a LEFT JOIN personnel p ON p.id=a.personnel_id WHERE a.id=?1 AND a.username=?2 AND a.active=1").map_err(|e|e.to_string())?;
     let mut items=Vec::new();
     for (id,name) in &keys{
         use rusqlite::OptionalExtension;
-        if let Some(identity)=q.query_row(rusqlite::params![id,name],|r|Ok(Identity{id:r.get(0)?,username:r.get(1)?,name:r.get(2)?,profession:r.get(3)?,photo:crate::profiles::photo_handle(r.get(4)?)})).optional().map_err(|e|e.to_string())?{items.push(identity);}
+        if let Some(identity)=q.query_row(rusqlite::params![id,name],|r|Ok(Identity{id:r.get(0)?,username:r.get(1)?,name:r.get(2)?,profession:r.get(3)?,role:r.get(4)?,photo:crate::profiles::photo_handle(r.get(5)?)})).optional().map_err(|e|e.to_string())?{items.push(identity);}
     }
     // Prune disabled or missing accounts; never enumerate unremembered accounts.
     if items.len()!=keys.len(){write(db,&items.iter().map(|i|(i.id,i.username.clone())).collect::<Vec<_>>())?;}

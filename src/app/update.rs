@@ -189,6 +189,21 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::PdfFit(width)=>{if let Some(v)=&mut a.documents.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}},
         Message::PdfActualSize(value)=>{if let Some(v)=&mut a.documents.pdf{v.actual_size=value;}},
         Message::ShowArchivedDentists=>a.show_archived_dentists=!a.show_archived_dentists,
+        Message::OpenProductionStep(order,prosthesis,step)=>{
+            if a.page!=Page::Production||!can_leave_editor(a)||!a.registry_prostheses.get(&order).is_some_and(|ps|ps.iter().any(|p|p.id==prosthesis&&p.workflow.contains(&step))){return;}
+            super::production::handle_production(a,Message::Order(order),role);
+            if a.production.order==Some(order){super::production::handle_production(a,Message::InspectProductionStep(prosthesis,step),role);}
+        },
+        Message::OpenDelivery(order)=>{
+            if role!=Role::Admin||a.page!=Page::Production||a.production.order!=Some(order)||!can_leave_editor(a){return;}
+            leave_workspace(a);a.page=Page::Deliveries;a.filter=super::OrderFilter::Ready;a.inspected_order=Some(order);
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
+        Message::ConfirmDelivery(order,prosthesis)=>{
+            if role!=Role::Admin||a.page!=Page::Deliveries||a.inspected_order!=Some(order)||!a.registry_prostheses.get(&order).is_some_and(|ps|ps.iter().any(|p|p.id==prosthesis&&p.stage=="prete")){return;}
+            let result=database::confirm_delivery(p,order,prosthesis,&a.account.as_ref().unwrap().username);
+            match result{Ok(())=>{a.message="Remise confirmée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=format!("Remise impossible : {e}")}
+        },
         Message::InspectOrderStep(order,prosthesis,step)=>{
             if a.page!=Page::Orders||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
             if !a.orders.iter().any(|o|o.id==order)||!a.registry_prostheses.get(&order).is_some_and(|items|items.iter().any(|p|p.id==prosthesis&&p.workflow.contains(&step))){return;}
@@ -198,7 +213,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::InspectOrder(id)=>{
             if !matches!(a.page,Page::Orders|Page::Deliveries)||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
             if !a.orders.iter().any(|o|o.id==id){return;}
-            match database::load_prostheses(p,id){Ok(items)=>{if a.page==Page::Deliveries{leave_workspace(a);a.page=Page::Orders;}if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();},Err(e)=>a.message=e.to_string()}
+            match database::load_prostheses(p,id){Ok(items)=>{if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();},Err(e)=>a.message=e.to_string()}
         },
         Message::CloseOrderInspection=>{
             if a.documents.case_job.is_some(){a.message="Import en cours.".into();return;}
@@ -456,6 +471,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
             if !can_leave_editor(a){return;}
             leave_workspace(a);a.page=page;
+            if page==Page::Deliveries{a.filter=super::OrderFilter::Ready;}else if page==Page::Orders{a.filter=super::OrderFilter::All;}
             if page==Page::Orders{restore_order_draft(a);}
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
@@ -469,7 +485,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         action @ (Message::PayInvoice(_)|Message::CloseBillingDetail|Message::ExportInvoice(_)|Message::InvoiceTab(_)|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::FinanceTab(_)|Message::ProfitDentist(_)|Message::ProfitOrder(_)|Message::InvoiceDiscount(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::IssueInvoice|Message::InvoiceNumber(_)|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_))=>super::commercial::handle_billing(a,action),
         action @ (Message::CloseProductionHistory|Message::InspectProductionStep(_,_)|Message::ToggleProductionDetails(_)|Message::CloseTraceEditor|Message::OpenCosting(_)|Message::CloseCosting|Message::CostDescription(_)|Message::CostMinutes(_)|Message::CostAmount(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost|Message::CloseProductionOrder|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::QualityCheck(_,_)|Message::QualityAll|Message::RetouchCheck(_,_)|Message::ReworkTarget(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::History(_)|Message::RevisedDue(_)|Message::Order(_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_))=>super::production::handle_production(a,action,role),
         action @ (Message::StockName(_)|Message::StockUnit(_)|Message::StockThreshold(_)|Message::LotBatch(_)|Message::LotExpiry(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::CloseStockDetail|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::LotCost(_)|Message::SaveLotCost|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_))=>super::inventory::handle(a,action,role),
-        Message::Filter(f)=>{a.filter=f;if a.page==Page::Orders{a.show_cancelled_orders=false;}},
+        Message::Filter(f)=>{a.filter=f;if a.page==Page::Orders{a.show_cancelled_orders=false;}if a.page==Page::Deliveries{a.inspected_order=None;a.inspected_prostheses.clear();}},
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Theme=>{a.dark=!a.dark;a.appearance_mode=if a.dark{"dark"}else{"light"}.into();if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}},
         Message::DentistTitle(s)=>{if a.page==Page::Dentists&&["","Dr","Pr","M.","Mme"].contains(&s.as_str()){a.dentist_title=Some(s);}},Message::FirstName(s)=>a.first_name=s,Message::Practice(s)=>a.practice=s,Message::DentistEmail(s)=>a.email=s,Message::DentistPhone(s)=>a.phone=s,
