@@ -4,6 +4,9 @@ use iced::widget::{column,container,row,scrollable,text};
 use super::{pages,theme};
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
+    if a.backup_job.is_some(){
+        return container(container(column![text("Sauvegarde en cours…").size(theme::TITLE),text("Vérification de la base locale. Les autres opérations reprendront après la sauvegarde.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+    }
     let Some(user)=&a.account else{
         let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),crate::ui::controls::field("Identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),crate::ui::controls::field("Mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
         let form=if a.setup{form.push(crate::ui::controls::field("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};

@@ -9,6 +9,39 @@ use super::navigation::*;
 use super::prescription::*;
 
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    // Backup owns an exclusive UI operation until its worker returns.
+    // In particular, restore, logout and installer launch cannot race it.
+    if let Message::BackupFinished(token,result)=&msg{
+        if a.backup_job!=Some(*token){return Task::none();}
+        a.backup_job=None;
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|
+            auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role));
+        if !authorized{*a=start();return Task::none();}
+        match result{
+            Ok(Some(path))=>a.message=format!("Sauvegarde vérifiée : {}",path.display()),
+            Ok(None)=>{},
+            Err(e)=>a.message=format!("Sauvegarde impossible : {e}"),
+        }
+        return Task::none();
+    }
+    if a.backup_job.is_some(){return Task::none();}
+    if matches!(&msg,Message::BackupNow){
+        let Some((p,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
+        if a.page!=Page::Settings||!auth::current(&p,account.id).is_ok_and(|new|new.role==Role::Admin&&new.session_version==account.session_version){return Task::none();}
+        if a.documents.case_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some()||a.update_busy{
+            a.message="Terminez les opérations en cours avant la sauvegarde.".into();return Task::none();
+        }
+        return start_backup(a,p,false);
+    }
+    if matches!(&msg,Message::Login){
+        let was_logged_in=a.account.is_some();
+        update_state(a,msg);
+        if !was_logged_in&&a.account.is_some(){
+            if let Some(p)=a.path.clone(){return start_backup(a,p,true);}
+        }
+        return Task::none();
+    }
+
     if let Message::FocusTab(backwards) = msg {
         return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
     }
@@ -97,7 +130,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 auth::login(p,&a.login_name,&a.password)
             })();
             a.password.clear();a.confirm.clear();
-            match result{Ok(account)=>{if let Some(p)=&a.path {let _=database::audit(p,&account.username,"Connexion","");}a.account=Some(account);a.message="Connecté.".into();if let Err(e)=refresh(a){a.message=e.to_string();}if let Some(p)=&a.path{if let Err(e)=backup::daily(p){a.message=format!("Sauvegarde automatique impossible : {e}");}}},Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
+            match result{Ok(account)=>{if let Some(p)=&a.path {let _=database::audit(p,&account.username,"Connexion","");}a.account=Some(account);a.message="Connecté.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
             return;
         },
         _=>{}
@@ -284,10 +317,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::BackupSource(s)=>a.backup_source=s,
         Message::BackupConfirmation(s)=>a.backup_confirmation=s,
         Message::BackupPassword(s)=>a.backup_password=s,
-        Message::BackupNow=>{
-            let result=(||{let p=a.path.as_ref().ok_or("Base indisponible")?;backup::create(p,&backup::directory(p)?)})();
-            a.message=match result{Ok(p)=>format!("Sauvegarde vérifiée : {}",p.display()),Err(e)=>format!("Échec : {e}")};
-        },
+        Message::BackupNow|Message::BackupFinished(_,_)=>{},
         Message::RestoreBackup=>{
             if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.update_busy||a.documents.pdf_io_job.is_some(){
                 a.message="Terminez les brouillons et les opérations en cours avant la restauration.".into();return;
@@ -376,3 +406,15 @@ fn clear_dentist(a:&mut App){a.edit_dentist=None;a.name.clear();a.first_name.cle
 
 fn set_calendar_date(a:&mut App,target:crate::calendar::Target,date:String){match target{crate::calendar::Target::Reception=>a.rx.received=date,crate::calendar::Target::Order=>a.rx.due=date,crate::calendar::Target::Revision=>a.production.revised_due=date,crate::calendar::Target::Agenda=>a.agenda_date=date};a.calendar=None;}
 
+
+fn start_backup(a:&mut App,p:PathBuf,daily:bool)->Task<Message>{
+    let token=crate::pdf_viewer::next_token();
+    let (tx,rx)=futures_channel::oneshot::channel();
+    let worker=std::thread::Builder::new().name("novalab-backup".into()).spawn(move||{
+        let result=if daily{backup::daily(&p)}else{backup::directory(&p).and_then(|dir|backup::create(&p,&dir)).map(Some)};
+        let _=tx.send(result);
+    });
+    if let Err(e)=worker{a.message=format!("Sauvegarde impossible : {e}");return Task::none();}
+    a.backup_job=Some(token);
+    Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Sauvegarde interrompue.".into()))},move|result|Message::BackupFinished(token,result))
+}
