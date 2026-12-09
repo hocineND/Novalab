@@ -7,9 +7,8 @@ fn bridge_role(role:&str)->bool{matches!(role,"Pilier de bridge"|"Intermédiaire
 fn connects(kind:&str,a:Option<&dc::ToothUnit>,b:Option<&dc::ToothUnit>)->bool{
     matches!(kind,"Bridge"|"Bridge sur implants")&&a.is_some_and(|u|bridge_role(&u.role))&&b.is_some_and(|u|bridge_role(&u.role))
 }
-fn drawing(p:&Prosthesis,teeth:&[u8])->String{
+fn drawing(p:&Prosthesis,teeth:&[u8],selected:&std::collections::BTreeSet<u8>)->String{
     use std::fmt::Write as _;
-    let selected=dc::selected_teeth(&p.teeth);
     let mut svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {} 40'>",teeth.len()*40);
     {
         let y=3;
@@ -80,7 +79,7 @@ pub(crate) fn preview(p:&Prosthesis)->Element<'_,Message>{
                 let width=part.len() as u32*25;
                 let mut labels=row![].spacing(0);
                 for n in part{labels=labels.push(container(text(n.to_string()).size(10)).center_x(25));}
-                chart=chart.push(labels).push(image(crate::raster_icons::handle(&drawing(p,part),part.len() as u32*80,80)).width(width as f32).height(25));
+                chart=chart.push(labels).push(image(crate::raster_icons::handle(&drawing(p,part,&selected),part.len() as u32*80,80)).width(width as f32).height(25));
             }
         }
     }

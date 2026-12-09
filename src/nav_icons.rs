@@ -5,7 +5,28 @@ pub fn icon(key:&str,dark:bool,active:bool)->Element<'static,Message>{
     image(handle(key,color)).width(20).height(20).into()
 }
 pub fn handle(key:&str,color:&str)->image::Handle{
-    let path=match key{
+    // All standard UI colors and glyphs are finite. Lazily retain only used
+    // variants, with no SVG string construction on a cache hit.
+    use std::{collections::HashMap,sync::{Mutex,OnceLock}};
+    type Key=(&'static str,&'static str);
+    static CACHE:OnceLock<Mutex<HashMap<Key,image::Handle>>>=OnceLock::new();
+    let path=glyph(key);
+    let canonical_color=match color{
+        "#ffffff"=>Some("#ffffff"),"#e6e6e6"=>Some("#e6e6e6"),
+        "#323232"=>Some("#323232"),"#777777"=>Some("#777777"),
+        "#999999"=>Some("#999999"),_=>None,
+    };
+    if let Some(color)=canonical_color{
+        let mut cache=CACHE.get_or_init(||Mutex::new(HashMap::new())).lock().unwrap_or_else(|e|e.into_inner());
+        if let Some(handle)=cache.get(&(path,color)){return handle.clone();}
+        let handle=render(path,color);
+        cache.insert((path,color),handle.clone());
+        handle
+    }else{render(path,color)}
+}
+
+fn glyph(key:&str)->&'static str{
+    match key{
         "external"=> "M13 3h8v8M21 3l-11 11M10 3H3v18h18v-7",
         "minus"=>"M5 12h14",
         "expand"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
@@ -52,7 +73,10 @@ pub fn handle(key:&str,color:&str)->image::Handle{
         "moon"=>"M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z",
         "logout"=>"M10 3H4v18h6M10 12h12M17 7l5 5-5 5",
         _=>"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 10v7M12 6v1"
-    };
+    }
+}
+
+fn render(path:&str,color:&str)->image::Handle{
     let data=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{path}' fill='none' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
     crate::raster_icons::handle(&data,64,64)
 }

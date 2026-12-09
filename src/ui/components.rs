@@ -51,8 +51,8 @@ pub(crate) fn order_line_action(o: &Order,action:Message) -> Element<'_,Message>
 pub(crate) fn invoice_header()->Element<'static,Message>{
     container(row![text("Facture / Client").size(theme::CAPTION).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(96)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
-pub(crate) fn invoice_row(i:&database::Invoice,mode:&str)->Element<'static,Message>{
-    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(i.client.clone()).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+pub(crate) fn invoice_row<'a>(i:&'a database::Invoice,mode:&str)->Element<'a,Message>{
+    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(&i.client).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 
 pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
