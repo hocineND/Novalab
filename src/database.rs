@@ -23,6 +23,8 @@ mod product_identity;
 pub use product_identity::*;
 mod material_plan;
 pub use material_plan::*;
+mod resource_cost;
+pub use resource_cost::*;
 mod reference;
 pub use reference::*;
 mod workflow;

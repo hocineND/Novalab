@@ -6,9 +6,9 @@ use super::open;
 #[derive(Debug,Clone)]
 pub struct CostEntry{pub id:i64,pub category:String,pub description:String,pub minutes:Option<i64>,pub amount:i64}
 #[derive(Debug,Clone,Default)]
-pub struct RecordedCost{pub material_variance:Option<MaterialVariance>,pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
+pub struct RecordedCost{pub material_variance:Option<MaterialVariance>,pub material_plan:Option<super::PrescriptionMaterialPlan>,pub material:i64,pub labour:i64,pub machine:i64,pub resources:Vec<super::ResourceUsage>,pub other:i64,pub unknown_material:i64,pub reviewed:bool,pub entries:Vec<CostEntry>,pub materials:Vec<MaterialCostLine>}
 impl RecordedCost{
-    pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.other)}
+    pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.machine)?.checked_add(self.other)}
     pub fn complete(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0{self.total()}else{None}}
 }
 // Round half up using a wide integer, rejecting overflow and invalid values.
@@ -32,12 +32,14 @@ pub(crate) fn recorded_cost_on(c:&Connection,id:i64)->SqlResult<RecordedCost>{
     let entries=s.query_map([id],|r|Ok(CostEntry{id:r.get(0)?,category:r.get(1)?,description:r.get(2)?,minutes:r.get(3)?,amount:r.get(4)?}))?.collect::<SqlResult<Vec<_>>>()?;
     let mut q=c.prepare("SELECT m.id,i.name,i.unit,l.batch,-m.delta,m.consumption_cost_minor,datetime(m.changed_at,'localtime') FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id WHERE m.prosthesis_id=?1 AND m.delta<0 ORDER BY m.id DESC")?;
     let materials=q.query_map([id],|r|Ok(MaterialCostLine{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,batch:r.get(3)?,quantity:r.get(4)?,amount:r.get(5)?,date:r.get(6)?}))?.collect::<SqlResult<Vec<_>>>()?;
+    let resources=super::resource_cost::resource_usage_on(c,id)?;
+    let (labour,machine)=resources.iter().try_fold((labour,0i64),|(l,m),r|if r.kind=="labour"{Some((l.checked_add(r.amount)?,m))}else{Some((l,m.checked_add(r.amount)?))}).ok_or(rusqlite::Error::InvalidQuery)?;
     let material_plan=super::material_plan::prescription_material_plan_on(c,id)?;
     let material_variance=match material_plan.as_ref().filter(|p|matches!(p.status.as_str(),"estimated"|"incomplete")){
         Some(plan)=>Some(material_variance_on(c,id,plan,reviewed)?),
         None=>None,
     };
-    Ok(RecordedCost{material_variance,material_plan,material,labour,other,unknown_material,reviewed,entries,materials})
+    Ok(RecordedCost{material_variance,material_plan,material,labour,machine,resources,other,unknown_material,reviewed,entries,materials})
 }
 pub fn add_recorded_cost(path:&Path,id:i64,description:&str,minutes:Option<i64>,rate_or_amount:i64,actor:&str)->SqlResult<()>{
     if description.trim().is_empty()||description.chars().count()>250||description.chars().any(char::is_control)||rate_or_amount<0||minutes.is_some_and(|m|m<=0||m>10080){return Err(rusqlite::Error::InvalidQuery);}
@@ -105,7 +107,10 @@ pub fn historical_costs(path:&Path)->SqlResult<Vec<HistoricalCost>>{
         SELECT m.prosthesis_id,COALESCE(SUM(m.consumption_cost_minor),0) AS total,COUNT(*)-COUNT(m.consumption_cost_minor) AS unknown
         FROM stock_movements m JOIN eligible e ON e.id=m.prosthesis_id WHERE m.delta<0 GROUP BY m.prosthesis_id
     ), labour AS (
-        SELECT c.prosthesis_id,SUM(c.amount_minor) AS total FROM production_cost_entries c JOIN eligible e ON e.id=c.prosthesis_id WHERE c.voided=0 GROUP BY c.prosthesis_id
+        SELECT c.prosthesis_id,SUM(c.amount_minor) AS total FROM (
+            SELECT prosthesis_id,amount_minor FROM production_cost_entries WHERE voided=0
+            UNION ALL SELECT prosthesis_id,amount_minor FROM resource_usage WHERE voided=0
+        ) c JOIN eligible e ON e.id=c.prosthesis_id GROUP BY c.prosthesis_id
     )
     SELECT e.id,e.kind,e.material,e.tooth_numbers,COALESCE(m.total,0),COALESCE(l.total,0) FROM eligible e
     LEFT JOIN material m ON m.prosthesis_id=e.id LEFT JOIN labour l ON l.prosthesis_id=e.id
