@@ -22,7 +22,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     }
     let nav_width=if a.compact_nav{64}else{184};
     let mut header=row![crate::ui::controls::icon_action("Afficher ou réduire la navigation","menu",a.dark,Some(Message::ToggleNavigation))].spacing(8).align_y(iced::Alignment::Center);
-    if !a.compact_nav{header=header.push(text("Novalab").size(22));}
+    if !a.compact_nav{header=header.push(brand_mark(a.dark,30)).push(text("Novalab").size(19));}
     let mut nav=column![].spacing(4).padding(8).width(Length::Fill);
     for group in super::shell::MAIN {
         if let Some(target)=group.destination(user.role,a.page){
@@ -100,7 +100,7 @@ fn login_view(a:&App)->Element<'_,Message>{
     use super::controls::{self,ActionKind};
     let selected=a.remembered_accounts.iter().find(|i|Some(i.id)==a.selected_login);
     let heading=if a.setup{"Créer le premier administrateur".to_owned()}else if let Some(i)=selected{format!("Bonjour, {}",i.name)}else{"Connexion".to_owned()};
-    let mut form=column![text("Novalab").size(34),text(heading).size(theme::TITLE)].spacing(14);
+    let mut form=column![row![brand_mark(a.dark,64),text("Novalab").size(34)].spacing(12).align_y(iced::Alignment::Center),text(heading).size(theme::TITLE)].spacing(14);
     if !a.setup&&!a.remembered_accounts.is_empty(){
         let mut tiles=row![].spacing(theme::SPACE);
         for i in &a.remembered_accounts{
@@ -123,4 +123,9 @@ fn login_view(a:&App)->Element<'_,Message>{
     }
     if !a.message.is_empty(){form=form.push(text(&a.message).size(theme::BODY));}
     container(scrollable(container(container(form.padding(24)).width(Length::Fill).max_width(480).style(theme::panel)).center_x(Length::Fill).padding(16)).height(Length::Shrink)).center_x(Length::Fill).center_y(Length::Fill).into()
+}
+
+/// Theme-sensitive brand mark, cached by the shared vector renderer.
+pub(crate) fn brand_mark(dark:bool,size:u16)->Element<'static,Message>{
+    iced::widget::image(crate::raster_icons::handle(&crate::brand::svg(dark),192,192)).width(size).height(size).into()
 }

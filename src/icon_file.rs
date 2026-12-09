@@ -1,6 +1,6 @@
 use crate::brand;
 pub fn ico()->Vec<u8>{
-    let sizes=[16u32,32,48,64,128,256];
+    let sizes=[16u32,24,32,48,64,128,256];
     let mut ico=vec![0,0,1,0,sizes.len() as u8,0];
     let mut payload=Vec::new();
     for size in sizes {

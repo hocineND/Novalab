@@ -3,7 +3,7 @@ use iced::{Length,widget::{Column,button,row,text,column}};
 use super::super::{controls::{self,ActionKind},theme,components::management_panel};
 
 pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
-            body=body.push(text("Novalab").size(34))
+            body=body.push(row![super::super::view::brand_mark(a.dark,64),text("Novalab").size(34)].spacing(12).align_y(iced::Alignment::Center))
                 .push(text(format!("Version {}",env!("CARGO_PKG_VERSION"))).size(20))
                 .push(text("Windows x64 • Rust • Iced • SQLite"))
                 .push(text("Prototype — données fictives uniquement"))

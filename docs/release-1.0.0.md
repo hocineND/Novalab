@@ -15,3 +15,6 @@ Le code source est consolidé ; cette version ne doit pas être publiée comme v
 
 ## Installation et mise à jour
 Sauvegarder la base existante avant tout essai. L'installateur Windows x64 et SHA256SUMS.txt sont produits par le workflow. La publication stable utilise un tag v1.0.0-build-N afin de conserver la compatibilité avec le canal stable du programme de mise à jour. Le workflow prépare un brouillon ; l'administrateur du dépôt le publie après validation.
+
+## Identité visuelle
+Workflow Matrix : quatre modules interconnectés, couronne prothétique et validation qualité. SVG adaptatif clair/sombre dans la connexion, la navigation et À propos ; icône Windows universelle ardoise/mint, générée depuis la même géométrie en 16, 24, 32, 48, 64, 128 et 256 px. Aucun changement de données ou de dépendances. Les PDF fiscaux restent inchangés.
