@@ -1,3 +1,4 @@
+use iced::widget::container;
 use crate::{App,Message,database};
 use crate::validation::quantity_label;
 use iced::{Length,widget::{Column,button,row,text,text_input}};
@@ -572,7 +573,7 @@ fn cheque_registration_form(a:&App)->Column<'_,Message>{
     let amount=b.cheque_registration.map_or(0,|(_,n)|n);
     column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],1,a.dark),text("Vérifiez le chèque").size(theme::HEADING),text(database::money(amount,&a.money_mode)).size(26),text(format!("{} · {} {}",b.cheque_draft.institution,b.cheque_draft.series,b.payment_reference)),text(format!("Émission : {} · Réception : {}",b.cheque_draft.issued_on,b.transaction.date)),transaction_review(a),text("Le chèque est enregistré en attente. Aucun fonds ni règlement de facture n’est comptabilisé.")].spacing(theme::SECTION)
 }
-fn cheque_detail(a:&App,q:&database::Cheque)->Column<'_,Message>{
+fn cheque_detail<'a>(a:&'a App,q:&'a database::Cheque)->Column<'a,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
     let b=&a.billing;
