@@ -82,7 +82,6 @@ fn navette_card(out:&mut String,o:&crate::database::Order,p:Option<&crate::datab
     writeln!(out,"0 G 0.6 w {x} {y} {CARD_W} {CARD_H} re S 0 g").unwrap();
     let top=y+CARD_H;
     emit(out,x+8,top-12,9,true,"NOVALAB / FICHE NAVETTE")?;
-    if let Some(p)=p{emit(out,x+190,top-12,9,true,&format!("P{}",p.id))?;}
     // Reference is never silently shortened; size permits a second line.
     let reference:Vec<char>=o.reference.chars().collect();
     if reference.len()>56{return Err("Référence trop longue pour la fiche navette.".into());}
@@ -302,7 +301,6 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
         t.y-=28;let mut x=(f64::from(page_w)-(modules+20) as f64*module)/2.+10.*module;
         for i in symbols{for(j,b)in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(t.stream,"{x:.4} {} {w:.4} 24 re f",t.y).unwrap();}x+=w;}}
     }else{t.center("Code-barres indisponible",8,false)?;}
-    if let Some(p)=p{t.center(&format!("Prothèse P{}",p.id),8,false)?;}
     let height=-t.y+12;
     if height>2800{return Err("Ticket trop long pour le rouleau ; utilisez le bon de travail PDF.".into());}
     Ok((page_w,height,format!("q 1 0 0 1 0 {height} cm\n{}Q\n",t.stream)))

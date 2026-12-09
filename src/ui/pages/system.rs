@@ -18,7 +18,7 @@ pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::au
                 if a.update_downloaded.is_some(){body=body.push(text("SHA-256 vérifié. Sauvegarde SQLite avant installation. Fermez les autres instances. Une installation reconnue est mise à jour sans assistant puis relancée ; une copie portable conserve l’assistant normal. Installateur non signé.")).push(crate::ui::controls::action("Installer la mise à jour","check",a.dark,false).on_press_maybe((!a.update_busy).then_some(Message::InstallUpdate)));}
                 body=body.push(iced::widget::horizontal_rule(1)).push(button(if a.update_advanced{"− Paramètres avancés"}else{"+ Paramètres avancés (jeton GitHub, SHA-256)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleUpdateAdvanced));
                 if a.update_advanced{
-                    body=body.push(text("Dépôt privé : jeton GitHub limité à Novalab, Contents lecture seule.").size(13))
+                    body=body.push(text("Dépôt public : aucun jeton requis. Jeton facultatif (Contents en lecture seule) pour augmenter le quota API GitHub.").size(13))
                     .push(crate::ui::controls::field("Jeton GitHub", &a.update_token).secure(true).on_input(Message::UpdateToken))
                     .push(row![crate::ui::controls::action("Enregistrer le jeton","save",a.dark,false).on_press_maybe((!a.update_busy&&!a.update_token.is_empty()).then_some(Message::StoreUpdateToken)),crate::ui::controls::action("Oublier le jeton","trash",a.dark,false).on_press_maybe((!a.update_busy).then_some(Message::ForgetUpdateToken))].spacing(8))
                     .push(text("Vérifier un installateur téléchargé").size(20))

@@ -74,13 +74,24 @@ pub fn forget_token()->Result<(),String>{
     #[cfg(windows)]{match credential()?.delete_credential(){Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),Err(_)=>Err("Suppression du jeton impossible.".into())}}
     #[cfg(not(windows))]{Err("Windows requis".into())}
 }
-fn token()->Result<String,String>{
-    #[cfg(windows)]{credential()?.get_password().map_err(|_|"Configurez le jeton GitHub dans À propos.".into())}
-    #[cfg(not(windows))]{Err("Windows requis".into())}
+// Public releases require no credentials. Keep stored tokens available for
+// authenticated API rate limits, without making Credential Manager mandatory.
+fn token()->Option<String>{
+    #[cfg(windows)]{credential().ok().and_then(|e|e.get_password().ok()).filter(|s|!s.trim().is_empty())}
+    #[cfg(not(windows))]{None}
 }
 fn agent()->ureq::Agent{ureq::AgentBuilder::new().redirects(0).timeout_connect(std::time::Duration::from_secs(15)).timeout_read(std::time::Duration::from_secs(60)).build()}
-fn request(url:&str,secret:&str,accept:&str)->ureq::Request{agent().get(url).set("User-Agent","Novalab-Updater").set("Accept",accept).set("Authorization",&format!("Bearer {secret}")).set("X-GitHub-Api-Version","2022-11-28")}
-fn http_error(e:ureq::Error)->String{match e{ureq::Error::Status(n,_)=>format!("GitHub : HTTP {n}. Vérifiez les droits du jeton."),_=>"Connexion HTTPS impossible.".into()}}
+fn request(url:&str,secret:Option<&str>,accept:&str)->ureq::Request{
+    let request=agent().get(url).set("User-Agent","Novalab-Updater").set("Accept",accept).set("X-GitHub-Api-Version","2022-11-28");
+    if let Some(secret)=secret{request.set("Authorization",&format!("Bearer {secret}"))}else{request}
+}
+fn http_error(e:ureq::Error)->String{match e{ureq::Error::Status(403,_)|ureq::Error::Status(429,_)=>"GitHub : accès limité ou quota API atteint. Réessayez plus tard ; un jeton reste facultatif.".into(),ureq::Error::Status(n,_)=>format!("GitHub : HTTP {n}."),_=>"Connexion HTTPS impossible.".into()}}
+fn api_response(url:&str,secret:Option<&str>,accept:&str)->Result<ureq::Response,String>{
+    match request(url,secret,accept).call(){
+        Err(ureq::Error::Status(401|403,_)) if secret.is_some()=>request(url,None,accept).call().map_err(http_error),
+        other=>other.map_err(http_error)
+    }
+}
 fn parse_build(tag:&str)->Option<u64>{tag.strip_prefix("dev-build-")?.parse().ok()}
 fn choose(releases:&serde_json::Value,current:u64,development:bool)->Option<Available>{
     let mut best:Option<Available>=None;
@@ -112,19 +123,26 @@ fn choose(releases:&serde_json::Value,current:u64,development:bool)->Option<Avai
     best
 }
 pub fn check(development:bool)->Result<Option<Available>,String>{
-    let secret=token()?;let mut best=None;let current=BUILD.parse().unwrap_or(0);
+    let secret=token();let mut best=None;let current=BUILD.parse().unwrap_or(0);
     for page in 1..=5{
         let url=format!("{API}/releases?per_page=100&page={page}");
-        let resp=request(&url,&secret,"application/vnd.github+json").call().map_err(http_error)?;
+        let resp=api_response(&url,secret.as_deref(),"application/vnd.github+json")?;
         let value:serde_json::Value=serde_json::from_reader(resp.into_reader().take(16*1024*1024)).map_err(|_|"Réponse GitHub invalide.")?;
         if let Some(candidate)=choose(&value,current,development){if best.as_ref().map_or(true,|b:&Available|b.build<candidate.build){best=Some(candidate);}}
         if value.as_array().map_or(true,|a|a.len()<100){break;}
     }
     Ok(best)
 }
-fn asset(id:u64,secret:&str)->Result<Box<dyn Read+Send+Sync>,String>{
-    let url=format!("{API}/releases/assets/{id}");
-    let response=request(&url,secret,"application/octet-stream").call().map_err(http_error)?;
+fn public_asset_url(tag:&str,name:&str)->Result<String,String>{
+    let safe=|v:&str|!v.is_empty()&&v.len()<=160&&v!="."&&v!=".."&&v.bytes().all(|b|b.is_ascii_alphanumeric()||b".-_".contains(&b));
+    if !safe(tag)||!safe(name){return Err("Nom de publication ou de fichier invalide.".into());}
+    Ok(format!("{RELEASES}/download/{tag}/{name}"))
+}
+fn asset(tag:&str,name:&str)->Result<Box<dyn Read+Send+Sync>,String>{
+    // Public browser download endpoint works for published prereleases too.
+    // No Authorization header is sent, including on the redirected CDN request.
+    let url=public_asset_url(tag,name)?;
+    let response=agent().get(&url).set("User-Agent","Novalab-Updater").call().map_err(http_error)?;
     if response.status()==200{return Ok(response.into_reader());}
     if response.status()!=302&&response.status()!=307{return Err("Redirection GitHub inattendue.".into());}
     let location=response.header("Location").ok_or("Adresse de téléchargement manquante.")?;
@@ -142,8 +160,8 @@ fn expected_hash(manifest:&str,name:&str)->Result<String,String>{
 #[derive(Debug,Clone)]
 pub struct Downloaded{pub release:Available,pub path:std::path::PathBuf,pub hash:String}
 pub fn download(db:&Path,release:Available)->Result<Downloaded,String>{
-    let secret=token()?;let mut manifest=String::new();
-    asset(release.checksums,&secret)?.take(65537).read_to_string(&mut manifest).map_err(|_|"Sommes de contrôle illisibles.")?;
+    let mut manifest=String::new();
+    asset(&release.tag,"SHA256SUMS.txt")?.take(65537).read_to_string(&mut manifest).map_err(|_|"Sommes de contrôle illisibles.")?;
     if manifest.len()>65536{return Err("Sommes de contrôle trop volumineuses.".into());}
     let hash=expected_hash(&manifest,&release.name)?;
     let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("updates");
@@ -152,7 +170,7 @@ pub fn download(db:&Path,release:Available)->Result<Downloaded,String>{
     let dir=root.join(format!("{}-{nonce}",release.build));std::fs::create_dir(&dir).map_err(|e|e.to_string())?;
     let path=dir.join(&release.name);
     let result=(||{let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(&path).map_err(|e|e.to_string())?;
-        let n=std::io::copy(&mut asset(release.installer,&secret)?.take(release.size+1),&mut file).map_err(|e|e.to_string())?;
+        let n=std::io::copy(&mut asset(&release.tag,&release.name)?.take(release.size+1),&mut file).map_err(|e|e.to_string())?;
         file.sync_all().map_err(|e|e.to_string())?;drop(file);if n!=release.size{return Err("Taille du téléchargement incorrecte.".into());}verify(&path,&hash)
     })();
     if let Err(e)=result{let _=std::fs::remove_file(&path);return Err(e);}
@@ -214,5 +232,14 @@ mod inclusive_channel_tests{
         assert_eq!(choose(&newer,117,true).unwrap().build,127);
         assert_eq!(choose(&newer,117,false).unwrap().build,126);
         assert!(choose(&serde_json::json!([release("dev-build-999",false,false)]),0,true).is_none());
+    }
+}
+
+#[cfg(test)]mod public_download_tests{
+    use super::*;
+    #[test]fn published_dev_url(){
+        assert_eq!(public_asset_url("dev-build-130","SHA256SUMS.txt").unwrap(),"https://github.com/hocineND/Novalab/releases/download/dev-build-130/SHA256SUMS.txt");
+        assert!(public_asset_url("../bad","SHA256SUMS.txt").is_err());
+        assert!(public_asset_url("dev-build-130","../../bad").is_err());
     }
 }
