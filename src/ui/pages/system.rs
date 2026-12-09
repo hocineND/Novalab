@@ -1,5 +1,6 @@
 use crate::{App,Message,database,auth::Role};
-use iced::{Length,widget::{Column,button,row,text}};
+use iced::{Length,widget::{Column,button,row,text,column}};
+use super::super::{controls::{self,ActionKind},theme,components::management_panel};
 
 pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
             body=body.push(text("Novalab").size(34))
@@ -37,11 +38,11 @@ pub(crate) fn audit<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
 }
 
 pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text("Modifier mon mot de passe").size(20))
+            body=body.push(text("Modifier mon mot de passe").size(theme::HEADING))
                 .push(crate::ui::controls::field("Mot de passe actuel",&a.old_password).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false)))
                 .push(crate::ui::controls::field("Nouveau mot de passe",&a.change_password).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false)))
                 .push(crate::ui::controls::field("Confirmer",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm).on_submit(Message::SavePassword))
-                .push(crate::ui::controls::action("Modifier","edit",a.dark,false).on_press(Message::SavePassword));
+                .push(controls::action_kind("Enregistrer le mot de passe","save",a.dark,ActionKind::Primary).on_press_maybe((!a.old_password.is_empty()&&!a.change_password.is_empty()&&a.change_password==a.change_confirm).then_some(Message::SavePassword)));
     body
 }
 
@@ -55,44 +56,40 @@ pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate:
 }
 
 pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            body=body.push(text(format!("Novalab — version {}",env!("CARGO_PKG_VERSION"))).size(20))
-                .push(text("Application native Windows x64 · Rust / SQLite"))
-                .push(text("Mises à jour : télécharger un installateur approuvé depuis les publications GitHub privées."))
-                .push(text("Affichage monétaire").size(20));
-            for (mode,label) in [("dzd","Dinars uniquement"),("centimes","Centimes uniquement"),("both","Dinars + centimes")] {
-                body=body.push(iced::widget::radio(label,mode,Some(a.money_mode.as_str()),|v|Message::MoneyMode(v.into())).size(18).text_size(14));
-            }
-            body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."))
-                .push(text("Identité du laboratoire sur les factures").size(22))
-                .push(text("Ces coordonnées sont copiées sur les nouvelles factures. Les anciennes restent inchangées."))
-                .push(crate::ui::controls::field("Raison sociale",&a.issuer.name).on_input(|v|Message::IssuerField(0,v)))
-                .push(crate::ui::controls::field("Adresse",&a.issuer.address).on_input(|v|Message::IssuerField(1,v)))
-                .push(crate::ui::controls::field("Téléphone / e-mail",&a.issuer.contact).on_input(|v|Message::IssuerField(2,v)))
-                .push(crate::ui::controls::field("Identifiants légaux et fiscaux",&a.issuer.legal).on_input(|v|Message::IssuerField(3,v)))
-                .push(crate::ui::controls::action("Enregistrer l’identité","save",a.dark,true).on_press(Message::SaveIssuer))
-                .push(text("Organisation du laboratoire").size(22))
-                .push(iced::widget::radio("Affectation manuelle — équipe",false,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(14))
-                .push(iced::widget::radio("Affectation automatique — technicien habituel",true,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(14));
-            if a.organization.automatic{
-                body=body.push(text("Les nouvelles prothèses sans choix explicite sont affectées à ce technicien. Les dossiers existants restent inchangés.").size(13));
-                for person in a.personnel.iter().filter(|v|v.active){
-                    body=body.push(iced::widget::radio(person.name.clone(),person.id,a.organization.default_person,Message::DefaultTechnician).size(18).text_size(14));
-                }
-                if !a.personnel.iter().any(|v|v.active){body=body.push(text("Créer d’abord un technicien dans Personnel.")).push(button("Ouvrir Personnel").on_press(Message::Navigate(crate::Page::Personnel)));}
-            }
-            body=body.push(crate::ui::controls::action("Enregistrer l’organisation","save",a.dark,true).on_press_maybe((!a.organization.automatic||a.organization.default_person.is_some()).then_some(Message::SaveOrganization)))
-                .push(text("Sauvegarde et restauration").size(22))
-                .push(text("La sauvegarde SQLite contient les données de gestion, pas les fichiers numériques des dossiers. Fermez les autres instances avant la restauration.").size(13))
-                .push(iced::widget::toggler(a.daily_backup).size(20).text_size(14).spacing(10).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup))
-                .push(crate::ui::controls::action("Créer une sauvegarde vérifiée","save",a.dark,false).on_press(Message::BackupNow))
-                .push(text("La restauration remplace les données et les comptes. Fermez les autres instances. Une copie de sécurité est créée avant restauration."))
-                .push(crate::ui::controls::field("Chemin complet du fichier SQLite",&a.backup_source).on_input(Message::BackupSource))
-                .push(crate::ui::controls::field("Saisir RESTAURER",&a.backup_confirmation).on_input(Message::BackupConfirmation))
-                .push(crate::ui::controls::field("Mot de passe administrateur",&a.backup_password).secure(true).on_input(Message::BackupPassword))
-                .push(crate::ui::controls::action("Restaurer la sauvegarde","upload",a.dark,false).on_press(Message::RestoreBackup));
-    body
+    let mut currency=column![text("Affichage monétaire").size(theme::HEADING),text("Les factures et la saisie restent en DA.").size(theme::CAPTION)].spacing(theme::SPACE);
+    for (mode,label) in [("dzd","Dinars uniquement"),("centimes","Centimes uniquement"),("both","Dinars + centimes")]{
+        currency=currency.push(iced::widget::radio(label,mode,Some(a.money_mode.as_str()),|v|Message::MoneyMode(v.into())).size(18).text_size(theme::BODY));
+    }
+    body=body.push(management_panel(currency.push(text(database::money(1500000,&a.money_mode)).size(theme::TITLE))));
+    body=body.push(management_panel(column![text("Identité du laboratoire").size(theme::HEADING),
+        text("Ces coordonnées figurent sur les nouvelles factures. Les anciennes restent inchangées.").size(theme::CAPTION),
+        controls::labelled("Raison sociale",controls::field("Nom du laboratoire",&a.issuer.name).on_input(|v|Message::IssuerField(0,v))),
+        controls::labelled("Adresse",controls::field("Adresse",&a.issuer.address).on_input(|v|Message::IssuerField(1,v))),
+        controls::labelled("Contact",controls::field("Téléphone / e-mail",&a.issuer.contact).on_input(|v|Message::IssuerField(2,v))),
+        controls::labelled("Identifiants légaux et fiscaux",controls::field("Identifiants",&a.issuer.legal).on_input(|v|Message::IssuerField(3,v))),
+        controls::action_kind("Enregistrer l’identité","save",a.dark,ActionKind::Primary).on_press(Message::SaveIssuer)]));
+    let mut organization=column![text("Organisation du laboratoire").size(theme::HEADING),
+        iced::widget::radio("Affectation manuelle — équipe",false,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY),
+        iced::widget::radio("Affectation automatique — technicien habituel",true,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY)].spacing(theme::SPACE);
+    if a.organization.automatic{
+        organization=organization.push(text("Les nouvelles prothèses sans choix explicite sont affectées à ce technicien. Les dossiers existants restent inchangés.").size(theme::CAPTION));
+        for person in a.personnel.iter().filter(|p|p.active){organization=organization.push(iced::widget::radio(person.name.clone(),person.id,a.organization.default_person,Message::DefaultTechnician).size(18).text_size(theme::BODY));}
+        if !a.personnel.iter().any(|p|p.active){organization=organization.push(text("Créez d’abord un technicien actif.")).push(controls::action_kind("Ouvrir Personnel","users",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
+    }
+    body=body.push(management_panel(organization.push(controls::action_kind("Enregistrer l’organisation","save",a.dark,ActionKind::Primary).on_press_maybe((!a.organization.automatic||a.personnel.iter().any(|p|p.active&&Some(p.id)==a.organization.default_person)).then_some(Message::SaveOrganization)))));
+    body=body.push(management_panel(column![text("Sauvegardes").size(theme::HEADING),
+        text("La sauvegarde SQLite contient les données de gestion, pas les fichiers numériques des dossiers.").size(theme::BODY),
+        iced::widget::toggler(a.daily_backup).size(20).text_size(theme::BODY).spacing(theme::SPACE).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup),
+        controls::action_kind("Créer une sauvegarde vérifiée","save",a.dark,ActionKind::Primary).on_press(Message::BackupNow)]));
+    let ready=!a.backup_source.trim().is_empty()&&a.backup_confirmation=="RESTAURER"&&!a.backup_password.is_empty();
+    body.push(management_panel(column![text("Restaurer une sauvegarde").size(theme::HEADING),
+        super::super::components::management_status("Remplace les données et les comptes",theme::Tone::Danger),
+        text("Fermez les autres instances. Une copie de sécurité est créée avant restauration.").size(theme::BODY),
+        controls::labelled("Fichier SQLite",controls::field("Chemin complet",&a.backup_source).on_input(Message::BackupSource)),
+        controls::labelled("Confirmation",controls::field("Saisir RESTAURER",&a.backup_confirmation).on_input(Message::BackupConfirmation)),
+        controls::labelled("Mot de passe administrateur",controls::field("Mot de passe",&a.backup_password).secure(true).on_input(Message::BackupPassword)),
+        controls::action_kind("Restaurer la sauvegarde","upload",a.dark,ActionKind::Destructive).on_press_maybe(ready.then_some(Message::RestoreBackup))]))
 }
-
 
 pub(crate) fn appearance<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     body=body.push(text("Mode d’affichage").size(20));

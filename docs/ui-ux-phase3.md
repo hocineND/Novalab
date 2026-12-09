@@ -58,3 +58,6 @@ Replaced always-rendered full timelines with current step, next step and on-dema
 
 ## 3.6a — billing workflow
 Separated issued invoice detail from registry; visible outstanding balance and ready-to-invoice count; draft above selection registry; direct invoice-to-payment route with unchanged secretary/admin policy; payment detail separate from customer/invoice selection; explicit amount received, full-balance shortcut and allocation preview. Existing transactional invoice and payment checks unchanged. Remaining management/settings consistency sweep follows. Build pending.
+
+## 3.6b — administration and settings
+Inventory registry separated from selected material/lot workspace. Administrative creation/inbound controls hidden for technicians, whose existing permissions allow consumption only. Returning to inventory clears selected lots and unsaved stock inputs; selection changes clear stale cost/movement inputs and validate IDs. Settings grouped into monetary display, invoice identity, organization, backups and destructive restore; visible labels and active-technician validation. Existing backend permissions and SQLite safeguards retained. No new dependencies or schema. Broader catalogue, personnel and dentist visual consistency sweep remains part of final evaluation; no build triggered.

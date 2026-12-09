@@ -27,35 +27,42 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
 
 pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::column;
-    use super::super::theme::{self,Tone};
+    use super::super::{theme::{self,Tone},controls::{self,ActionKind}};
+    let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let entries:Vec<_>=a.inventory.stock.iter().filter(|i|Some(i.id)==a.inventory.stock_item||matches_query(&a.search,&[&i.name,&i.unit])).collect();
-    body=body.push(management_panel(column![text("Nouvel article").size(18),
-        crate::ui::controls::field("Nom du matériau",&a.inventory.stock_name).on_input(Message::StockName),
-        text_input("Unité (g, ml, pièce…)",&a.inventory.stock_unit).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockUnit),
-        text_input("Seuil d’alerte (ex. 2,500)",&a.inventory.stock_threshold).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockThreshold),
-        crate::ui::controls::action("Créer l’article","add",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddStockItem)]))
-        .push(row![metric("Articles",a.inventory.stock.len()),metric("Stock bas",a.inventory.stock.iter().filter(|i|i.balance<=i.threshold).count())].spacing(theme::SPACE))
-        .push(crate::ui::controls::field("Rechercher un matériau",&a.search).on_input(Message::Search))
-        .push(management_heading("Inventaire — hors lots expirés",entries.len()));
+    if a.inventory.stock_item.is_none(){
+        body=body.push(row![metric("Articles",a.inventory.stock.len()),metric("Stock bas",a.inventory.stock.iter().filter(|i|i.balance<=i.threshold).count())].spacing(theme::SPACE))
+            .push(controls::labelled("Rechercher",controls::field("Matériau ou unité",&a.search).on_input(Message::Search)))
+            .push(management_heading("Inventaire — hors lots expirés",entries.len()));
     let mut list=column![];
-    if entries.is_empty(){list=list.push(text("Aucun article correspondant."));}
+    if entries.is_empty(){list=list.push(controls::empty_state("Aucun matériau correspondant","Modifiez votre recherche."));}
     for i in entries{
         list=list.push(management_row(row![column![text(&i.name).size(theme::BODY),text(format!("{} {}",quantity_label(i.balance),i.unit)).size(theme::CAPTION)].width(Length::Fill),
             management_status(if i.balance<=i.threshold{"Stock bas"}else{"Disponible"},if i.balance<=i.threshold{Tone::Warning}else{Tone::Success}),
             button(if a.inventory.stock_item==Some(i.id){"Sélectionné"}else{"Ouvrir"}).style(if a.inventory.stock_item==Some(i.id){crate::ui::theme::primary}else{crate::ui::theme::secondary}).padding(theme::CONTROL_PADDING).on_press(Message::SelectStockItem(i.id))]));
     }
     body=body.push(management_panel(list));
+    if admin{body=body.push(management_panel(column![text("Créer un article").size(theme::HEADING),
+        controls::labelled("Nom du matériau",controls::field("Nom",&a.inventory.stock_name).on_input(Message::StockName)),
+        controls::labelled("Unité",controls::field("g, ml, pièce…",&a.inventory.stock_unit).on_input(Message::StockUnit)),
+        controls::labelled("Seuil d’alerte",controls::field("Ex. 2,500",&a.inventory.stock_threshold).on_input(Message::StockThreshold)),
+        controls::action_kind("Créer l’article","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.inventory.stock_name.trim().is_empty()&&!a.inventory.stock_unit.trim().is_empty()&&crate::quantity(&a.inventory.stock_threshold).is_some()).then_some(Message::AddStockItem))]));}
+    return body;
+    }
+    body=body.push(controls::action_kind("Inventaire","back",a.dark,ActionKind::Quiet).on_press(Message::CloseStockDetail));
     if let Some(item)=a.inventory.stock.iter().find(|i|Some(i.id)==a.inventory.stock_item){
-        let mut lots=column![text(format!("Lots — {}",item.name)).size(18),
-            crate::ui::controls::field("Numéro du lot",&a.inventory.lot_batch).on_input(Message::LotBatch),
-            text_input("Expiration AAAA-MM-JJ (facultative)",&a.inventory.lot_expiry).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::LotExpiry),
-            crate::ui::controls::action("Créer le lot","add",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddStockLot)];
+        let mut lots=column![text(format!("{} — lots",item.name)).size(theme::HEADING),text(format!("Disponible : {} {}",quantity_label(item.balance),item.unit)).size(theme::BODY)];
         for l in &a.inventory.lots{
             lots=lots.push(management_row(row![column![text(&l.batch),text(format!("{} · {}",quantity_label(l.balance),l.expiry)).size(theme::CAPTION)].width(Length::Fill),
                 management_status(if l.expired{"Expiré"}else{"Non expiré"},if l.expired{Tone::Danger}else{Tone::Neutral}),
                 button(if a.inventory.stock_lot==Some(l.id){"Sélectionné"}else{"Ouvrir"}).style(if a.inventory.stock_lot==Some(l.id){crate::ui::theme::primary}else{crate::ui::theme::secondary}).padding(theme::CONTROL_PADDING).on_press(Message::SelectStockLot(l.id))]));
         }
+        if a.inventory.lots.is_empty(){lots=lots.push(controls::empty_state("Aucun lot","Les lots de ce matériau apparaîtront ici."));}
         body=body.push(management_panel(lots));
+        if admin{body=body.push(management_panel(column![text("Créer un lot").size(theme::HEADING),
+            controls::labelled("Numéro du lot",controls::field("Référence fournisseur",&a.inventory.lot_batch).on_input(Message::LotBatch)),
+            controls::labelled("Expiration",controls::field("AAAA-MM-JJ, facultatif",&a.inventory.lot_expiry).on_input(Message::LotExpiry)),
+            controls::action_kind("Créer le lot","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.inventory.lot_batch.trim().is_empty()&&crate::date_valid(a.inventory.lot_expiry.trim())).then_some(Message::AddStockLot))]));}
     }
     if let Some(l)=a.inventory.lots.iter().find(|l|Some(l.id)==a.inventory.stock_lot){
         if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
@@ -67,7 +74,7 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
             text_input("Quantité (3 décimales maximum)",&a.inventory.stock_quantity).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockQuantity),
             crate::ui::controls::field("Motif obligatoire",&a.inventory.stock_reason).on_input(Message::StockReason),
             text_input("ID prothèse pour consommation (facultatif)",&a.inventory.stock_prosthesis).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockProsthesis),
-            row![crate::ui::controls::action("Entrée","add",a.dark,true).on_press(Message::MoveStock(true)),crate::ui::controls::action("Sortie","upload",a.dark,false).on_press(Message::MoveStock(false))].spacing(theme::SPACE)]));
+            {let valid=crate::quantity(&a.inventory.stock_quantity).is_some_and(|n|n>0)&&!a.inventory.stock_reason.trim().is_empty();let mut actions=row![controls::action_kind("Sortie de stock","upload",a.dark,ActionKind::Primary).on_press_maybe((valid&&!l.expired).then_some(Message::MoveStock(false)))].spacing(theme::SPACE);if admin{actions=actions.push(controls::action_kind("Entrée de stock","add",a.dark,ActionKind::Secondary).on_press_maybe(valid.then_some(Message::MoveStock(true))));}actions}]));
         let mut history=column![text("Historique des mouvements").size(18)];
         for m in &a.inventory.movements{history=history.push(management_row(row![column![text(&m.reason),text(format!("{} · {}",m.date,m.prosthesis.map(|p|format!("Prothèse #{p}")).unwrap_or_default())).size(theme::CAPTION)].width(Length::Fill),text(quantity_label(m.delta))]));}
         body=body.push(management_panel(history));
