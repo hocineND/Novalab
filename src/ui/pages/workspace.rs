@@ -4,24 +4,111 @@ use iced::{Length,widget::{Column,button,row,text,text_input}};
 use super::super::components::*;
 
 pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-            if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&(a.issuer.name.is_empty()||!a.personnel.iter().any(|p|p.active)||a.dentists.is_empty()||a.catalog.catalogue.is_empty()){
-                let mut setup=iced::widget::column![text("Bienvenue dans Novalab").size(22),text("Préparez votre laboratoire en quelques étapes.").size(14)].spacing(8);
-                if a.issuer.name.is_empty(){setup=setup.push(button("Configurer les coordonnées du laboratoire").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Settings)));}
-                if !a.personnel.iter().any(|p|p.active){setup=setup.push(button("Ajouter le premier technicien").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
-                if a.dentists.is_empty(){setup=setup.push(button("Ajouter un dentiste").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Dentists)));}
-                if a.catalog.catalogue.is_empty(){setup=setup.push(button("Configurer le catalogue et les tarifs").style(crate::ui::theme::secondary).on_press(Message::Navigate(crate::Page::Catalogue)));}
-                body=body.push(management_panel(setup));
+    use iced::widget::column;
+    use super::super::{theme::{self,Tone},controls::{self,ActionKind}};
+    use crate::auth::Role;
+    let Some(user)=a.account.as_ref()else{return body;};
+    let admin=user.role==Role::Admin;
+    let production=admin||user.role==Role::Technician;
+    let office=admin||user.role==Role::Secretary;
+    let mut shortcuts=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    if office{shortcuts=shortcuts.push(controls::action_kind(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,ActionKind::Primary).on_press(Message::HomeNewOrder));}
+    if production{shortcuts=shortcuts.push(controls::action_kind("Production","tooth",a.dark,if office{ActionKind::Secondary}else{ActionKind::Primary}).on_press(Message::Navigate(crate::Page::Production)));}
+    if office{shortcuts=shortcuts.push(controls::action_kind("Livraisons","truck",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Deliveries)));}
+    body=body.push(text("Aujourd’hui au laboratoire").size(theme::TITLE)).push(text(crate::order_tools::display_date(&a.home_date)).size(theme::CAPTION))
+        .push(iced::widget::scrollable(shortcuts).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill))
+        .push(scan_field(a));
+    let active:Vec<_>=a.orders.iter().filter(|o|!matches!(o.status.as_str(),"cancelled"|"delivered")).collect();
+    let mut jobs=Vec::new();let mut ready=Vec::new();let mut reception=Vec::new();
+    for o in &active{
+        let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
+        if office&&items.is_empty(){reception.push(*o);}
+        for p in items{
+            if p.stage=="livree"{continue;}
+            if p.stage=="prete"{ready.push((*o,p));}
+            else if production||office{jobs.push((*o,p));}
+        }
+    }
+    jobs.sort_by_key(|(o,p)|(o.due.is_empty(),o.due.clone(),!(user.personnel_id.is_some()&&user.personnel_id==p.personnel_id),o.id,p.id));
+    let urgent:Vec<_>=jobs.iter().copied().filter(|(o,_)|o.overdue||o.today).collect();
+    let work_destination=if production{crate::Page::Production}else{crate::Page::Orders};
+    let mut priority=column![].spacing(theme::SPACE);
+    if urgent.is_empty(){priority=priority.push(text("Aucune prothèse en retard ou à échéance aujourd’hui.").size(theme::BODY));}
+    for (o,p) in urgent.iter().take(6){priority=priority.push(home_job(a,o,p,work_destination));}
+    body=body.push(home_section(a,"Priorités de production",urgent.len(),work_destination,priority));
+    if office&&!reception.is_empty(){
+        let mut queue=column![].spacing(theme::SPACE);
+        for o in reception.iter().take(4){
+            queue=queue.push(home_link(a,row![crate::nav_icons::icon("tooth",a.dark,false),column![text(&o.reference).size(theme::BODY),text(&o.dentist).size(theme::CAPTION)].width(Length::Fill),management_status("Sans prescription",Tone::Warning)],Message::HomeOpenOrder(o.id,None,crate::Page::Orders)));
+        }
+        body=body.push(home_section(a,"Réception à compléter",reception.len(),crate::Page::Orders,queue));
+    }
+    let mut queue=column![].spacing(theme::SPACE);
+    let destination=if office{crate::Page::Deliveries}else{crate::Page::Production};
+    if ready.is_empty(){queue=queue.push(text("Aucune prothèse prête à remettre.").size(theme::BODY));}
+    for (o,p) in ready.iter().take(5){queue=queue.push(home_job(a,o,p,destination));}
+    body=body.push(home_section(a,"Prêtes à livrer",ready.len(),destination,queue));
+    let upcoming:Vec<_>=jobs.iter().copied().filter(|(o,_)|!o.overdue&&!o.today).collect();
+    let mut next=column![].spacing(theme::SPACE);
+    if upcoming.is_empty(){next=next.push(text("Aucune autre prothèse en cours.").size(theme::BODY));}
+    for (o,p) in upcoming.iter().take(6){next=next.push(home_job(a,o,p,work_destination));}
+    body=body.push(home_section(a,"Prochains travaux",upcoming.len(),work_destination,next));
+    if production{
+        let mut alerts:Vec<_>=a.inventory.stock.iter().filter(|i|i.balance<=i.threshold||i.expired_lots>0||i.expiring_lots>0).collect();
+        alerts.sort_by_key(|i|(i.balance!=0,i.expired_lots==0,i.balance>i.threshold,i.expiring_lots==0,i.id));
+        if !alerts.is_empty(){
+            let mut queue=column![].spacing(theme::SPACE);
+            for i in alerts.iter().take(4){
+                let status=if i.balance==0{"Rupture"}else if i.expired_lots>0{"Lot expiré"}else if i.balance<=i.threshold{"Stock bas"}else{"Péremption proche"};
+                queue=queue.push(home_link(a,row![crate::material_icons::icon(&i.name,a.dark,32),column![text(&i.name),text(format!("{} {} disponibles",crate::validation::quantity_label(i.balance),i.unit)).size(theme::CAPTION)].width(Length::Fill),management_status(status,if i.balance==0||i.expired_lots>0{Tone::Danger}else{Tone::Warning})],Message::HomeStock(i.id)));
             }
-            body=body.push(scan_field(a));
-            body=body.push(text("Vue d’ensemble du laboratoire").size(17))
-                .push(row![metric("En cours",a.orders.iter().filter(|o|o.status=="active" || o.status=="empty").count()),metric("Prêtes",a.orders.iter().filter(|o|o.status=="ready").count()),metric("En retard",a.orders.iter().filter(|o|o.overdue).count())].spacing(12))
-                .push(row![metric("Échéances du jour",a.orders.iter().filter(|o|o.today).count()),metric("Livrées",a.orders.iter().filter(|o|o.status=="delivered").count()),metric("Dentistes",a.dentists.len())].spacing(12))
-                .push(crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press(Message::Refresh))
-                .push(text("Commandes prioritaires").size(20));
-            if !a.orders.iter().any(|o|o.overdue||o.today){body=body.push(text("Aucune commande prioritaire.").size(14));}
-            if a.orders.iter().any(|o|o.overdue||o.today){body=body.push(order_header());}
-            for o in a.orders.iter().filter(|o|o.overdue || o.today){body=body.push(order_line(o));}
+            body=body.push(home_section(a,"Alertes matières",alerts.len(),crate::Page::Stock,queue));
+        }
+    }
+    if office{
+        let mut queue=column![].spacing(theme::SPACE);
+        let candidates=&a.billing.invoice_candidates;
+        for c in candidates.iter().take(4){
+            queue=queue.push(home_link(a,row![crate::nav_icons::icon("wallet",a.dark,false),column![text(&c.reference),text(&c.client).size(theme::CAPTION),text(c.blocker.as_deref().unwrap_or("Prête à facturer")).size(theme::CAPTION)].width(Length::Fill),text(c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(theme::BODY)],Message::HomeInvoice(c.order)));
+        }
+        if !candidates.is_empty(){body=body.push(home_section(a,"Facturation à traiter",candidates.len(),crate::Page::Invoices,queue));}
+        let events:Vec<_>=a.agenda.iter().filter(|e|!e.done).collect();
+        if !events.is_empty(){
+            let mut agenda=column![].spacing(theme::SPACE);
+            for e in events.iter().take(4){agenda=agenda.push(row![text(&e.title).width(Length::Fill),text(format!("{} {}",crate::order_tools::display_date(&e.date),e.time)).size(theme::CAPTION)].spacing(theme::SPACE));}
+            body=body.push(home_section(a,"Agenda",events.len(),crate::Page::Agenda,agenda));
+        }
+    }
+    if admin&&(a.issuer.name.is_empty()||!a.personnel.iter().any(|p|p.active)||!a.dentists.iter().any(|d|d.active)||a.catalog.catalogue.is_empty()){
+        let mut setup=column![text("Configuration du laboratoire").size(theme::HEADING)].spacing(theme::SPACE);
+        if a.issuer.name.is_empty(){setup=setup.push(button("Configurer les coordonnées").style(theme::secondary).on_press(Message::Navigate(crate::Page::Settings)));}
+        if !a.personnel.iter().any(|p|p.active){setup=setup.push(button("Ajouter un technicien").style(theme::secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
+        if !a.dentists.iter().any(|d|d.active){setup=setup.push(button("Ajouter un dentiste").style(theme::secondary).on_press(Message::Navigate(crate::Page::Dentists)));}
+        if a.catalog.catalogue.is_empty(){setup=setup.push(button("Configurer les tarifs").style(theme::secondary).on_press(Message::Navigate(crate::Page::Catalogue)));}
+        body=body.push(management_panel(setup));
+    }
     body
+}
+
+fn home_section<'a>(a:&App,label:&'static str,count:usize,destination:crate::Page,content:Column<'a,Message>)->iced::Element<'a,Message>{
+    use iced::widget::column;
+    use super::super::theme;
+    management_panel(column![row![text(format!("{label} · {count}")).size(theme::HEADING).width(Length::Fill),button("Tout voir").style(theme::quiet).on_press(Message::Navigate(destination))].align_y(iced::Alignment::Center),content])
+}
+fn home_link<'a>(a:&App,line:iced::widget::Row<'a,Message>,message:Message)->iced::Element<'a,Message>{
+    use super::super::theme;
+    button(line.push(crate::nav_icons::icon("chevron_right",a.dark,false)).spacing(theme::SPACE).align_y(iced::Alignment::Center)).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press(message).into()
+}
+fn home_job<'a>(a:&App,o:&'a database::Order,p:&'a database::RegistryProsthesis,destination:crate::Page)->iced::Element<'a,Message>{
+    use iced::widget::column;
+    use super::super::theme::{self,Tone};
+    let due=if o.overdue{format!("En retard · {}",crate::order_tools::display_date(&o.due))}else if o.today{"Aujourd’hui".into()}else if o.due.is_empty(){"Sans échéance".into()}else{crate::order_tools::display_date(&o.due)};
+    let assigned=a.account.as_ref().and_then(|u|u.personnel_id).is_some_and(|id|Some(id)==p.personnel_id);
+    let next=p.workflow.iter().position(|s|s==&p.stage).and_then(|i|p.workflow.get(i+1));
+    let stage=if p.stage=="prete"{"Prête à livrer".into()}else if let Some(next)=next{format!("{} → {}",database::stage_label(&p.stage),database::stage_label(next))}else{database::stage_label(&p.stage).to_owned()};
+    let mut labels=column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("{} · {}",o.reference,o.dentist)).size(theme::CAPTION),text(stage).size(theme::CAPTION)].spacing(3).width(Length::Fill);
+    if assigned{labels=labels.push(text("Mon affectation").size(theme::CAPTION));}
+    home_link(a,row![crate::restoration_icons::icon(&p.kind,a.dark,36),labels,management_status(due,if o.overdue{Tone::Danger}else if o.today{Tone::Warning}else if p.stage=="prete"{Tone::Success}else{Tone::Neutral})],Message::HomeOpenOrder(o.id,Some(p.id),destination))
 }
 
 pub(crate) fn agenda<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{

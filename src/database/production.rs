@@ -60,16 +60,16 @@ pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
 
 #[derive(Debug,Clone)]
 pub struct RegistryProsthesis{
-    pub id:i64,pub kind:String,pub material:String,pub teeth:String,pub stage:String,pub workflow:Vec<String>,
+    pub id:i64,pub kind:String,pub material:String,pub teeth:String,pub stage:String,pub workflow:Vec<String>,pub personnel_id:Option<i64>,
 }
 pub fn registry_prostheses(path:&Path)->SqlResult<std::collections::BTreeMap<i64,Vec<RegistryProsthesis>>>{
     let c=open(path)?;
-    let mut s=c.prepare("SELECT p.order_id,p.id,p.kind,p.material,p.tooth_numbers,p.stage,w.steps FROM prostheses p LEFT JOIN prosthesis_workflows w ON w.prosthesis_id=p.id ORDER BY p.order_id,p.id")?;
+    let mut s=c.prepare("SELECT p.order_id,p.id,p.kind,p.material,p.tooth_numbers,p.stage,w.steps,p.personnel_id FROM prostheses p LEFT JOIN prosthesis_workflows w ON w.prosthesis_id=p.id ORDER BY p.order_id,p.id")?;
     let mut rows=s.query([])?;
     let mut result=std::collections::BTreeMap::<i64,Vec<RegistryProsthesis>>::new();
     while let Some(r)=rows.next()?{
         let workflow=super::workflow::decode_steps(r.get(6)?)?;
-        result.entry(r.get(0)?).or_default().push(RegistryProsthesis{id:r.get(1)?,kind:r.get(2)?,material:r.get(3)?,teeth:r.get(4)?,stage:r.get(5)?,workflow});
+        result.entry(r.get(0)?).or_default().push(RegistryProsthesis{id:r.get(1)?,kind:r.get(2)?,material:r.get(3)?,teeth:r.get(4)?,stage:r.get(5)?,workflow,personnel_id:r.get(7)?});
     }
     Ok(result)
 }

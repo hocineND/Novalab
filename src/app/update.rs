@@ -212,6 +212,43 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::PdfZoom(delta)=>{if let Some(v)=&mut a.documents.pdf{v.zoom_delta(delta);}},
         Message::PdfFit(width)=>{if let Some(v)=&mut a.documents.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}},
         Message::PdfActualSize(value)=>{if let Some(v)=&mut a.documents.pdf{v.actual_size=value;}},
+        Message::HomeNewOrder=>{
+            if !super::permissions::page_allowed(role,Page::Orders)||!can_leave_editor(a){return;}
+            leave_workspace(a);a.page=Page::Orders;a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;
+            if let Err(e)=refresh(a){a.message=e.to_string();return;}
+            super::prescription::handle_prescription(a,Message::OpenPrescription(true),role);
+        },
+        Message::HomeOpenOrder(order,prosthesis,destination)=>{
+            if !matches!(destination,Page::Orders|Page::Production|Page::Deliveries)||!super::permissions::page_allowed(role,destination){return;}
+            let db=p.clone();
+            if !can_leave_editor(a){return;}
+            let found=match database::load_orders(&db){Ok(rows)=>rows.into_iter().find(|o|o.id==order&&o.status!="cancelled"&&o.status!="delivered"),Err(e)=>{a.message=e.to_string();return;}};
+            let Some(found)=found else{a.message="Commande indisponible ; actualisez les priorités.".into();return;};
+            let items=match database::load_prostheses(&db,order){Ok(rows)=>rows,Err(e)=>{a.message=e.to_string();return;}};
+            if prosthesis.is_some_and(|id|!items.iter().any(|p|p.id==id&&p.stage!="livree")){a.message="Prothèse indisponible ; actualisez les priorités.".into();return;}
+            if destination==Page::Deliveries&&!items.iter().any(|p|p.stage=="prete"){a.message="Aucune prothèse prête à livrer.".into();return;}
+            leave_workspace(a);a.page=destination;a.search=found.reference.clone();a.filter=if destination==Page::Deliveries{super::OrderFilter::Ready}else{super::OrderFilter::All};a.show_cancelled_orders=false;
+            if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);}
+            else{a.inspected_order=Some(order);}
+            if let Err(e)=refresh(a){a.message=e.to_string();return;}
+            if destination==Page::Production{a.production.detail_id=prosthesis;}
+        },
+        Message::HomeStock(item)=>{
+            if !super::permissions::page_allowed(role,Page::Stock){return;}
+            let db=p.clone();if !can_leave_editor(a){return;}
+            if !database::stock_items(&db).is_ok_and(|rows|rows.iter().any(|r|r.id==item)){a.message="Article indisponible.".into();return;}
+            leave_workspace(a);a.page=Page::Stock;a.inventory.stock_item=Some(item);
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
+        Message::HomeInvoice(order)=>{
+            if !super::permissions::page_allowed(role,Page::Invoices){return;}
+            let db=p.clone();if !can_leave_editor(a){return;}
+            let candidate=match database::invoice_candidates(&db){Ok(rows)=>rows.into_iter().find(|r|r.order==order),Err(e)=>{a.message=e.to_string();return;}};
+            let Some(candidate)=candidate else{a.message="Commande à facturer indisponible.".into();return;};
+            leave_workspace(a);a.page=Page::Invoices;a.billing.invoice_tab=0;a.search=candidate.reference;
+            if let Err(e)=refresh(a){a.message=e.to_string();return;}
+            a.billing.invoice_order=Some(order);
+        },
         Message::ShowArchivedDentists=>a.show_archived_dentists=!a.show_archived_dentists,
         Message::OpenProductionStep(order,prosthesis,step)=>{
             if a.page!=Page::Production||!can_leave_editor(a)||!a.registry_prostheses.get(&order).is_some_and(|ps|ps.iter().any(|p|p.id==prosthesis&&p.workflow.contains(&step))){return;}

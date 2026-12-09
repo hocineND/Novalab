@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub(crate) struct App {
     pub(crate) inventory:InventoryState,
     pub(crate) expanded_registry:Option<i64>,
+    pub(crate) home_date:String,
     pub(crate) catalog:CatalogueState,
     pub(crate) production:ProductionState,
     pub(crate) rx:ReceptionState,
