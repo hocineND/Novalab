@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=42;
+pub const SCHEMA_VERSION:i64=43;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -574,6 +574,23 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TRIGGER advance_refund_sources_no_update BEFORE UPDATE ON advance_refund_sources BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         CREATE TRIGGER advance_refund_sources_no_delete BEFORE DELETE ON advance_refund_sources BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         UPDATE schema_version SET version=42;")?;
+    }
+    if version<=42{
+        tx.execute_batch("ALTER TABLE customer_receipts ADD COLUMN transaction_date TEXT;
+        ALTER TABLE advance_refunds ADD COLUMN transaction_date TEXT;
+        CREATE TABLE payment_evidence(
+            id INTEGER PRIMARY KEY,
+            receipt_id INTEGER UNIQUE REFERENCES customer_receipts(id),
+            refund_id INTEGER UNIQUE REFERENCES advance_refunds(id),
+            filename TEXT NOT NULL,media_type TEXT NOT NULL CHECK(media_type IN ('application/pdf','image/jpeg','image/png')),
+            content BLOB NOT NULL CHECK(length(content)>0 AND length(content)<=8388608),
+            CHECK((receipt_id IS NULL)<>(refund_id IS NULL))
+        );
+        CREATE INDEX receipt_external_id ON customer_receipts(method,reference);
+        CREATE INDEX refund_external_id ON advance_refunds(method,reference);
+        CREATE TRIGGER payment_evidence_no_update BEFORE UPDATE ON payment_evidence BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
+        CREATE TRIGGER payment_evidence_no_delete BEFORE DELETE ON payment_evidence BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
+        UPDATE schema_version SET version=43;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

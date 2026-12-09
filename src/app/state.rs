@@ -103,6 +103,8 @@ pub(crate) struct BillingState {
     pub(crate) credit_completed:bool,
     pub(crate) refund_mode:bool,
     pub(crate) refund_reason:String,
+    pub(crate) transaction:database::TransactionDetails,
+    pub(crate) completed_transaction_id:Option<i64>,
     pub(crate) refund_plan:Option<database::RefundPlan>,
     pub(crate) refund_completed:Option<database::RefundPlan>,
     pub(crate) refunds:Vec<database::AdvanceRefund>,

@@ -14,18 +14,19 @@ pub(super) fn payment_target(a:&App)->Option<database::PaymentTarget>{
     }
 }
 pub(super) fn receipt_dirty(a:&App)->bool{
-    !a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()||a.billing.refund_plan.is_some()||!a.billing.refund_reason.trim().is_empty()
+    !a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()||a.billing.refund_plan.is_some()||!a.billing.refund_reason.trim().is_empty()||a.billing.transaction.evidence.is_some()
 }
 pub(super) fn clear_receipt(a:&mut App){
     a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();
     a.billing.receipt_plan=None;a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();
-    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();a.billing.receipt_completed=None;a.billing.receipt_discard=false;a.billing.use_credit=false;a.billing.credit_available=0;a.billing.credit_plan=None;a.billing.credit_completed=false;a.billing.refund_mode=false;a.billing.refund_reason.clear();a.billing.refund_plan=None;a.billing.refund_completed=None;a.billing.refunds.clear();
+    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();a.billing.receipt_completed=None;a.billing.receipt_discard=false;a.billing.use_credit=false;a.billing.credit_available=0;a.billing.credit_plan=None;a.billing.credit_completed=false;a.billing.refund_mode=false;a.billing.refund_reason.clear();a.billing.refund_plan=None;a.billing.refund_completed=None;a.billing.refunds.clear();a.billing.transaction=Default::default();a.billing.completed_transaction_id=None;
 }
 fn invalidate_receipt(a:&mut App){
     a.billing.payment_preview.clear();a.billing.receipt_plan=None;a.billing.credit_plan=None;a.billing.refund_plan=None;a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
 }
 fn load_receipt_choices(a:&mut App,p:&std::path::Path){
     a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();a.billing.credit_available=0;a.billing.refunds.clear();
+    if a.billing.transaction.date.is_empty(){a.billing.transaction.date=database::transaction_today(p).unwrap_or_default();}
     if let Some(target)=payment_target(a){
         // Resolve ownership from the database, never from a matching display name.
         if let Ok(plan)=database::preview_receipt(p,target,1,None){
@@ -47,7 +48,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
     let Some(db)=a.path.clone() else{return;};
     let p=db.as_path();
     if a.billing.receipt_discard&&!matches!(&msg,Message::PaymentKeep|Message::PaymentDiscard){return;}
-    if (a.billing.receipt_completed.is_some()||a.billing.refund_completed.is_some())&&matches!(&msg,Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::PaymentBack|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentRefundMode|Message::PaymentRefundReason(_)|Message::PaymentToCustomer){return;}
+    if (a.billing.receipt_completed.is_some()||a.billing.refund_completed.is_some())&&matches!(&msg,Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentDate(_)|Message::PaymentEvidenceChoose|Message::PaymentEvidenceRemove|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::PaymentBack|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentRefundMode|Message::PaymentRefundReason(_)|Message::PaymentToCustomer){return;}
     match msg{
         Message::ExportInvoice(id)=>{
             if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.billing.invoices.iter().any(|i|i.id==id){return;}
@@ -132,7 +133,8 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             if a.billing.refund_mode{
                 let database::PaymentTarget::Customer(dentist)=target else{return;};
                 if !a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){return;}
-                if !matches!(a.billing.payment_method.as_str(),"Espèces"|"Virement")||a.billing.refund_reason.trim().is_empty()||(a.billing.payment_method=="Virement"&&a.billing.payment_reference.trim().is_empty()){a.billing.receipt_error="Motif obligatoire ; référence obligatoire pour un virement.".into();return;}
+                if !database::REFUND_METHODS.contains(&a.billing.payment_method.as_str())||a.billing.refund_reason.trim().is_empty(){a.billing.receipt_error="Motif obligatoire.".into();return;}
+                if let Err(e)=database::validate_transaction(p,&a.billing.payment_method,&a.billing.payment_reference,&a.billing.transaction,true){a.billing.receipt_error=e;return;}
                 match database::preview_refund(p,dentist,amount){Ok(plan)=>a.billing.refund_plan=Some(plan),Err(_)=>a.billing.receipt_error="Montant supérieur à l’avance disponible ou solde modifié.".into()};return;
             }
             let selection=matches!(target,database::PaymentTarget::Customer(_)).then_some(a.billing.receipt_selection.as_slice());
@@ -143,7 +145,8 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
                 }
                 return;
             }
-            if matches!(a.billing.payment_method.as_str(),"Virement"|"Chèque")&&a.billing.payment_reference.trim().is_empty(){a.billing.receipt_error="La référence du virement ou du chèque est obligatoire.".into();return;}
+            if a.billing.payment_method=="Chèque"&&a.billing.payment_reference.trim().is_empty(){a.billing.receipt_error="Le numéro du chèque est obligatoire.".into();return;}
+            if let Err(e)=database::validate_transaction(p,&a.billing.payment_method,&a.billing.payment_reference,&a.billing.transaction,false){a.billing.receipt_error=e;return;}
             match database::preview_receipt(p,target,amount,selection){
                 Ok(plan) if plan.advance>0&&matches!(target,database::PaymentTarget::Invoice(_))=>{a.billing.receipt_error="Montant supérieur au solde. Ouvrez le compte client pour répartir le versement ou conserver une avance.".into();},
                 Ok(plan)=>{a.billing.payment_preview=plan.allocations.clone();a.billing.receipt_plan=Some(plan);},
@@ -155,8 +158,8 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             if a.billing.refund_mode{
                 let Some(plan)=a.billing.refund_plan.clone()else{a.billing.receipt_error="Vérifiez le remboursement avant confirmation.".into();return;};
                 if !a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)||payment_target(a)!=Some(database::PaymentTarget::Customer(plan.dentist))||database::parse_price(&a.billing.payment_amount)!=Some(plan.amount){return;}
-                match database::record_refund_checked(p,&plan,&a.billing.payment_method,&a.billing.payment_reference,&a.billing.refund_reason,&a.account.as_ref().unwrap().username){
-                    Ok(())=>{clear_receipt(a);a.billing.refund_completed=Some(plan);if let Err(e)=refresh(a){a.billing.receipt_error=format!("Remboursement enregistré, actualisation impossible : {e}");}else{load_receipt_choices(a,p);}},
+                match database::record_refund_detailed(p,&plan,&a.billing.payment_method,&a.billing.payment_reference,&a.billing.refund_reason,&a.account.as_ref().unwrap().username,&a.billing.transaction){
+                    Ok(id)=>{clear_receipt(a);a.billing.completed_transaction_id=Some(id);a.billing.refund_completed=Some(plan);if let Err(e)=refresh(a){a.billing.receipt_error=format!("Remboursement enregistré, actualisation impossible : {e}");}else{load_receipt_choices(a,p);}},
                     Err(e)=>{invalidate_receipt(a);let _=refresh(a);load_receipt_choices(a,p);a.billing.receipt_error=format!("Aucun remboursement enregistré. Vérifiez le solde : {e}");}
                 }return;
             }
@@ -166,11 +169,11 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             let using_credit=a.billing.use_credit;
             let actor=&a.account.as_ref().unwrap().username;
             let result=if using_credit{
-                match a.billing.credit_plan.as_ref(){Some(credit) if credit.allocation==plan=>database::apply_advance_checked(p,credit,selection,actor),_=>Err(rusqlite::Error::InvalidQuery)}
-            }else{database::record_receipt_checked(p,&plan,selection,a.billing.receipt_advance,&a.billing.payment_method,&a.billing.payment_reference,actor)};
+                match a.billing.credit_plan.as_ref(){Some(credit) if credit.allocation==plan=>database::apply_advance_checked(p,credit,selection,actor).map(|_|None),_=>Err(rusqlite::Error::InvalidQuery)}
+            }else{database::record_receipt_detailed(p,&plan,selection,a.billing.receipt_advance,&a.billing.payment_method,&a.billing.payment_reference,actor,&a.billing.transaction).map(Some)};
             match result{
-                Ok(())=>{
-                    clear_receipt(a);
+                Ok(id)=>{
+                    clear_receipt(a);a.billing.completed_transaction_id=id;
                     a.billing.receipt_completed=Some(plan.clone());a.billing.credit_completed=using_credit;
                     a.billing.receipt_success=if using_credit{format!("Avance affectée : {}.",database::money(plan.received,&a.money_mode))}else{format!("Règlement enregistré : {}. Avance : {}.",database::money(plan.received,&a.money_mode),database::money(plan.advance,&a.money_mode))};
                     if let Err(e)=refresh(a){a.billing.receipt_error=format!("Versement enregistré, actualisation impossible : {e}");}else{load_receipt_choices(a,p);}
@@ -221,6 +224,15 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
         },
         Message::InvoiceNumber(s)=>a.billing.invoice_number=s,
         Message::OpenInvoice(id)=>{if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_preview.is_empty()||!a.billing.payment_reference.trim().is_empty()){a.billing.receipt_error="Annulez ou confirmez le règlement en cours avant de changer de facture.".into();return;}if !matches!(a.page,Page::Invoices|Page::Payments|Page::Orders)||!a.billing.invoices.iter().any(|i|i.id==id){return;}let follow=a.page==Page::Invoices&&a.documents.pdf.is_some()&&a.billing.invoice_id!=Some(id);a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.billing.invoice_id=Some(id);a.billing.payment_customer=None;clear_receipt(a);a.billing.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}else if a.page==Page::Payments{load_receipt_choices(a,p);}else if follow{let result=a.path.as_ref().ok_or_else(||"Base indisponible.".to_owned()).and_then(|p|invoice_preview_path(p,id));match result{Ok(path)=>show_pdf(a,path),Err(e)=>{a.documents.pdf=None;a.message=format!("Aperçu impossible : {e}");}}}},
+        Message::PaymentDate(s)=>{a.billing.transaction.date=s;invalidate_receipt(a);},
+        Message::PaymentEvidenceChoose=>{
+            if !a.billing.use_credit{
+                if let Some(path)=rfd::FileDialog::new().add_filter("Justificatif",&["pdf","png","jpg","jpeg"]).pick_file(){
+                    match database::PaymentEvidence::from_path(&path){Ok(e)=>{a.billing.transaction.evidence=Some(e);invalidate_receipt(a);},Err(e)=>a.billing.receipt_error=e}
+                }
+            }
+        },
+        Message::PaymentEvidenceRemove=>{a.billing.transaction.evidence=None;invalidate_receipt(a);},
         Message::PaymentAmount(s)=>{a.billing.payment_amount=s;invalidate_receipt(a);}, Message::PaymentMethod(s)=>{a.billing.payment_method=s;invalidate_receipt(a);}, Message::PaymentReference(s)=>{a.billing.payment_reference=s;invalidate_receipt(a);},
         _=>unreachable!("non-billing event routed to billing handler"),
     }

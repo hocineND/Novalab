@@ -298,13 +298,21 @@ mod tests {
         assert_eq!(finance(&path,"").unwrap().received,4800000);
         let refund=preview_refund(&path,dentist,40000).unwrap();
         assert_eq!(refund.available,100000);
-        assert!(record_refund_checked(&path,&refund,"Virement","","test","test").is_err());
+        assert!(record_refund_checked(&path,&refund,"Virement","","","test").is_err());
         record_refund_checked(&path,&refund,"Virement","REFUND-1","Retour avance","test").unwrap();
         assert!(record_refund_checked(&path,&refund,"Virement","REFUND-1","Retour avance","test").is_err());
         assert_eq!(customer_balances(&path).unwrap()[0].advance,60000);
         assert!(preview_refund(&path,dentist,60001).is_err());
         let fin=finance(&path,"").unwrap();assert_eq!((fin.received,fin.refunded,fin.outstanding),(4800000,40000,0));
         assert_eq!(advance_refunds(&path,dentist).unwrap().len(),1);
+        let deposit=preview_receipt(&path,PaymentTarget::Customer(dentist),10000,Some(&[])).unwrap();
+        let details=TransactionDetails{date:transaction_today(&path).unwrap(),evidence:Some(PaymentEvidence{filename:"recu.pdf".into(),media_type:"application/pdf".into(),content:b"%PDF-test".to_vec()})};
+        let id=record_receipt_detailed(&path,&deposit,Some(&[]),true,"BaridiMob","000123","test",&details).unwrap();
+        assert!(record_receipt_detailed(&path,&deposit,Some(&[]),true,"BaridiMob","000123","test",&details).is_err());
+        assert!(record_receipt_checked(&path,&deposit,Some(&[]),true,"BaridiMob","","test").is_ok());
+        let db=open(&path).unwrap();
+        assert_eq!(db.query_row("SELECT reference FROM customer_receipts WHERE id=?1",[id],|r|r.get::<_,String>(0)).unwrap(),"000123");
+        assert_eq!(db.query_row("SELECT COUNT(*) FROM payment_evidence WHERE receipt_id=?1",[id],|r|r.get::<_,i64>(0)).unwrap(),1);
         assert!(c.execute("DELETE FROM tariff_history",[]).is_err());
         drop(c);std::fs::remove_file(path).unwrap();
     }

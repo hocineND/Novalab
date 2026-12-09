@@ -30,7 +30,62 @@ pub fn customer_balances(path:&Path)->SqlResult<Vec<CustomerBalance>>{
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub struct PaymentAllocation{pub invoice:i64,pub number:String,pub due:i64,pub amount:i64}
-pub const PAYMENT_METHODS:[&str;4]=["Espèces","Virement","Chèque","Autre"];
+pub const PAYMENT_METHODS:[&str;6]=["Espèces","BaridiMob","Versement CCP","Virement","Chèque","Autre"];
+// Keep the established stored value Virement for historical compatibility.
+pub const REFUND_METHODS:[&str;2]=["Espèces","Virement"];
+#[derive(Debug,Clone)]
+pub struct PaymentEvidence{pub filename:String,pub media_type:String,pub content:Vec<u8>}
+impl PaymentEvidence{
+    pub fn from_path(path:&Path)->Result<Self,String>{
+        use std::io::Read;
+        let mut file=std::fs::File::open(path).map_err(|e|e.to_string())?;
+        let mut content=Vec::new();
+        (&mut file).take(8388609).read_to_end(&mut content).map_err(|e|e.to_string())?;
+        let media_type=if content.starts_with(b"%PDF-"){"application/pdf"}else if content.starts_with(&[0xff,0xd8,0xff]){"image/jpeg"}else if content.starts_with(&[137,80,78,71,13,10,26,10]){"image/png"}else{return Err("Format non pris en charge : PDF, JPEG ou PNG.".into());};
+        if content.len()>8388608{return Err("Justificatif supérieur à 8 Mio.".into());}
+        let filename=path.file_name().and_then(|n|n.to_str()).ok_or("Nom de fichier invalide.")?.to_owned();
+        if filename.chars().count()>250||filename.chars().any(char::is_control){return Err("Nom de fichier invalide.".into());}
+        Ok(Self{filename,media_type:media_type.into(),content})
+    }
+}
+#[derive(Debug,Clone,Default)]
+pub struct TransactionDetails{pub date:String,pub evidence:Option<PaymentEvidence>}
+pub fn transaction_today(path:&Path)->SqlResult<String>{open(path)?.query_row("SELECT date('now','localtime')",[],|r|r.get(0))}
+fn check_transaction(c:&rusqlite::Connection,method:&str,reference:&str,details:&TransactionDetails,refund:bool)->SqlResult<()>{
+    if !details.date.is_empty(){
+        let valid:bool=c.query_row("SELECT COALESCE(length(?1)=10 AND date(?1,'+0 days')=?1 AND ?1<=date('now','localtime'),0)",[&details.date],|r|r.get(0))?;
+        if !valid{return Err(rusqlite::Error::InvalidQuery);}
+    }
+    if method=="Chèque"&&reference.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    // External IDs are optional. Exact nonempty electronic identifiers are
+    // checked across customers and both incoming/outgoing transactions.
+    // Generic bank references can be reused (e.g. invoice references).
+    if matches!(method,"BaridiMob"|"Versement CCP")&&!reference.trim().is_empty(){
+        let exists:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM customer_receipts WHERE method=?1 AND trim(reference)=?2 UNION ALL SELECT 1 FROM advance_refunds WHERE method=?1 AND trim(reference)=?2)",params![method,reference.trim()],|r|r.get(0))?;
+        if exists{return Err(rusqlite::Error::InvalidQuery);}
+    }
+    if refund&&!REFUND_METHODS.contains(&method){return Err(rusqlite::Error::InvalidQuery);}
+    if let Some(e)=&details.evidence{
+        if e.content.is_empty()||e.content.len()>8388608||e.filename.is_empty()||e.filename.chars().count()>250||e.filename.chars().any(char::is_control)||!match e.media_type.as_str(){"application/pdf"=>e.content.starts_with(b"%PDF-"),"image/jpeg"=>e.content.starts_with(&[0xff,0xd8,0xff]),"image/png"=>e.content.starts_with(&[137,80,78,71,13,10,26,10]),_=>false}{return Err(rusqlite::Error::InvalidQuery);}
+    }
+    Ok(())
+}
+pub fn validate_transaction(path:&Path,method:&str,reference:&str,details:&TransactionDetails,refund:bool)->Result<(),String>{
+    let c=open(path).map_err(|e|e.to_string())?;
+    if details.date.is_empty(){return Err("Indiquez la date réelle de la transaction.".into());}
+    if matches!(method,"BaridiMob"|"Versement CCP")&&!reference.trim().is_empty(){
+        let duplicate:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM customer_receipts WHERE method=?1 AND trim(reference)=?2 UNION ALL SELECT 1 FROM advance_refunds WHERE method=?1 AND trim(reference)=?2)",params![method,reference.trim()],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if duplicate{return Err("Cet identifiant de transaction est déjà enregistré. Vérifiez le justificatif avant de poursuivre.".into());}
+    }
+    check_transaction(&c,method,reference,details,refund).map_err(|_|"Date, identifiant ou justificatif invalide. Vérifiez les informations.".into())
+}
+fn save_evidence(tx:&rusqlite::Transaction<'_>,id:i64,refund:bool,details:&TransactionDetails)->SqlResult<()>{
+    if let Some(e)=&details.evidence{
+        tx.execute("INSERT INTO payment_evidence(receipt_id,refund_id,filename,media_type,content) VALUES(?1,?2,?3,?4,?5)",params![(!refund).then_some(id),refund.then_some(id),e.filename,e.media_type,e.content])?;
+    }
+    Ok(())
+}
+
 fn payment_allowed(c:&rusqlite::Connection,invoice:i64)->SqlResult<()>{
     let pending:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM legacy_invoice_map m JOIN invoices i ON i.id=m.invoice_id WHERE i.id=?1 AND i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)<>m.expected_balance AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM legacy_payment_map l WHERE l.payment_id=p.id)))",[invoice],|r|r.get(0))?;
     if pending{return Err(rusqlite::Error::InvalidQuery);}
@@ -83,16 +138,20 @@ pub fn receipt_invoices(path:&Path,target:PaymentTarget)->SqlResult<Vec<PaymentA
     rows.collect()
 }
 pub fn record_receipt_checked(path:&Path,expected:&ReceiptPlan,selection:Option<&[i64]>,allow_advance:bool,method:&str,reference:&str,actor:&str)->SqlResult<()>{
-    if !PAYMENT_METHODS.contains(&method)||reference.chars().count()>250||reference.chars().any(char::is_control)||matches!(method,"Virement"|"Chèque")&&reference.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    record_receipt_detailed(path,expected,selection,allow_advance,method,reference,actor,&TransactionDetails::default()).map(|_|())
+}
+pub fn record_receipt_detailed(path:&Path,expected:&ReceiptPlan,selection:Option<&[i64]>,allow_advance:bool,method:&str,reference:&str,actor:&str,details:&TransactionDetails)->SqlResult<i64>{
+    if !PAYMENT_METHODS.contains(&method)||reference.chars().count()>250||reference.chars().any(char::is_control){return Err(rusqlite::Error::InvalidQuery);}
     if expected.advance>0&&(!allow_advance||!matches!(expected.target,PaymentTarget::Customer(_))){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    check_transaction(&tx,method,reference,details,false)?;
     let actual=receipt_plan_on(&tx,expected.target,expected.received,selection)?;
     if actual!=*expected{return Err(rusqlite::Error::InvalidQuery);}
-    tx.execute("INSERT INTO customer_receipts(dentist_id,amount_minor,method,reference,actor,advance_minor) VALUES(?1,?2,?3,?4,?5,?6)",params![actual.dentist,actual.received,method,reference.trim(),actor,actual.advance])?;
-    let receipt=tx.last_insert_rowid();
+    tx.execute("INSERT INTO customer_receipts(dentist_id,amount_minor,method,reference,actor,advance_minor,transaction_date) VALUES(?1,?2,?3,?4,?5,?6,COALESCE(NULLIF(?7,''),date('now','localtime')))",params![actual.dentist,actual.received,method,reference.trim(),actor,actual.advance,details.date])?;
+    let receipt=tx.last_insert_rowid();save_evidence(&tx,receipt,false,details)?;
     for part in &actual.allocations{tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(?1,?2,?3,?4,?5)",params![part.invoice,part.amount,method,reference.trim(),receipt])?;}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement enregistré',?2)",params![actor,format!("Versement #{receipt} : {} centimes, avance {} centimes",actual.received,actual.advance)])?;
-    tx.commit()
+    tx.commit()?;Ok(receipt)
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub struct AdvanceSource{pub receipt:i64,pub available:i64,pub amount:i64}
@@ -151,18 +210,22 @@ fn refund_plan_on(c:&rusqlite::Connection,dentist:i64,amount:i64)->SqlResult<Ref
 }
 pub fn preview_refund(path:&Path,dentist:i64,amount:i64)->SqlResult<RefundPlan>{refund_plan_on(&open(path)?,dentist,amount)}
 pub fn record_refund_checked(path:&Path,expected:&RefundPlan,method:&str,reference:&str,reason:&str,actor:&str)->SqlResult<()>{
-    if !matches!(method,"Espèces"|"Virement")||reason.trim().is_empty()||[reference,reason].iter().any(|s|s.chars().count()>250||s.chars().any(char::is_control))||(method=="Virement"&&reference.trim().is_empty()){return Err(rusqlite::Error::InvalidQuery);}
+    record_refund_detailed(path,expected,method,reference,reason,actor,&TransactionDetails::default()).map(|_|())
+}
+pub fn record_refund_detailed(path:&Path,expected:&RefundPlan,method:&str,reference:&str,reason:&str,actor:&str,details:&TransactionDetails)->SqlResult<i64>{
+    if !REFUND_METHODS.contains(&method)||reason.trim().is_empty()||[reference,reason].iter().any(|s|s.chars().count()>250||s.chars().any(char::is_control)){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    check_transaction(&tx,method,reference,details,true)?;
     let actual=refund_plan_on(&tx,expected.dentist,expected.amount)?;
     if actual!=*expected{return Err(rusqlite::Error::InvalidQuery);}
-    tx.execute("INSERT INTO advance_refunds(dentist_id,amount_minor,method,reference,reason,actor) VALUES(?1,?2,?3,?4,?5,?6)",params![actual.dentist,actual.amount,method,reference.trim(),reason.trim(),actor])?;
-    let id=tx.last_insert_rowid();
+    tx.execute("INSERT INTO advance_refunds(dentist_id,amount_minor,method,reference,reason,actor,transaction_date) VALUES(?1,?2,?3,?4,?5,?6,COALESCE(NULLIF(?7,''),date('now','localtime')))",params![actual.dentist,actual.amount,method,reference.trim(),reason.trim(),actor,details.date])?;
+    let id=tx.last_insert_rowid();save_evidence(&tx,id,true,details)?;
     for source in &actual.sources{tx.execute("INSERT INTO advance_refund_sources(refund_id,receipt_id,amount_minor) VALUES(?1,?2,?3)",params![id,source.receipt,source.amount])?;}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Avance client remboursée',?2)",params![actor,format!("Remboursement #{id} : {} centimes",actual.amount)])?;
-    tx.commit()
+    tx.commit()?;Ok(id)
 }
 pub fn advance_refunds(path:&Path,dentist:i64)->SqlResult<Vec<AdvanceRefund>>{
-    let c=open(path)?;let mut q=c.prepare("SELECT id,amount_minor,method,reference,reason,actor,datetime(created_at,'localtime') FROM advance_refunds WHERE dentist_id=?1 ORDER BY id DESC")?;
+    let c=open(path)?;let mut q=c.prepare("SELECT id,amount_minor,method,reference,reason,actor,COALESCE(transaction_date,date(created_at,'localtime')) FROM advance_refunds WHERE dentist_id=?1 ORDER BY id DESC")?;
     let rows=q.query_map([dentist],|r|Ok(AdvanceRefund{id:r.get(0)?,amount:r.get(1)?,method:r.get(2)?,reference:r.get(3)?,reason:r.get(4)?,actor:r.get(5)?,date:r.get(6)?}))?;
     rows.collect()
 }
@@ -480,8 +543,8 @@ pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstan
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let c=open(path)?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
-    let received:i64=c.query_row("SELECT COALESCE((SELECT SUM(amount_minor) FROM customer_receipts WHERE ?1='' OR strftime('%Y-%m',created_at,'localtime')=?1),0)+COALESCE((SELECT SUM(amount_minor) FROM payments WHERE receipt_id IS NULL AND (?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1)),0)",[month],|r|r.get(0))?;
-    let refunded:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM advance_refunds WHERE ?1='' OR strftime('%Y-%m',created_at,'localtime')=?1",[month],|r|r.get(0))?;
+    let received:i64=c.query_row("SELECT COALESCE((SELECT SUM(amount_minor) FROM customer_receipts WHERE ?1='' OR substr(COALESCE(transaction_date,date(created_at,'localtime')),1,7)=?1),0)+COALESCE((SELECT SUM(amount_minor) FROM payments WHERE receipt_id IS NULL AND (?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1)),0)",[month],|r|r.get(0))?;
+    let refunded:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM advance_refunds WHERE ?1='' OR substr(COALESCE(transaction_date,date(created_at,'localtime')),1,7)=?1",[month],|r|r.get(0))?;
     let outstanding:i64=c.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
     // Pending billing is a current queue, independent of the invoice month filter.

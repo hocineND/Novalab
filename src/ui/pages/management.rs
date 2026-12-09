@@ -505,12 +505,14 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     let mut form=column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],step,a.dark)].spacing(theme::SECTION);
     if !b.receipt_error.is_empty(){form=form.push(container(text(&b.receipt_error).size(theme::BODY)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Danger)));}
     if let Some(plan)=&b.receipt_completed{
+        if let Some(id)=b.completed_transaction_id{form=form.push(text(format!("Reçu interne : REC-{id:06}")).size(theme::HEADING));}
         return form.push(container(column![crate::nav_icons::icon("check",a.dark,false),text(if b.credit_completed{"Avance affectée"}else{"Règlement enregistré"}).size(theme::TITLE),text(money(plan.received)).size(26),text(if b.credit_completed{"Aucun nouvel encaissement".into()}else{format!("Affecté : {}  ·  Avance : {}",money(plan.received-plan.advance),money(plan.advance))}).size(theme::BODY),text(format!("{} facture(s) concernée(s)",plan.allocations.len())).size(theme::CAPTION)].spacing(8).align_x(iced::Alignment::Center)).center_x(Length::Fill).padding(18).style(|t|theme::status_surface(t,theme::Tone::Success)));
     }
     if let Some(plan)=&b.receipt_plan{
         form=form.push(text("Vérifiez les informations du règlement").size(theme::HEADING))
             .push(management_panel(column![text(if b.use_credit{"Montant prélevé sur l’avance"}else{"Montant reçu"}).size(theme::CAPTION),text(money(plan.received)).size(26),text(if b.use_credit{"Mode : Avance client".into()}else{format!("Mode : {}",b.payment_method)}),text(if let Some(credit)=&b.credit_plan{format!("Avance restante : {}",money(credit.available-plan.received))}else{format!("Référence : {}",if b.payment_reference.trim().is_empty(){"—"}else{&b.payment_reference})})].spacing(6)))
             .push(text("Affectation aux factures").size(theme::HEADING));
+        if !b.use_credit{form=form.push(transaction_review(a));}
         for part in &plan.allocations{
             form=form.push(management_panel(column![row![text(&part.number).width(Length::Fill),text(money(part.amount)).size(theme::HEADING)].spacing(8),text(format!("Avant : {}  →  Après : {}",money(part.due),money(part.due-part.amount))).size(theme::CAPTION)].spacing(4)));
         }
@@ -540,9 +542,11 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     else if selected_due>0{form=form.push(controls::action_kind("Utiliser le montant du solde sélectionné","check",a.dark,ActionKind::Secondary).on_press(Message::PaymentAmount(format!("{}.{:02}",selected_due/100,selected_due%100))));}
     if !b.use_credit{
     form=form.push(controls::labelled("Mode de règlement",iced::widget::pick_list(database::PAYMENT_METHODS.to_vec(),Some(b.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).width(Length::Fill)));
-    let reference_required=matches!(b.payment_method.as_str(),"Virement"|"Chèque");
-    form=form.push(controls::labelled(if b.payment_method=="Chèque"{"Numéro du chèque"}else if b.payment_method=="Virement"{"Référence du virement"}else{"Référence facultative"},controls::field(if reference_required{"Obligatoire"}else{"Facultatif"},&b.payment_reference).on_input(Message::PaymentReference)));
-    if reference_required&&b.payment_reference.trim().is_empty(){form=form.push(text("La référence est obligatoire pour ce mode de règlement.").size(theme::CAPTION));}
+    let reference_required=b.payment_method=="Chèque";
+    form=form.push(controls::labelled(match b.payment_method.as_str(){"Chèque"=>"Numéro du chèque","BaridiMob"=>"Identifiant de transaction Algérie Poste (facultatif)","Versement CCP"=>"Numéro du justificatif CCP (facultatif)","Virement"=>"Référence bancaire (facultative)",_=>"Référence facultative"},controls::field(if reference_required{"Obligatoire"}else{"Facultatif"},&b.payment_reference).on_input(Message::PaymentReference)));
+    if reference_required&&b.payment_reference.trim().is_empty(){form=form.push(text("Le numéro du chèque est obligatoire.").size(theme::CAPTION));}
+    if b.payment_method=="BaridiMob"{form=form.push(text("Identifiant généré par Algérie Poste, disponible sur le justificatif si accessible.").size(theme::CAPTION));}
+    form=form.push(transaction_fields(a));
     if b.payment_method=="Chèque"{form=form.push(text("Enregistrer uniquement un chèque effectivement encaissé.").size(theme::CAPTION));}
     }else{form=form.push(text("Aucun nouvel encaissement : les fonds ont déjà été reçus.").size(theme::CAPTION));}
     if b.payment_customer.is_some(){
@@ -553,6 +557,20 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     }
     form
 }
+fn transaction_fields(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls::{self,ActionKind}};
+    let mut fields=column![controls::labelled("Date de transaction (AAAA-MM-JJ)",controls::field("AAAA-MM-JJ",&a.billing.transaction.date).on_input(Message::PaymentDate))].spacing(theme::SPACE);
+    if let Some(e)=&a.billing.transaction.evidence{
+        fields=fields.push(row![text(format!("Justificatif : {}",e.filename)).width(Length::Fill),controls::icon_action("Retirer le justificatif","close",a.dark,Some(Message::PaymentEvidenceRemove))]);
+    }else{fields=fields.push(controls::action_kind("Ajouter un justificatif (facultatif)","folder",a.dark,ActionKind::Secondary).on_press(Message::PaymentEvidenceChoose));}
+    fields.push(text("PDF, JPEG ou PNG · 8 Mio maximum").size(theme::CAPTION)).into()
+}
+fn transaction_review(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::column;
+    use super::super::theme;
+    column![text(format!("Date de transaction : {}",a.billing.transaction.date)),text(format!("Justificatif : {}",a.billing.transaction.evidence.as_ref().map(|e|e.filename.as_str()).unwrap_or("Aucun")))].spacing(theme::SPACE).into()
+}
 fn refund_form(a:&App)->Column<'_,Message>{
     use iced::widget::column;
     use super::super::{theme,controls};
@@ -560,19 +578,20 @@ fn refund_form(a:&App)->Column<'_,Message>{
     let step=if b.refund_completed.is_some(){2}else if b.refund_plan.is_some(){1}else{0};
     let mut form=column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],step,a.dark),text("Remboursement d’une avance").size(theme::TITLE)].spacing(theme::SECTION);
     if !b.receipt_error.is_empty(){form=form.push(management_status(&b.receipt_error,theme::Tone::Danger));}
-    if let Some(plan)=&b.refund_completed{return form.push(management_status("Remboursement enregistré",theme::Tone::Success)).push(text(money(plan.amount)).size(26)).push(text(format!("Avance restante : {}",money(plan.available-plan.amount))));}
+    if let Some(plan)=&b.refund_completed{if let Some(id)=b.completed_transaction_id{form=form.push(text(format!("Remboursement : REM-{id:06}")).size(theme::HEADING));}return form.push(management_status("Remboursement enregistré",theme::Tone::Success)).push(text(money(plan.amount)).size(26)).push(text(format!("Avance restante : {}",money(plan.available-plan.amount))));}
     if let Some(plan)=&b.refund_plan{
         return form.push(text(format!("Montant à rembourser : {}",money(plan.amount))).size(24))
             .push(text(format!("Avance avant : {} · Après : {}",money(plan.available),money(plan.available-plan.amount))))
             .push(text(format!("Mode : {} · Référence : {}",b.payment_method,b.payment_reference)))
-            .push(text(format!("Motif : {}",b.refund_reason)))
+            .push(text(format!("Motif : {}",b.refund_reason))).push(transaction_review(a))
             .push(text("Confirmez uniquement si les fonds ont effectivement été remis au client. Les factures restent inchangées.").size(theme::BODY));
     }
     form=form.push(text(format!("Avance disponible : {}",money(b.credit_available))).size(theme::HEADING))
         .push(controls::labelled("Montant remboursé (DA)",controls::field("Montant",&b.payment_amount).on_input(Message::PaymentAmount)));
     if database::parse_price(&b.payment_amount).is_some_and(|v|v>b.credit_available){form=form.push(management_status("Le montant dépasse l’avance disponible.",theme::Tone::Danger));}
     form.push(controls::labelled("Mode",iced::widget::pick_list(vec!["Espèces","Virement"],Some(b.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).width(Length::Fill).style(theme::dropdown)))
-        .push(controls::labelled("Référence (obligatoire pour un virement)",controls::field("Référence",&b.payment_reference).on_input(Message::PaymentReference)))
+        .push(controls::labelled("Référence (facultative)",controls::field("Référence",&b.payment_reference).on_input(Message::PaymentReference)))
+        .push(transaction_fields(a))
         .push(controls::labelled("Motif obligatoire",controls::field("Motif du remboursement",&b.refund_reason).on_input(Message::PaymentRefundReason)))
         .push(text("Enregistrement d’une sortie de fonds réelle, sans modification des factures.").size(theme::CAPTION))
 }
