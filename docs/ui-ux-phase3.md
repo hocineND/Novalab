@@ -7,6 +7,8 @@ Design autonomy delegated to the implementing assistant: choose layout, hierarch
 - Microsoft Windows app design: https://learn.microsoft.com/en-gb/windows/apps/design/
 - Windows best practices: https://learn.microsoft.com/en-us/windows/apps/get-started/best-practices
 - Inclusive design: https://learn.microsoft.com/en-us/windows/apps/design/accessibility/designing-inclusive-software
+- Forms and labels: https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/forms
+- Compact single selection: https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/combo-box
 - ISO 9241-110:2020: https://www.iso.org/standard/75258.html
 - ISO 9241-210:2019: https://www.iso.org/standard/77520.html
 - Nielsen usability heuristics: https://www.nngroup.com/articles/ten-usability-heuristics/
@@ -64,3 +66,10 @@ Inventory registry separated from selected material/lot workspace. Administrativ
 
 ## 3.7 — consistency sweep (first pass)
 Applied persistent labels to 19 remaining administrative inputs across staff, dentists, tariffs, references and expenses. Standardized empty states and required-name save guards; kept existing backend validation and record confirmations. This is a focused static pass, not a complete rendered accessibility audit. Windows compile, keyboard traversal, DPI, contrast and full workflow checks remain required before release. No CI triggered.
+
+## 3.7 — customer and billing consistency
+Reception and negotiated tariffs now share one ID-based, filtered Iced dropdown. Replaced the two always-open tariff lists with compact selectors; kept persistent labels, explicit no-result feedback and the current selection when a filter excludes it. Names include the cabinet when supplied; identical labels receive a record-ID suffix to distinguish them. No automatic selection of the first match. The selected prestation shows its actual restoration pictogram, standard price and billing unit. Tariff submission remains disabled until an active dentist, existing prestation and parseable price are present; backend validation is unchanged.
+
+Customer payment accounts, invoice preparation/detail and profitability groups share a compact dentist identity with text and the existing pictogram. Invoice identities still use their stored client names; no new database reads or inferred specialties. Microsoft's compact single-selection and persistent-label guidance informed the layout; these remain Iced controls, not WinUI widgets or a claim of Windows accessibility compliance.
+
+Added a regression case for duplicate names, multi-term search, selection retention and an unavailable selected ID. Static syntax and diff checks do not replace compilation or execution. Windows validation must cover selecting between duplicate names, changing a filter without losing the selection, zero search results, invalid tariffs, payment preview/confirmation, keyboard operation and narrow windows at 100/150/200% scaling. No automatic build.

@@ -2,7 +2,7 @@ use crate::{App,Message,database};
 use crate::database::Order;
 use super::theme::{self,Tone};
 use iced::{Element,Length};
-use iced::widget::{button,column,container,row,scrollable,text};
+use iced::widget::{button,column,container,row,pick_list,text};
 
 pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
     let selected: std::collections::BTreeSet<u8>=a.rx.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
@@ -55,21 +55,45 @@ pub(crate) fn invoice_row<'a>(i:&'a database::Invoice,mode:&str)->Element<'a,Mes
     column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(&i.client).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
 }
 
-pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
-    let query=query.trim().to_lowercase();
-    let mut list=column![].spacing(3);
-    let mut count=0usize;
-    for (id,label) in items{
-        if selected!=Some(id)&&!label.to_lowercase().contains(&query){continue;}
-        count+=1;
-        let active=selected==Some(id);
-        let mut line=row![].spacing(6).align_y(iced::Alignment::Center);
-        if active{line=line.push(iced::widget::image(crate::nav_icons::handle("check","#ffffff")).width(14).height(14));}
-        line=line.push(text(label).size(14));
-        list=list.push(button(line).style(if active{crate::ui::theme::primary}else{crate::ui::theme::quiet}).width(Length::Fill).padding(6).on_press(message(id)));
-    }
-    if count==0{list=list.push(text("Aucun résultat").size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}));}
-    container(scrollable(list).height(144).spacing(6)).style(super::theme::panel).padding(5).width(Length::Fill).into()
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct RecordChoice{id:i64,label:String}
+impl std::fmt::Display for RecordChoice{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}
+}
+fn record_choices(items:Vec<(i64,String)>,query:&str,selected:Option<i64>)->(Vec<RecordChoice>,Option<RecordChoice>){
+    let mut labels=std::collections::BTreeMap::<&str,usize>::new();
+    for (_,label) in &items{*labels.entry(label.as_str()).or_default()+=1;}
+    let choices:Vec<_>=items.iter().map(|(id,label)|RecordChoice{id:*id,
+        label:if labels[label.as_str()]>1{format!("{label} · #{id}")}else{label.clone()}})
+        .filter(|item|Some(item.id)==selected||matches_query(query,&[&item.label])).collect();
+    let current=choices.iter().find(|item|Some(item.id)==selected).cloned();
+    (choices,current)
+}
+/// A filter must not silently change a selection; messages carry record IDs,
+/// including when two records have the same visible label.
+pub(crate) fn record_picker(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,placeholder:&'static str,message:fn(i64)->Message)->Element<'static,Message>{
+    let (choices,current)=record_choices(items,query,selected);
+    let empty=choices.is_empty();
+    let mut field=column![pick_list(choices,current,move|item:RecordChoice|message(item.id))
+        .placeholder(placeholder).padding(theme::FIELD_PADDING).text_size(theme::BODY)
+        .style(theme::dropdown).width(Length::Fill)].spacing(theme::FIELD_GAP);
+    if empty{field=field.push(text(if query.trim().is_empty(){"Aucun choix disponible"}else{"Aucun résultat — modifiez le filtre"}).size(theme::CAPTION));}
+    field.into()
+}
+pub(crate) fn dentist_picker(a:&App,selected:Option<i64>,message:fn(i64)->Message)->Element<'static,Message>{
+    let items=a.dentists.iter().filter(|d|d.active).map(|d|(d.id,
+        if d.practice.trim().is_empty(){d.name.clone()}else{format!("{} · {}",d.name,d.practice)})).collect();
+    column![row![crate::profession_icons::dentist(a.dark,32),record_picker(items,&a.client_query,selected,"Choisir un dentiste",message)]
+        .spacing(theme::SPACE).align_y(iced::Alignment::Center),
+        super::controls::labelled("Filtrer les dentistes",super::controls::field("Nom ou cabinet",&a.client_query).on_input(Message::ClientQuery))
+    ].spacing(theme::FIELD_GAP).into()
+}
+/// Client identity stays textual; the pictogram never indicates a specialty.
+pub(crate) fn dentist_identity(name:impl Into<String>,detail:impl Into<String>,dark:bool)->Element<'static,Message>{
+    row![crate::profession_icons::dentist(dark,32),column![text(name.into()).size(theme::BODY),
+        text(detail.into()).size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))})]
+        .spacing(theme::FIELD_GAP).width(Length::Fill)]
+        .spacing(theme::SPACE).align_y(iced::Alignment::Center).width(Length::Fill).into()
 }
 
 pub(crate) fn management_panel<'a>(content:iced::widget::Column<'a,Message>)->Element<'a,Message>{
@@ -95,5 +119,17 @@ mod management_tests{
         assert!(matches_query(" ALI  cabinet ",&["Ali","Cabinet Nord"]));
         assert!(matches_query("",&[]));
         assert!(!matches_query("sud",&["Ali","Cabinet Nord"]));
+    }
+    #[test]fn record_filter_preserves_identity_and_selection(){
+        let items=vec![(1,"Dr Ali · Cabinet Nord".into()),(2,"Dr Ali · Cabinet Nord".into()),(3,"Dr Ben · Cabinet Sud".into())];
+        let (choices,current)=record_choices(items.clone(),"cabinet sud",Some(2));
+        assert_eq!(choices.iter().map(|c|c.id).collect::<Vec<_>>(),vec![2,3]);
+        assert_eq!(current.unwrap().id,2);
+        let (choices,current)=record_choices(items.clone()," ALI nord ",Some(99));
+        assert_eq!(choices.iter().map(|c|c.id).collect::<Vec<_>>(),vec![1,2]);
+        assert_ne!(choices[0].label,choices[1].label);
+        assert!(current.is_none());
+        let (choices,current)=record_choices(items,"absent",None);
+        assert!(choices.is_empty());assert!(current.is_none());
     }
 }
