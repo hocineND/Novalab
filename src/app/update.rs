@@ -362,21 +362,14 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::AddProsthesis if !a.rx.kind.trim().is_empty() && a.production.order.is_some() && database::fdi_valid(&a.rx.teeth)=>database::add_prescription(&p,a.production.order.unwrap(),&a.rx.kind,&a.rx.material,&a.rx.teeth,&a.rx.shade,&a.rx.technician,&a.rx.prescription),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            match result {
-                Ok(())=>{
-                    let folder_error=if matches!(&action,Message::AddOrder){
+            let folder_error=if result.is_ok(){if matches!(&action,Message::AddOrder){
                         (||->Result<(),String>{
                             let order=database::order_id_by_reference(&p,&a.rx.reference).map_err(|e|e.to_string())?;
                             crate::case_files::ensure(&p,order,a.rx.reference.trim()).map(|_|())
                         })().err()
-                    }else{None};
-                    let audit_result=if let Some(u)=&a.account{database::audit(&p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::IssueInvoice=>{a.billing.invoice_order=None;a.billing.invoice_number.clear();},Message::RecordPayment=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference=crate::order_tools::reference(&p).unwrap_or_default();a.rx.due=crate::order_tools::today(&p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},Message::AddProsthesis=>{a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();},_=>{}}
-                    a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
-                    if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
-                },
-                Err(e)=>a.message=format!("Erreur : {e}"),
-            }
+                    }else{None}}else{None};
+            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference=crate::order_tools::reference(&p).unwrap_or_default();a.rx.due=crate::order_tools::today(&p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},Message::AddProsthesis=>{a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();},_=>{}}});
+            if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
         }
     }
 }

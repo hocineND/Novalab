@@ -1,7 +1,6 @@
 //! Catalogue, tariffs, workflow templates and dental reference events.
 use crate::{auth::Role,database};
 use super::{App,Message,Page,refresh};
-use super::permissions::audit_action;
 use super::commercial::{clear_tariff,price_input};
 use super::navigation::{can_leave_editor,leave_workspace};
 
@@ -44,14 +43,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 Message::AddCatalogue if !a.catalog.cat_kind.trim().is_empty() && database::parse_price(&a.catalog.cat_price).is_some() && [&a.catalog.tariff_material_cost,&a.catalog.tariff_labour_cost,&a.catalog.tariff_fixed_cost].iter().all(|s|s.trim().is_empty()||database::parse_price(s).is_some())=>database::save_tariff_audited(p,a.catalog.tariff_edit,&a.catalog.cat_kind,&a.catalog.cat_material,database::parse_price(&a.catalog.cat_price).unwrap(),a.catalog.tariff_per_element,database::parse_price(&a.catalog.tariff_material_cost),database::parse_price(&a.catalog.tariff_labour_cost),database::parse_price(&a.catalog.tariff_fixed_cost),&a.account.as_ref().unwrap().username,&a.catalog.tariff_reason),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            match result{
-                Ok(())=>{
-                    let audit_result=if let Some(u)=&a.account{database::audit(p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action{Message::SavePrice|Message::RemovePrice(_,_)=>{a.catalog.custom_price.clear();a.catalog.tariff_reason.clear();},Message::SaveReference=>{a.catalog.ref_edit=None;a.catalog.ref_label.clear();},Message::AddCatalogue=>clear_tariff(a),_=>{}}
-                    a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
-                },
-                Err(e)=>a.message=format!("Erreur : {e}"),
-            }
+            super::mutation::finish(a,p,&action,result,|a|{match &action{Message::SavePrice|Message::RemovePrice(_,_)=>{a.catalog.custom_price.clear();a.catalog.tariff_reason.clear();},Message::SaveReference=>{a.catalog.ref_edit=None;a.catalog.ref_label.clear();},Message::AddCatalogue=>clear_tariff(a),_=>{}}});
         }
     }
 }

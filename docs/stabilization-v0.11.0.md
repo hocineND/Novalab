@@ -61,3 +61,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## Deferred feature — revisit after refactoring and UI unification
 - Remind the project owner to review scan-driven inventory before starting new features. Concept only, not approved for implementation: USB/Bluetooth 2D HID scanner, offline product barcode registry, GS1 GTIN/LOT/expiry parsing, internal package labels, scan-based stock reception and production consumption, batch-to-prosthesis reverse traceability, material-specific quantities and confirmed cost allocation. Verify actual supplier labels and workflows first. Do not implement during stabilization.
+
+## P2 — shared mutation completion
+- Consolidated four repeated save/audit/refresh completion blocks into one helper, keeping domain-specific cleanup and order folder creation. Both audit and refresh warnings are now preserved when both fail. Removed unreachable fallback cleanup for already-routed invoice and payment events. Fixed navigation module documentation placement. No schema or dependency changes; compilation pending. Further dead-code removal requires verified call-site review.

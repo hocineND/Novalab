@@ -2,7 +2,6 @@
 use crate::{auth::Role,database};
 use super::{App,Message,Page,ProductionEditor,refresh};
 use super::navigation::{can_leave_editor,leave_workspace};
-use super::permissions::audit_action;
 
 // Called after the central authorization checks.
 pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
@@ -53,14 +52,7 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Message::Advance(id,stage)=>database::advance(p,*id,stage),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            match result{
-                Ok(())=>{
-                    let audit_result=if let Some(u)=&a.account{database::audit(p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    if matches!(action,Message::AssignStaff(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)){a.production.close_editor();}
-                    a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
-                },
-                Err(e)=>a.message=format!("Erreur : {e}"),
-            }
+            super::mutation::finish(a,p,&action,result,|a|{if matches!(action,Message::AssignStaff(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)){a.production.close_editor();}});
         }
     }
 }

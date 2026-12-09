@@ -1,5 +1,6 @@
-use super::{PrescriptionEditor,PrescriptionTask};
 //! Workspace transition policy and transient selection cleanup.
+#[cfg(test)]
+use super::{PrescriptionEditor,PrescriptionTask};
 use super::App;
 use super::prescription::{stash_order_draft,clear_rx};
 use super::commercial::clear_tariff;

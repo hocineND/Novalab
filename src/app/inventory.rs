@@ -1,7 +1,6 @@
 //! Inventory and material movement events.
 use crate::{auth::Role,database};
 use super::{App,Message,Page,refresh};
-use super::permissions::audit_action;
 use crate::{quantity,date_valid};
 
 // All events arrive after central authorization.
@@ -24,14 +23,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 },
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            match result{
-                Ok(())=>{
-                    let audit_result=if let Some(u)=&a.account{database::audit(p,&u.username,audit_action(&action),"")}else{Ok(())};
-                    match action{Message::AddStockItem=>{a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();},Message::AddStockLot=>{a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();},Message::MoveStock(_)=>{a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();},_=>{}}
-                    a.message=match refresh(a){Ok(())=>if let Err(e)=audit_result{format!("Enregistré, mais journal incomplet : {e}")}else{"Enregistré.".into()},Err(e)=>format!("Enregistré, mais actualisation impossible : {e}")};
-                },
-                Err(e)=>a.message=format!("Erreur : {e}"),
-            }
+            super::mutation::finish(a,p,&action,result,|a|{match &action{Message::AddStockItem=>{a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();},Message::AddStockLot=>{a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();},Message::MoveStock(_)=>{a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();},_=>{}}});
         }
     }
 }
