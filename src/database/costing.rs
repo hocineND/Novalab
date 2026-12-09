@@ -104,7 +104,7 @@ pub fn historical_costs(path:&Path)->SqlResult<Vec<HistoricalCost>>{
     let mut q=c.prepare("WITH eligible AS (
         SELECT p.id,p.kind,p.material,p.tooth_numbers,r.reviewed_at
         FROM production_cost_review r JOIN prostheses p ON p.id=r.prosthesis_id JOIN orders o ON o.id=p.order_id
-        WHERE p.stage='livree' AND o.cancelled=0 ORDER BY r.reviewed_at DESC,p.id DESC LIMIT 2000
+        WHERE p.stage='livree' AND o.cancelled=0 AND EXISTS(SELECT 1 FROM actual_overhead_allocations oh WHERE oh.prosthesis_id=p.id AND oh.voided=0) AND NOT EXISTS(SELECT 1 FROM stock_movements m WHERE m.prosthesis_id=p.id AND m.delta<0 AND m.consumption_cost_minor IS NULL) ORDER BY r.reviewed_at DESC,p.id DESC LIMIT 2000
     ), material AS (
         SELECT m.prosthesis_id,COALESCE(SUM(m.consumption_cost_minor),0) AS total,COUNT(*)-COUNT(m.consumption_cost_minor) AS unknown
         FROM stock_movements m JOIN eligible e ON e.id=m.prosthesis_id WHERE m.delta<0 GROUP BY m.prosthesis_id

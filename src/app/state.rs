@@ -437,3 +437,32 @@ impl ProductionPlanEditor{
         Some((annual,minutes))
     }
 }
+
+impl ProductionState{
+    pub(crate) fn manual_cost_dirty(&self)->bool{
+        !self.cost_description.trim().is_empty()||!self.cost_minutes.trim().is_empty()||!self.cost_amount.trim().is_empty()
+    }
+    pub(crate) fn cost_draft_pending(&self)->bool{
+        self.usage.dirty()||self.usage.void_pending.is_some()||self.overhead_edit||self.cost_resolution.is_some()||self.manual_cost_dirty()
+    }
+    pub(crate) fn reset_cost_workspace(&mut self){
+        self.usage=Default::default();self.costing_id=None;self.costing=Default::default();
+        self.cost_description.clear();self.cost_minutes.clear();self.cost_amount.clear();
+        self.cost_resolution=None;self.cost_resolution_amount.clear();self.cost_resolution_reason.clear();
+        self.overhead_edit=false;self.overhead_minutes.clear();self.overhead_reason.clear();self.overhead_rate=None;
+        self.pricing_open=false;self.pricing_margin.clear();self.pricing_increment.clear();self.pricing_actual=false;
+    }
+}
+#[cfg(test)]mod cost_draft_tests{
+    use super::*;
+    #[test]fn all_cost_drafts_block_navigation_until_cleared(){
+        let mut p=ProductionState::default();
+        assert!(!p.cost_draft_pending());
+        p.overhead_edit=true;assert!(p.cost_draft_pending());p.reset_cost_workspace();
+        p.cost_resolution=Some(1);assert!(p.cost_draft_pending());p.reset_cost_workspace();
+        p.cost_amount="100".into();assert!(p.cost_draft_pending());p.reset_cost_workspace();
+        p.usage.void_pending=Some(3);assert!(p.cost_draft_pending());p.reset_cost_workspace();
+        p.usage.minutes="20".into();assert!(p.cost_draft_pending());p.reset_cost_workspace();
+        assert!(!p.cost_draft_pending());
+    }
+}

@@ -451,7 +451,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     costs=costs.push(text("Ne comptabilisez pas deux fois une même durée. Minutes vides = frais forfaitaires.").size(theme::CAPTION))
                     .push(controls::field("Description", &a.production.cost_description).on_input(Message::CostDescription))
                     .push(row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8))
-                    .push(controls::action("Ajouter le coût manuel","add",a.dark,false).on_press(Message::AddRecordedCost));
+                    .push(row![controls::action("Ajouter le coût manuel","add",a.dark,false).on_press(Message::AddRecordedCost),controls::action("Annuler la saisie","close",a.dark,false).on_press(Message::CancelManualCost)].spacing(theme::SPACE));
                 }
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Coût de revient prévisionnel").size(theme::HEADING));
                 if let Some(e)=&c.production_estimate{
@@ -523,7 +523,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Référence historique — aide à l’estimation").size(theme::HEADING))
                         .push(text(format!("Médiane : {} · {} cas comparables",fmt(Some(b.median)),b.samples)))
                         .push(text(format!("Minimum : {} · Maximum : {}",fmt(Some(b.low)),fmt(Some(b.high)))).size(theme::CAPTION))
-                        .push(text("Même type, matériau et nombre de dents ; coûts vérifiés. Ne remplace ni le prix convenu ni le coût estimé enregistré.").size(theme::CAPTION));
+                        .push(text("Même type, matériau et nombre de dents ; coûts complets vérifiés, charges indirectes incluses. Ne remplace ni le prix convenu ni le coût estimé enregistré.").size(theme::CAPTION));
                 }
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Consommations matière").size(theme::HEADING));
                 if c.materials.is_empty(){costs=costs.push(text("Aucune consommation enregistrée.").size(theme::CAPTION));}
@@ -542,7 +542,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Main-d’œuvre et frais imputés").size(theme::HEADING));
                 for e in &c.entries{costs=costs.push(row![text(format!("{} · {}{} · {}",if e.category=="labour"{"Main-d’œuvre"}else{"Autres frais"},e.description,e.minutes.map(|m|format!(" ({m} min)")).unwrap_or_default(),fmt(Some(e.amount)))).width(Length::Fill),button("Annuler l’entrée").style(crate::ui::theme::quiet).on_press(Message::VoidRecordedCost(e.id))].spacing(8));}
                 costs=costs.push(text("Vérifiez que toutes les consommations et heures sont enregistrées avant de confirmer.").size(12))
-                    .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.unknown_material==0&&c.total().is_some()&&!c.reviewed&&!a.production.usage.dirty()&&a.production.usage.void_pending.is_none()&&!a.production.overhead_edit&&(c.production_estimate.is_none()||c.overhead.is_some())).then_some(Message::ReviewRecordedCost)));
+                    .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.unknown_material==0&&c.total().is_some()&&!c.reviewed&&!a.production.cost_draft_pending()&&(c.production_estimate.is_none()||c.overhead.is_some())).then_some(Message::ReviewRecordedCost)));
                 panel=panel.push(container(costs).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
             }
         }

@@ -67,11 +67,11 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Err(e)=>a.message=e,
             }
         },
-        Message::OpenCosting(id)=>{a.production.pricing_open=false;a.production.pricing_margin.clear();a.production.pricing_increment.clear();a.production.pricing_actual=false;a.production.overhead_edit=false;if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
-                Ok(costing)=>{a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing=costing;a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}match database::recorded_cost(p,id){
+                Ok(costing)=>{a.production.reset_cost_workspace();a.production.costing=costing;a.production.costing_id=Some(id);},
                 Err(e)=>a.message=format!("Coût de production indisponible : {e}"),
             }},
-        Message::CloseCosting=>{a.production.overhead_edit=false;if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource.".into();return;}a.production.usage=Default::default();a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+        Message::CloseCosting=>{if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}a.production.reset_cost_workspace();},
         action @ (Message::TogglePriceRecommendation|Message::RecommendationMargin(_)|Message::RecommendationIncrement(_)|Message::RecommendationActual(_))=>{
             if role!=Role::Admin||a.page!=Page::Production||!a.production.costing_id.is_some_and(|id|a.production.prostheses.iter().any(|p|p.id==id)){return;}
             match action{
@@ -115,7 +115,7 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Message::UsageMinutes(v)=>a.production.usage.minutes=v,
                 Message::UsageDescription(v)=>a.production.usage.description=v,
                 Message::CancelUsage=>{a.production.usage.selection=None;a.production.usage.minutes.clear();a.production.usage.description.clear();},
-                Message::ToggleManualCost=>a.production.usage.manual_open=!a.production.usage.manual_open,
+                Message::ToggleManualCost=>{if a.production.usage.manual_open&&a.production.manual_cost_dirty(){a.message="Enregistrez ou annulez le coût manuel.".into();return;}a.production.usage.manual_open=!a.production.usage.manual_open;},
                 Message::RequestVoidUsage(usage)=>{if !a.production.usage.dirty()&&a.production.costing.resources.iter().any(|r|r.id==usage){a.production.usage.void_pending=Some(usage);}},
                 Message::CancelVoidUsage=>a.production.usage.void_pending=None,
                 Message::RecordUsage=>{
@@ -138,9 +138,12 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
             }
         },
         Message::CostDescription(s)=>a.production.cost_description=s,Message::CostMinutes(s)=>a.production.cost_minutes=s,Message::CostAmount(s)=>a.production.cost_amount=s,
+        Message::CancelManualCost=>{if role==Role::Admin&&a.page==Page::Production{a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();a.production.usage.manual_open=false;}},
         Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>{
             if role!=Role::Admin||a.page!=Page::Production{return;}
             let Some(id)=a.production.costing_id.filter(|id|a.production.prostheses.iter().any(|p|p.id==*id))else{return;};
+            if matches!(&msg,Message::ReviewRecordedCost)&&a.production.cost_draft_pending(){a.message="Terminez ou annulez les saisies de coût avant la vérification.".into();return;}
+            if matches!(&msg,Message::VoidRecordedCost(_))&&a.production.manual_cost_dirty(){a.message="Enregistrez ou annulez le coût manuel.".into();return;}
             let actor=&a.account.as_ref().unwrap().username;
             let result=match msg{
                 Message::AddRecordedCost=>{let minutes=if a.production.cost_minutes.trim().is_empty(){Some(None)}else{a.production.cost_minutes.trim().parse::<i64>().ok().map(Some)};match (minutes,database::parse_price(&a.production.cost_amount)){(Some(m),Some(v))=>database::add_recorded_cost(p,id,&a.production.cost_description,m,v,actor),_=>Err(rusqlite::Error::InvalidQuery)}},

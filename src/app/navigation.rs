@@ -8,7 +8,7 @@ use super::commercial::clear_tariff;
 pub(super) fn can_leave_editor(a:&mut App)->bool{
     if a.page==super::Page::Payments&&super::commercial::receipt_dirty(a){a.billing.receipt_discard=true;return false;}
     if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez les modifications du modèle de production.".into();return false;}
-    if a.production.usage.dirty(){a.message="Enregistrez ou annulez le temps de ressource avant de quitter.".into();return false;}
+    if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût avant de quitter.".into();return false;}
     if a.resource_editor.open&&a.resource_editor.dirty{a.message="Enregistrez ou annulez les modifications de la ressource.".into();return false;}
     if a.inventory.recipe.open&&a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation avant de quitter.".into();return false;}
     if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx.editor.is_open()&&!a.rx.editor.is_new_order())||a.production.editor.is_open()||a.production.consumption.is_some(){
@@ -26,7 +26,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();
     a.production.close_editor();a.production.consumption=None;a.production.revised_due.clear();
     a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.cost_history.clear();
-    a.production.usage=Default::default();a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();
+    a.production.reset_cost_workspace();
     a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_number.clear();a.billing.invoice_discount.clear();a.billing.invoice_tab=0;
     a.billing.payment_customer=None;super::commercial::clear_receipt(a);a.billing.payment_method="Espèces".into();
     clear_tariff(a);a.catalog.tariff_history_target=None;a.catalog.price_dentist=None;a.catalog.price_item=None;a.catalog.custom_price.clear();

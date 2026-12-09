@@ -57,6 +57,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::ToggleRegistry(_)=>matches!(page,Page::Dentists|Page::Personnel|Page::Accounts|Page::Catalogue),
         Message::ToggleScan|Message::BarcodeInput(_)|Message::ScanOrder=>matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries),
         Message::ResolveMaterial(_)|Message::ResolveMaterialAmount(_)|Message::ResolveMaterialReason(_)|Message::CancelMaterialResolution|Message::SaveMaterialResolution=>page==Page::Production,
+        Message::CancelManualCost=>page==Page::Production,
         Message::TogglePriceRecommendation|Message::RecommendationMargin(_)|Message::RecommendationIncrement(_)|Message::RecommendationActual(_)=>page==Page::Production,
         Message::EditActualOverhead|Message::ActualOverheadMinutes(_)|Message::ActualOverheadReason(_)|Message::SaveActualOverhead|Message::CancelActualOverhead=>page==Page::Production,
         Message::UsageSelect(_,_)|Message::UsageMinutes(_)|Message::UsageDescription(_)|Message::RecordUsage|Message::CancelUsage|Message::RequestVoidUsage(_)|Message::ConfirmVoidUsage|Message::CancelVoidUsage|Message::ToggleManualCost=>page==Page::Production,

@@ -69,6 +69,7 @@ pub(crate) enum Message {
     History(i64), RevisedDue(String), SaveDue, Filter(OrderFilter), Refresh,
     ResolveMaterial(i64),ResolveMaterialAmount(String),ResolveMaterialReason(String),CancelMaterialResolution,SaveMaterialResolution,
     TogglePriceRecommendation,RecommendationMargin(String),RecommendationIncrement(String),RecommendationActual(bool),
+    CancelManualCost,
     EditActualOverhead,ActualOverheadMinutes(String),ActualOverheadReason(String),SaveActualOverhead,CancelActualOverhead,
     UsageSelect(i64,i64),UsageMinutes(String),UsageDescription(String),RecordUsage,CancelUsage,RequestVoidUsage(i64),ConfirmVoidUsage,CancelVoidUsage,ToggleManualCost,
     LotCost(String),SaveLotCost,OpenCosting(i64),CloseCosting,CostDescription(String),CostMinutes(String),CostAmount(String),AddRecordedCost,VoidRecordedCost(i64),ReviewRecordedCost,
