@@ -170,7 +170,7 @@ pub fn find_stock_barcode(path:&Path,code:&str)->Result<BarcodeMatch,String>{
 }
 /// Explicit receipt; a scan alone never changes balances. Unknown identifiers
 /// may be associated with an existing article or a newly created article.
-pub enum ReceiptItem<'a>{Existing(i64),New{name:&'a str,unit:&'a str,threshold:i64},Structured{draft:super::ProductDraft<'a>,unit:&'a str,threshold:i64}}
+pub enum ReceiptItem<'a>{Existing(i64),New{name:&'a str,unit:&'a str,threshold:i64},Structured{draft:super::ProductDraft<'a>,unit:&'a str,threshold:i64,source:Option<&'a crate::product_lookup::Candidate>}}
 pub struct StockReceipt<'a>{pub code:&'a str,pub item:ReceiptItem<'a>,pub batch:&'a str,pub expiry:&'a str,pub quantity:i64}
 #[derive(Default)]
 pub struct PurchaseDetails<'a>{
@@ -221,9 +221,14 @@ pub fn receive_stock_purchase(path:&Path,actor:&crate::auth::Account,receipt:Sto
             if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_items WHERE id=?1)",[id],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Article introuvable.".into());}
             id
         },
-        ReceiptItem::Structured{draft,unit,threshold}=>{
+        ReceiptItem::Structured{draft,unit,threshold,source}=>{
             if mapped.is_some(){return Err("Ce code est déjà connu.".into());}
-            super::product_identity::insert_structured_stock(&tx,actor,&draft,unit,threshold)?
+            let item=super::product_identity::insert_structured_stock(&tx,actor,&draft,unit,threshold)?;
+            if let Some(source)=source{
+                if crate::product_lookup::identifier(code).as_deref()!=Some(source.di.as_str()){return Err("Source non associée au code actuel.".into());}
+                super::product_identity::record_openfda_source(&tx,item,source)?;
+            }
+            item
         },
         ReceiptItem::New{name,unit,threshold}=>{
             if mapped.is_some(){return Err("Ce code est déjà connu. Sélectionnez son article.".into());}

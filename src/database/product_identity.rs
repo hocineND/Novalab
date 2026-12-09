@@ -133,6 +133,10 @@ pub(super) fn insert_structured_stock(tx:&Connection,actor:&Account,d:&ProductDr
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Article structuré créé',?2)",params![actor.username,item.to_string()]).map_err(err)?;
     Ok(item)
 }
+pub(super) fn record_openfda_source(tx:&Connection,item:i64,source:&crate::product_lookup::Candidate)->Result<(),String>{
+    tx.execute("INSERT INTO product_sources(variant_id,source_kind,record_id,source_url,retrieved_at,reuse_note,confirmed) SELECT variant_id,'openFDA',?1,'https://api.fda.gov/device/udi.json',datetime(?2,'unixepoch'),'openFDA public UDI; imported identity reviewed by operator',1 FROM stock_items WHERE id=?3",params![source.id,source.retrieved,item]).map_err(|e|e.to_string())?;
+    Ok(())
+}
 pub fn product_variants(path:&Path) -> rusqlite::Result<Vec<ProductVariant>> {
     let c=super::open(path)?;
     let mut q=c.prepare("SELECT id,family,name,manufacturer,brand,product_line,manufacturer_ref FROM product_variants WHERE active=1 ORDER BY name,id")?;

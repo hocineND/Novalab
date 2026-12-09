@@ -234,6 +234,7 @@ pub(crate) struct CatalogueState {
 
 #[derive(Default)]
 pub(crate) struct InventoryState {
+    pub(crate) online_job:Option<u64>,pub(crate) online_result:Option<Result<crate::product_lookup::Lookup,String>>,pub(crate) online_source:Option<crate::product_lookup::Candidate>,
     pub(crate) product:ProductEditor,
     pub(crate) lot_uses:Vec<database::LotUse>,
     pub(crate) filter:crate::app::messages::StockFilter,pub(crate) create_item_open:bool,

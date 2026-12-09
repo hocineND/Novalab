@@ -195,6 +195,23 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
             if let Some(item)=i.stock.iter().find(|x|Some(x.id)==found.item_id){form=form.push(text(format!("Article reconnu : {} · {}",item.name,item.unit)).size(theme::BODY));}
         }else{
             form=form.push(text("Code inconnu — associez un article existant ou créez-en un.").size(theme::BODY));
+            if crate::product_lookup::identifier(&found.code).is_some(){
+                if i.online_job.is_some(){form=form.push(row![text("Recherche openFDA en cours…"),controls::action("Annuler","close",a.dark,false).on_press(Message::CancelProductLookup)].spacing(theme::SPACE));}
+                else{form=form.push(controls::action("Rechercher en ligne","search",a.dark,false).on_press(Message::LookupProductOnline));}
+                form=form.push(text("Seul le GTIN est envoyé à openFDA. Vérifiez les résultats sur l’emballage.").size(theme::CAPTION));
+            }
+            if let Some(result)=&i.online_result{
+                match result{
+                    Ok(crate::product_lookup::Lookup::NotFound)=>{form=form.push(text("Aucun résultat openFDA. Créez l’article manuellement.").size(theme::CAPTION));},
+                    Err(e)=>{form=form.push(text(e).size(theme::CAPTION));},
+                    Ok(crate::product_lookup::Lookup::Found(candidates))=>{
+                        for (index,c) in candidates.iter().enumerate(){
+                            form=form.push(column![text(&c.name).size(theme::BODY),text(format!("{} · REF {} · Modèle {}",c.company,c.reference,c.model)).size(theme::CAPTION),text(&c.description).size(theme::CAPTION),controls::action("Utiliser comme proposition","check",a.dark,false).on_press(Message::UseProductCandidate(index))].spacing(theme::FIELD_GAP));
+                        }
+                    }
+                }
+            }
+            if i.online_source.is_some(){form=form.push(text("Proposition openFDA importée — vérification et confirmation requises.").size(theme::CAPTION));}
             #[derive(Clone,Debug,PartialEq,Eq)]
             enum Choice{Existing(i64,String),New}
             impl std::fmt::Display for Choice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self{Self::Existing(_,s)=>f.write_str(s),Self::New=>f.write_str("Créer un nouvel article")}}}

@@ -22,6 +22,7 @@ mod calendar;
 mod barcode;
 mod thermal;
 mod dental_catalogue;
+mod product_lookup;
 use iced::Task;
 
 pub fn main() -> iced::Result {
