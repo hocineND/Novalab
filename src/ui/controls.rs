@@ -78,19 +78,31 @@ pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,detail
 }
 
 
+/// Embedded Iced 0.13 rails always exist, even without overflow. Paint only
+/// the scroller: Iced draws that thumb only when content actually overflows.
+fn overflow_scroll_style(theme:&iced::Theme,status:iced::widget::scrollable::Status)->iced::widget::scrollable::Style{
+    let mut style=iced::widget::scrollable::default(theme,status);
+    style.horizontal_rail.background=None;
+    style.horizontal_rail.border=iced::Border::default();
+    style.vertical_rail.background=None;
+    style.vertical_rail.border=iced::Border::default();
+    style.gap=None;
+    style
+}
+
 /// Reserve a separate scrollbar lane instead of painting a scrollbar over
 /// the controls. Iced's default scrollable overlays its rail without spacing.
 pub(crate) fn horizontal<'a>(content:impl Into<iced::Element<'a,Message>>)->iced::widget::Scrollable<'a,Message>{
     use iced::{Length,widget::scrollable};
-    scrollable(content).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default().width(8).scroller_width(6))).spacing(6).width(Length::Fill)
+    scrollable(content).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default().width(8).scroller_width(6))).spacing(6).style(overflow_scroll_style).width(Length::Fill)
 }
 /// The same non-overlapping rails for zoomable document surfaces.
 pub(crate) fn document_scroll<'a>(content:impl Into<iced::Element<'a,Message>>)->iced::widget::Scrollable<'a,Message>{
     use iced::{Length,widget::scrollable};
     scrollable(content).direction(scrollable::Direction::Both{
-        vertical:scrollable::Scrollbar::default().width(8).scroller_width(6),
-        horizontal:scrollable::Scrollbar::default().width(8).scroller_width(6)
-    }).spacing(6).width(Length::Fill).height(Length::Fill)
+        vertical:scrollable::Scrollbar::default().width(8).scroller_width(6).spacing(6),
+        horizontal:scrollable::Scrollbar::default().width(8).scroller_width(6).spacing(6)
+    }).style(overflow_scroll_style).width(Length::Fill).height(Length::Fill)
 }
 
 
