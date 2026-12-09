@@ -139,7 +139,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if a.documents.case_job.is_some(){a.message="Import en cours.".into();return;}
             a.documents.pdf=None;a.inspected_order=None;a.inspected_prostheses.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
         },
-        Message::ShowCancelledOrders=>{a.show_cancelled_orders=!a.show_cancelled_orders;a.inspected_order=None;a.inspected_prostheses.clear();},
+        Message::ShowCancelledOrders=>{if a.page!=Page::Orders||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some(){return;}a.show_cancelled_orders=!a.show_cancelled_orders;a.filter=super::OrderFilter::All;a.inspected_order=None;a.inspected_prostheses.clear();},
         Message::RequestRecordAction(action)=>{
             if role!=Role::Admin{return;}
             let valid=match action{
@@ -334,7 +334,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         action @ (Message::ExportInvoice(_)|Message::InvoiceTab(_)|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::FinanceTab(_)|Message::ProfitDentist(_)|Message::ProfitOrder(_)|Message::InvoiceDiscount(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::IssueInvoice|Message::InvoiceNumber(_)|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_))=>super::commercial::handle_billing(a,action),
         action @ (Message::CloseTraceEditor|Message::OpenCosting(_)|Message::CloseCosting|Message::CostDescription(_)|Message::CostMinutes(_)|Message::CostAmount(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost|Message::CloseProductionOrder|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::QualityCheck(_,_)|Message::QualityAll|Message::RetouchCheck(_,_)|Message::ReworkTarget(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::History(_)|Message::RevisedDue(_)|Message::Order(_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_))=>super::production::handle_production(a,action,role),
         action @ (Message::StockName(_)|Message::StockUnit(_)|Message::StockThreshold(_)|Message::LotBatch(_)|Message::LotExpiry(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::LotCost(_)|Message::SaveLotCost|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_))=>super::inventory::handle(a,action,role),
-        Message::Filter(f)=>a.filter=f,
+        Message::Filter(f)=>{a.filter=f;if a.page==Page::Orders{a.show_cancelled_orders=false;}},
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Theme=>{a.dark=!a.dark;a.appearance_mode=if a.dark{"dark"}else{"light"}.into();if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}},
         Message::FirstName(s)=>a.first_name=s,Message::Practice(s)=>a.practice=s,Message::DentistEmail(s)=>a.email=s,Message::DentistPhone(s)=>a.phone=s,

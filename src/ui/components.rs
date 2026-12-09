@@ -36,11 +36,14 @@ pub(crate) fn order_header()->Element<'static,Message>{
     container(row![text("Référence / Dentiste").size(theme::CAPTION).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(96)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn order_line(o: &Order) -> Element<'_,Message> {order_line_action(o,Message::Order(o.id))}
-pub(crate) fn order_line_action(o: &Order,action:Message) -> Element<'_,Message> {
-    let urgency=if o.overdue {"En retard"}else if o.today {"Aujourd’hui"}else{database::order_label(&o.status)};
+pub(crate) fn order_status(o:&Order)->Element<'static,Message>{
+    let urgency=if o.status=="cancelled"{"Annulée"}else if o.overdue {"En retard"}else if o.today {"Aujourd’hui"}else{database::order_label(&o.status)};
     let tone=if o.overdue||o.status=="cancelled"{Tone::Danger}else if o.today{Tone::Warning}else if matches!(o.status.as_str(),"ready"|"delivered"){Tone::Success}else{Tone::Neutral};
-    let status=container(text(urgency).size(theme::CAPTION)).padding([3,6]).style(move|t|theme::status_surface(t,tone));
-    column![row![column![text(&o.reference).size(theme::BODY),text(&o.dentist).size(12)].width(Length::FillPortion(3)),
+    container(text(urgency).size(theme::CAPTION)).padding([3,6]).style(move|t|theme::status_surface(t,tone)).into()
+}
+pub(crate) fn order_line_action(o: &Order,action:Message) -> Element<'_,Message> {
+    let status=order_status(o);
+    column![row![column![text(&o.reference).size(theme::BODY),text(&o.dentist).size(theme::CAPTION),text(if o.patient_ref.is_empty(){"".to_owned()}else{format!("Patient : {}",o.patient_ref)}).size(theme::CAPTION)].spacing(2).width(Length::FillPortion(3)),
         text(if o.due.is_empty(){"—".into()}else{crate::order_tools::display_date(&o.due)}).size(13).width(100),
         column![status,text(format!("{}/{}",o.delivered,o.total)).size(theme::CAPTION)].spacing(3).width(Length::FillPortion(2)),
         button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(action)].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()

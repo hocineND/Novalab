@@ -46,3 +46,6 @@ Introduced semantic ActionKind, standard text input, labelled controls, reusable
 
 ## 3.2 — task-oriented shell
 Reduced main navigation to six task groups without introducing new Page variants or changing access rights. Billing and management use contextual horizontal subnavigation; settings uses the same pattern instead of a second fixed sidebar. All existing direct routes remain intact, with current group highlighted and role-appropriate destinations. Narrow compact rail widened to accommodate icon targets. Added role-routing regression test. Horizontal tabs and shell scaling require Windows validation. No CI triggered.
+
+## 3.3 — Commandes first redesign
+Registry uses multi-term search, existing order filters and explicit result count/empty state. Order details expose key actions before technical content; supporting PDF/duplicate/cancellation actions grouped in a contextual menu. Digital case panel moved before prescriptions. Metadata fields retain labels; patient reference visible in registry rows. Existing single-detail/back pattern retained rather than forcing split layout before DPI validation. Existing access policy and confirmation handlers remain unchanged. No build triggered.
