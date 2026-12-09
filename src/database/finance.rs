@@ -22,7 +22,7 @@ pub struct CustomerBalance {pub dentist_id:i64,pub name:String,pub billed:i64,pu
 pub fn customer_balances(path:&Path)->SqlResult<Vec<CustomerBalance>>{
     let c=open(path)?;
     let mut q=c.prepare("WITH receipts AS (SELECT invoice_id,SUM(amount_minor) AS paid FROM payments GROUP BY invoice_id)
-      SELECT d.id,d.name,COALESCE(SUM(i.total_minor),0),COALESCE(SUM(r.paid),0),COALESCE((SELECT SUM(cr.advance_minor) FROM customer_receipts cr WHERE cr.dentist_id=d.id),0)
+      SELECT d.id,d.name,COALESCE(SUM(i.total_minor),0),COALESCE(SUM(r.paid),0),COALESCE((SELECT SUM(cr.advance_minor-COALESCE((SELECT SUM(a.amount_minor) FROM advance_allocations a WHERE a.receipt_id=cr.id),0)) FROM customer_receipts cr WHERE cr.dentist_id=d.id),0)
       FROM dentists d LEFT JOIN orders o ON o.dentist_id=d.id LEFT JOIN invoices i ON i.order_id=o.id
       LEFT JOIN receipts r ON r.invoice_id=i.id GROUP BY d.id,d.name ORDER BY d.name,d.id")?;
     let rows=q.query_map([],|r|Ok(CustomerBalance{dentist_id:r.get(0)?,name:r.get(1)?,billed:r.get(2)?,paid:r.get(3)?,advance:r.get(4)?}))?;
@@ -92,6 +92,46 @@ pub fn record_receipt_checked(path:&Path,expected:&ReceiptPlan,selection:Option<
     let receipt=tx.last_insert_rowid();
     for part in &actual.allocations{tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(?1,?2,?3,?4,?5)",params![part.invoice,part.amount,method,reference.trim(),receipt])?;}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement enregistré',?2)",params![actor,format!("Versement #{receipt} : {} centimes, avance {} centimes",actual.received,actual.advance)])?;
+    tx.commit()
+}
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct AdvanceSource{pub receipt:i64,pub available:i64,pub amount:i64}
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct AdvancePlan{pub allocation:ReceiptPlan,pub available:i64,pub sources:Vec<AdvanceSource>}
+fn advance_plan_on(c:&rusqlite::Connection,target:PaymentTarget,amount:i64,selection:Option<&[i64]>)->SqlResult<AdvancePlan>{
+    let allocation=receipt_plan_on(c,target,amount,selection)?;
+    if allocation.advance!=0||allocation.allocations.is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    let mut q=c.prepare("SELECT cr.id,cr.advance_minor-COALESCE((SELECT SUM(a.amount_minor) FROM advance_allocations a WHERE a.receipt_id=cr.id),0) AS available FROM customer_receipts cr WHERE cr.dentist_id=?1 AND available>0 ORDER BY cr.created_at,cr.id")?;
+    let rows=q.query_map([allocation.dentist],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?.collect::<SqlResult<Vec<_>>>()?;
+    let available=rows.iter().try_fold(0i64,|sum,(_,n)|sum.checked_add(*n)).ok_or(rusqlite::Error::InvalidQuery)?;
+    if amount>available{return Err(rusqlite::Error::InvalidQuery);}
+    let mut left=amount;let mut sources=Vec::new();
+    for (receipt,available) in rows{if left==0{break;}let part=left.min(available);sources.push(AdvanceSource{receipt,available,amount:part});left-=part;}
+    if left!=0{return Err(rusqlite::Error::InvalidQuery);}
+    Ok(AdvancePlan{allocation,available,sources})
+}
+pub fn preview_advance(path:&Path,target:PaymentTarget,amount:i64,selection:Option<&[i64]>)->SqlResult<AdvancePlan>{
+    advance_plan_on(&open(path)?,target,amount,selection)
+}
+pub fn apply_advance_checked(path:&Path,expected:&AdvancePlan,selection:Option<&[i64]>,actor:&str)->SqlResult<()>{
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let actual=advance_plan_on(&tx,expected.allocation.target,expected.allocation.received,selection)?;
+    if actual!=*expected{return Err(rusqlite::Error::InvalidQuery);}
+    // Each invoice payment is linked to its original cash receipt. Multiple
+    // source receipts can settle a single invoice; no new receipt is created.
+    let mut sources=actual.sources.iter();let mut source=sources.next().ok_or(rusqlite::Error::InvalidQuery)?;let mut left=source.amount;
+    for part in &actual.allocation.allocations{
+        let mut due=part.amount;
+        while due>0{
+            if left==0{source=sources.next().ok_or(rusqlite::Error::InvalidQuery)?;left=source.amount;}
+            let amount=due.min(left);
+            tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(?1,?2,'Avance client',?3,?4)",params![part.invoice,amount,format!("Versement #{}",source.receipt),source.receipt])?;
+            let payment=tx.last_insert_rowid();
+            tx.execute("INSERT INTO advance_allocations(receipt_id,payment_id,amount_minor,actor) VALUES(?1,?2,?3,?4)",params![source.receipt,payment,amount,actor])?;
+            due-=amount;left-=amount;
+        }
+    }
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Avance client affectée',?2)",params![actor,format!("Dentiste #{} : {} centimes",actual.allocation.dentist,actual.allocation.received)])?;
     tx.commit()
 }
 pub fn preview_payment(path:&Path,target:PaymentTarget,amount:i64)->SqlResult<Vec<PaymentAllocation>>{

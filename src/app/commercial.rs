@@ -19,14 +19,18 @@ pub(super) fn receipt_dirty(a:&App)->bool{
 pub(super) fn clear_receipt(a:&mut App){
     a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();
     a.billing.receipt_plan=None;a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();
-    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();a.billing.receipt_completed=None;a.billing.receipt_discard=false;
+    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();a.billing.receipt_completed=None;a.billing.receipt_discard=false;a.billing.use_credit=false;a.billing.credit_available=0;a.billing.credit_plan=None;a.billing.credit_completed=false;
 }
 fn invalidate_receipt(a:&mut App){
-    a.billing.payment_preview.clear();a.billing.receipt_plan=None;a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
+    a.billing.payment_preview.clear();a.billing.receipt_plan=None;a.billing.credit_plan=None;a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
 }
 fn load_receipt_choices(a:&mut App,p:&std::path::Path){
-    a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();
+    a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();a.billing.credit_available=0;
     if let Some(target)=payment_target(a){
+        // Resolve ownership from the database, never from a matching display name.
+        if let Ok(plan)=database::preview_receipt(p,target,1,None){
+            a.billing.credit_available=a.billing.customer_balances.iter().find(|b|b.dentist_id==plan.dentist).map_or(0,|b|b.advance);
+        }
         match database::receipt_invoices(p,target){
             Ok(choices)=>{a.billing.receipt_selection=choices.iter().map(|r|r.invoice).collect();a.billing.receipt_choices=choices;},
             Err(e)=>a.billing.receipt_error=format!("Factures indisponibles : {e}")
@@ -42,7 +46,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
     let Some(db)=a.path.clone() else{return;};
     let p=db.as_path();
     if a.billing.receipt_discard&&!matches!(&msg,Message::PaymentKeep|Message::PaymentDiscard){return;}
-    if a.billing.receipt_completed.is_some()&&matches!(&msg,Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::PaymentBack|Message::PaymentToCustomer){return;}
+    if a.billing.receipt_completed.is_some()&&matches!(&msg,Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::PaymentBack|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentToCustomer){return;}
     match msg{
         Message::ExportInvoice(id)=>{
             if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.billing.invoices.iter().any(|i|i.id==id){return;}
@@ -85,6 +89,19 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
                 invalidate_receipt(a);
             }
         },
+        Message::PaymentUseCredit(value)=>{
+            if payment_target(a).is_some()&&(!value||a.billing.credit_available>0){
+                a.billing.use_credit=value;a.billing.payment_amount.clear();a.billing.payment_reference.clear();invalidate_receipt(a);
+            }
+        },
+        Message::PaymentCreditMax=>{
+            if a.billing.use_credit{
+                let due=if a.billing.payment_customer.is_some(){
+                    a.billing.receipt_choices.iter().filter(|p|a.billing.receipt_selection.contains(&p.invoice)).map(|p|p.due).fold(0i64,i64::saturating_add)
+                }else{a.billing.invoices.iter().find(|i|Some(i.id)==a.billing.invoice_id).map_or(0,|i|i.total-i.paid)};
+                a.billing.payment_amount=price_input(Some(due.min(a.billing.credit_available)));invalidate_receipt(a);
+            }
+        },
         Message::PaymentAllowAdvance(value)=>{a.billing.receipt_advance=value&&a.billing.receipt_plan.as_ref().is_some_and(|r|r.advance>0&&matches!(r.target,database::PaymentTarget::Customer(_)));},
         Message::PaymentBack=>invalidate_receipt(a),
         Message::PaymentCancel=>{if receipt_dirty(a){a.billing.receipt_discard=true;}else{clear_receipt(a);load_receipt_choices(a,p);}},
@@ -105,8 +122,15 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             invalidate_receipt(a);
             let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.billing.payment_amount))else{a.billing.receipt_error="Saisissez un montant valide.".into();return;};
             if amount<=0{a.billing.receipt_error="Le montant doit être supérieur à zéro.".into();return;}
-            if matches!(a.billing.payment_method.as_str(),"Virement"|"Chèque")&&a.billing.payment_reference.trim().is_empty(){a.billing.receipt_error="La référence du virement ou du chèque est obligatoire.".into();return;}
             let selection=matches!(target,database::PaymentTarget::Customer(_)).then_some(a.billing.receipt_selection.as_slice());
+            if a.billing.use_credit{
+                match database::preview_advance(p,target,amount,selection){
+                    Ok(plan)=>{a.billing.payment_preview=plan.allocation.allocations.clone();a.billing.receipt_plan=Some(plan.allocation.clone());a.billing.credit_plan=Some(plan);},
+                    Err(_)=>a.billing.receipt_error="Avance insuffisante, montant supérieur au solde sélectionné ou factures modifiées. Vérifiez le montant et la sélection.".into(),
+                }
+                return;
+            }
+            if matches!(a.billing.payment_method.as_str(),"Virement"|"Chèque")&&a.billing.payment_reference.trim().is_empty(){a.billing.receipt_error="La référence du virement ou du chèque est obligatoire.".into();return;}
             match database::preview_receipt(p,target,amount,selection){
                 Ok(plan) if plan.advance>0&&matches!(target,database::PaymentTarget::Invoice(_))=>{a.billing.receipt_error="Montant supérieur au solde. Ouvrez le compte client pour répartir le versement ou conserver une avance.".into();},
                 Ok(plan)=>{a.billing.payment_preview=plan.allocations.clone();a.billing.receipt_plan=Some(plan);},
@@ -118,11 +142,16 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             let Some(plan)=a.billing.receipt_plan.clone()else{a.billing.receipt_error="Vérifiez le règlement avant de confirmer.".into();return;};
             if payment_target(a)!=Some(plan.target)||database::parse_price(&a.billing.payment_amount)!=Some(plan.received){invalidate_receipt(a);a.billing.receipt_error="Le versement a changé. Vérifiez à nouveau.".into();return;}
             let selection=matches!(plan.target,database::PaymentTarget::Customer(_)).then_some(a.billing.receipt_selection.as_slice());
-            match database::record_receipt_checked(p,&plan,selection,a.billing.receipt_advance,&a.billing.payment_method,&a.billing.payment_reference,&a.account.as_ref().unwrap().username){
+            let using_credit=a.billing.use_credit;
+            let actor=&a.account.as_ref().unwrap().username;
+            let result=if using_credit{
+                match a.billing.credit_plan.as_ref(){Some(credit) if credit.allocation==plan=>database::apply_advance_checked(p,credit,selection,actor),_=>Err(rusqlite::Error::InvalidQuery)}
+            }else{database::record_receipt_checked(p,&plan,selection,a.billing.receipt_advance,&a.billing.payment_method,&a.billing.payment_reference,actor)};
+            match result{
                 Ok(())=>{
                     clear_receipt(a);
-                    a.billing.receipt_completed=Some(plan.clone());
-                    a.billing.receipt_success=format!("Règlement enregistré : {}. Avance : {}.",database::money(plan.received,&a.money_mode),database::money(plan.advance,&a.money_mode));
+                    a.billing.receipt_completed=Some(plan.clone());a.billing.credit_completed=using_credit;
+                    a.billing.receipt_success=if using_credit{format!("Avance affectée : {}.",database::money(plan.received,&a.money_mode))}else{format!("Règlement enregistré : {}. Avance : {}.",database::money(plan.received,&a.money_mode),database::money(plan.advance,&a.money_mode))};
                     if let Err(e)=refresh(a){a.billing.receipt_error=format!("Versement enregistré, actualisation impossible : {e}");}else{load_receipt_choices(a,p);}
                 },
                 Err(e)=>{

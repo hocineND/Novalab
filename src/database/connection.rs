@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=40;
+pub const SCHEMA_VERSION:i64=41;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -522,6 +522,28 @@ UPDATE schema_version SET version=22;")?;}
         tx.execute_batch("ALTER TABLE customer_receipts ADD COLUMN advance_minor INTEGER NOT NULL DEFAULT 0 CHECK(advance_minor>=0 AND advance_minor<=amount_minor);
         CREATE INDEX IF NOT EXISTS customer_receipts_dentist ON customer_receipts(dentist_id);
         UPDATE schema_version SET version=40;")?;
+    }
+    if version<=40{
+        tx.execute_batch("CREATE TABLE advance_allocations(
+            id INTEGER PRIMARY KEY,
+            receipt_id INTEGER NOT NULL REFERENCES customer_receipts(id),
+            payment_id INTEGER NOT NULL UNIQUE REFERENCES payments(id),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+            actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now'))
+        );
+        CREATE INDEX advance_allocations_receipt ON advance_allocations(receipt_id);
+        CREATE TRIGGER advance_allocation_guard BEFORE INSERT ON advance_allocations BEGIN
+          SELECT CASE WHEN NOT EXISTS(
+            SELECT 1 FROM customer_receipts cr JOIN payments p ON p.id=NEW.payment_id
+            JOIN invoices i ON i.id=p.invoice_id JOIN orders o ON o.id=i.order_id
+            WHERE cr.id=NEW.receipt_id AND cr.dentist_id=o.dentist_id
+              AND p.receipt_id=cr.id AND p.amount_minor=NEW.amount_minor AND p.method='Avance client'
+              AND NEW.amount_minor<=cr.advance_minor-COALESCE((SELECT SUM(a.amount_minor) FROM advance_allocations a WHERE a.receipt_id=cr.id),0)
+          ) THEN RAISE(ABORT,'Affectation avance invalide') END;
+        END;
+        CREATE TRIGGER advance_allocations_no_update BEFORE UPDATE ON advance_allocations BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER advance_allocations_no_delete BEFORE DELETE ON advance_allocations BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        UPDATE schema_version SET version=41;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;
