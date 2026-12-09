@@ -120,3 +120,6 @@ Fresh order reception/delivery dates and reference now initialized on opening a 
 
 ## P5 — dentist professional titles
 Schema 31 adds a constrained separate title (Dr, Pr, or none). New UI forms default to Dr; editing loads the persisted title. Existing names remain untouched during migration, including any manually entered titles; no automatic case normalization or title inference. Live display name is composed at save, preserving existing consumers of dentists.name and historic invoice snapshots. Secretary access retained. Compilation and migration verification pending.
+
+## P5 — French civilité / title
+Schema 32 expands the single title field to Dr, Pr, M., Mme or none, preserving stored titles and names through migration. No stacked title selection. New forms still default to Dr. Build and migration tests pending.

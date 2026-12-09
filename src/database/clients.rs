@@ -33,7 +33,7 @@ pub fn save_dentist(path:&Path,id:Option<i64>,last:&str,first:&str,practice:&str
     save_titled_dentist(path,id,"",last,first,practice,email,phone)
 }
 pub fn save_titled_dentist(path:&Path,id:Option<i64>,title:&str,last:&str,first:&str,practice:&str,email:&str,phone:&str)->SqlResult<()>{
-    if !["","Dr","Pr"].contains(&title){return Err(rusqlite::Error::InvalidQuery);}
+    if !["","Dr","Pr","M.","Mme"].contains(&title){return Err(rusqlite::Error::InvalidQuery);}
     let fields=[last.trim(),first.trim(),practice.trim(),email.trim(),phone.trim()];
     if fields[0].is_empty()||fields.iter().any(|s|s.chars().count()>250||s.chars().any(char::is_control)){return Err(rusqlite::Error::InvalidQuery);}
     let name=display_name(title,fields[0],fields[1]);
@@ -58,5 +58,7 @@ mod title_tests{
         assert_eq!(display_name("Dr","Durand","Camille"),"Dr Durand Camille");
         assert_eq!(display_name("Pr","Dupont",""),"Pr Dupont");
         assert_eq!(display_name("","Martin","Alex"),"Martin Alex");
+        assert_eq!(display_name("M.","Martin","Alex"),"M. Martin Alex");
+        assert_eq!(display_name("Mme","Martin","Alex"),"Mme Martin Alex");
     }
 }

@@ -364,7 +364,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Filter(f)=>{a.filter=f;if a.page==Page::Orders{a.show_cancelled_orders=false;}},
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Theme=>{a.dark=!a.dark;a.appearance_mode=if a.dark{"dark"}else{"light"}.into();if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}},
-        Message::DentistTitle(s)=>{if a.page==Page::Dentists&&["","Dr","Pr"].contains(&s.as_str()){a.dentist_title=Some(s);}},Message::FirstName(s)=>a.first_name=s,Message::Practice(s)=>a.practice=s,Message::DentistEmail(s)=>a.email=s,Message::DentistPhone(s)=>a.phone=s,
+        Message::DentistTitle(s)=>{if a.page==Page::Dentists&&["","Dr","Pr","M.","Mme"].contains(&s.as_str()){a.dentist_title=Some(s);}},Message::FirstName(s)=>a.first_name=s,Message::Practice(s)=>a.practice=s,Message::DentistEmail(s)=>a.email=s,Message::DentistPhone(s)=>a.phone=s,
         Message::EditDentist(id)=>{if let Some(d)=a.dentists.iter().find(|d|d.id==id){a.edit_dentist=Some(id);a.dentist_title=Some(d.title.clone());a.name=if d.last_name.is_empty(){d.name.clone()}else{d.last_name.clone()};a.first_name=d.first_name.clone();a.practice=d.practice.clone();a.email=d.email.clone();a.phone=d.phone.clone();}},
         Message::CancelDentistEdit=>clear_dentist(a),
         Message::GenerateReference=>{if let Ok(s)=crate::order_tools::reference(p){a.rx.reference=s;}},
