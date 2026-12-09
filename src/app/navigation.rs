@@ -17,7 +17,7 @@ pub(super) fn clear_case_selection(a:&mut App){
 pub(super) fn leave_workspace(a:&mut App){
     stash_order_draft(a);clear_rx(a);a.documents.pdf=None;a.calendar=None;a.record_action=None;
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();
-    a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history.clear();a.production.assignments.clear();
+    a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history.clear();a.production.assignments.clear();
     a.production.close_editor();a.production.revised_due.clear();
     a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();
     a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_number.clear();a.billing.invoice_discount.clear();a.billing.invoice_tab=0;

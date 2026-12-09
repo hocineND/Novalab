@@ -52,3 +52,6 @@ Registry uses multi-term search, existing order filters and explicit result coun
 
 ## 3.4 — reception editor
 Moved the primary save operation into a shared shell footer outside the scrollable workspace, with explicit blocking reason and draft count. Empty-order registration shares that same action position; multi-prosthesis queue is secondary. Essential prescription choices remain visible, dentist instructions no longer hidden under advanced details, administrative fields retain labels, and reference generation uses a named icon control. Kept two-column editor and existing review path; narrow-width/DPI adaptation and actual keyboard/runtime checks pending. No new dependencies or schema; no automatic build.
+
+## 3.5 — production and deliveries
+Replaced always-rendered full timelines with current step, next step and on-demand circuit/position detail. Kept instructions visible. Outstanding work sorted before delivered orders; actions disabled during an open production editor or case import. Delivery registry shares search, filters and empty-state controls; authorized users can open production from deliveries, secretary opens order inspection without expanded privileges. Existing database transitions and quality/rework/costing safeguards unchanged. Runtime, DPI and regression tests pending; no build triggered.

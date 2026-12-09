@@ -8,6 +8,7 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
     let Some(p)=a.path.clone() else{return;};
     let p=p.as_path();
     match msg{
+        Message::ToggleProductionDetails(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id){a.production.detail_id=if a.production.detail_id==Some(id){None}else{Some(id)};}},
         Message::CloseTraceEditor=>{a.production.close_editor();},
         Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::CloseCosting=>{a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
@@ -36,7 +37,7 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
         Message::RevisedDue(s)=>a.production.revised_due=s,
         Message::Order(id)=>{
             if a.page==Page::Production&&a.production.order==Some(id){return;}
-            if !matches!(a.page,Page::Orders|Page::Production|Page::Home)||!a.orders.iter().any(|o|o.id==id&&o.status!="cancelled"){a.message="Commande indisponible.".into();return;}
+            if !matches!(a.page,Page::Orders|Page::Production|Page::Home|Page::Deliveries)||!a.orders.iter().any(|o|o.id==id&&o.status!="cancelled"){a.message="Commande indisponible.".into();return;}
             if !can_leave_editor(a){return;}
             let due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();
             leave_workspace(a);a.production.order=Some(id);a.production.revised_due=due;a.page=Page::Production;

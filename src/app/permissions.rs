@@ -24,7 +24,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::ToothDragEnd|Message::SelectArch(_)=>true,
         Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)=>true,
         Message::ToggleRxUnits|Message::ClosePrescription|Message::ToggleRxAdvanced|Message::ReviewPrescription|Message::BackPrescription|Message::SavePrescription|Message::CustomKind|Message::CustomMaterial=>true,
-        Message::Order(_)|Message::CloseProductionOrder|Message::CloseTraceEditor=>role==Role::Technician,
+        Message::Order(_)|Message::CloseProductionOrder|Message::CloseTraceEditor|Message::ToggleProductionDetails(_)=>role==Role::Technician,
         Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Reception|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},
         Message::ShiftCalendar(_)|Message::CalendarDay(_)|Message::CalendarToday=>role==Role::Secretary,
         Message::OpenCaseFolder(_,_)|Message::BrowseCase(_,_)|Message::CaseSource(_)|Message::ImportCaseFile|Message::RevealCaseFile(_)|Message::CloseCase|Message::RefreshCase=>matches!(role,Role::Technician|Role::Secretary),

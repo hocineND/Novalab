@@ -135,6 +135,7 @@ pub(crate) struct ReceptionState {
 
 #[derive(Default)]
 pub(crate) struct ProductionState {
+    pub(crate) detail_id:Option<i64>,
     pub(crate) prostheses:Vec<Prosthesis>,
     pub(crate) order:Option<i64>,
     pub(crate) editor:ProductionEditor,
