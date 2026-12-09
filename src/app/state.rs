@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) resource_editor:ResourceEditor,pub(crate) resources:Vec<database::CostResource>,
     pub(crate) inventory:InventoryState,
     pub(crate) expanded_registry:Option<i64>,
     pub(crate) home_date:String,
@@ -373,4 +374,25 @@ impl RecipeEditor{
         }).collect()
     }
     pub(crate) fn invalidate(&mut self){self.dirty=true;self.preview=None;}
+}
+
+#[derive(Default)]
+pub(crate) struct ResourceEditor{
+    pub(crate) open:bool,pub(crate) dirty:bool,pub(crate) selected:Option<i64>,
+    pub(crate) kind:String,pub(crate) name:String,pub(crate) person:Option<i64>,pub(crate) mode:String,
+    pub(crate) fields:std::collections::BTreeMap<String,String>,
+}
+impl ResourceEditor{
+    pub(crate) fn field(&self,key:&str)->&str{self.fields.get(key).map(String::as_str).unwrap_or("")}
+    pub(crate) fn basis(&self)->Option<database::RateBasis>{
+        let money=|k|database::parse_price(self.field(k));
+        let integer=|k|self.field(k).trim().parse::<i64>().ok();
+        let minutes=||crate::quantity(self.field("hours")).and_then(|v|database::proportional_cost(v,60,1000)).filter(|n|*n>0);
+        match self.mode.as_str(){
+            "manual"=>Some(database::RateBasis::Manual{hourly:money("hourly")?}),
+            "labour_budget"=>Some(database::RateBasis::LabourBudget{annual_budget:money("budget")?,productive_minutes:minutes()?}),
+            "machine_budget"=>Some(database::RateBasis::MachineBudget{acquisition:money("acquisition")?,residual:money("residual")?,life_months:integer("life")?,annual_maintenance:money("maintenance")?,productive_minutes:minutes()?,power_watts:integer("power")?,energy_kwh:money("energy")?}),
+            _=>None,
+        }
+    }
 }

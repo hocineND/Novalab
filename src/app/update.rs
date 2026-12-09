@@ -226,7 +226,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{if a.account.is_none()&&a.selected_login.is_none(){a.login_name=s.clone();}return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -661,6 +661,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},
+        action @ (Message::ToggleResources|Message::ResourceKind(_)|Message::ResourceName(_)|Message::ResourcePerson(_)|Message::CreateResource|Message::SelectResource(_)|Message::ResourceMode(_)|Message::ResourceField(_,_)|Message::SaveResourceRate|Message::ResourceActive(_,_)|Message::CancelResourceEdit)=>super::resources::handle(a,action,role),
         Message::StaffFromAccount(account)=>{a.staff_account=account; if let Some(u)=a.accounts.iter().find(|u|Some(u.id)==account){if a.staff_name.trim().is_empty(){a.staff_name=u.username.clone();}}},
         Message::LinkPersonnel(account,person)=>{match auth::link_personnel(p,id,account,person){Ok(())=>{a.account=auth::current(p,id).ok();a.message="Identité associée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}},
         Message::AddStaff if a.staff_account.is_some()=>{let account=a.staff_account.unwrap();match auth::create_personnel_for_account(p,id,account,&a.staff_name,&a.staff_specialty){Ok(())=>{a.staff_account=None;a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;a.account=auth::current(p,id).ok();a.message="Membre ajouté et compte associé.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}},

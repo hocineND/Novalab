@@ -7,6 +7,10 @@ use super::super::components::*;
 pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::column;
     use super::super::theme::{self,Tone};
+    if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+        body=body.push(crate::ui::controls::action(if a.resource_editor.open{"Retour au personnel"}else{"Ressources et coûts horaires"},"edit",a.dark,false).on_press(Message::ToggleResources));
+        if a.resource_editor.open{return body.push(resource_panel(a));}
+    }
     let unassigned=a.staff_workload.iter().find(|w|w.personnel_id.is_none()).map(|w|w.pending).unwrap_or(0);
     body=body.push(row![metric("À affecter",unassigned as usize),metric("Techniciens actifs",a.personnel.iter().filter(|p|p.active).count())].spacing(theme::SPACE));
     let entries:Vec<_>=a.personnel.iter().filter(|p|matches_query(&a.search,&[&p.name,&p.specialty])).collect();
@@ -44,6 +48,53 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
         list=list.push(registry_panel(card));
     }
     body.push(management_panel(list))
+}
+
+fn resource_panel(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::{column,pick_list};
+    use super::super::{theme,controls::{self,ActionKind}};
+    let e=&a.resource_editor;
+    let mut form=column![text("Ressources et coûts horaires").size(theme::HEADING),
+        text("Taux internes du laboratoire. Les révisions ne modifient pas les imputations passées.").size(theme::CAPTION)].spacing(theme::SPACE);
+    for r in &a.resources{
+        form=form.push(row![column![text(&r.name),text(format!("{} · {} · {}",if r.kind=="labour"{"Main-d’œuvre"}else{"Équipement"},r.hourly.map(|v|format!("{} / h",database::money(v,&a.money_mode))).unwrap_or_else(||"Taux non renseigné".into()),if r.active{"Actif"}else{"Inactif"})).size(theme::CAPTION)].width(Length::Fill),
+            controls::action("Configurer","edit",a.dark,false).on_press_maybe((!e.dirty).then_some(Message::SelectResource(r.id)))].spacing(theme::SPACE));
+    }
+    form=form.push(iced::widget::horizontal_rule(1));
+    if let Some(id)=e.selected{
+        let active=a.resources.iter().find(|r|r.id==id).is_some_and(|r|r.active);
+        form=form.push(text(format!("Taux horaire — {}",e.name)).size(theme::HEADING));
+        let calculated=if e.kind=="labour"{"Budget annuel de main-d’œuvre"}else{"Coût complet de la machine"};
+        let options=vec!["Taux manuel".to_owned(),calculated.to_owned()];
+        let selected=if e.mode=="manual"{"Taux manuel".to_owned()}else{calculated.to_owned()};
+        let kind=e.kind.clone();
+        form=form.push(controls::labelled("Mode de calcul",pick_list(options,Some(selected),move|v:String|Message::ResourceMode(if v=="Taux manuel"{"manual".into()}else if kind=="labour"{"labour_budget".into()}else{"machine_budget".into()})).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+        let fields:&[(&str,&str,&str)]=match e.mode.as_str(){
+            "labour_budget"=>&[("budget","Coût employeur annuel (DA)","Salaire brut et charges employeur"),("hours","Heures productives annuelles","Hors absences et temps non productif")],
+            "machine_budget"=>&[("acquisition","Acquisition (DA)","Prix"),("residual","Valeur résiduelle (DA)","0 si aucune"),("life","Durée d’amortissement (mois)","Ex. 60"),("maintenance","Maintenance annuelle (DA)","0 si aucune"),("hours","Heures productives annuelles","Heures de fonctionnement"),("power","Puissance moyenne (W)","Ex. 1000"),("energy","Électricité (DA/kWh)","Tarif réel")],
+            _=>&[("hourly","Coût horaire (DA/h)","Montant")],
+        };
+        for &(key,label,hint) in fields{form=form.push(controls::labelled(label,controls::field(hint,e.field(key)).on_input(move|v|Message::ResourceField(key.to_owned(),v))));}
+        let rate=e.basis().as_ref().and_then(database::calculate_resource_rate);
+        if let Some(rate)=rate{
+            if e.mode=="machine_budget"{form=form.push(text(format!("Amortissement : {} / h · Entretien : {} / h · Énergie : {} / h",database::money(rate.depreciation,&a.money_mode),database::money(rate.maintenance,&a.money_mode),database::money(rate.energy,&a.money_mode))).size(theme::CAPTION));}
+            form=form.push(text(format!("Coût horaire : {} / h",database::money(rate.hourly,&a.money_mode))).size(theme::HEADING));
+        }
+        form=form.push(controls::action_kind("Enregistrer le taux","save",a.dark,ActionKind::Primary).on_press_maybe((active&&e.dirty&&rate.is_some()).then_some(Message::SaveResourceRate)))
+            .push(controls::action(if active{"Désactiver la ressource"}else{"Réactiver la ressource"},"edit",a.dark,false).on_press_maybe((!e.dirty).then_some(Message::ResourceActive(id,!active))));
+    }else{
+        form=form.push(text("Nouvelle ressource").size(theme::HEADING))
+            .push(controls::labelled("Type",pick_list(vec!["Équipement","Main-d’œuvre"],Some(if e.kind=="labour"{"Main-d’œuvre"}else{"Équipement"}),|v|Message::ResourceKind(if v=="Main-d’œuvre"{"labour".into()}else{"machine".into()})).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+        if e.kind=="labour"{
+            let people:Vec<String>=std::iter::once("Sans association".to_owned()).chain(a.personnel.iter().filter(|p|p.active&&!a.resources.iter().any(|r|r.personnel_id==Some(p.id))).map(|p|format!("{} · #{}",p.name,p.id))).collect();
+            let selected=a.personnel.iter().find(|p|Some(p.id)==e.person).map(|p|format!("{} · #{}",p.name,p.id)).unwrap_or_else(||"Sans association".into());
+            form=form.push(controls::labelled("Collaborateur (facultatif)",pick_list(people,Some(selected),|v:String|Message::ResourcePerson(v.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()))).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+        }
+        form=form.push(controls::labelled("Nom de la ressource",controls::field("Ex. Fraiseuse CFAO",&e.name).on_input(Message::ResourceName)))
+            .push(controls::action_kind("Créer la ressource","add",a.dark,ActionKind::Primary).on_press_maybe((!e.name.trim().is_empty()).then_some(Message::CreateResource)));
+    }
+    form=form.push(controls::action(if e.dirty{"Annuler les modifications"}else{"Nouvelle ressource"},"close",a.dark,false).on_press(Message::CancelResourceEdit));
+    management_panel(form)
 }
 
 pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{

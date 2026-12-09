@@ -130,3 +130,22 @@ pub(super) fn resource_usage_on(c:&Connection,prosthesis:i64)->SqlResult<Vec<Res
         assert!(calculate_resource_rate(&RateBasis::LabourBudget{annual_budget:100,productive_minutes:0}).is_none());
     }
 }
+
+pub fn set_cost_resource_active(path:&Path,actor:&Account,id:i64,active:bool)->Result<(),String>{
+    let err=|e:rusqlite::Error|e.to_string();let mut c=super::open(path).map_err(err)?;let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;admin(&tx,actor)?;
+    if tx.execute("UPDATE cost_resources SET active=?1 WHERE id=?2 AND active<>?1",params![active,id]).map_err(err)?!=1{return Err("Ressource indisponible ou statut inchangé.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Statut de ressource modifié',?2)",params![actor.username,format!("{id}: {active}")]).map_err(err)?;
+    tx.commit().map_err(err)
+}
+pub fn resource_rate_basis(path:&Path,id:i64)->SqlResult<Option<RateBasis>>{
+    let c=super::open(path)?;
+    c.query_row("SELECT basis,hourly_minor,annual_budget_minor,productive_minutes,acquisition_minor,residual_minor,life_months,annual_maintenance_minor,power_watts,energy_kwh_minor FROM resource_rates WHERE resource_id=?1 ORDER BY id DESC LIMIT 1",[id],|r|{
+        let basis:String=r.get(0)?;
+        match basis.as_str(){
+            "manual"=>Ok(RateBasis::Manual{hourly:r.get(1)?}),
+            "labour_budget"=>Ok(RateBasis::LabourBudget{annual_budget:r.get(2)?,productive_minutes:r.get(3)?}),
+            "machine_budget"=>Ok(RateBasis::MachineBudget{acquisition:r.get(4)?,residual:r.get(5)?,life_months:r.get(6)?,annual_maintenance:r.get(7)?,productive_minutes:r.get(3)?,power_watts:r.get(8)?,energy_kwh:r.get(9)?}),
+            _=>Err(rusqlite::Error::InvalidQuery),
+        }
+    }).optional()
+}
