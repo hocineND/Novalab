@@ -205,6 +205,66 @@ impl Ticket{
         }Ok(())
     }
 }
+// The same anatomical order as the prescription odontogram: patient's right
+// on the left of the ticket. Shade groups contain only their selected teeth.
+const FDI_ARCHES:[[u8;16];2]=[
+    [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],
+    [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]
+];
+fn shade_groups(teeth:&str,shade:&str,units:&std::collections::BTreeMap<u8,crate::dental_catalogue::ToothUnit>)->Vec<(String,std::collections::BTreeSet<u8>)>{
+    let mut groups=Vec::<(String,std::collections::BTreeSet<u8>)>::new();
+    for n in FDI_ARCHES.iter().flatten().copied().filter(|n|crate::dental_catalogue::selected_teeth(teeth).contains(n)){
+        let value=units.get(&n).map(|u|u.shade.trim()).filter(|s|!s.is_empty()).unwrap_or(shade.trim());
+        let label=if value.is_empty(){"—"}else{value};
+        if let Some((_,set))=groups.iter_mut().find(|(s,_)|s==label){set.insert(n);}
+        else{groups.push((label.to_owned(),std::collections::BTreeSet::from([n])));}
+    }
+    groups
+}
+impl Ticket{
+    fn fdi_grid(&mut self,shade:&str,teeth:&std::collections::BTreeSet<u8>,wide:bool)->Result<(),String>{
+        let left=self.margin;let right=self.width-self.margin;
+        // 80 mm: 16 columns of 10 pt or more; 58 mm: two quadrants.
+        // A long shade code goes above the grid instead of shrinking the cells.
+        let label_width=if wide{29}else{32};
+        let inline=text_width(shade,9,true)<=f64::from(label_width-4);
+        let start=if inline{left+label_width}else{self.line(&format!("Teinte : {shade}"),9,true)?;left};
+        self.y-=5;
+        let top=self.y;
+        let columns=if wide{16}else{2};
+        let cell=f64::from(right-start)/f64::from(columns);
+        let rows:Vec<Vec<Vec<String>>>=FDI_ARCHES.iter().map(|arch|{
+            if wide{arch.iter().map(|n|if teeth.contains(n){vec![n.to_string()]}else{Vec::new()}).collect()}
+            else{arch.chunks(8).map(|q|wrap_words(&q.iter().filter(|n|teeth.contains(n)).map(u8::to_string).collect::<Vec<_>>().join(" "),9,true,(cell-6.).floor() as i32)).collect()}
+        }).collect();
+        let heights:Vec<i32>=rows.iter().map(|r|if wide{14}else{(r.iter().map(Vec::len).max().unwrap_or(0).max(1) as i32)*12+4}).collect();
+        let bottom=top-heights.iter().sum::<i32>();
+        writeln!(self.stream,"0 G 0.4 w {left} {bottom} {} {} re S",right-left,top-bottom).unwrap();
+        if inline{writeln!(self.stream,"{start} {top} m {start} {bottom} l S").unwrap();
+            let x=left+((f64::from(label_width)-text_width(shade,9,true))/2.).floor() as i32;
+            self.emit(x,(top+bottom)/2-3,9,true,shade)?;
+        }
+        for col in 1..columns{
+            let x=f64::from(start)+cell*f64::from(col);
+            let weight=if col==columns/2{0.9}else{0.4};
+            writeln!(self.stream,"{weight} w {x:.3} {top} m {x:.3} {bottom} l S").unwrap();
+        }
+        let middle=top-heights[0];writeln!(self.stream,"0.4 w {start} {middle} m {right} {middle} l S").unwrap();
+        let mut row_top=top;
+        for (r,values) in rows.iter().enumerate(){
+            for (col,lines) in values.iter().enumerate(){
+                let size=if wide{7}else{9};
+                for (i,line) in lines.iter().enumerate(){
+                    let x=(f64::from(start)+cell*(col as f64+0.5)-text_width(line,size,true)/2.).floor() as i32;
+                    let baseline=if wide{row_top-10}else{row_top-12-i as i32*12};
+                    self.emit(x,baseline,size,true,line)?;
+                }
+            }
+            row_top-=heights[r];
+        }
+        self.y=bottom-3;Ok(())
+    }
+}
 fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>,width:u16)->Result<(i32,i32,String),String>{
     let page_w=(f64::from(width)*72./25.4).round() as i32;
     let mut t=Ticket::new(page_w);
@@ -218,9 +278,14 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
         t.line(&p.kind,11,true)?;
         let arch=match crate::dental_catalogue::tooth_configuration(&p.teeth).map(|c|c.arch()){Some("Haut")=>"Maxillaire",Some("Bas")=>"Mandibule",Some(a)=>a,None=>"Arcade non précisée"};
         t.line(&format!("{} · {arch}",p.material),9,false)?;
-        if !p.teeth.is_empty(){t.line(&format!("FDI : {}",p.teeth),10,true)?;}
-        if !p.shade.is_empty(){t.line(&format!("Teinte : {}",p.shade),12,true)?;}
-        if !p.details.shade_system.is_empty(){t.line(&p.details.shade_system,8,false)?;}
+        let groups=shade_groups(&p.teeth,&p.shade,&p.details.units);
+        if groups.is_empty(){
+            if !p.teeth.trim().is_empty(){t.line(&format!("FDI : {}",p.teeth),10,true)?;}
+            if !p.shade.is_empty(){t.line(&format!("Teinte : {}",p.shade),12,true)?;}
+        }else{
+            for (shade,teeth) in &groups{t.fdi_grid(shade,teeth,width==80)?;}
+        }
+        if !p.details.shade_system.is_empty()&&(!p.shade.is_empty()||p.details.units.values().any(|u|!u.shade.is_empty())){t.line(&p.details.shade_system,8,false)?;}
         if !p.details.instructions.is_empty(){t.line(&format!("Rem. : {}",p.details.instructions),9,false)?;}
         for (n,u) in &p.details.units{
             if !u.shade.is_empty()||!u.notes.is_empty()||(!u.role.is_empty()&&u.role!="Non précisé"){t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),9,false)?;}
@@ -259,6 +324,23 @@ pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database
 }
 #[cfg(test)]mod thermal_tests{
     use super::*;
+    #[test]fn shade_groups_keep_positions_and_overrides(){
+        use crate::dental_catalogue::ToothUnit;
+        let units=std::collections::BTreeMap::from([(27,ToothUnit{shade:"A2".into(),..Default::default()})]);
+        let groups=shade_groups("26 27 48","A1",&units);
+        assert_eq!(groups.len(),2);
+        assert_eq!(groups[0],("A1".into(),std::collections::BTreeSet::from([26,48])));
+        assert_eq!(groups[1],("A2".into(),std::collections::BTreeSet::from([27])));
+        assert_eq!(FDI_ARCHES[0][13],26);assert_eq!(FDI_ARCHES[0][14],27);assert_eq!(FDI_ARCHES[1][0],48);
+        for (width,wide) in [(164,false),(227,true)]{
+            let mut ticket=Ticket::new(width);
+            for (shade,teeth) in &groups{ticket.fdi_grid(shade,teeth,wide).unwrap();}
+            assert!(ticket.y<0);
+            assert!(ticket.stream.contains("\\062\\066"));
+            assert!(ticket.stream.contains("\\062\\067"));
+            assert!(ticket.stream.contains("\\064\\070"));
+        }
+    }
     #[test]fn reference_and_words_fit(){
         let r="NOV-2026-000004";
         for w in [130,193]{let size=fit_size(r,16,8,w,true).unwrap();assert!(text_width(r,size,true)<=f64::from(w));}

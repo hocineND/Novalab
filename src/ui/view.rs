@@ -102,13 +102,20 @@ fn login_view(a:&App)->Element<'_,Message>{
     let heading=if a.setup{"Créer le premier administrateur".to_owned()}else if let Some(i)=selected{format!("Bonjour, {}",i.name)}else{"Connexion".to_owned()};
     let mut form=column![container(row![brand_mark(a.dark,64),text("Novalab").size(34)].spacing(12).align_y(iced::Alignment::Center)).center_x(Length::Fill),text(heading).size(theme::TITLE).width(Length::Fill).align_x(iced::alignment::Horizontal::Center)].spacing(14);
     if !a.setup&&!a.remembered_accounts.is_empty(){
-        let mut tiles=row![].spacing(theme::SPACE);
-        for i in &a.remembered_accounts{
-            let chosen=Some(i.id)==a.selected_login;
-            let tile=column![crate::profiles::avatar(i.photo.as_ref(),&i.profession,&i.role,a.dark,48),text(&i.name).size(theme::BODY).width(Length::Fill).align_x(iced::alignment::Horizontal::Center)].spacing(4).align_x(iced::Alignment::Center);
-            tiles=tiles.push(button(tile).padding(10).width(128).style(move|t,s|theme::nav_button(t,s,chosen)).on_press(Message::SelectLogin(i.id)));
+        // Never put a Fill-width centering container inside a horizontal
+        // scrollable: its unconstrained horizontal axis can resolve to infinity.
+        // Use bounded rows in the existing vertical login scroll surface.
+        let mut accounts=column![].spacing(theme::SPACE);
+        for chunk in a.remembered_accounts.chunks(2){
+            let mut tiles=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+            for i in chunk{
+                let chosen=Some(i.id)==a.selected_login;
+                let tile=column![crate::profiles::avatar(i.photo.as_ref(),&i.profession,&i.role,a.dark,48),text(&i.name).size(theme::BODY).width(Length::Fill).align_x(iced::alignment::Horizontal::Center)].spacing(6).align_x(iced::Alignment::Center);
+                tiles=tiles.push(button(tile).padding(10).width(128).style(move|t,s|theme::nav_button(t,s,chosen)).on_press(Message::SelectLogin(i.id)));
+            }
+            accounts=accounts.push(container(tiles.width(Length::Shrink)).center_x(Length::Fill));
         }
-        form=form.push(crate::ui::controls::horizontal(container(tiles).center_x(Length::Fill)));
+        form=form.push(accounts.width(Length::Fill));
     }
     if selected.is_none(){
         form=form.push(controls::labelled("Identifiant",controls::field("Votre identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false))));
