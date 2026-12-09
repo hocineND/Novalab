@@ -132,3 +132,6 @@ Orders and deliveries share restoration cards from one bulk summary query, with 
 
 ## P5 — shared production stepper
 One native horizontal workflow component for Commandes, Production and Livraisons. Production registry uses the same restoration-first cards; production detail has clickable stage history and existing explicit transition actions. Full history and assignment history remain available separately. Completed delivery is marked complete. Read-only delivery circuit uses noninteractive tiles. No new dependencies, schema or permission expansion. Compilation and visual testing pending.
+
+## P5 — approved shell and professional identity (first pass)
+Native window title shortened, integrated workspace headings without chrome banner, contextual editor title, accent-aware navigation, retained native restoration/material dropdowns and two-column prescription. Dentist uses filtered native ID-based dropdown; reference demoted, selector checkmark rendered as SVG. Central profession pictograms linked by actual personnel function, generic unlinked profile; dentist icon in reception and directory. No inferred dental specialties or changes to permissions. Remaining: visual consistency review, orthodontist specialty model if required, additional customer/financial integrations, PDFs, Windows scaling and consolidated compile.

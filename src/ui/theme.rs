@@ -15,7 +15,7 @@ pub const ICON_TARGET:u16=36;
 pub const FIELD_GAP:u16=4;
 pub const DIALOG_PADDING:u16=24;
 pub const RADIUS:f32=8.0;
-pub const CONTROL_RADIUS:f32=4.0;
+pub const CONTROL_RADIUS:f32=5.0;
 fn rgb(r:u8,g:u8,b:u8)->Color{Color::from_rgb8(r,g,b)}
 fn dark(theme:&Theme)->bool{theme.palette().background.r<0.5}
 fn surface(theme:&Theme)->Color{if dark(theme){rgb(43,43,43)}else{rgb(255,255,255)}}
@@ -24,7 +24,7 @@ pub fn palette(dark:bool,accent:&str)->Theme{
     let mut p=if dark{
         iced::theme::Palette{background:rgb(32,32,32),text:rgb(235,236,240),primary:rgb(20,120,128),success:rgb(94,198,145),danger:rgb(245,135,135)}
     }else{
-        iced::theme::Palette{background:rgb(243,243,243),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),danger:rgb(174,49,49)}
+        iced::theme::Palette{background:rgb(250,250,251),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),danger:rgb(174,49,49)}
     };
     p.primary=match accent{"blue"=>rgb(0,95,184),"purple"=>rgb(119,76,170),"green"=>rgb(35,126,91),"slate"=>rgb(80,100,120),_=>p.primary};
     Theme::custom("Novalab".into(),p)
@@ -33,7 +33,7 @@ pub fn panel(theme:&Theme)->container::Style{
     container::Style{background:Some(surface(theme).into()),border:Border{color:outline(theme),width:1.0,radius:RADIUS.into()},..Default::default()}
 }
 pub fn sidebar(theme:&Theme)->container::Style{
-    let bg=if dark(theme){rgb(32,32,32)}else{rgb(243,243,243)};
+    let bg=if dark(theme){rgb(32,32,32)}else{rgb(237,239,242)};
     container::Style{background:Some(bg.into()),..Default::default()}
 }
 pub fn chrome(theme:&Theme)->container::Style{
@@ -46,7 +46,10 @@ pub fn muted(theme:&Theme)->Color{if dark(theme){rgb(173,179,190)}else{rgb(90,99
 pub fn nav_button(theme:&Theme,status:button::Status,selected:bool)->button::Style{
     let mut s=button::text(theme,status);
     if selected||matches!(status,button::Status::Hovered|button::Status::Pressed){
-        s.background=Some(if dark(theme){rgb(48,48,48)}else{rgb(232,232,232)}.into());
+        let base=if dark(theme){rgb(32,32,32)}else{rgb(237,239,242)};
+        let accent=theme.palette().primary;
+        let amount=if selected{0.16}else{0.07};
+        s.background=Some(Color::from_rgb(base.r+(accent.r-base.r)*amount,base.g+(accent.g-base.g)*amount,base.b+(accent.b-base.b)*amount).into());
         s.text_color=theme.palette().text;
     }
     s.border.radius=CONTROL_RADIUS.into();s

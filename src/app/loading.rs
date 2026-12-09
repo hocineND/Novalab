@@ -20,7 +20,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.production.assignments=match a.production.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
     }else{a.production.prostheses.clear();a.production.history.clear();a.production.assignments.clear();}
     if page==Page::Production&&role==Some(Role::Admin)&&a.production.costing_id.is_some_and(|id|a.production.prostheses.iter().any(|p|p.id==id)){a.production.costing=database::recorded_cost(p,a.production.costing_id.unwrap())?;}else{a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();}
-    if matches!(page,Page::Personnel|Page::Accounts|Page::Production|Page::Orders|Page::Settings|Page::Home){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
+    if matches!(page,Page::Personnel|Page::Accounts|Page::Production|Page::Orders|Page::Settings|Page::Home)||a.account.as_ref().is_some_and(|u|u.personnel_id.is_some()){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
     a.staff_workload=if page==Page::Personnel&&role==Some(Role::Admin){database::staff_workload(p)?}else{vec![]};
     if page==Page::Stock{
         a.inventory.stock=database::stock_items(p)?;

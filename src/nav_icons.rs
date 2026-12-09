@@ -35,6 +35,8 @@ fn glyph(key:&str)->&'static str{
         "fit_width"=>"M3 5v14M21 5v14M5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3",
         "fit_page"=>"M6 3h12v18H6zM9 6h6M9 18h6",
         "eye"=>"M2 12Q12 -1 22 12Q12 25 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+        "chevron_up"=>"M6 15l6-6 6 6",
+        "chevron_down"=>"M6 9l6 6 6-6",
         "up"=>"M12 20V4M6 10l6-6 6 6",
         "down"=>"M12 4v16M6 14l6 6 6-6",
         "forward"=>"M4 12h16M14 6l6 6-6 6",

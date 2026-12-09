@@ -62,7 +62,11 @@ pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,m
     for (id,label) in items{
         if selected!=Some(id)&&!label.to_lowercase().contains(&query){continue;}
         count+=1;
-        list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){crate::ui::theme::primary}else{crate::ui::theme::quiet}).width(Length::Fill).padding(6).on_press(message(id)));
+        let active=selected==Some(id);
+        let mut line=row![].spacing(6).align_y(iced::Alignment::Center);
+        if active{line=line.push(iced::widget::image(crate::nav_icons::handle("check","#ffffff")).width(14).height(14));}
+        line=line.push(text(label).size(14));
+        list=list.push(button(line).style(if active{crate::ui::theme::primary}else{crate::ui::theme::quiet}).width(Length::Fill).padding(6).on_press(message(id)));
     }
     if count==0{list=list.push(text("Aucun résultat").size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}));}
     container(scrollable(list).height(144).spacing(6)).style(super::theme::panel).padding(5).width(Length::Fill).into()

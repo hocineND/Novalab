@@ -8,6 +8,7 @@ mod teeth_art;
 mod nav_icons;
 mod raster_icons;
 mod restoration_icons;
+mod profession_icons;
 mod updates;
 mod invoice_pdf;
 mod pdf_viewer;
@@ -19,7 +20,7 @@ mod dental_catalogue;
 use iced::Task;
 
 pub fn main() -> iced::Result {
-    iced::application("Novalab — Laboratoire dentaire", update, view)
+    iced::application("Novalab", update, view)
         .subscription(|_: &App| iced::Subscription::batch([iced::keyboard::on_key_press(|key, modifiers| {
             match key {
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => Some(Message::FocusTab(modifiers.shift())),

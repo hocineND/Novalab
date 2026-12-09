@@ -29,7 +29,7 @@ pub(crate) fn field<'a>(placeholder:&str,value:&str)->iced::widget::TextInput<'a
 pub(crate) fn page_header<'a>(title:&'a str,actions:impl Into<iced::Element<'a,Message>>)->iced::Element<'a,Message>{
     use iced::{Length,widget::container};
     container(row![text(title).size(theme::TITLE).width(Length::Fill),actions.into()].spacing(theme::SPACE).align_y(Alignment::Center))
-        .style(theme::chrome).padding([theme::SECTION,theme::PAGE_PADDING]).width(Length::Fill).into()
+        .padding([4,theme::PAGE_PADDING]).width(Length::Fill).into()
 }
 
 pub(crate) fn labelled<'a>(label:&'a str,control:impl Into<iced::Element<'a,Message>>)->iced::Element<'a,Message>{

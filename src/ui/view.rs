@@ -33,8 +33,8 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     }
     let mut footer=column![iced::widget::horizontal_rule(1)].spacing(6).padding(8);
     footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)));
-    let profile_icon=match user.role{crate::auth::Role::Admin=>"profile_admin",crate::auth::Role::Technician=>"tooth",crate::auth::Role::Secretary=>"profile_secretary"};
-    let profile=super::controls::icon_action("Mon compte",profile_icon,a.dark,Some(Message::Navigate(Page::MyAccount)));
+    let profession=a.personnel.iter().find(|p|Some(p.id)==user.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
+    let profile=iced::widget::tooltip(iced::widget::button(crate::profession_icons::staff(profession,a.dark,28)).width(theme::ICON_TARGET).height(theme::ICON_TARGET).padding(4).style(theme::quiet).on_press(Message::Navigate(Page::MyAccount)),text("Mon compte").size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel);
     let logout=super::controls::icon_action("Déconnexion","logout",a.dark,Some(Message::Logout));
     if a.compact_nav{footer=footer.push(profile).push(logout);}else{
         footer=footer.push(iced::widget::horizontal_rule(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
@@ -66,11 +66,13 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         Page::Settings=>pages::system::settings(a,body),
         Page::Appearance=>pages::system::appearance(a,body),
     };
-    let mut content=column![page_header,iced::widget::horizontal_rule(1)].height(Length::Fill).width(Length::Fill);
+    let contextual=matches!(a.page,Page::Orders|Page::Production)&&(a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.production.order.is_some()&&a.page==Page::Production);
+    let mut content=column![].height(Length::Fill).width(Length::Fill);
+    if !contextual{content=content.push(page_header);}
     if let Some(group)=super::shell::section(a.page){
         content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
     }
-    content=content.push(scrollable(body.padding(theme::PAGE_PADDING)).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill));
+    content=content.push(scrollable(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill));
     if matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.order_metadata_edit.is_none(){
         content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));
     }

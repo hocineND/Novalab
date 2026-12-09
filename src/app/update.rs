@@ -379,7 +379,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Name(s)=>a.name=s, Message::Reference(s)=>a.rx.reference=s,
         Message::Due(s)=>a.rx.due=s, Message::Notes(s)=>a.rx.notes=s,
         Message::Received(s)=>a.rx.received=s,Message::PatientRef(s)=>a.rx.patient_ref=s,Message::AgreedPrice(s)=>a.rx.agreed_price=s,
-        Message::Dentist(id)=>a.rx.dentist=Some(id),
+        Message::Dentist(id)=>{a.rx.dentist=Some(id);a.client_query.clear();},
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {

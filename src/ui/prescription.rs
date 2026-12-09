@@ -129,16 +129,25 @@ fn unit_panel(a:&App)->Element<'_,Message>{
     container(body).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
 
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct DentistChoice{id:i64,name:String}
+impl std::fmt::Display for DentistChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.name)}}
+fn dentist_field(a:&App)->Element<'_,Message>{
+    let selected=a.dentists.iter().find(|d|Some(d.id)==a.rx.dentist&&d.active).map(|d|DentistChoice{id:d.id,name:d.name.clone()});
+    let choices:Vec<_>=a.dentists.iter().filter(|d|d.active&&super::components::matches_query(&a.client_query,&[&d.name,&d.practice])).map(|d|DentistChoice{id:d.id,name:d.name.clone()}).collect();
+    column![row![crate::profession_icons::dentist(a.dark,32),pick_list(choices,selected,|d:DentistChoice|Message::Dentist(d.id)).placeholder("Choisir un dentiste").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
+        controls::field("Filtrer par nom ou cabinet",&a.client_query).on_input(Message::ClientQuery)
+    ].spacing(theme::FIELD_GAP).into()
+}
 fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     let mut left=column![text("Informations de la commande").size(theme::HEADING)].spacing(theme::SPACE);
     if a.rx.editor.is_new_order(){
-        left=left.push(controls::labelled("Référence",row![controls::field("Référence",&a.rx.reference).on_input(Message::Reference),controls::icon_action("Générer une référence","refresh",a.dark,Some(Message::GenerateReference))].spacing(theme::SPACE)))
-            .push(text("Dentiste").size(14)).push(crate::ui::controls::field("Rechercher un dentiste",&a.client_query).on_input(Message::ClientQuery))
-            .push(super::components::selector(a.dentists.iter().filter(|d|d.active).map(|d|(d.id,d.name.clone())).collect(),&a.client_query,a.rx.dentist,Message::Dentist))
+        left=left.push(text("Dentiste").size(theme::BODY)).push(dentist_field(a))
             .push(controls::labelled("Référence patient",controls::field("Code du cabinet",&a.rx.patient_ref).on_input(Message::PatientRef)))
             .push(super::date_field::field(a,crate::calendar::Target::Reception))
             .push(super::date_field::field(a,crate::calendar::Target::Order))
-            .push(controls::labelled("Observations administratives",controls::field("Facultatif",&a.rx.notes).on_input(Message::Notes)));
+            .push(controls::labelled("Observations administratives",controls::field("Facultatif",&a.rx.notes).on_input(Message::Notes)))
+            .push(controls::labelled("Référence de commande",row![controls::field("Référence",&a.rx.reference).on_input(Message::Reference),controls::icon_action("Générer une référence","refresh",a.dark,Some(Message::GenerateReference))].spacing(theme::SPACE)));
     }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.production.order){
         left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Référence patient : {}",o.patient_ref))).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }

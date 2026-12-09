@@ -37,7 +37,7 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
         let person=p.id;
         let mut identity=column![text(&p.name).size(theme::BODY),text(account_text).size(theme::CAPTION),text(&p.specialty).size(theme::CAPTION),text(format!("{} en cours · {} en réception",a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.pending).unwrap_or(0),a.staff_workload.iter().find(|w|w.personnel_id==Some(p.id)).map(|w|w.reception).unwrap_or(0))).size(theme::CAPTION)].width(Length::Fill);
         if linked.is_none()&&!choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0),person)).placeholder("Associer un compte existant").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
-        list=list.push(management_row(row![identity,
+        list=list.push(management_row(row![crate::profession_icons::staff(&p.specialty,a.dark,40),identity,
             management_status(if p.active{"Actif"}else{"Inactif"},if p.active{Tone::Success}else{Tone::Neutral}),
             button(if p.active{"Désactiver"}else{"Réactiver"}).style(crate::ui::theme::secondary).padding(theme::CONTROL_PADDING).on_press(Message::StaffActive(p.id,!p.active))]));
     }

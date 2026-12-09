@@ -49,7 +49,7 @@ pub(super) fn section_tabs(group:Group,role:Role,current:Page,dark:bool)->Elemen
         }
     }
     container(scrollable(tabs).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill))
-        .padding([theme::SPACE,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
+        .padding([4,theme::PAGE_PADDING]).width(Length::Fill).into()
 }
 pub(super) fn page_title(page:Page)->&'static str{
     match page{
