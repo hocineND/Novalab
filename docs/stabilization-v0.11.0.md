@@ -49,3 +49,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — billing event dispatch extraction
 - Moved 21 invoice, payment and financial navigation message variants into the existing commercial module. Central dispatch retains session, role, workspace and record authorization before delegation. Existing handlers and database transactions retained; module owns a cloned database path so it can refresh state without borrowing the path field. No new dependencies or schema changes. Build/tests pending.
+
+## P2 — prescription event dispatch extraction
+- Routed 36 prescription, draft, technical input and FDI event variants to the prescription module after existing centralized authorization. Existing save and pricing logic retained. Fixed module documentation placement in prescription.rs. Build/tests pending; no schema or dependency changes.

@@ -1,4 +1,3 @@
-use super::{PrescriptionEditor,PrescriptionTask};
 use super::ProductionEditor;
 use std::path::PathBuf;
 use crate::{auth,auth::Role,database,appearance,backup,updates,invoice_pdf,date_valid,quantity};
@@ -181,103 +180,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 match result{Ok(())=>{a.order_metadata_edit=None;a.rx.received.clear();a.rx.due.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.calendar=None;a.message="Commande modifiée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Modification impossible (commande livrée, facturée ou données invalides) : {e}")}
             }
         },
-        Message::DuplicateOrder(id)=>{
-            if a.page!=Page::Orders||a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Terminez le brouillon ou la modification en cours.".into();return;}
-            let Some(o)=a.orders.iter().find(|o|o.id==id).cloned()else{return;};
-            if !a.dentists.iter().any(|d|d.id==o.dentist_id&&d.active){a.message="Dentiste archivé.".into();return;}
-            let result=(||->rusqlite::Result<_>{Ok((database::load_prostheses(p,id)?,crate::order_tools::reference(p)?,crate::order_tools::today(p)?))})();
-            match result{Ok((items,reference,today))=>{
-                if items.len()>100{a.message="Trop de prothèses pour un brouillon.".into();return;}
-                clear_rx(a);a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.reference=reference;a.rx.received=today.clone();a.rx.due=today;a.rx.dentist=Some(o.dentist_id);a.client_query.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.rx.prescription.shade_system="VITA Classical".into();
-                a.rx.rx_queue=items.into_iter().map(|p|database::PrescriptionDraft{kind:p.kind,material:p.material,teeth:p.teeth,shade:p.shade,technician:String::new(),personnel_id:None,details:crate::dental_catalogue::Details{instructions:String::new(),units:p.details.units.into_iter().map(|(n,mut v)|{v.notes.clear();(n,v)}).collect(),..p.details},agreed_price:None}).collect();
-                a.message="Copie technique préparée. Renseignez le nouveau patient et vérifiez les tarifs.".into();
-            },Err(e)=>a.message=e.to_string()}
-        },
-        Message::OpenPrescription(new_order)=>{if a.order_metadata_edit.is_some()||a.rx.editor.is_open(){return;}
-            if (new_order&&a.page!=Page::Orders)||(!new_order&&(a.page!=Page::Production||a.production.order.is_none())){return;}
-            if new_order&&a.rx.saved_order_draft.is_some(){restore_order_draft(a);return;}
-            if new_order{
-                if a.rx.received.is_empty(){a.rx.received=crate::order_tools::today(p).unwrap_or_default();}
-                if a.rx.reference.is_empty(){a.rx.reference=crate::order_tools::reference(p).unwrap_or_default();}
-                if a.rx.due.is_empty(){a.rx.due=crate::order_tools::today(p).unwrap_or_default();}
-                a.inspected_order=None;a.inspected_prostheses.clear();a.documents.pdf=None;
-                clear_case_selection(a);
-            }
-            clear_rx(a);a.rx.editor=PrescriptionEditor::Editing(if new_order{PrescriptionTask::NewOrder}else{PrescriptionTask::AddProsthesis});a.rx.prescription.shade_system="VITA Classical".into();
-        },
-        Message::EditPrescription(id)=>{
-            if a.page!=Page::Production||a.rx.editor.is_open(){return;}
-            if let Some(item)=a.production.prostheses.iter().find(|x|x.id==id&&x.stage=="reception").cloned(){
-                clear_rx(a);a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::EditProsthesis(id));a.rx.kind=item.kind;a.rx.material=item.material;a.rx.teeth=item.teeth;a.rx.shade=item.shade;a.rx.technician=item.technician;a.rx.rx_personnel_id=item.personnel_id;a.rx.prescription=item.details;
-                a.rx.rx_custom_kind=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Type de restauration"&&e.label==a.rx.kind);
-                a.rx.rx_custom_material=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Matériau"&&e.label==a.rx.material);
-            }
-        },
-        Message::ToothRole(n,s)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&crate::dental_catalogue::selected_teeth(&a.rx.teeth).contains(&n)&&crate::dental_catalogue::UNIT_ROLES.contains(&s.as_str()){a.rx.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).role=s;}},
-        Message::ToothShade(n,s)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&crate::dental_catalogue::selected_teeth(&a.rx.teeth).contains(&n){a.rx.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).shade=s;}},
-        Message::ToothNotes(n,s)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&crate::dental_catalogue::selected_teeth(&a.rx.teeth).contains(&n){a.rx.prescription.units.entry(n).or_insert_with(||crate::dental_catalogue::ToothUnit{role:"Non précisé".into(),..Default::default()}).notes=s;}},
-        Message::ClosePrescription=>{
-            if a.rx.editor.is_new_order(){a.rx.saved_order_draft=None;a.rx.received.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.rx.reference.clear();a.rx.due.clear();a.rx.dentist=None;a.client_query.clear();}
-            a.calendar=None;clear_rx(a);
-        },
-        Message::ToggleRxUnits=>a.rx.rx_units_open=!a.rx.rx_units_open,
-        Message::ToggleRxAdvanced=>a.rx.rx_advanced=!a.rx.rx_advanced,
-        Message::CustomKind=>{a.rx.rx_custom_kind=true;a.rx.kind.clear();a.rx.material.clear();},
-        Message::CustomMaterial=>{a.rx.rx_custom_material=true;a.rx.material.clear();},
-        Message::ReviewPrescription=>{if a.rx.editor.is_open()&&!a.rx.kind.trim().is_empty()&&!a.rx.material.trim().is_empty()&&database::fdi_valid(&a.rx.teeth)&&a.rx.prescription.valid(&a.rx.shade)&&a.rx.prescription.units_valid(&a.rx.teeth){a.rx.editor.review();}else{a.message="Vérifiez le type, le matériau, les dents et la teinte.".into();}},
-        Message::BackPrescription=>a.rx.editor.back(),
-        Message::QueuePrescription=>{
-            if a.rx.editor.is_open()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&a.rx.rx_queue.len()<99{
-                let item=current_prescription(a);
-                if item.valid()&&(a.rx.agreed_price.trim().is_empty()||database::parse_price(&a.rx.agreed_price).is_some()){a.rx.rx_queue.push(item);reset_current_prescription(a);a.message="Prothèse ajoutée au brouillon.".into();}
-                else{a.message="Complétez la prescription avant de l’ajouter.".into();}
-            }
-        },
-        Message::RemoveQueuedPrescription(i)=>{if a.rx.editor.is_open()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&i<a.rx.rx_queue.len(){a.rx.rx_queue.remove(i);}},
-        Message::EditQueuedPrescription(i)=>{
-            if a.rx.editor.is_open()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&i<a.rx.rx_queue.len(){
-                if current_prescription_started(a){a.message="Ajoutez ou terminez la prescription actuelle avant de modifier une autre.".into();return;}
-                let item=a.rx.rx_queue.remove(i);reset_current_prescription(a);
-                a.rx.kind=item.kind;a.rx.material=item.material;a.rx.teeth=item.teeth;a.rx.shade=item.shade;a.rx.technician=item.technician;a.rx.rx_personnel_id=item.personnel_id;a.rx.prescription=item.details;a.rx.agreed_price=item.agreed_price.map(|n|format!("{}.{:02}",n/100,n%100)).unwrap_or_default();
-                a.rx.rx_custom_kind=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Type de restauration"&&e.label==a.rx.kind);
-                a.rx.rx_custom_material=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Matériau"&&e.label==a.rx.material);
-            }
-        },
-        Message::SavePrescription=>{
-            if !a.rx.editor.is_open()||(a.rx.editor.is_new_order()&&a.page!=Page::Orders)||(!a.rx.editor.is_new_order()&&a.page!=Page::Production){return;}
-            if role==Role::Technician&&!a.rx.agreed_price.trim().is_empty(){a.message="Prix réservé au personnel administratif.".into();return;}
-            let current=current_prescription(a);
-            let mut items=a.rx.rx_queue.clone();
-            if !a.rx.editor.is_new_order()||current_prescription_started(a){if !current.valid()||(!a.rx.agreed_price.trim().is_empty()&&database::parse_price(&a.rx.agreed_price).is_none()){a.message="Prescription incomplète.".into();return;}items.push(current);}
-            if items.is_empty(){return;}
-            if (a.rx.editor.is_new_order()&&role==Role::Technician)||(!a.rx.editor.is_new_order()&&role==Role::Secretary){return;}
-            let result=(||->rusqlite::Result<i64>{
-                if a.rx.editor.is_new_order(){
-                    let dentist=a.rx.dentist.ok_or(rusqlite::Error::InvalidQuery)?;
-                    let due=crate::order_tools::iso_date(&a.rx.due).ok_or(rusqlite::Error::InvalidQuery)?;
-                    if a.rx.reference.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
-                    let received=crate::order_tools::iso_date(&a.rx.received).ok_or(rusqlite::Error::InvalidQuery)?;
-                    database::register_order(p,&a.rx.reference,dentist,&received,&due,&a.rx.patient_ref,&a.rx.notes,&items)
-                }else{
-                    let order=a.production.order.ok_or(rusqlite::Error::InvalidQuery)?;
-                    if let Some(id)=a.rx.editor.edit_id(){
-                        let changed=commercial_prescription_changed(a);
-                        let confirmed=if changed{
-                            if role!=Role::Admin{return Err(rusqlite::Error::InvalidQuery);}
-                            Some(database::parse_price(&a.rx.agreed_price).ok_or(rusqlite::Error::InvalidQuery)?)
-                        }else{None};
-                        database::edit_priced_prescription(p,order,id,&a.rx.kind,&a.rx.material,&a.rx.teeth,&a.rx.shade,&a.rx.prescription,&a.account.as_ref().unwrap().username,confirmed)?;
-                    }
-                    else{database::add_assigned_prescription(p,order,&items[0])?;}Ok(order)
-                }
-            })();
-            match result{Ok(id)=>{
-                let mut warning=String::new();
-                if a.rx.editor.is_new_order(){if let Err(e)=crate::case_files::ensure(p,id,a.rx.reference.trim()){warning=format!(" | Dossier numérique : {e}");}a.rx.reference=crate::order_tools::reference(p).unwrap_or_default();a.rx.due=crate::order_tools::today(p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();}
-                if a.rx.editor.edit_id().is_none(){if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Prescription enregistrée",&id.to_string()){warning.push_str(&format!(" | Journal : {e}"));}}
-                if a.rx.editor.is_new_order(){a.rx.saved_order_draft=None;}clear_rx(a);a.message=format!("Prescription enregistrée.{warning}");if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}
-            },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }
-        },
+        action @ (Message::DuplicateOrder(_)|Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::ReviewPrescription|Message::BackPrescription|Message::QueuePrescription|Message::RemoveQueuedPrescription(_)|Message::EditQueuedPrescription(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
+        Message::Search(s)=>a.search=s,
         Message::BarcodeInput(s)=>a.barcode_input=s,
         Message::ScanOrder=>{if !can_leave_editor(a){return;}
             let reference=a.barcode_input.trim().to_string();
@@ -495,11 +399,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             leave_workspace(a);a.production.order=Some(id);a.production.revised_due=due;a.page=Page::Production;
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
-        Message::Kind(s)=>{if a.rx.kind!=s{a.rx.kind=s;a.rx.material.clear();}}, Message::Material(s)=>a.rx.material=s,
-        Message::ShadeSystem(s)=>{a.rx.prescription.shade_system=s;a.rx.shade.clear();for unit in a.rx.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.rx.prescription.brand=s,Message::Manufacturer(s)=>a.rx.prescription.manufacturer=s,Message::Translucency(s)=>a.rx.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.rx.prescription.method=s,Message::PrescriptionInstructions(s)=>a.rx.prescription.instructions=s,
-        Message::Teeth(s)=>{a.rx.teeth=s;a.rx.prescription.retain_teeth(&a.rx.teeth);},Message::Shade(s)=>a.rx.shade=s,
-        Message::RxPersonnel(id)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.rx.editor.edit_id().is_none(){match id{None=>{a.rx.rx_personnel_id=None;a.rx.technician.clear();},Some(id)=>{if let Some(person)=a.personnel.iter().find(|p|p.id==id&&p.active){a.rx.rx_personnel_id=Some(id);a.rx.technician=person.name.clone();}}}}},
-        Message::Technician(s)=>{a.rx.rx_personnel_id=None;a.rx.technician=s;},Message::Search(s)=>a.search=s,
         Message::WorkflowKind(s)=>{a.catalog.workflow_steps=a.catalog.workflows.iter().find(|w|w.kind==s).map(|w|w.steps.clone()).unwrap_or_else(database::standard);a.catalog.workflow_kind=s;},
         Message::WorkflowReset=>a.catalog.workflow_steps=database::standard(),
         Message::WorkflowToggle(s)=>{if database::OPTIONAL.iter().any(|(k,_)|*k==s){if a.catalog.workflow_steps.is_empty(){a.catalog.workflow_steps=database::standard();}if let Some(i)=a.catalog.workflow_steps.iter().position(|x|x==&s){if a.catalog.workflow_steps.len()>6{a.catalog.workflow_steps.remove(i);}}else{let i=a.catalog.workflow_steps.len()-3;a.catalog.workflow_steps.insert(i,s);}}},
@@ -511,18 +410,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::CancelTariff=>clear_tariff(a),
         Message::TariffUnit(v)=>a.catalog.tariff_per_element=v,Message::TariffMaterialCost(s)=>a.catalog.tariff_material_cost=s,Message::TariffLabourCost(s)=>a.catalog.tariff_labour_cost=s,Message::TariffFixedCost(s)=>a.catalog.tariff_fixed_cost=s,
         Message::CatKind(s)=>a.catalog.cat_kind=s, Message::CatMaterial(s)=>a.catalog.cat_material=s, Message::CatPrice(s)=>a.catalog.cat_price=s,
-        Message::SelectCatalogue(id)=>{if let Some(c)=a.catalog.catalogue.iter().find(|c|c.id==id){a.rx.kind=c.kind.clone();a.rx.material=c.material.clone();}},
-        Message::ToothDragStart(n)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&crate::dental_catalogue::selected_teeth(&n.to_string()).contains(&n){let add=!crate::dental_catalogue::selected_teeth(&a.rx.teeth).contains(&n);a.rx.tooth_drag=Some((n,add));paint_teeth(a,&[n],add);}},
-        Message::ToothDragEnter(n)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing(){if let Some((last,add))=a.rx.tooth_drag{let range=drag_range(last,n);paint_teeth(a,&range,add);a.rx.tooth_drag=Some((n,add));}}},
-        Message::SelectArch(lower)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing(){a.rx.tooth_drag=None;let arch=if lower{LOWER}else{UPPER};paint_teeth(a,&arch,true);}},
-        Message::ToothDragEnd=>a.rx.tooth_drag=None,
-        Message::ClearTeeth=>{a.rx.tooth_drag=None;a.rx.teeth.clear();a.rx.prescription.units.clear();},
-        Message::ToggleTooth(n)=>{
-            a.rx.prescription.units.remove(&n);
-            let mut selected: std::collections::BTreeSet<u8>=a.rx.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
-            if !selected.insert(n){selected.remove(&n);}
-            a.rx.teeth=selected.iter().map(|n|n.to_string()).collect::<Vec<_>>().join(" ");
-        },
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
