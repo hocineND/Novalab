@@ -165,29 +165,53 @@ fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'
     if items.len()>1&&!expanded{card=card.push(text(format!("{} prothèses · {} livrée(s) · ouvrir pour les circuits individuels",items.len(),o.delivered)).size(theme::CAPTION));}
     if (interactive&&(items.len()==1||expanded))||(!interactive&&!expanded&&items.len()==1){for p in items{
         if items.len()>1{card=card.push(row![crate::restoration_icons::icon(&p.kind,a.dark,32),text(format!("{} · {} · FDI {}",p.kind,p.material,p.teeth)).size(theme::BODY)].align_y(iced::Alignment::Center).spacing(theme::SPACE));}
-        card=card.push(workflow_stepper(a,&p.workflow,&p.stage,a.inspected_step.as_ref().filter(|(id,_)|*id==p.id).map(|(_,s)|s.as_str()),|step| if a.documents.case_job.is_some(){None}else if interactive{Some(Message::InspectOrderStep(o.id,p.id,step.to_owned()))}else{Some(Message::OpenProductionStep(o.id,p.id,step.to_owned()))}));
+        let target=|step:&str|if a.documents.case_job.is_some(){None}else if interactive{Some(Message::InspectOrderStep(o.id,p.id,step.to_owned()))}else{Some(Message::OpenProductionStep(o.id,p.id,step.to_owned()))};
+        if expanded{card=card.push(workflow_stepper(a,&p.workflow,&p.stage,a.inspected_step.as_ref().filter(|(id,_)|*id==p.id).map(|(_,s)|s.as_str()),target));}
+        else{card=card.push(workflow_progress(a,&p.workflow,&p.stage,target));}
     }}
     card
 }
 
-// Shared visual circuit. A step is inspection only; transitions remain explicit.
-fn workflow_stepper<'a>(a:&App,steps:&[String],stage:&str,selected:Option<&str>,mut inspect:impl FnMut(&str)->Option<Message>)->iced::Element<'a,Message>{
+// Compact proportional segments fit the available width, independent of stage count.
+// Selection is inspection only. No status change is attached to these controls.
+fn workflow_progress<'a>(a:&App,steps:&[String],stage:&str,mut inspect:impl FnMut(&str)->Option<Message>)->iced::Element<'a,Message>{
     use iced::widget::{column,container};
     use super::super::theme;
     let current=steps.iter().position(|s|s==stage);
-    let mut line=row![].spacing(4);
+    let mut line=row![].spacing(3).width(Length::Fill);
     for (i,step) in steps.iter().enumerate(){
-        let (mark,color)=match current{
-            Some(j) if i<j||stage=="livree"&&i==j=>("✓",iced::Color::from_rgb8(38,155,130)),
-            Some(j) if i==j=>("●",iced::Color::from_rgb8(57,132,216)),
-            _=>("○",theme::muted(&theme::palette(a.dark,&a.accent))),
+        let color=match current{
+            Some(j) if i<j||stage=="livree"&&i==j=>iced::Color::from_rgb8(38,155,130),
+            Some(j) if i==j=>iced::Color::from_rgb8(57,132,216),
+            _=>theme::muted(&theme::palette(a.dark,&a.accent)),
         };
-        let tile=column![container(iced::widget::Space::with_height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()}),text(format!("{mark} {}",database::stage_label(step))).size(theme::CAPTION)].spacing(4).width(Length::Fill);
-        let message=inspect(step);
-        if message.is_some(){line=line.push(button(tile).width(110).padding(5).style(if selected==Some(step.as_str()){theme::secondary}else{theme::quiet}).on_press_maybe(message));}
-        else{line=line.push(container(tile).width(110).padding(5));}
+        let segment=container(iced::widget::Space::with_height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()});
+        let target=inspect(step);
+        line=line.push(iced::widget::tooltip(button(container(segment).center_y(24)).width(Length::Fill).padding(0).style(theme::quiet).on_press_maybe(target),text(database::stage_label(step).to_owned()).size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel));
     }
-    iced::widget::scrollable(line).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill).into()
+    let label=current.map(|n|format!("{} · {}/{}",database::stage_label(stage),n+1,steps.len())).unwrap_or_else(||"Circuit indisponible".into());
+    column![text(label).size(theme::CAPTION),line].spacing(2).width(Length::Fill).into()
+}
+
+// Expanded stages are vertically arranged, using small uncircled SVGs.
+// Preserve real snapshot order and never add stages merely for illustration.
+fn workflow_stepper<'a>(a:&App,steps:&[String],stage:&str,selected:Option<&str>,mut inspect:impl FnMut(&str)->Option<Message>)->iced::Element<'a,Message>{
+    use iced::widget::column;
+    use super::super::theme;
+    let current=steps.iter().position(|s|s==stage);
+    let mut list=column![].spacing(3).width(Length::Fill);
+    for (i,step) in steps.iter().enumerate(){
+        let (status,tone)=match current{
+            Some(j) if i<j||stage=="livree"&&i==j=>("Terminée",theme::Tone::Success),
+            Some(j) if i==j=>("En cours",theme::Tone::Warning),
+            Some(_)=>("À venir",theme::Tone::Neutral),
+            None=>("Inconnue",theme::Tone::Neutral),
+        };
+        let active=current.is_some_and(|j|i<=j);
+        let line=row![crate::workflow_icons::icon(step,a.dark,active,28),text(database::stage_label(step).to_owned()).size(theme::BODY).width(Length::Fill),management_status(status,tone)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        list=list.push(button(line).width(Length::Fill).padding(theme::CONTROL_PADDING).style(if selected==Some(step.as_str()){theme::secondary}else{theme::quiet}).on_press_maybe(inspect(step)));
+    }
+    list.into()
 }
 
 fn order_matches_registry(o:&database::Order,cancelled:bool,query:&str,filter:OrderFilter)->bool{
@@ -329,7 +353,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                 ProductionEditor::Quality(_) if p.stage=="finition"=>{
                     let options=database::inspection_options(&a.catalog.dental_references,&p.kind,true);
                     let ready=(!options.is_empty()&&options.iter().all(|e|a.production.inspection_checks.contains_key(&e.id))&&(!options.iter().any(|e|a.production.inspection_checks.get(&e.id)==Some(&false))||!a.production.reason.trim().is_empty()))||(options.is_empty()&&!a.production.reason.trim().is_empty());
-                    controls=controls.push(text("Contrôle qualité").size(17))
+                    controls=controls.push(row![crate::workflow_icons::icon("controle",a.dark,true,28),text("Contrôle qualité").size(17)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
                         .push(text("Confirmez uniquement les contrôles effectivement réalisés au laboratoire. Justifiez les critères non applicables.").size(theme::CAPTION));
                     if !options.is_empty(){controls=controls.push(crate::ui::controls::action("Tout conforme — contrôles réalisés","check",a.dark,false).on_press(Message::QualityAll));}
                     for e in options{
@@ -444,6 +468,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             for p in items{
                 let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
                     column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",p.teeth)).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+                    crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26),
                     management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
                 ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
                 if p.stage=="prete"&&admin{line=line.push(controls::action_kind("Confirmer la remise","check",a.dark,ActionKind::Primary).on_press(Message::ConfirmDelivery(o.id,p.id)));}
