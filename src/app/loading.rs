@@ -11,7 +11,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if matches!(page,Page::Home|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
     if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders|Page::Dentists|Page::Home){a.catalog.catalogue=database::load_catalogue(p)?;}else{a.catalog.catalogue.clear();}
-    a.registry_prostheses=if matches!(page,Page::Orders|Page::Deliveries){database::registry_prostheses(p)?}else{Default::default()};
+    a.registry_prostheses=if matches!(page,Page::Orders|Page::Deliveries|Page::Production){database::registry_prostheses(p)?}else{Default::default()};
     a.inspected_step=None;a.inspected_history.clear();
     a.inspected_prostheses=if page==Page::Orders{match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
     if page==Page::Production{

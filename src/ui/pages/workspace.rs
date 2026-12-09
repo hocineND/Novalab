@@ -171,17 +171,29 @@ fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'
     if items.len()>1&&!expanded{card=card.push(text(format!("{} prothèses · {} livrée(s) · ouvrir pour les circuits individuels",items.len(),o.delivered)).size(theme::CAPTION));}
     if items.len()==1||expanded{for p in items{
         if items.len()>1{card=card.push(row![crate::restoration_icons::icon(&p.kind,a.dark,32),text(format!("{} · {} · FDI {}",p.kind,p.material,p.teeth)).size(theme::BODY)].align_y(iced::Alignment::Center).spacing(theme::SPACE));}
-        let current=p.workflow.iter().position(|s|s==&p.stage);
-        let mut line=row![].spacing(4);
-        for (i,step) in p.workflow.iter().enumerate(){
-            let (mark,color)=match current{Some(j) if i<j=>("✓",iced::Color::from_rgb8(38,155,130)),Some(j) if i==j=>("●",iced::Color::from_rgb8(57,132,216)),_=>("○",theme::muted(&theme::palette(a.dark,&a.accent)))};
-            let selected=a.inspected_step.as_ref().is_some_and(|(id,s)|*id==p.id&&s==step);
-            let tile=column![container(iced::widget::Space::with_height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()}),text(format!("{mark} {}",database::stage_label(step))).size(theme::CAPTION)].spacing(4).width(Length::Fill);
-            line=line.push(button(tile).width(110).padding(5).style(if selected{theme::secondary}else{theme::quiet}).on_press_maybe((interactive&&a.documents.case_job.is_none()).then(||Message::InspectOrderStep(o.id,p.id,step.clone()))));
-        }
-        card=card.push(iced::widget::scrollable(line).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+        card=card.push(workflow_stepper(a,&p.workflow,&p.stage,a.inspected_step.as_ref().filter(|(id,_)|*id==p.id).map(|(_,s)|s.as_str()),|step| (interactive&&a.documents.case_job.is_none()).then(||Message::InspectOrderStep(o.id,p.id,step.to_owned()))));
     }}
     card
+}
+
+// Shared visual circuit. A step is inspection only; transitions remain explicit.
+fn workflow_stepper<'a>(a:&App,steps:&[String],stage:&str,selected:Option<&str>,mut inspect:impl FnMut(&str)->Option<Message>)->iced::Element<'a,Message>{
+    use iced::widget::{column,container};
+    use super::super::theme;
+    let current=steps.iter().position(|s|s==stage);
+    let mut line=row![].spacing(4);
+    for (i,step) in steps.iter().enumerate(){
+        let (mark,color)=match current{
+            Some(j) if i<j||stage=="livree"&&i==j=>("✓",iced::Color::from_rgb8(38,155,130)),
+            Some(j) if i==j=>("●",iced::Color::from_rgb8(57,132,216)),
+            _=>("○",theme::muted(&theme::palette(a.dark,&a.accent))),
+        };
+        let tile=column![container(iced::widget::Space::with_height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()}),text(format!("{mark} {}",database::stage_label(step))).size(theme::CAPTION)].spacing(4).width(Length::Fill);
+        let message=inspect(step);
+        if message.is_some(){line=line.push(button(tile).width(110).padding(5).style(if selected==Some(step.as_str()){theme::secondary}else{theme::quiet}).on_press_maybe(message));}
+        else{line=line.push(container(tile).width(110).padding(5));}
+    }
+    iced::widget::scrollable(line).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill).into()
 }
 
 fn order_matches_registry(o:&database::Order,cancelled:bool,query:&str,filter:OrderFilter)->bool{
@@ -197,7 +209,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     use super::super::{theme,controls::{self,ActionKind}};
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.production.order&&o.status!="cancelled") else{
-        let mut visible:Vec<_>=a.orders.iter().filter(|o|o.status!="cancelled"&&matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])).collect();
+        let mut visible:Vec<_>=a.orders.iter().filter(|o|o.status!="cancelled"&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
         // Keep outstanding work first; delivered orders remain accessible.
         visible.sort_by_key(|o|(o.status=="delivered",!o.overdue,!o.today));
         let outstanding=visible.iter().filter(|o|o.status!="delivered").count();
@@ -205,8 +217,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             .push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search)))
             .push(scan_field(a));
         if visible.is_empty(){return body.push(controls::empty_state("Aucune commande","Modifiez la recherche ou retrouvez une commande par son code-barres."));}
-        body=body.push(order_header());
-        for o in visible{body=body.push(order_line(o));}
+        for o in visible{body=body.push(container(registry_card(a,o,false)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
         return body;
     };
     let order_id=o.id;
@@ -232,7 +243,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         // Keep the primary next-stage action visible; secondary operations depend on the stage and role.
         if p.stage=="fabrication"{actions=actions.push(crate::ui::controls::action("Traçabilité","stock",a.dark,false).on_press_maybe((!editing).then_some(Message::EditTrace(p.id))));}
         if p.stage=="finition"&&current.is_some_and(|i|i>1){actions=actions.push(crate::ui::controls::action("Retouche","back",a.dark,false).on_press_maybe((!editing).then_some(Message::OpenRework(p.id))));}
-        let mut menu=vec![ProductionAction{label:if a.production.history_id==Some(p.id){"Masquer l’historique"}else{"Historique"},message:Message::History(p.id)}];
+        let mut menu=vec![ProductionAction{label:if a.production.history_id==Some(p.id)&&a.production.history_step.is_none(){"Masquer l’historique"}else{"Historique complet"},message:Message::History(p.id)}];
         if p.stage!="prete"&&p.stage!="livree"&&p.stage!="fabrication"{menu.push(ProductionAction{label:"Traçabilité matière",message:Message::EditTrace(p.id)});}
         if p.stage!="livree"&&p.stage!="finition"&&current.is_some_and(|i|i>1){menu.push(ProductionAction{label:"Demander une retouche",message:Message::OpenRework(p.id)});}
         if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
@@ -265,17 +276,13 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             row![crate::restoration_icons::icon(&p.kind,a.dark,48),text(format!("{} · {}",p.kind,p.material)).size(theme::HEADING).width(Length::Fill),management_status(database::stage_label(&p.stage),tone)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
             text(format!("FDI : {} · {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
             text(progress_text).size(theme::CAPTION),
+            workflow_stepper(a,&p.workflow,&p.stage,if a.production.history_id==Some(p.id){a.production.history_step.as_deref()}else{None},|step|(!editing).then(||Message::InspectProductionStep(p.id,step.to_owned()))),
             responsible,
             text(if !can_start{"Avant de poursuivre, affectez un technicien actif à cette prothèse."}else if editing{"Terminez ou fermez la modification en cours avant de poursuivre."}else{""}).size(theme::BODY),
             iced::widget::scrollable(actions).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill)
         ].spacing(theme::SECTION);
         if expanded{
-            let mut steps=column![text("Circuit de production").size(theme::HEADING)].spacing(theme::FIELD_GAP);
-            for (n,stage) in p.workflow.iter().enumerate(){
-                let marker=if current.is_some_and(|c|n<c){"✓"}else if current==Some(n){"→"}else{"○"};
-                steps=steps.push(text(format!("{marker} {}. {}",n+1,database::stage_label(stage))).size(theme::BODY));
-            }
-            panel=panel.push(container(steps).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill)).push(super::super::prosthesis_preview::position(p));
+            panel=panel.push(super::super::prosthesis_preview::position(p));
         }
         if admin{
             if a.production.costing_id==Some(p.id){
@@ -345,9 +352,10 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             panel=panel.push(container(controls).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
         }
         if a.production.history_id==Some(p.id){
-            let mut history=column![text("Historique").size(17)].spacing(theme::SPACE);
-            for x in &a.production.assignments{history=history.push(text(format!("{} : affectation à {}",x.date,x.name)).size(theme::CAPTION));}
-            for h in &a.production.history{history=history.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(theme::CAPTION));}
+            let mut history=column![row![text(a.production.history_step.as_ref().map(|s|format!("Historique — {}",database::stage_label(s))).unwrap_or_else(||"Historique complet".into())).size(17).width(Length::Fill),controls::action_kind("Fermer","close",a.dark,ActionKind::Quiet).on_press(Message::CloseProductionHistory)].align_y(iced::Alignment::Center)].spacing(theme::SPACE);
+            if a.production.history_step.is_none(){for x in &a.production.assignments{history=history.push(text(format!("{} : affectation à {}",x.date,x.name)).size(theme::CAPTION));}}else if let Some(step)=&a.production.history_step{let selected=p.workflow.iter().position(|s|s==step);let status=match (selected,current){(Some(i),Some(j)) if i<j||p.stage=="livree"&&i==j=>"Terminée",(Some(i),Some(j)) if i==j=>"Étape actuelle",(Some(_),Some(_))=>"À venir",_=>"État inconnu"};history=history.push(text(status).size(theme::BODY));}
+            if let Some(step)=&a.production.history_step{if !a.production.history.iter().any(|h|h.next==*step){history=history.push(text("Aucun passage enregistré.").size(theme::CAPTION));}}
+            for h in a.production.history.iter().filter(|h|a.production.history_step.as_ref().is_none_or(|s|h.next==*s)){history=history.push(text(format!("{} : {} → {} | {}",h.changed_at,h.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&h.next),h.reason)).size(theme::CAPTION));}
             panel=panel.push(container(history).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
         }
         body=body.push(container(panel).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));

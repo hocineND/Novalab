@@ -36,10 +36,18 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
         Message::RetouchCheck(id,checked)=>{if matches!(a.production.editor,ProductionEditor::Rework(_)){if checked{a.production.retouch_checks.insert(id);}else{a.production.retouch_checks.remove(&id);}}},
         Message::ReworkTarget(s)=>{if matches!(a.production.editor,ProductionEditor::Rework(_)){a.production.rework_target=Some(s);}},
         Message::EditBatch(s)=>a.production.edit_batch=s, Message::EditTech(s)=>a.production.edit_tech=s, Message::Reason(s)=>a.production.reason=s,
+        Message::CloseProductionHistory=>{a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();},
+        Message::InspectProductionStep(id,step)=>{
+            if a.page!=Page::Production||a.production.editor.is_open()||a.documents.case_job.is_some()||!a.production.prostheses.iter().any(|item|item.id==id&&item.workflow.contains(&step)){return;}
+            match database::load_history(p,id){
+                Ok(history)=>{a.production.history_id=Some(id);a.production.history_step=Some(step);a.production.history=history;a.production.assignments.clear();},
+                Err(e)=>a.message=format!("Historique indisponible : {e}"),
+            }
+        },
         Message::History(id)=>{
             if a.page!=Page::Production||!a.production.prostheses.iter().any(|item|item.id==id){return;}
-            if a.production.history_id==Some(id){
-                a.production.history_id=None;
+            if a.production.history_id==Some(id)&&a.production.history_step.is_none(){
+                a.production.history_id=None;a.production.history_step=None;
                 a.production.history.clear();
                 a.production.assignments.clear();
             }else{
@@ -51,7 +59,7 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                     Ok((history,assignments))=>{
                         a.production.history=history;
                         a.production.assignments=assignments;
-                        a.production.history_id=Some(id);
+                        a.production.history_id=Some(id);a.production.history_step=None;
                     },
                     Err(e)=>a.message=format!("Historique indisponible : {e}"),
                 }

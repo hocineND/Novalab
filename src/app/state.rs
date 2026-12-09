@@ -146,7 +146,7 @@ pub(crate) struct ProductionState {
     pub(crate) edit_batch:String,
     pub(crate) edit_tech:String,
     pub(crate) reason:String,
-    pub(crate) history_id:Option<i64>,
+    pub(crate) history_id:Option<i64>,pub(crate) history_step:Option<String>,
     pub(crate) history:Vec<database::HistoryEntry>,
     pub(crate) revised_due:String,
     pub(crate) assignments:Vec<database::Assignment>,

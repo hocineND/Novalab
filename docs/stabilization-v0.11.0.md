@@ -129,3 +129,6 @@ Original twelve approved SVG category pictograms plus neutral fallback. Shared t
 
 ## P5 — restoration-first registry
 Orders and deliveries share restoration cards from one bulk summary query, with true saved circuits and explicit per-stage inspection in Orders. One expanded order; existing administrative controls and production routing retained. Multiple prostheses show a grouped summary and separate circuits on expansion. Stage inspection is read-only and loads actual history, not inferred dates; no production transition permission changes. Delivery stepper read-only. Horizontal scrolling supports extended circuits. Build/runtime validation pending.
+
+## P5 — shared production stepper
+One native horizontal workflow component for Commandes, Production and Livraisons. Production registry uses the same restoration-first cards; production detail has clickable stage history and existing explicit transition actions. Full history and assignment history remain available separately. Completed delivery is marked complete. Read-only delivery circuit uses noninteractive tiles. No new dependencies, schema or permission expansion. Compilation and visual testing pending.
