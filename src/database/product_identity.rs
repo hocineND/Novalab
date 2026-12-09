@@ -190,7 +190,7 @@ mod tests {
     #[test] fn migration_keeps_legacy_stock(){
         let mut c=Connection::open_in_memory().unwrap();
         super::super::initialize_connection(&mut c).unwrap();
-        c.execute_batch("DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
+        c.execute_batch("DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
             DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;
             UPDATE schema_version SET version=44;
             INSERT INTO stock_items(id,name,unit,threshold) VALUES(81,'Legacy','g',1000);
@@ -199,7 +199,7 @@ mod tests {
             INSERT INTO stock_barcodes(code,item_id,package_quantity) VALUES('001',81,25000);").unwrap();
         super::super::initialize_connection(&mut c).unwrap();
         super::super::initialize_connection(&mut c).unwrap();
-        assert_eq!(c.query_row("SELECT version FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),45);
+        assert_eq!(c.query_row("SELECT version FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),super::super::SCHEMA_VERSION);
         assert_eq!(c.query_row("SELECT variant_id FROM stock_items WHERE id=81",[],|r|r.get::<_,Option<i64>>(0)).unwrap(),None);
         assert_eq!(c.query_row("SELECT balance,unit_cost_minor FROM stock_lots WHERE id=82",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).unwrap(),(25000,123));
         assert_eq!(c.query_row("SELECT package_quantity FROM stock_barcodes WHERE code='001'",[],|r|r.get::<_,i64>(0)).unwrap(),25000);

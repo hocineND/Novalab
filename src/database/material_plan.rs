@@ -1,0 +1,118 @@
+//! Versioned laboratory-defined material recipes. Estimates never mutate stock.
+use rusqlite::{params,Connection,OptionalExtension,TransactionBehavior,Result as SqlResult};
+use std::path::Path;
+use crate::auth::{Account,Role};
+pub(super) fn migrate(c:&Connection)->SqlResult<()>{
+    c.execute_batch("CREATE TABLE material_plan_revisions(
+        id INTEGER PRIMARY KEY,kind TEXT NOT NULL,material TEXT NOT NULL,method TEXT NOT NULL DEFAULT '',
+        actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now')),
+        CHECK(length(trim(kind))>0 AND length(trim(material))>0)
+    );
+    CREATE INDEX material_plan_lookup ON material_plan_revisions(kind,material,method,id);
+    CREATE TABLE material_plan_lines(
+        revision_id INTEGER NOT NULL REFERENCES material_plan_revisions(id),
+        item_id INTEGER NOT NULL REFERENCES stock_items(id),
+        unit TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity>0),
+        per_element INTEGER NOT NULL CHECK(per_element IN(0,1)),
+        waste_bps INTEGER NOT NULL CHECK(waste_bps BETWEEN 0 AND 10000),
+        PRIMARY KEY(revision_id,item_id,per_element)
+    );")
+}
+#[derive(Debug,Clone)]
+pub struct RecipeLine{pub item:i64,pub quantity:i64,pub per_element:bool,pub waste_bps:i64}
+#[derive(Debug,Clone)]
+pub struct PlannedLine{pub item:i64,pub name:String,pub unit:String,pub quantity:i64,pub available:i64,pub amount:Option<i64>}
+#[derive(Debug,Clone)]
+pub struct MaterialEstimate{pub revision:i64,pub lines:Vec<PlannedLine>,pub subtotal:i64,pub missing:usize}
+impl MaterialEstimate{pub fn complete(&self)->Option<i64>{(self.missing==0).then_some(self.subtotal)}}
+fn text_ok(s:&str)->bool{s.chars().count()<=160&&!s.chars().any(char::is_control)}
+/// Waste is an additional percentage of net quantity, rounded up to a stock increment.
+/// Discrete stock units use whole pieces; mass/volume/length use thousandths.
+fn required(quantity:i64,elements:i64,per_element:bool,waste:i64,discrete:bool)->Option<i64>{
+    if quantity<=0||elements<=0||!(0..=10000).contains(&waste){return None;}
+    let n=i128::from(quantity)*i128::from(if per_element{elements}else{1})*i128::from(10000+waste);
+    let step=if discrete{1000i128}else{1};
+    let divisor=10000*step;
+    i64::try_from(((n+divisor-1)/divisor)*step).ok()
+}
+fn discrete(unit:&str)->bool{matches!(unit,"pièce"|"carte"|"ensemble"|"disque"|"bloc"|"lingot"|"kit"|"cartouche"|"feuille")}
+/// An empty revision explicitly disables a recipe. Previous revisions remain intact.
+pub fn save_material_recipe(path:&Path,actor:&Account,kind:&str,material:&str,method:&str,lines:&[RecipeLine])->Result<i64,String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    if kind.trim().is_empty()||material.trim().is_empty()||[kind,material,method].iter().any(|s|!text_ok(s))||lines.len()>100{return Err("Modèle de consommation invalide.".into());}
+    let mut c=super::open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
+    if actor.role!=Role::Admin||!tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Accès refusé.".into());}
+    tx.execute("INSERT INTO material_plan_revisions(kind,material,method,actor) VALUES(?1,?2,?3,?4)",params![kind.trim(),material.trim(),method.trim(),actor.username]).map_err(err)?;
+    let id=tx.last_insert_rowid();
+    for line in lines{
+        let (unit,family):(String,Option<String>)=tx.query_row("SELECT i.unit,v.family FROM stock_items i LEFT JOIN product_variants v ON v.id=i.variant_id WHERE i.id=?1",[line.item],|r|Ok((r.get(0)?,r.get(1)?))).map_err(err)?;
+        if required(line.quantity,1,line.per_element,line.waste_bps,discrete(&unit)).is_none()||family.as_deref().is_some_and(|f|!super::validate_structured_quantity(f,&unit,line.quantity)){return Err("Quantité, unité ou perte invalide.".into());}
+        tx.execute("INSERT INTO material_plan_lines(revision_id,item_id,unit,quantity,per_element,waste_bps) VALUES(?1,?2,?3,?4,?5,?6)",params![id,line.item,unit,line.quantity,line.per_element,line.waste_bps]).map_err(err)?;
+    }
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Modèle de consommation enregistré',?2)",params![actor.username,id.to_string()]).map_err(err)?;
+    tx.commit().map_err(err)?;Ok(id)
+}
+pub fn material_recipe(path:&Path,kind:&str,material:&str,method:&str)->SqlResult<Option<(i64,Vec<RecipeLine>)>>{
+    recipe_on(&super::open(path)?,kind,material,method)
+}
+fn recipe_on(c:&Connection,kind:&str,material:&str,method:&str)->SqlResult<Option<(i64,Vec<RecipeLine>)>>{
+    let id:Option<i64>=c.query_row("SELECT id FROM material_plan_revisions WHERE kind=?1 AND material=?2 AND method=?3 ORDER BY id DESC LIMIT 1",params![kind,material,method],|r|r.get(0)).optional()?;
+    let Some(id)=id else{return Ok(None);};
+    let mut q=c.prepare("SELECT item_id,quantity,per_element,waste_bps FROM material_plan_lines WHERE revision_id=?1 ORDER BY item_id,per_element")?;
+    let lines=q.query_map([id],|r|Ok(RecipeLine{item:r.get(0)?,quantity:r.get(1)?,per_element:r.get(2)?,waste_bps:r.get(3)?}))?.collect::<SqlResult<Vec<_>>>()?;
+    Ok(Some((id,lines)))
+}
+/// Preview prices the required quantity against eligible physical lots in expiry order.
+/// Multiple lines for the same item are combined before allocating stock.
+pub fn material_estimate(path:&Path,kind:&str,material:&str,method:&str,elements:i64)->Result<Option<MaterialEstimate>,String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    if elements<=0||elements>32{return Err("Nombre d’éléments invalide.".into());}
+    let mut c=super::open(path).map_err(err)?;
+    let tx=c.transaction().map_err(err)?;
+    let Some((revision,lines))=recipe_on(&tx,kind,material,method).map_err(err)? else{return Ok(None);};
+    if lines.is_empty(){return Ok(None);}
+    let mut quantities=std::collections::BTreeMap::<i64,(String,String,i64)>::new();
+    for line in lines{
+        let (name,unit,saved):(String,String,String)=tx.query_row("SELECT i.name,i.unit,r.unit FROM stock_items i JOIN material_plan_lines r ON r.item_id=i.id WHERE r.revision_id=?1 AND r.item_id=?2 AND r.per_element=?3",params![revision,line.item,line.per_element],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(err)?;
+        if unit!=saved{return Err("Unité de stock modifiée : révisez le modèle.".into());}
+        let q=required(line.quantity,elements,line.per_element,line.waste_bps,discrete(&unit)).ok_or("Quantité hors limites.")?;
+        let entry=quantities.entry(line.item).or_insert((name,unit,0));entry.2=entry.2.checked_add(q).ok_or("Quantité hors limites.")?;
+    }
+    let mut estimate=MaterialEstimate{revision,lines:Vec::new(),subtotal:0,missing:0};
+    for (item,(name,unit,quantity)) in quantities{
+        let mut stmt=tx.prepare("SELECT balance,unit_cost_minor FROM stock_lots WHERE item_id=?1 AND balance>0 AND (expiry='' OR expiry>=date('now','localtime')) ORDER BY expiry='',expiry,id").map_err(err)?;
+        let rows=stmt.query_map([item],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,Option<i64>>(1)?))).map_err(err)?;
+        let mut left=quantity;let mut available=0i64;let mut sum=0i64;let mut known=true;
+        for row in rows{
+            let (balance,rate)=row.map_err(err)?;available=available.checked_add(balance).ok_or("Stock hors limites.")?;
+            let take=left.min(balance);if take==0{continue;}left-=take;
+            if let Some(rate)=rate{sum=sum.checked_add(super::proportional_cost(rate,take,1000).ok_or("Coût hors limites.")?).ok_or("Coût hors limites.")?;}else{known=false;}
+        }
+        let amount=(known&&left==0).then_some(sum);
+        if let Some(n)=amount{estimate.subtotal=estimate.subtotal.checked_add(n).ok_or("Coût hors limites.")?;}else{estimate.missing+=1;}
+        estimate.lines.push(PlannedLine{item,name,unit,quantity,available,amount});
+    }
+    Ok(Some(estimate))
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn rounding_and_waste(){assert_eq!(required(250,3,true,1000,false),Some(825));assert_eq!(required(1000,2,true,1000,true),Some(3000));assert_eq!(required(500,3,false,0,false),Some(500));assert_eq!(required(i64::MAX,32,true,10000,false),None);}
+    #[test]fn estimate_does_not_change_stock(){
+        let path=std::env::temp_dir().join(format!("novalab-recipe-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        super::super::initialize(&path).unwrap();crate::auth::create(&path,None,"admin","Test-only-password-123",Role::Admin).unwrap();
+        let actor=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        super::super::add_stock_item(&path,"Test gypsum","g",0).unwrap();
+        let item=super::super::stock_items(&path).unwrap()[0].id;
+        super::super::add_stock_lot(&path,item,"LOT","").unwrap();let lot=super::super::stock_lots(&path,item).unwrap()[0].id;
+        super::super::move_stock(&path,lot,10000,"Test",None).unwrap();
+        super::super::set_lot_cost(&path,lot,100,"admin").unwrap();
+        let lines=[RecipeLine{item,quantity:2000,per_element:true,waste_bps:0},RecipeLine{item,quantity:1000,per_element:false,waste_bps:0}];
+        save_material_recipe(&path,&actor,"Couronne","Test","",&lines).unwrap();
+        let est=material_estimate(&path,"Couronne","Test","",2).unwrap().unwrap();assert_eq!(est.complete(),Some(500));assert_eq!(est.lines[0].quantity,5000);
+        assert_eq!(super::super::stock_lots(&path,item).unwrap()[0].balance,10000);
+        assert_eq!(material_estimate(&path,"Couronne","Test","",6).unwrap().unwrap().complete(),None);
+        save_material_recipe(&path,&actor,"Couronne","Test","",&[]).unwrap();assert!(material_estimate(&path,"Couronne","Test","",2).unwrap().is_none());
+        std::fs::remove_file(path).unwrap();
+    }
+}

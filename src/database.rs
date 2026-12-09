@@ -21,6 +21,8 @@ mod inventory;
 pub use inventory::*;
 mod product_identity;
 pub use product_identity::*;
+mod material_plan;
+pub use material_plan::*;
 mod reference;
 pub use reference::*;
 mod workflow;
