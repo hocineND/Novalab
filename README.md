@@ -2,7 +2,9 @@
 
 Application native Windows pour la gestion d'un laboratoire de prothèses dentaires.
 
-**Statut : prototype v0.9.1-dev, non validé pour un usage professionnel.**
+**Version source : 1.0.0 — publication en préparation, validation Windows requise. Non validée pour un usage professionnel ou des données réelles.**
+
+La version 1.0 rassemble les commandes, prescriptions FDI, production configurable, traçabilité, livraisons, comptes, notifications, documents, stock avec réception GS1, achats et suivi des coûts. Voir les [notes de version](docs/release-1.0.0.md). Les sections historiques ci-dessous décrivent les étapes de développement et ne constituent pas la spécification actuelle.
 
 - Rust + Iced (interface native, sans WebView2)
 - SQLite intégrée via rusqlite

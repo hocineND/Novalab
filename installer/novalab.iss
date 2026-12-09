@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-#define MyAppVersion "0.8.0-dev"
+#define MyAppVersion "1.0.0"
 #endif
 [Setup]
 AppId=Novalab.DentalLab.Windows

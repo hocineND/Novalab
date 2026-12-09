@@ -1,0 +1,17 @@
+# Novalab 1.0.0
+
+Première version majeure de l'application native Windows x64 de gestion d'un laboratoire de prothèses dentaires.
+
+## Fonctionnalités
+- Dentistes, commandes, prescriptions avec odontogramme FDI, circuits de fabrication configurables, contrôle qualité et livraisons.
+- Illustrations SVG de prothèses, professions, matériaux et étapes de production.
+- Comptes locaux, permissions, identité professionnelle, notifications et sélection des comptes mémorisés.
+- Facturation, règlements, documents PDF, dossiers numériques, sauvegardes et suivi des coûts.
+- Stock : réception par code-barres et GS1, lots, fournisseurs, conditionnements, achats, alertes, consommation en atelier et traçabilité inverse.
+- Estimations historiques des coûts à partir de cas comparables vérifiés, sans changement automatique du prix convenu.
+
+## Validation avant publication
+Le code source est consolidé ; cette version ne doit pas être publiée comme validée avant réussite de la compilation Windows, des tests de régression et d'un essai manuel de l'installateur, de la migration SQLite (schéma 38), des sauvegardes/restaurations, de la production et de la facturation. Tester uniquement avec des données fictives. Conformité clinique, fiscale et protection des données non certifiées ; pas de signature Authenticode. Les estimations de coûts sont indicatives.
+
+## Installation et mise à jour
+Sauvegarder la base existante avant tout essai. L'installateur Windows x64 et SHA256SUMS.txt sont produits par le workflow. La publication stable utilise un tag v1.0.0-build-N afin de conserver la compatibilité avec le canal stable du programme de mise à jour. Le workflow prépare un brouillon ; l'administrateur du dépôt le publie après validation.

@@ -1,6 +1,6 @@
 [package]
 name = "novalab"
-version = "0.11.0-dev"
+version = "1.0.0"
 edition = "2021"
 description = "Gestion native de laboratoire de prothèses dentaires"
 
