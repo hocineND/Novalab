@@ -234,6 +234,7 @@ pub(crate) struct CatalogueState {
 
 #[derive(Default)]
 pub(crate) struct InventoryState {
+    pub(crate) recipe:RecipeEditor,
     pub(crate) online_job:Option<u64>,pub(crate) online_result:Option<Result<crate::product_lookup::Lookup,String>>,pub(crate) online_source:Option<crate::product_lookup::Candidate>,
     pub(crate) product:ProductEditor,
     pub(crate) lot_uses:Vec<database::LotUse>,
@@ -351,4 +352,25 @@ impl ProductEditor {
         }
         Ok(values)
     }
+}
+
+#[derive(Default)]
+pub(crate) struct RecipeEditor{
+    pub(crate) open:bool,pub(crate) loaded:bool,pub(crate) dirty:bool,
+    pub(crate) kind:String,pub(crate) material:String,pub(crate) method:String,
+    pub(crate) revision:Option<i64>,pub(crate) rows:Vec<RecipeRow>,
+    pub(crate) query:String,pub(crate) elements:String,
+    pub(crate) preview:Option<Result<database::MaterialEstimate,String>>,
+}
+#[derive(Debug,Clone)]
+pub(crate) struct RecipeRow{pub(crate) item:i64,pub(crate) quantity:String,pub(crate) waste:String,pub(crate) per_element:bool}
+impl RecipeEditor{
+    pub(crate) fn lines(&self)->Result<Vec<database::RecipeLine>,String>{
+        self.rows.iter().map(|r|{
+            let quantity=crate::quantity(&r.quantity).filter(|n|*n>0).ok_or("Quantité positive obligatoire.")?;
+            let waste_bps=database::parse_price(&r.waste).filter(|n|*n<=10000).ok_or("Pertes : 0 à 100 %, deux décimales maximum.")?;
+            Ok(database::RecipeLine{item:r.item,quantity,per_element:r.per_element,waste_bps})
+        }).collect()
+    }
+    pub(crate) fn invalidate(&mut self){self.dirty=true;self.preview=None;}
 }

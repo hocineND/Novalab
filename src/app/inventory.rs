@@ -15,7 +15,56 @@ pub(super) fn clear_scan(a:&mut App){
 // All events arrive after central authorization.
 pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};let p=db.as_path();
+    if a.inventory.recipe.open && matches!(&msg,Message::ToggleStockScan|Message::ToggleStockCreate){a.message="Fermez le modèle avant une réception ou création d’article.".into();return;}
     match msg{
+        Message::ToggleRecipe=>{
+            if role!=Role::Admin||a.page!=Page::Stock{return;}
+            if a.inventory.recipe.open{
+                if a.inventory.recipe.dirty{a.message="Enregistrez ou utilisez Annuler les modifications.".into();return;}
+                a.inventory.recipe=Default::default();
+            }else{
+                if a.inventory.create_item_open||a.inventory.scan_open{a.message="Fermez la réception ou création en cours.".into();return;}
+                a.inventory.recipe=super::state::RecipeEditor{open:true,elements:"1".into(),..Default::default()};
+            }
+        },
+        Message::CancelRecipe=>{if role==Role::Admin{a.inventory.recipe=Default::default();}},
+        Message::RecipeKind(v)=>{let r=&mut a.inventory.recipe;if r.open&&!r.loaded{r.kind=v;}},
+        Message::RecipeMaterial(v)=>{let r=&mut a.inventory.recipe;if r.open&&!r.loaded{r.material=v;}},
+        Message::RecipeMethod(v)=>{let r=&mut a.inventory.recipe;if r.open&&!r.loaded{r.method=v;}},
+        Message::LoadRecipe=>{
+            let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.open||r.loaded||r.kind.trim().is_empty()||r.material.trim().is_empty(){return;}
+            r.kind=r.kind.trim().to_owned();r.material=r.material.trim().to_owned();r.method=r.method.trim().to_owned();
+            match database::material_recipe(p,&r.kind,&r.material,&r.method){
+                Ok(saved)=>{r.loaded=true;r.rows.clear();if let Some((id,lines))=saved{r.revision=Some(id);r.rows=lines.into_iter().map(|x|super::state::RecipeRow{item:x.item,quantity:crate::validation::quantity_label(x.quantity),waste:format!("{}.{:02}",x.waste_bps/100,x.waste_bps%100),per_element:x.per_element}).collect();}r.dirty=false;r.preview=None;},
+                Err(e)=>a.message=e.to_string(),
+            }
+        },
+        Message::RecipeQuery(v)=>{let r=&mut a.inventory.recipe;if r.loaded{r.query=v;}},
+        Message::RecipeAdd(item)=>{let r=&mut a.inventory.recipe;if r.loaded&&r.rows.len()<100&&a.inventory.stock.iter().any(|i|i.id==item)&&!r.rows.iter().any(|x|x.item==item&&!x.per_element){r.rows.push(super::state::RecipeRow{item,quantity:String::new(),waste:"0".into(),per_element:false});r.query.clear();r.invalidate();}},
+        Message::RecipeRemove(index)=>{let r=&mut a.inventory.recipe;if r.loaded&&index<r.rows.len(){r.rows.remove(index);r.invalidate();}},
+        Message::RecipeQty(index,v)=>{let r=&mut a.inventory.recipe;if let Some(x)=r.rows.get_mut(index){x.quantity=v;r.invalidate();}},
+        Message::RecipeWaste(index,v)=>{let r=&mut a.inventory.recipe;if let Some(x)=r.rows.get_mut(index){x.waste=v;r.invalidate();}},
+        Message::RecipePerElement(index,v)=>{let r=&mut a.inventory.recipe;if let Some(x)=r.rows.get_mut(index){x.per_element=v;r.invalidate();}},
+        Message::RecipeElements(v)=>{let r=&mut a.inventory.recipe;if r.loaded{r.elements=v;r.preview=None;}},
+        Message::PreviewRecipe=>{
+            let r=&mut a.inventory.recipe;if !r.loaded{return;}
+            r.preview=Some((||{let lines=r.lines()?;if lines.is_empty(){return Err("Ajoutez au moins une matière.".into());}let elements=r.elements.trim().parse::<i64>().map_err(|_|"Nombre d’éléments invalide.")?;database::preview_material_recipe(p,&lines,elements)})());
+        },
+        Message::SaveRecipe=>{
+            let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.loaded||!r.dirty||r.rows.is_empty(){return;}
+            let lines=match r.lines(){Ok(v)=>v,Err(e)=>{a.message=e;return;}};
+            match database::save_material_recipe(p,a.account.as_ref().unwrap(),&r.kind,&r.material,&r.method,&lines){
+                Ok(id)=>{r.revision=Some(id);r.dirty=false;a.message=format!("Modèle enregistré — révision {id}.");},
+                Err(e)=>a.message=e,
+            }
+        },
+        Message::DisableRecipe=>{
+            let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.loaded||r.revision.is_none()||!r.rows.is_empty(){return;}
+            match database::save_material_recipe(p,a.account.as_ref().unwrap(),&r.kind,&r.material,&r.method,&[]){
+                Ok(id)=>{r.revision=Some(id);r.dirty=false;r.preview=None;a.message="Modèle désactivé ; historique conservé.".into();},
+                Err(e)=>a.message=e,
+            }
+        },
         Message::StockFilter(f)=>{if a.page==Page::Stock{a.inventory.filter=f;}},
         Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{let opening=!a.inventory.create_item_open;clear_scan(a);a.inventory.create_item_open=opening;a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold="0".into();}},
         Message::CloseStockLot=>{if a.page==Page::Stock{a.inventory.stock_lot=None;a.inventory.movements.clear();a.inventory.lot_uses.clear();a.inventory.purchases.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},

@@ -59,6 +59,8 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         text(format!("{expiry} article(s) avec des lots expirés ou à échéance sous 30 jours.")).size(theme::CAPTION)].spacing(4));
     let mut toolbar=row![crate::nav_icons::icon("search",a.dark,false),controls::field("Matériau, fabricant ou unité…",&a.search).on_input(Message::Search).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     if admin{toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate)));}
+    if admin{body=body.push(controls::action(if a.inventory.recipe.open{"Fermer les modèles"}else{"Modèles de consommation"},"edit",a.dark,false).on_press(Message::ToggleRecipe));}
+    if admin&&a.inventory.recipe.open{return body.push(recipe_panel(a));}
     body=body.push(toolbar).push(controls::labelled("État du stock",pick_list(vec![StockFilter::All,StockFilter::Low,StockFilter::Empty,StockFilter::Expiring,StockFilter::Expired],Some(a.inventory.filter),Message::StockFilter).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
     if admin&&a.inventory.scan_open{body=body.push(stock_receipt(a));}
     if admin&&a.inventory.create_item_open{
@@ -88,6 +90,62 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
     body
+}
+
+fn recipe_panel(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::{column,pick_list};
+    use super::super::{theme,controls::{self,ActionKind}};
+    let r=&a.inventory.recipe;
+    let mut form=column![text("Modèles de consommation").size(theme::HEADING),text("Définissez les quantités habituelles du laboratoire. Aucun stock n’est réservé ni consommé.").size(theme::CAPTION)].spacing(theme::SPACE);
+    if !r.loaded{
+        let kinds=database::merge_reference(&a.catalog.dental_references,"Type de restauration",crate::dental_catalogue::TYPES);
+        let materials=database::merge_reference(&a.catalog.dental_references,"Matériau",crate::dental_catalogue::MATERIALS);
+        let methods:Vec<String>=std::iter::once("Non spécifié".to_owned()).chain(crate::dental_catalogue::METHODS.iter().map(|s|s.to_string())).collect();
+        form=form.push(controls::labelled("Type de restauration",pick_list(kinds,(!r.kind.is_empty()).then(||r.kind.clone()),Message::RecipeKind).placeholder("Choisir").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+            .push(controls::labelled("Matériau principal",pick_list(materials,(!r.material.is_empty()).then(||r.material.clone()),Message::RecipeMaterial).placeholder("Choisir").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+            .push(controls::labelled("Procédé de fabrication",pick_list(methods,Some(if r.method.is_empty(){"Non spécifié".into()}else{r.method.clone()}),|v:String|Message::RecipeMethod(if v=="Non spécifié"{String::new()}else{v})).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+            .push(controls::action_kind("Ouvrir le modèle","open",a.dark,ActionKind::Primary).on_press_maybe((!r.kind.is_empty()&&!r.material.is_empty()).then_some(Message::LoadRecipe)));
+    }else{
+        form=form.push(text(format!("{} · {} · {}",r.kind,r.material,if r.method.is_empty(){"Non spécifié"}else{&r.method})).size(theme::HEADING))
+            .push(text(r.revision.map(|id|format!("Révision {id}")).unwrap_or_else(||"Nouveau modèle".into())).size(theme::CAPTION));
+        for (index,line) in r.rows.iter().enumerate(){
+            let item=a.inventory.stock.iter().find(|i|i.id==line.item);
+            let name=item.map(|i|i.name.as_str()).unwrap_or("Article indisponible");
+            let unit=item.map(|i|i.unit.as_str()).unwrap_or("?");
+            let row_form=column![row![text(name).width(Length::Fill),controls::icon_action("Retirer la matière","trash",a.dark,Some(Message::RecipeRemove(index)))].spacing(theme::SPACE),
+                controls::labelled("Quantité nette",controls::field(unit,&line.quantity).on_input(move|v|Message::RecipeQty(index,v))),
+                controls::labelled("Pertes supplémentaires (%)",controls::field("0–100",&line.waste).on_input(move|v|Message::RecipeWaste(index,v))),
+                row![iced::widget::radio("Par prothèse",false,Some(line.per_element),move|v|Message::RecipePerElement(index,v)),iced::widget::radio("Par élément",true,Some(line.per_element),move|v|Message::RecipePerElement(index,v))].spacing(theme::SPACE)].spacing(theme::FIELD_GAP);
+            form=form.push(management_panel(row_form));
+        }
+        form=form.push(controls::labelled("Ajouter une matière du stock",controls::field("Rechercher par nom ou fabricant",&r.query).on_input(Message::RecipeQuery)));
+        if !r.query.trim().is_empty(){
+            for i in a.inventory.stock.iter().filter(|i|matches_query(&r.query,&[&i.name,&i.manufacturer,&i.unit])).take(12){
+                form=form.push(row![text(format!("{} · {}",i.name,i.unit)).width(Length::Fill),controls::action("Ajouter","add",a.dark,false).on_press_maybe((!r.rows.iter().any(|x|x.item==i.id&&!x.per_element)).then_some(Message::RecipeAdd(i.id)))].spacing(theme::SPACE));
+            }
+        }
+        form=form.push(iced::widget::horizontal_rule(1)).push(text("Simulation du coût matière").size(theme::HEADING))
+            .push(controls::labelled("Nombre d’éléments FDI",controls::field("1–32",&r.elements).on_input(Message::RecipeElements)))
+            .push(controls::action("Calculer l’aperçu","check",a.dark,false).on_press_maybe((!r.rows.is_empty()).then_some(Message::PreviewRecipe)));
+        if let Some(preview)=&r.preview{
+            match preview{
+                Err(e)=>form=form.push(text(e).size(theme::CAPTION)),
+                Ok(est)=>{
+                    for line in &est.lines{
+                        form=form.push(text(format!("{} : {} {} · disponible {} · {}",line.name,quantity_label(line.quantity),line.unit,quantity_label(line.available),line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||if line.available<line.quantity{"Stock insuffisant".into()}else{"Coût inconnu".into()}))).size(theme::BODY));
+                    }
+                    form=form.push(text(format!("{} : {}",if est.missing==0{"Coût matière"}else{"Sous-total connu (incomplet)"},database::money(est.subtotal,&a.money_mode))).size(theme::HEADING));
+                }
+            }
+        }
+        if r.rows.is_empty()&&r.revision.is_some()&&r.dirty{
+            form=form.push(text("La désactivation conserve les anciennes révisions.").size(theme::CAPTION)).push(controls::action_kind("Désactiver le modèle","trash",a.dark,ActionKind::Destructive).on_press(Message::DisableRecipe));
+        }else{
+            form=form.push(controls::action_kind("Enregistrer le modèle","save",a.dark,ActionKind::Primary).on_press_maybe((r.dirty&&!r.rows.is_empty()&&r.lines().is_ok()).then_some(Message::SaveRecipe)));
+        }
+    }
+    form=form.push(controls::action(if r.dirty{"Annuler les modifications"}else{"Fermer"},"close",a.dark,false).on_press(Message::CancelRecipe));
+    management_panel(form)
 }
 
 fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{

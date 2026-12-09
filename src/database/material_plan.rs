@@ -72,10 +72,27 @@ pub fn material_estimate(path:&Path,kind:&str,material:&str,method:&str,elements
     let tx=c.transaction().map_err(err)?;
     let Some((revision,lines))=recipe_on(&tx,kind,material,method).map_err(err)? else{return Ok(None);};
     if lines.is_empty(){return Ok(None);}
+    for line in &lines{
+        let same:bool=tx.query_row("SELECT i.unit=r.unit FROM stock_items i JOIN material_plan_lines r ON r.item_id=i.id WHERE r.revision_id=?1 AND r.item_id=?2 AND r.per_element=?3",params![revision,line.item,line.per_element],|r|r.get(0)).map_err(err)?;
+        if !same{return Err("Unité de stock modifiée : révisez le modèle.".into());}
+    }
+    estimate_lines(&tx,revision,&lines,elements).map(Some)
+}
+/// Read-only preview of an unsaved draft, using the same calculation as saved recipes.
+pub fn preview_material_recipe(path:&Path,lines:&[RecipeLine],elements:i64)->Result<MaterialEstimate,String>{
+    let mut c=super::open(path).map_err(|e|e.to_string())?;
+    let tx=c.transaction().map_err(|e|e.to_string())?;
+    estimate_lines(&tx,0,lines,elements)
+}
+fn estimate_lines(tx:&Connection,revision:i64,lines:&[RecipeLine],elements:i64)->Result<MaterialEstimate,String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    if elements<=0||elements>32||lines.len()>100{return Err("Simulation hors limites.".into());}
+    let mut seen=std::collections::BTreeSet::new();
     let mut quantities=std::collections::BTreeMap::<i64,(String,String,i64)>::new();
     for line in lines{
-        let (name,unit,saved):(String,String,String)=tx.query_row("SELECT i.name,i.unit,r.unit FROM stock_items i JOIN material_plan_lines r ON r.item_id=i.id WHERE r.revision_id=?1 AND r.item_id=?2 AND r.per_element=?3",params![revision,line.item,line.per_element],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(err)?;
-        if unit!=saved{return Err("Unité de stock modifiée : révisez le modèle.".into());}
+        if !seen.insert((line.item,line.per_element)){return Err("Matière en double pour le même mode de calcul.".into());}
+        let (name,unit,family):(String,String,Option<String>)=tx.query_row("SELECT i.name,i.unit,v.family FROM stock_items i LEFT JOIN product_variants v ON v.id=i.variant_id WHERE i.id=?1",[line.item],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(err)?;
+        if family.as_deref().is_some_and(|f|!super::validate_structured_quantity(f,&unit,line.quantity)){return Err("Quantité incompatible avec l’unité.".into());}
         let q=required(line.quantity,elements,line.per_element,line.waste_bps,discrete(&unit)).ok_or("Quantité hors limites.")?;
         let entry=quantities.entry(line.item).or_insert((name,unit,0));entry.2=entry.2.checked_add(q).ok_or("Quantité hors limites.")?;
     }
@@ -93,7 +110,7 @@ pub fn material_estimate(path:&Path,kind:&str,material:&str,method:&str,elements
         if let Some(n)=amount{estimate.subtotal=estimate.subtotal.checked_add(n).ok_or("Coût hors limites.")?;}else{estimate.missing+=1;}
         estimate.lines.push(PlannedLine{item,name,unit,quantity,available,amount});
     }
-    Ok(Some(estimate))
+    Ok(estimate)
 }
 #[cfg(test)]mod tests{
     use super::*;
@@ -108,6 +125,8 @@ pub fn material_estimate(path:&Path,kind:&str,material:&str,method:&str,elements
         super::super::move_stock(&path,lot,10000,"Test",None).unwrap();
         super::super::set_lot_cost(&path,lot,100,"admin").unwrap();
         let lines=[RecipeLine{item,quantity:2000,per_element:true,waste_bps:0},RecipeLine{item,quantity:1000,per_element:false,waste_bps:0}];
+        let preview=preview_material_recipe(&path,&lines,2).unwrap();assert_eq!(preview.complete(),Some(500));assert_eq!(preview.revision,0);
+        assert!(material_recipe(&path,"Couronne","Test","").unwrap().is_none());
         save_material_recipe(&path,&actor,"Couronne","Test","",&lines).unwrap();
         let est=material_estimate(&path,"Couronne","Test","",2).unwrap().unwrap();assert_eq!(est.complete(),Some(500));assert_eq!(est.lines[0].quantity,5000);
         assert_eq!(super::super::stock_lots(&path,item).unwrap()[0].balance,10000);

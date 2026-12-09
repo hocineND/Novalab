@@ -7,6 +7,7 @@ use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
     if a.page==super::Page::Payments&&super::commercial::receipt_dirty(a){a.billing.receipt_discard=true;return false;}
+    if a.inventory.recipe.open&&a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation avant de quitter.".into();return false;}
     if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx.editor.is_open()&&!a.rx.editor.is_new_order())||a.production.editor.is_open()||a.production.consumption.is_some(){
         a.message="Terminez ou annulez la modification en cours avant de changer de dossier.".into();return false;
     }
@@ -30,7 +31,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.identity_name.clear();a.identity_function.clear();a.own_requests.clear();a.pending_requests.clear();a.review_request=None;a.review_note.clear();
     a.profile_saved=None;a.profile_email.clear();a.profile_phone.clear();
     a.old_password.clear();a.change_password.clear();a.change_confirm.clear();
-    super::inventory::clear_scan(a);
+    a.inventory.recipe=Default::default();super::inventory::clear_scan(a);
     a.inventory.lot_uses.clear();a.inventory.stock_item=None;a.inventory.stock_lot=None;a.inventory.filter=Default::default();a.inventory.create_item_open=false;a.inventory.product=Default::default();
     a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();
     a.scan_open=false;a.barcode_input.clear();
