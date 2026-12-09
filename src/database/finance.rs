@@ -18,14 +18,14 @@ pub fn load_invoices(path:&Path)->SqlResult<Vec<Invoice>> {
     let result=rows.collect();result
 }
 #[derive(Debug,Clone)]
-pub struct CustomerBalance {pub dentist_id:i64,pub name:String,pub billed:i64,pub paid:i64}
+pub struct CustomerBalance {pub dentist_id:i64,pub name:String,pub billed:i64,pub paid:i64,pub advance:i64}
 pub fn customer_balances(path:&Path)->SqlResult<Vec<CustomerBalance>>{
     let c=open(path)?;
     let mut q=c.prepare("WITH receipts AS (SELECT invoice_id,SUM(amount_minor) AS paid FROM payments GROUP BY invoice_id)
-      SELECT d.id,d.name,COALESCE(SUM(i.total_minor),0),COALESCE(SUM(r.paid),0)
+      SELECT d.id,d.name,COALESCE(SUM(i.total_minor),0),COALESCE(SUM(r.paid),0),COALESCE((SELECT SUM(cr.advance_minor) FROM customer_receipts cr WHERE cr.dentist_id=d.id),0)
       FROM dentists d LEFT JOIN orders o ON o.dentist_id=d.id LEFT JOIN invoices i ON i.order_id=o.id
       LEFT JOIN receipts r ON r.invoice_id=i.id GROUP BY d.id,d.name ORDER BY d.name,d.id")?;
-    let rows=q.query_map([],|r|Ok(CustomerBalance{dentist_id:r.get(0)?,name:r.get(1)?,billed:r.get(2)?,paid:r.get(3)?}))?;
+    let rows=q.query_map([],|r|Ok(CustomerBalance{dentist_id:r.get(0)?,name:r.get(1)?,billed:r.get(2)?,paid:r.get(3)?,advance:r.get(4)?}))?;
     rows.collect()
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
@@ -36,25 +36,63 @@ fn payment_allowed(c:&rusqlite::Connection,invoice:i64)->SqlResult<()>{
     if pending{return Err(rusqlite::Error::InvalidQuery);}
     Ok(())
 }
-#[derive(Debug,Clone,Copy)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum PaymentTarget{Customer(i64),Invoice(i64)}
-fn allocation_on(c:&rusqlite::Connection,target:PaymentTarget,amount:i64)->SqlResult<(i64,Vec<PaymentAllocation>)>{
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct ReceiptPlan{
+    pub dentist:i64,pub target:PaymentTarget,pub received:i64,
+    pub allocations:Vec<PaymentAllocation>,pub advance:i64,
+}
+fn receipt_plan_on(c:&rusqlite::Connection,target:PaymentTarget,amount:i64,selection:Option<&[i64]>)->SqlResult<ReceiptPlan>{
     if amount<=0{return Err(rusqlite::Error::InvalidQuery);}
     let (dentist,invoice)=match target{
         PaymentTarget::Customer(id)=>(id,None),
         PaymentTarget::Invoice(id)=>(c.query_row("SELECT o.dentist_id FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=?1",[id],|r|r.get(0))?,Some(id))
     };
+    if !c.query_row("SELECT EXISTS(SELECT 1 FROM dentists WHERE id=?1)",[dentist],|r|r.get::<_,bool>(0))?{return Err(rusqlite::Error::InvalidQuery);}
+    if invoice.is_some()&&selection.is_some(){return Err(rusqlite::Error::InvalidQuery);}
     let mut q=c.prepare("SELECT i.id,i.number,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) AS balance FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND (?2 IS NULL OR i.id=?2) AND balance>0 ORDER BY i.issued_on,i.id")?;
     let rows=q.query_map(params![dentist,invoice],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?)))?;
+    let rows=rows.collect::<SqlResult<Vec<_>>>()?;
+    if let Some(ids)=selection{
+        if ids.len()>1000||ids.iter().collect::<std::collections::BTreeSet<_>>().len()!=ids.len()||ids.iter().any(|id|!rows.iter().any(|r|r.0==*id)){return Err(rusqlite::Error::InvalidQuery);}
+    }
     let mut left=amount;let mut result=Vec::new();
-    for row in rows{
+    for (invoice,number,due) in rows{
+        if selection.is_some_and(|ids|!ids.contains(&invoice)){continue;}
         if left==0{break;}
-        let (invoice,number,due)=row?;
         payment_allowed(c,invoice)?;
         let part=left.min(due);result.push(PaymentAllocation{invoice,number,due,amount:part});left-=part;
     }
-    if left!=0{return Err(rusqlite::Error::InvalidQuery);}
-    Ok((dentist,result))
+    Ok(ReceiptPlan{dentist,target,received:amount,allocations:result,advance:left})
+}
+fn allocation_on(c:&rusqlite::Connection,target:PaymentTarget,amount:i64)->SqlResult<(i64,Vec<PaymentAllocation>)>{
+    let plan=receipt_plan_on(c,target,amount,None)?;
+    if plan.advance!=0{return Err(rusqlite::Error::InvalidQuery);}
+    Ok((plan.dentist,plan.allocations))
+}
+pub fn preview_receipt(path:&Path,target:PaymentTarget,amount:i64,selection:Option<&[i64]>)->SqlResult<ReceiptPlan>{
+    receipt_plan_on(&open(path)?,target,amount,selection)
+}
+/// List outstanding invoices belonging to the chosen customer, without using display names as keys.
+pub fn receipt_invoices(path:&Path,target:PaymentTarget)->SqlResult<Vec<PaymentAllocation>>{
+    let c=open(path)?;
+    let dentist=match target{PaymentTarget::Customer(id)=>id,PaymentTarget::Invoice(id)=>c.query_row("SELECT o.dentist_id FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.id=?1",[id],|r|r.get(0))?};
+    let mut q=c.prepare("SELECT i.id,i.number,i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) AS balance FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND balance>0 ORDER BY i.issued_on,i.id")?;
+    let rows=q.query_map([dentist],|r|Ok(PaymentAllocation{invoice:r.get(0)?,number:r.get(1)?,due:r.get(2)?,amount:0}))?;
+    rows.collect()
+}
+pub fn record_receipt_checked(path:&Path,expected:&ReceiptPlan,selection:Option<&[i64]>,allow_advance:bool,method:&str,reference:&str,actor:&str)->SqlResult<()>{
+    if !PAYMENT_METHODS.contains(&method)||reference.chars().count()>250||reference.chars().any(char::is_control)||matches!(method,"Virement"|"Chèque")&&reference.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    if expected.advance>0&&(!allow_advance||!matches!(expected.target,PaymentTarget::Customer(_))){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let actual=receipt_plan_on(&tx,expected.target,expected.received,selection)?;
+    if actual!=*expected{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO customer_receipts(dentist_id,amount_minor,method,reference,actor,advance_minor) VALUES(?1,?2,?3,?4,?5,?6)",params![actual.dentist,actual.received,method,reference.trim(),actor,actual.advance])?;
+    let receipt=tx.last_insert_rowid();
+    for part in &actual.allocations{tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(?1,?2,?3,?4,?5)",params![part.invoice,part.amount,method,reference.trim(),receipt])?;}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement enregistré',?2)",params![actor,format!("Versement #{receipt} : {} centimes, avance {} centimes",actual.received,actual.advance)])?;
+    tx.commit()
 }
 pub fn preview_payment(path:&Path,target:PaymentTarget,amount:i64)->SqlResult<Vec<PaymentAllocation>>{
     Ok(allocation_on(&open(path)?,target,amount)?.1)
@@ -370,7 +408,7 @@ pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expe
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let c=open(path)?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
-    let received:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM payments WHERE ?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1",[month],|r|r.get(0))?;
+    let received:i64=c.query_row("SELECT COALESCE((SELECT SUM(amount_minor) FROM customer_receipts WHERE ?1='' OR strftime('%Y-%m',created_at,'localtime')=?1),0)+COALESCE((SELECT SUM(amount_minor) FROM payments WHERE receipt_id IS NULL AND (?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1)),0)",[month],|r|r.get(0))?;
     let outstanding:i64=c.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
     // Pending billing is a current queue, independent of the invoice month filter.

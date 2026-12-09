@@ -6,6 +6,7 @@ use super::prescription::{stash_order_draft,clear_rx};
 use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
+    if a.page==super::Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()){a.billing.receipt_error="Terminez ou annulez le règlement avant de quitter cette page.".into();return false;}
     if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx.editor.is_open()&&!a.rx.editor.is_new_order())||a.production.editor.is_open()||a.production.consumption.is_some(){
         a.message="Terminez ou annulez la modification en cours avant de changer de dossier.".into();return false;
     }
@@ -23,7 +24,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.cost_history.clear();
     a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();
     a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_number.clear();a.billing.invoice_discount.clear();a.billing.invoice_tab=0;
-    a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();
+    a.billing.payment_customer=None;super::commercial::clear_receipt(a);a.billing.payment_method="Espèces".into();
     clear_tariff(a);a.catalog.tariff_history_target=None;a.catalog.price_dentist=None;a.catalog.price_item=None;a.catalog.custom_price.clear();
     clear_account_draft(a);
     a.identity_name.clear();a.identity_function.clear();a.own_requests.clear();a.pending_requests.clear();a.review_request=None;a.review_note.clear();

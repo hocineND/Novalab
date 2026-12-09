@@ -498,18 +498,39 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    let mut form=column![controls::labelled("Montant reçu (DA)",controls::field("Saisir le montant",&a.billing.payment_amount).on_input(Message::PaymentAmount)),controls::action_kind("Régler le solde","check",a.dark,ActionKind::Secondary).on_press(Message::PaymentAmount(format!("{}.{:02}",remaining/100,remaining%100))),text("Mode de règlement").size(theme::BODY)].spacing(theme::SPACE);
-    for method in database::PAYMENT_METHODS{
-        form=form.push(iced::widget::radio(method,method,Some(a.billing.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));
+    let b=&a.billing;let money=|v|database::money(v,&a.money_mode);
+    let mut form=column![row![text("1. Saisie").size(theme::BODY),text("→").size(theme::CAPTION),text("2. Vérification").size(theme::BODY),text("→").size(theme::CAPTION),text("3. Confirmation").size(theme::BODY)].spacing(8)].spacing(theme::SPACE);
+    if !b.receipt_success.is_empty(){form=form.push(management_status(&b.receipt_success,theme::Tone::Success));}
+    if !b.receipt_error.is_empty(){form=form.push(management_status(&b.receipt_error,theme::Tone::Danger));}
+    if let Some(plan)=&b.receipt_plan{
+        form=form.push(text("Vérifiez le règlement — aucune transaction enregistrée").size(theme::HEADING))
+            .push(text(format!("Reçu : {} · {}",money(plan.received),b.payment_method)));
+        for part in &plan.allocations{form=form.push(row![text(&part.number).width(Length::Fill),text(money(part.amount)),text(format!("Reste : {}",money(part.due-part.amount)))].spacing(theme::SPACE));}
+        form=form.push(text(format!("Total affecté : {}",money(plan.received-plan.advance))));
+        if plan.advance>0{form=form.push(text(format!("Excédent : {}",money(plan.advance))).size(theme::HEADING)).push(iced::widget::checkbox("Conserver cet excédent comme avance client",b.receipt_advance).on_toggle(Message::PaymentAllowAdvance));}
+        return form.push(row![controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind("Confirmer le règlement","check",a.dark,ActionKind::Primary).on_press_maybe((plan.advance==0||b.receipt_advance).then_some(Message::RecordCustomerPayment))].spacing(theme::SPACE));
     }
-    form=form.push(controls::labelled("Référence du règlement",controls::field("Facultatif",&a.billing.payment_reference).on_input(Message::PaymentReference)))
-        .push(controls::action_kind("Vérifier le règlement","eye",a.dark,ActionKind::Secondary).on_press_maybe(database::parse_price(&a.billing.payment_amount).is_some_and(|v|v>0&&v<=remaining).then_some(Message::PreviewCustomerPayment)));
-    if !a.billing.payment_preview.is_empty(){form=form.push(text("Vérifiez les factures concernées avant de confirmer.").size(theme::BODY));}
-    for part in &a.billing.payment_preview{
-        form=form.push(row![text(&part.number).width(Length::Fill),text(database::money(part.amount,&a.money_mode)),text(format!("Reste : {}",database::money(part.due-part.amount,&a.money_mode)))]);
+    let amount=database::parse_price(&b.payment_amount);
+    form=form.push(text(format!("Reste à régler : {}",money(remaining))).size(theme::HEADING))
+        .push(controls::labelled("Montant reçu (DA)",controls::field("Saisir le montant",&b.payment_amount).on_input(Message::PaymentAmount)));
+    if !b.payment_amount.trim().is_empty()&&amount.is_none_or(|v|v<=0){form=form.push(management_status("Saisissez un montant positif valide.",theme::Tone::Danger));}
+    if let Some(v)=amount.filter(|v|*v>remaining){
+        form=form.push(management_status(&format!("Excédent : {}",money(v-remaining)),theme::Tone::Warning));
+        if b.invoice_id.is_some(){form=form.push(controls::action_kind("Répartir sur le compte client","users",a.dark,ActionKind::Secondary).on_press(Message::PaymentToCustomer));}
+        else{form=form.push(text("L’excédent doit être explicitement accepté comme avance à l’étape suivante.").size(theme::CAPTION));}
     }
-    if !a.billing.payment_preview.is_empty(){form=form.push(crate::ui::controls::action("Confirmer le versement","check",a.dark,true).on_press(Message::RecordCustomerPayment));}
-    form
+    if remaining>0{form=form.push(controls::action_kind("Utiliser le montant du solde","check",a.dark,ActionKind::Secondary).on_press(Message::PaymentAmount(format!("{}.{:02}",remaining/100,remaining%100))));}
+    form=form.push(text("Mode de règlement").size(theme::BODY));
+    for method in database::PAYMENT_METHODS{form=form.push(iced::widget::radio(method,method,Some(b.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));}
+    let reference_required=matches!(b.payment_method.as_str(),"Virement"|"Chèque");
+    form=form.push(controls::labelled(if b.payment_method=="Chèque"{"Numéro du chèque"}else if b.payment_method=="Virement"{"Référence du virement"}else{"Référence facultative"},controls::field(if reference_required{"Obligatoire"}else{"Facultatif"},&b.payment_reference).on_input(Message::PaymentReference)));
+    if b.payment_method=="Chèque"{form=form.push(text("Enregistrer uniquement un chèque effectivement encaissé. Le suivi des chèques en attente sera ajouté séparément.").size(theme::CAPTION));}
+    if b.payment_customer.is_some(){
+        form=form.push(text("Factures à régler — ordre chronologique").size(theme::HEADING));
+        for part in &b.receipt_choices{form=form.push(iced::widget::checkbox(format!("{} · {}",part.number,money(part.due)),b.receipt_selection.contains(&part.invoice)).on_toggle(move |_|Message::PaymentSelectInvoice(part.invoice)));}
+        if b.receipt_choices.is_empty(){form=form.push(text("Aucune facture impayée : versement intégral en avance.").size(theme::CAPTION));}
+    }
+    form.push(row![controls::action_kind("Annuler la saisie","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind("Vérifier le règlement","forward",a.dark,ActionKind::Primary).on_press(Message::PreviewCustomerPayment)].spacing(theme::SPACE))
 }
 
 pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
@@ -518,14 +539,14 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     body=body.push(controls::labelled("Rechercher",controls::field("Dentiste ou numéro de facture",&a.search).on_input(Message::Search)))
         .push(text("Encaisser un règlement client").size(theme::HEADING));
     let mut count=0;
-    for b in a.billing.customer_balances.iter().filter(|b|Some(b.dentist_id)==a.billing.payment_customer||(b.billed>b.paid&&matches_query(&a.search,&[&b.name]))){
+    for b in a.billing.customer_balances.iter().filter(|b|Some(b.dentist_id)==a.billing.payment_customer||matches_query(&a.search,&[&b.name])){
         count+=1;
         let remaining=b.billed-b.paid;
         let expanded=a.billing.payment_customer==Some(b.dentist_id);
         let mut card=registry_header(row![dentist_identity(b.name.as_str(),"Compte client",a.dark),text(database::money(remaining,&a.money_mode))],expanded,a.dark,Some(if expanded{Message::CloseBillingDetail}else{Message::SelectPaymentCustomer(b.dentist_id)}));
         if expanded{
             card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode))));
-            if remaining>0{card=card.push(text("Affectation aux factures impayées les plus anciennes.").size(theme::CAPTION)).push(payment_form(a,remaining));}else{card=card.push(text("Ce compte est soldé."));}
+            card=card.push(text(format!("Avance client disponible : {}",database::money(b.advance,&a.money_mode)))).push(payment_form(a,remaining));
         }
         body=body.push(registry_panel(card));
     }
@@ -539,7 +560,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         if expanded{
             card=card.push(iced::widget::horizontal_rule(1));
             let remaining=i.total-i.paid;
-            if remaining>0{card=card.push(payment_form(a,remaining));}else{card=card.push(text("Cette facture est réglée."));}
+            if remaining>0||!a.billing.receipt_success.is_empty(){card=card.push(payment_form(a,remaining));}else{card=card.push(text("Cette facture est réglée."));}
             card=card.push(text("Historique des règlements").size(theme::HEADING));
             for p in &a.billing.payments{card=card.push(management_row(row![text(&p.date).width(Length::Fill),text(&p.method),text(&p.reference),text(database::money(p.amount,&a.money_mode))]));}
         }

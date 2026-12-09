@@ -13,6 +13,23 @@ pub(super) fn payment_target(a:&App)->Option<database::PaymentTarget>{
         _=>None
     }
 }
+pub(super) fn clear_receipt(a:&mut App){
+    a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();
+    a.billing.receipt_plan=None;a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();
+    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
+}
+fn invalidate_receipt(a:&mut App){
+    a.billing.payment_preview.clear();a.billing.receipt_plan=None;a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
+}
+fn load_receipt_choices(a:&mut App,p:&std::path::Path){
+    a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();
+    if let Some(target)=payment_target(a){
+        match database::receipt_invoices(p,target){
+            Ok(choices)=>{a.billing.receipt_selection=choices.iter().map(|r|r.invoice).collect();a.billing.receipt_choices=choices;},
+            Err(e)=>a.billing.receipt_error=format!("Factures indisponibles : {e}")
+        }
+    }
+}
 pub(super) fn price_input(v:Option<i64>)->String{v.map(|n|format!("{}.{:02}",n/100,n%100)).unwrap_or_default()}
 pub(super) fn clear_tariff(a:&mut App){a.catalog.rule_target=None;a.catalog.rule_draft.clear();a.catalog.rule_reason.clear();a.catalog.tariff_form=false;a.catalog.tariff_reason.clear();a.catalog.tariff_edit=None;a.catalog.cat_kind.clear();a.catalog.cat_material.clear();a.catalog.cat_price.clear();a.catalog.tariff_per_element=false;a.catalog.tariff_material_cost.clear();a.catalog.tariff_labour_cost.clear();a.catalog.tariff_fixed_cost.clear();}
 
@@ -34,12 +51,12 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             a.message=match result{Ok(path)=>{let status=format!("PDF enregistré : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
         Message::CloseBillingDetail=>{
-            if matches!(a.page,Page::Invoices|Page::Payments){a.billing.invoice_id=None;a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.documents.pdf=None;}
+            if matches!(a.page,Page::Invoices|Page::Payments){if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()){a.billing.receipt_error="Annulez ou confirmez le règlement avant de fermer.".into();return;}a.billing.invoice_id=None;a.billing.payment_customer=None;clear_receipt(a);a.documents.pdf=None;}
         },
         Message::PayInvoice(id)=>{
             if a.page!=Page::Invoices||!a.billing.invoices.iter().any(|i|i.id==id&&i.paid<i.total){return;}
             if !can_leave_editor(a){return;}leave_workspace(a);a.page=Page::Payments;a.billing.invoice_id=Some(id);
-            if let Err(e)=refresh(a){a.message=e.to_string();}
+            if let Err(e)=refresh(a){a.message=e.to_string();}else{load_receipt_choices(a,p);}
         },
         Message::InvoiceTab(tab)=>{
             if a.page==Page::Invoices&&tab<=3{a.billing.invoice_tab=tab;a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_number.clear();a.documents.pdf=None;}
@@ -47,30 +64,58 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
         Message::OpenCustomerAccount(id)=>{
             if a.page!=Page::Dentists||!a.billing.customer_balances.iter().any(|b|b.dentist_id==id){return;}
             if !can_leave_editor(a){return;}leave_workspace(a);a.page=Page::Payments;a.billing.payment_customer=Some(id);
-            if let Err(e)=refresh(a){a.message=e.to_string();}
+            if let Err(e)=refresh(a){a.message=e.to_string();}else{load_receipt_choices(a,p);}
         },
         Message::SelectPaymentCustomer(id)=>{
-            if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_preview.is_empty()||!a.billing.payment_reference.trim().is_empty()){a.message="Fermez le règlement en cours avant de changer de compte.".into();return;}
-            if a.page==Page::Payments&&a.billing.customer_balances.iter().any(|b|b.dentist_id==id){a.billing.payment_customer=Some(id);a.billing.invoice_id=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();}
+            if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_preview.is_empty()||!a.billing.payment_reference.trim().is_empty()){a.billing.receipt_error="Annulez ou confirmez le règlement en cours avant de changer de compte.".into();return;}
+            if a.page==Page::Payments&&a.billing.customer_balances.iter().any(|b|b.dentist_id==id){a.billing.payment_customer=Some(id);a.billing.invoice_id=None;clear_receipt(a);a.billing.payment_method="Espèces".into();load_receipt_choices(a,p);}
         },
         Message::FinanceTab(tab)=>{if a.page==Page::Statistics&&tab<=2{a.finance_tab=tab;a.profit_dentist=None;a.profit_order=None;}},
         Message::ProfitDentist(id)=>{a.profit_dentist=if a.profit_dentist==Some(id){None}else{Some(id)};a.profit_order=None;},
         Message::ProfitOrder(id)=>{a.profit_order=if a.profit_order==Some(id){None}else{Some(id)};},
         Message::InvoiceDiscount(v)=>a.billing.invoice_discount=v,
+        Message::PaymentSelectInvoice(id)=>{
+            if a.billing.payment_customer.is_some()&&a.billing.receipt_choices.iter().any(|r|r.invoice==id){
+                if a.billing.receipt_selection.contains(&id){a.billing.receipt_selection.retain(|v|*v!=id);}else{a.billing.receipt_selection.push(id);}
+                invalidate_receipt(a);
+            }
+        },
+        Message::PaymentAllowAdvance(value)=>{a.billing.receipt_advance=value&&a.billing.receipt_plan.as_ref().is_some_and(|r|r.advance>0&&matches!(r.target,database::PaymentTarget::Customer(_)));},
+        Message::PaymentBack=>invalidate_receipt(a),
+        Message::PaymentCancel=>{clear_receipt(a);load_receipt_choices(a,p);},
+        Message::PaymentToCustomer=>{
+            if let Some(database::PaymentTarget::Invoice(id))=payment_target(a){
+                match database::preview_receipt(p,database::PaymentTarget::Invoice(id),1,None){
+                    Ok(plan)=>{a.billing.payment_customer=Some(plan.dentist);a.billing.invoice_id=None;invalidate_receipt(a);load_receipt_choices(a,p);},
+                    Err(e)=>a.billing.receipt_error=format!("Compte client indisponible : {e}")
+                }
+            }
+        },
         Message::PreviewCustomerPayment=>{
             if a.page!=Page::Payments{return;}
-            a.billing.payment_preview.clear();
-            if let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.billing.payment_amount)){
-                match database::preview_payment(p,target,amount){Ok(v)=>a.billing.payment_preview=v,Err(e)=>a.message=format!("Répartition impossible : {e}")}
+            invalidate_receipt(a);
+            let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.billing.payment_amount))else{a.billing.receipt_error="Saisissez un montant valide.".into();return;};
+            if amount<=0{a.billing.receipt_error="Le montant doit être supérieur à zéro.".into();return;}
+            if matches!(a.billing.payment_method.as_str(),"Virement"|"Chèque")&&a.billing.payment_reference.trim().is_empty(){a.billing.receipt_error="La référence du virement ou du chèque est obligatoire.".into();return;}
+            let selection=matches!(target,database::PaymentTarget::Customer(_)).then_some(a.billing.receipt_selection.as_slice());
+            match database::preview_receipt(p,target,amount,selection){
+                Ok(plan) if plan.advance>0&&matches!(target,database::PaymentTarget::Invoice(_))=>{a.billing.receipt_error="Montant supérieur au solde. Ouvrez le compte client pour répartir le versement ou conserver une avance.".into();},
+                Ok(plan)=>{a.billing.payment_preview=plan.allocations.clone();a.billing.receipt_plan=Some(plan);},
+                Err(e)=>a.billing.receipt_error=format!("Répartition impossible. Actualisez les factures : {e}")
             }
         },
         Message::RecordCustomerPayment=>{
             if a.page!=Page::Payments{return;}
-            let (Some(target),Some(amount))=(payment_target(a),database::parse_price(&a.billing.payment_amount))else{a.message="Sélectionner un compte ou une facture et saisir un montant valide.".into();return;};
-            if a.billing.payment_preview.is_empty(){a.message="Vérifier le règlement avant confirmation.".into();return;}
-            match database::record_payment_checked(p,target,amount,&a.billing.payment_method,&a.billing.payment_reference,&a.account.as_ref().unwrap().username,&a.billing.payment_preview){
-                Ok(())=>{a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.message="Règlement enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},
-                Err(e)=>{a.billing.payment_preview.clear();a.message=format!("Règlement refusé : vérifier de nouveau la répartition. {e}");}
+            let Some(plan)=a.billing.receipt_plan.clone()else{a.billing.receipt_error="Vérifiez le règlement avant de confirmer.".into();return;};
+            if payment_target(a)!=Some(plan.target)||database::parse_price(&a.billing.payment_amount)!=Some(plan.received){invalidate_receipt(a);a.billing.receipt_error="Le versement a changé. Vérifiez à nouveau.".into();return;}
+            let selection=matches!(plan.target,database::PaymentTarget::Customer(_)).then_some(a.billing.receipt_selection.as_slice());
+            match database::record_receipt_checked(p,&plan,selection,a.billing.receipt_advance,&a.billing.payment_method,&a.billing.payment_reference,&a.account.as_ref().unwrap().username){
+                Ok(())=>{
+                    clear_receipt(a);
+                    a.billing.receipt_success=format!("Règlement enregistré : {}. Avance : {}.",database::money(plan.received,&a.money_mode),database::money(plan.advance,&a.money_mode));
+                    if let Err(e)=refresh(a){a.billing.receipt_error=format!("Versement enregistré, actualisation impossible : {e}");}else{load_receipt_choices(a,p);}
+                },
+                Err(e)=>{invalidate_receipt(a);a.billing.receipt_error=format!("Aucun versement enregistré. Vérifiez les soldes et la répartition : {e}");}
             }
         },
         Message::InvoiceOrder(id)=>{
@@ -109,8 +154,8 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             }
         },
         Message::InvoiceNumber(s)=>a.billing.invoice_number=s,
-        Message::OpenInvoice(id)=>{if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_preview.is_empty()||!a.billing.payment_reference.trim().is_empty()){a.message="Fermez le règlement en cours avant de changer de facture.".into();return;}if !matches!(a.page,Page::Invoices|Page::Payments|Page::Orders)||!a.billing.invoices.iter().any(|i|i.id==id){return;}let follow=a.page==Page::Invoices&&a.documents.pdf.is_some()&&a.billing.invoice_id!=Some(id);a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.billing.invoice_id=Some(id);a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.billing.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}else if follow{let result=a.path.as_ref().ok_or_else(||"Base indisponible.".to_owned()).and_then(|p|invoice_preview_path(p,id));match result{Ok(path)=>show_pdf(a,path),Err(e)=>{a.documents.pdf=None;a.message=format!("Aperçu impossible : {e}");}}}},
-        Message::PaymentAmount(s)=>{a.billing.payment_amount=s;a.billing.payment_preview.clear();}, Message::PaymentMethod(s)=>{a.billing.payment_method=s;a.billing.payment_preview.clear();}, Message::PaymentReference(s)=>{a.billing.payment_reference=s;a.billing.payment_preview.clear();},
+        Message::OpenInvoice(id)=>{if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_preview.is_empty()||!a.billing.payment_reference.trim().is_empty()){a.billing.receipt_error="Annulez ou confirmez le règlement en cours avant de changer de facture.".into();return;}if !matches!(a.page,Page::Invoices|Page::Payments|Page::Orders)||!a.billing.invoices.iter().any(|i|i.id==id){return;}let follow=a.page==Page::Invoices&&a.documents.pdf.is_some()&&a.billing.invoice_id!=Some(id);a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.billing.invoice_id=Some(id);a.billing.payment_customer=None;clear_receipt(a);a.billing.payment_method="Espèces".into();if let Err(e)=refresh(a){a.message=e.to_string();}else if a.page==Page::Payments{load_receipt_choices(a,p);}else if follow{let result=a.path.as_ref().ok_or_else(||"Base indisponible.".to_owned()).and_then(|p|invoice_preview_path(p,id));match result{Ok(path)=>show_pdf(a,path),Err(e)=>{a.documents.pdf=None;a.message=format!("Aperçu impossible : {e}");}}}},
+        Message::PaymentAmount(s)=>{a.billing.payment_amount=s;invalidate_receipt(a);}, Message::PaymentMethod(s)=>{a.billing.payment_method=s;invalidate_receipt(a);}, Message::PaymentReference(s)=>{a.billing.payment_reference=s;invalidate_receipt(a);},
         _=>unreachable!("non-billing event routed to billing handler"),
     }
 }

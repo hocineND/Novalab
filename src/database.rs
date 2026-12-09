@@ -278,6 +278,13 @@ mod tests {
         let c=open(&path).unwrap();
         assert_eq!(c.query_row("SELECT COUNT(*) FROM payments WHERE receipt_id IS NOT NULL",[],|r|r.get::<_,i64>(0)).unwrap(),3);
         assert_eq!(c.query_row("SELECT COUNT(*) FROM customer_receipts",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        let plan=preview_receipt(&path,PaymentTarget::Customer(dentist),2299900,None).unwrap();
+        assert_eq!(plan.advance,100000);assert_eq!(plan.allocations.iter().map(|p|p.amount).sum::<i64>(),2199900);
+        assert!(record_receipt_checked(&path,&plan,None,false,"Virement","BANK-001","test").is_err());
+        record_receipt_checked(&path,&plan,None,true,"Virement","BANK-001","test").unwrap();
+        assert!(record_receipt_checked(&path,&plan,None,true,"Virement","BANK-001","test").is_err());
+        let b=customer_balances(&path).unwrap().remove(0);assert_eq!(b.advance,100000);assert_eq!(b.paid,b.billed);
+        assert_eq!(finance(&path,"").unwrap().received,4800000);
         assert!(c.execute("DELETE FROM tariff_history",[]).is_err());
         drop(c);std::fs::remove_file(path).unwrap();
     }

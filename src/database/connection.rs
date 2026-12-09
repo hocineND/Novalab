@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=39;
+pub const SCHEMA_VERSION:i64=40;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -517,6 +517,11 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TRIGGER catalogue_rule_history_no_update BEFORE UPDATE ON catalogue_rule_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         CREATE TRIGGER catalogue_rule_history_no_delete BEFORE DELETE ON catalogue_rule_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         UPDATE schema_version SET version=39;")?;
+    }
+    if version<=39{
+        tx.execute_batch("ALTER TABLE customer_receipts ADD COLUMN advance_minor INTEGER NOT NULL DEFAULT 0 CHECK(advance_minor>=0 AND advance_minor<=amount_minor);
+        CREATE INDEX IF NOT EXISTS customer_receipts_dentist ON customer_receipts(dentist_id);
+        UPDATE schema_version SET version=40;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;
