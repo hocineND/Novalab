@@ -90,10 +90,11 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         ].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
     if a.rx.editor.is_open()&&a.rx.editor.is_new_order(){return body.push(super::super::prescription::panel(a));}
+    let mut detail=column![].spacing(theme::SECTION);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
         let editable=o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id);
-        body=body.push(row![controls::action_kind("Commandes","back",a.dark,ActionKind::Quiet).on_press_maybe(a.documents.case_job.is_none().then_some(Message::CloseOrderInspection)),text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+        detail=detail.push(row![controls::action_kind("Réduire","back",a.dark,ActionKind::Quiet).on_press_maybe(a.documents.case_job.is_none().then_some(Message::CloseOrderInspection)),text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
         let busy=a.documents.case_job.is_some();
         let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         if admin&&o.status!="cancelled"{
@@ -106,21 +107,30 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
         }
         if !busy{actions=actions.push(iced::widget::pick_list(more,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
-        body=body.push(iced::widget::scrollable(actions).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
-        if !editable{body=body.push(text("Modification administrative indisponible : commande annulée, livrée ou facturée.").size(theme::CAPTION));}
+        detail=detail.push(iced::widget::scrollable(actions).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+        if !editable{detail=detail.push(text("Modification administrative indisponible : commande annulée, livrée ou facturée.").size(theme::CAPTION));}
         let info=column![text(&o.dentist).size(18),text(format!("Patient : {}",if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})),text(format!("Réception : {}   ·   Livraison : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))),text(if o.notes.is_empty(){"Aucune observation"}else{&o.notes}).size(theme::BODY)].spacing(theme::SPACE);
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};
         let finance=column![text("Total convenu").size(theme::CAPTION),text(total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::BODY)].spacing(theme::SPACE);
-        body=body.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
-        if a.documents.case_order==Some(o.id){body=body.push(super::super::case_panel::panel(a,o.id));}
-        body=body.push(text(format!("Prescriptions techniques ({})",a.inspected_prostheses.len())).size(theme::HEADING));
+        detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
+        if a.documents.case_order==Some(o.id){detail=detail.push(super::super::case_panel::panel(a,o.id));}
+        detail=detail.push(text(format!("Prescriptions techniques ({})",a.inspected_prostheses.len())).size(theme::HEADING));
         for p in &a.inspected_prostheses{
-            body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,48),text(format!("{} · {}",p.kind,p.material)).size(16).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE),text(format!("FDI : {}   ·   Teinte : {} {}",p.teeth,p.details.shade_system,p.shade)),super::super::prosthesis_preview::preview(p),text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))),text(if p.details.instructions.is_empty(){"—"}else{&p.details.instructions})].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+            if let Some((id,step))=&a.inspected_step{if *id==p.id{
+                let current=p.workflow.iter().position(|s|s==&p.stage);let selected=p.workflow.iter().position(|s|s==step);
+                let status=match (selected,current){(Some(i),Some(j)) if i<j=>"Terminée dans le circuit actuel",(Some(i),Some(j)) if i==j=>"Étape actuelle",(Some(_),Some(_))=>"À venir",_=>"État inconnu"};
+                let mut history=column![text(format!("{} — {}",database::stage_label(step),status)).size(theme::HEADING),text("Historique des passages à cette étape").size(theme::CAPTION)].spacing(theme::SPACE);
+                let mut count=0;for entry in &a.inspected_history{if entry.next==*step{count+=1;history=history.push(text(format!("{} · {}",entry.changed_at,if entry.reason.is_empty(){"Passage enregistré"}else{&entry.reason})).size(theme::BODY));}}
+                if count==0{history=history.push(text("Aucun passage enregistré.").size(theme::CAPTION));}
+                detail=detail.push(container(history).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+            }}
+            detail=detail.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,48),text(format!("{} · {}",p.kind,p.material)).size(16).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE),text(format!("FDI : {}   ·   Teinte : {} {}",p.teeth,p.details.shade_system,p.shade)),super::super::prosthesis_preview::preview(p),text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))),text(if p.details.instructions.is_empty(){"—"}else{&p.details.instructions})].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
         }
-        if a.inspected_prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
-        return body;
+        if a.inspected_prostheses.is_empty(){detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
     }
-    let visible:Vec<_>=a.orders.iter().filter(|o|order_matches_registry(o,a.show_cancelled_orders,&a.search,a.filter)).collect();
+    let mut visible:Vec<_>=a.orders.iter().filter(|o|order_matches_registry(o,a.show_cancelled_orders,"",a.filter)&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
+    visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
+    if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
     body=body.push(row![text(format!("{} commande(s)",visible.len())).size(theme::BODY).width(Length::Fill),controls::action_kind(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,ActionKind::Primary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(controls::labelled("Rechercher",controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search).width(Length::Fill)));
     let mut filters=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
@@ -133,9 +143,45 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     if visible.is_empty(){
         return body.push(controls::empty_state("Aucune commande correspondante","Modifiez la recherche ou les filtres, ou créez une commande."));
     }
-    body=body.push(order_header());
-    for o in visible{body=body.push(order_line_action(o,Message::InspectOrder(o.id)));}
+    let mut detail=Some(detail);
+    for o in visible{
+        let expanded=a.inspected_order==Some(o.id);
+        let mut card=registry_card(a,o,true);
+        if expanded{if let Some(content)=detail.take(){card=card.push(content);}}
+        body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
     body
+}
+
+fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'a,Message>{
+    use iced::widget::{column,container};
+    use super::super::theme;
+    let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
+    let mut kinds=std::collections::BTreeMap::<&str,usize>::new();
+    for p in items{*kinds.entry(&p.kind).or_default()+=1;}
+    let summary=if kinds.is_empty(){"Sans prescription".into()}else{kinds.iter().map(|(k,n)|if *n==1{k.to_string()}else{format!("{n} × {k}")}).collect::<Vec<_>>().join(" · ")};
+    let expanded=interactive&&a.inspected_order==Some(o.id);
+    let mut identity=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    if kinds.len()==1{identity=identity.push(crate::restoration_icons::icon(items[0].kind.as_str(),a.dark,48));}else{identity=identity.push(crate::restoration_icons::icon("",a.dark,48));}
+    let mut labels=column![text(summary).size(theme::HEADING),text(&o.dentist).size(theme::BODY),text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::CAPTION)].spacing(3).width(Length::Fill);
+    if items.len()==1{labels=labels.push(text(format!("{} · FDI {}",items[0].material,items[0].teeth)).size(theme::CAPTION));}
+    identity=identity.push(labels).push(column![text("Livraison").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(theme::BODY),order_status(o)].spacing(3)).push(crate::nav_icons::icon(if expanded{"up"}else{"down"},a.dark,false));
+    let msg=if expanded{Message::CloseOrderInspection}else if interactive{Message::InspectOrder(o.id)}else if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Secretary){Message::InspectOrder(o.id)}else{Message::Order(o.id)};
+    let mut card=column![button(identity).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press_maybe(a.documents.case_job.is_none().then_some(msg))].spacing(theme::SPACE);
+    if items.len()>1&&!expanded{card=card.push(text(format!("{} prothèses · {} livrée(s) · ouvrir pour les circuits individuels",items.len(),o.delivered)).size(theme::CAPTION));}
+    if items.len()==1||expanded{for p in items{
+        if items.len()>1{card=card.push(row![crate::restoration_icons::icon(&p.kind,a.dark,32),text(format!("{} · {} · FDI {}",p.kind,p.material,p.teeth)).size(theme::BODY)].align_y(iced::Alignment::Center).spacing(theme::SPACE));}
+        let current=p.workflow.iter().position(|s|s==&p.stage);
+        let mut line=row![].spacing(4);
+        for (i,step) in p.workflow.iter().enumerate(){
+            let (mark,color)=match current{Some(j) if i<j=>("✓",iced::Color::from_rgb8(38,155,130)),Some(j) if i==j=>("●",iced::Color::from_rgb8(57,132,216)),_=>("○",theme::muted(&theme::palette(a.dark,&a.accent)))};
+            let selected=a.inspected_step.as_ref().is_some_and(|(id,s)|*id==p.id&&s==step);
+            let tile=column![container(iced::widget::Space::with_height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()}),text(format!("{mark} {}",database::stage_label(step))).size(theme::CAPTION)].spacing(4).width(Length::Fill);
+            line=line.push(button(tile).width(110).padding(5).style(if selected{theme::secondary}else{theme::quiet}).on_press_maybe((interactive&&a.documents.case_job.is_none()).then(||Message::InspectOrderStep(o.id,p.id,step.clone()))));
+        }
+        card=card.push(iced::widget::scrollable(line).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+    }}
+    card
 }
 
 fn order_matches_registry(o:&database::Order,cancelled:bool,query:&str,filter:OrderFilter)->bool{
@@ -325,10 +371,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(iced::widget::scrollable(filters).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
     if visible.is_empty(){return body.push(controls::empty_state("Aucune commande correspondante","Modifiez les filtres ou la recherche."));}
     if role==Some(crate::auth::Role::Secretary){body=body.push(text("Consultez les commandes ; la confirmation de livraison reste réservée au personnel autorisé.").size(theme::CAPTION));}
-    body=body.push(order_header());
-    for o in visible{
-        body=body.push(order_line_action(o,if role==Some(crate::auth::Role::Secretary){Message::InspectOrder(o.id)}else{Message::Order(o.id)}));
-    }
+    for o in visible{body=body.push(iced::widget::container(registry_card(a,o,false)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body
 }
 

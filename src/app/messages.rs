@@ -13,7 +13,7 @@ pub(crate) enum Message {
     ToggleUpdateAdvanced,UpdateToken(String),StoreUpdateToken,ForgetUpdateToken,UpdateChannel(bool),CheckUpdates,UpdatesChecked(Result<Option<crate::updates::Available>,String>),DownloadUpdate,UpdateDownloaded(Result<crate::updates::Downloaded,String>),InstallUpdate,
     ToothDragStart(u8),ToothDragEnter(u8),ToothDragEnd,SelectArch(bool),
     CloseProductionOrder,CloseTraceEditor,ToggleProductionDetails(i64),
-    InspectOrder(i64),CloseOrderInspection,ShowCancelledOrders,
+    InspectOrder(i64),InspectOrderStep(i64,i64,String),CloseOrderInspection,ShowCancelledOrders,
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,
     EditOrderMetadata(i64),SaveOrderMetadata,CancelOrderMetadata,DuplicateOrder(i64),
     Received(String),PatientRef(String),AgreedPrice(String),ExportWorkOrder(i64),

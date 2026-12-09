@@ -163,16 +163,22 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::PdfFit(width)=>{if let Some(v)=&mut a.documents.pdf{v.fit=if width{crate::pdf_viewer::Fit::Width}else{crate::pdf_viewer::Fit::Page};}},
         Message::PdfActualSize(value)=>{if let Some(v)=&mut a.documents.pdf{v.actual_size=value;}},
         Message::ShowArchivedDentists=>a.show_archived_dentists=!a.show_archived_dentists,
+        Message::InspectOrderStep(order,prosthesis,step)=>{
+            if a.page!=Page::Orders||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
+            if !a.orders.iter().any(|o|o.id==order)||!a.registry_prostheses.get(&order).is_some_and(|items|items.iter().any(|p|p.id==prosthesis&&p.workflow.contains(&step))){return;}
+            let result=(||->rusqlite::Result<_>{let items=database::load_prostheses(p,order)?;if !items.iter().any(|item|item.id==prosthesis&&item.workflow.contains(&step)){return Err(rusqlite::Error::InvalidQuery);}let history=database::load_history(p,prosthesis)?;Ok((items,history))})();
+            match result{Ok((items,history))=>{if a.inspected_order!=Some(order){a.documents.pdf=None;a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();}a.inspected_order=Some(order);a.inspected_prostheses=items;a.inspected_step=Some((prosthesis,step));a.inspected_history=history;},Err(e)=>a.message=e.to_string()}
+        },
         Message::InspectOrder(id)=>{
             if !matches!(a.page,Page::Orders|Page::Deliveries)||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
             if !a.orders.iter().any(|o|o.id==id){return;}
-            match database::load_prostheses(p,id){Ok(items)=>{if a.page==Page::Deliveries{leave_workspace(a);a.page=Page::Orders;}if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();},Err(e)=>a.message=e.to_string()}
+            match database::load_prostheses(p,id){Ok(items)=>{if a.page==Page::Deliveries{leave_workspace(a);a.page=Page::Orders;}if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();},Err(e)=>a.message=e.to_string()}
         },
         Message::CloseOrderInspection=>{
             if a.documents.case_job.is_some(){a.message="Import en cours.".into();return;}
-            a.documents.pdf=None;a.inspected_order=None;a.inspected_prostheses.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
+            a.documents.pdf=None;a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
         },
-        Message::ShowCancelledOrders=>{if a.page!=Page::Orders||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some(){return;}a.show_cancelled_orders=!a.show_cancelled_orders;a.filter=super::OrderFilter::All;a.inspected_order=None;a.inspected_prostheses.clear();},
+        Message::ShowCancelledOrders=>{if a.page!=Page::Orders||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some(){return;}a.show_cancelled_orders=!a.show_cancelled_orders;a.filter=super::OrderFilter::All;a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();},
         Message::RequestRecordAction(action)=>{
             if role!=Role::Admin{return;}
             let valid=match action{

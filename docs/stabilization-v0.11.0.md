@@ -126,3 +126,6 @@ Schema 32 expands the single title field to Dr, Pr, M., Mme or none, preserving 
 
 ## P5 — restoration illustration library
 Original twelve approved SVG category pictograms plus neutral fallback. Shared theme-aware 192px cached raster rendering via existing infrastructure. Integrated into reception selection preview, prescription review and draft queue, order detail, production cards and standard tariff list. Labels retained; no patient anatomy inferred. Registry/stepper redesign and PDF/statistics integration remain pending; no invented type for multi-restoration orders. No new dependencies or schema changes. Compilation pending.
+
+## P5 — restoration-first registry
+Orders and deliveries share restoration cards from one bulk summary query, with true saved circuits and explicit per-stage inspection in Orders. One expanded order; existing administrative controls and production routing retained. Multiple prostheses show a grouped summary and separate circuits on expansion. Stage inspection is read-only and loads actual history, not inferred dates; no production transition permission changes. Delivery stepper read-only. Horizontal scrolling supports extended circuits. Build/runtime validation pending.

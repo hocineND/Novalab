@@ -12,7 +12,7 @@ pub(crate) struct App {
     pub(crate) rx:ReceptionState,
     pub(crate) documents:DocumentState,
     pub(crate) billing:BillingState,
-    pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
+    pub(crate) registry_prostheses:std::collections::BTreeMap<i64,Vec<database::RegistryProsthesis>>,pub(crate) inspected_step:Option<(i64,String)>,pub(crate) inspected_history:Vec<database::HistoryEntry>,pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
     pub(crate) order_metadata_edit:Option<i64>,
     
     
