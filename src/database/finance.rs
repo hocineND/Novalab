@@ -22,7 +22,7 @@ pub struct CustomerBalance {pub dentist_id:i64,pub name:String,pub billed:i64,pu
 pub fn customer_balances(path:&Path)->SqlResult<Vec<CustomerBalance>>{
     let c=open(path)?;
     let mut q=c.prepare("WITH receipts AS (SELECT invoice_id,SUM(amount_minor) AS paid FROM payments GROUP BY invoice_id)
-      SELECT d.id,d.name,COALESCE(SUM(i.total_minor),0),COALESCE(SUM(r.paid),0),COALESCE((SELECT SUM(cr.advance_minor-COALESCE((SELECT SUM(a.amount_minor) FROM advance_allocations a WHERE a.receipt_id=cr.id),0)) FROM customer_receipts cr WHERE cr.dentist_id=d.id),0)
+      SELECT d.id,d.name,COALESCE(SUM(i.total_minor),0),COALESCE(SUM(r.paid),0),COALESCE((SELECT SUM(a.available) FROM available_advances a WHERE a.dentist_id=d.id),0)
       FROM dentists d LEFT JOIN orders o ON o.dentist_id=d.id LEFT JOIN invoices i ON i.order_id=o.id
       LEFT JOIN receipts r ON r.invoice_id=i.id GROUP BY d.id,d.name ORDER BY d.name,d.id")?;
     let rows=q.query_map([],|r|Ok(CustomerBalance{dentist_id:r.get(0)?,name:r.get(1)?,billed:r.get(2)?,paid:r.get(3)?,advance:r.get(4)?}))?;
@@ -101,7 +101,7 @@ pub struct AdvancePlan{pub allocation:ReceiptPlan,pub available:i64,pub sources:
 fn advance_plan_on(c:&rusqlite::Connection,target:PaymentTarget,amount:i64,selection:Option<&[i64]>)->SqlResult<AdvancePlan>{
     let allocation=receipt_plan_on(c,target,amount,selection)?;
     if allocation.advance!=0||allocation.allocations.is_empty(){return Err(rusqlite::Error::InvalidQuery);}
-    let mut q=c.prepare("SELECT cr.id,cr.advance_minor-COALESCE((SELECT SUM(a.amount_minor) FROM advance_allocations a WHERE a.receipt_id=cr.id),0) AS available FROM customer_receipts cr WHERE cr.dentist_id=?1 AND available>0 ORDER BY cr.created_at,cr.id")?;
+    let mut q=c.prepare("SELECT id,available FROM available_advances WHERE dentist_id=?1 AND available>0 ORDER BY created_at,id")?;
     let rows=q.query_map([allocation.dentist],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?.collect::<SqlResult<Vec<_>>>()?;
     let available=rows.iter().try_fold(0i64,|sum,(_,n)|sum.checked_add(*n)).ok_or(rusqlite::Error::InvalidQuery)?;
     if amount>available{return Err(rusqlite::Error::InvalidQuery);}
@@ -133,6 +133,38 @@ pub fn apply_advance_checked(path:&Path,expected:&AdvancePlan,selection:Option<&
     }
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Avance client affectée',?2)",params![actor,format!("Dentiste #{} : {} centimes",actual.allocation.dentist,actual.allocation.received)])?;
     tx.commit()
+}
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct RefundPlan{pub dentist:i64,pub amount:i64,pub available:i64,pub sources:Vec<AdvanceSource>}
+#[derive(Debug,Clone)]
+pub struct AdvanceRefund{pub id:i64,pub amount:i64,pub method:String,pub reference:String,pub reason:String,pub actor:String,pub date:String}
+fn refund_plan_on(c:&rusqlite::Connection,dentist:i64,amount:i64)->SqlResult<RefundPlan>{
+    if amount<=0{return Err(rusqlite::Error::InvalidQuery);}
+    let mut q=c.prepare("SELECT id,available FROM available_advances WHERE dentist_id=?1 AND available>0 ORDER BY created_at,id")?;
+    let rows=q.query_map([dentist],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?.collect::<SqlResult<Vec<_>>>()?;
+    let available=rows.iter().try_fold(0i64,|sum,(_,n)|sum.checked_add(*n)).ok_or(rusqlite::Error::InvalidQuery)?;
+    if amount>available{return Err(rusqlite::Error::InvalidQuery);}
+    let mut left=amount;let mut sources=Vec::new();
+    for (receipt,available) in rows{if left==0{break;}let part=left.min(available);sources.push(AdvanceSource{receipt,available,amount:part});left-=part;}
+    if left!=0{return Err(rusqlite::Error::InvalidQuery);}
+    Ok(RefundPlan{dentist,amount,available,sources})
+}
+pub fn preview_refund(path:&Path,dentist:i64,amount:i64)->SqlResult<RefundPlan>{refund_plan_on(&open(path)?,dentist,amount)}
+pub fn record_refund_checked(path:&Path,expected:&RefundPlan,method:&str,reference:&str,reason:&str,actor:&str)->SqlResult<()>{
+    if !matches!(method,"Espèces"|"Virement")||reason.trim().is_empty()||[reference,reason].iter().any(|s|s.chars().count()>250||s.chars().any(char::is_control))||(method=="Virement"&&reference.trim().is_empty()){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let actual=refund_plan_on(&tx,expected.dentist,expected.amount)?;
+    if actual!=*expected{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO advance_refunds(dentist_id,amount_minor,method,reference,reason,actor) VALUES(?1,?2,?3,?4,?5,?6)",params![actual.dentist,actual.amount,method,reference.trim(),reason.trim(),actor])?;
+    let id=tx.last_insert_rowid();
+    for source in &actual.sources{tx.execute("INSERT INTO advance_refund_sources(refund_id,receipt_id,amount_minor) VALUES(?1,?2,?3)",params![id,source.receipt,source.amount])?;}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Avance client remboursée',?2)",params![actor,format!("Remboursement #{id} : {} centimes",actual.amount)])?;
+    tx.commit()
+}
+pub fn advance_refunds(path:&Path,dentist:i64)->SqlResult<Vec<AdvanceRefund>>{
+    let c=open(path)?;let mut q=c.prepare("SELECT id,amount_minor,method,reference,reason,actor,datetime(created_at,'localtime') FROM advance_refunds WHERE dentist_id=?1 ORDER BY id DESC")?;
+    let rows=q.query_map([dentist],|r|Ok(AdvanceRefund{id:r.get(0)?,amount:r.get(1)?,method:r.get(2)?,reference:r.get(3)?,reason:r.get(4)?,actor:r.get(5)?,date:r.get(6)?}))?;
+    rows.collect()
 }
 pub fn preview_payment(path:&Path,target:PaymentTarget,amount:i64)->SqlResult<Vec<PaymentAllocation>>{
     Ok(allocation_on(&open(path)?,target,amount)?.1)
@@ -444,11 +476,12 @@ fn profit_lines(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<ProfitLine>>{
     rows.collect()
 }
 #[derive(Debug,Clone,Default)]
-pub struct Finance {pub billed:i64,pub received:i64,pub outstanding:i64,pub expenses:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
+pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let c=open(path)?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let received:i64=c.query_row("SELECT COALESCE((SELECT SUM(amount_minor) FROM customer_receipts WHERE ?1='' OR strftime('%Y-%m',created_at,'localtime')=?1),0)+COALESCE((SELECT SUM(amount_minor) FROM payments WHERE receipt_id IS NULL AND (?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1)),0)",[month],|r|r.get(0))?;
+    let refunded:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM advance_refunds WHERE ?1='' OR strftime('%Y-%m',created_at,'localtime')=?1",[month],|r|r.get(0))?;
     let outstanding:i64=c.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
     // Pending billing is a current queue, independent of the invoice month filter.
@@ -463,7 +496,7 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let reviewed_actual_cost=comparison.verified_cost;
     let reviewed_actual_sales=comparison.verified_sale;
     let reviewed_actual_lines=i64::try_from(comparison.verified).map_err(|_|rusqlite::Error::InvalidQuery)?;
-    Ok(Finance{billed,received,outstanding,expenses,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
+    Ok(Finance{billed,received,refunded,outstanding,expenses,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
 }
 
 #[cfg(test)]mod numbering_tests{

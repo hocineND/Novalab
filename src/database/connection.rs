@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=41;
+pub const SCHEMA_VERSION:i64=42;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -544,6 +544,36 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TRIGGER advance_allocations_no_update BEFORE UPDATE ON advance_allocations BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         CREATE TRIGGER advance_allocations_no_delete BEFORE DELETE ON advance_allocations BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
         UPDATE schema_version SET version=41;")?;
+    }
+    if version<=41{
+        tx.execute_batch("CREATE TABLE advance_refunds(
+            id INTEGER PRIMARY KEY,dentist_id INTEGER NOT NULL REFERENCES dentists(id),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),method TEXT NOT NULL CHECK(method IN ('Espèces','Virement')),
+            reference TEXT NOT NULL,reason TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now'))
+        );
+        CREATE TABLE advance_refund_sources(
+            refund_id INTEGER NOT NULL REFERENCES advance_refunds(id),receipt_id INTEGER NOT NULL REFERENCES customer_receipts(id),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),PRIMARY KEY(refund_id,receipt_id)
+        );
+        CREATE INDEX advance_refund_receipt ON advance_refund_sources(receipt_id);
+        CREATE VIEW available_advances AS SELECT cr.id,cr.dentist_id,cr.created_at,
+          cr.advance_minor-COALESCE((SELECT SUM(a.amount_minor) FROM advance_allocations a WHERE a.receipt_id=cr.id),0)
+          -COALESCE((SELECT SUM(s.amount_minor) FROM advance_refund_sources s WHERE s.receipt_id=cr.id),0) AS available FROM customer_receipts cr;
+        CREATE TRIGGER advance_refund_guard BEFORE INSERT ON advance_refund_sources BEGIN
+          SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM available_advances a JOIN advance_refunds r ON r.id=NEW.refund_id
+          WHERE a.id=NEW.receipt_id AND a.dentist_id=r.dentist_id AND NEW.amount_minor<=a.available
+          AND NEW.amount_minor<=r.amount_minor-COALESCE((SELECT SUM(s.amount_minor) FROM advance_refund_sources s WHERE s.refund_id=r.id),0))
+          THEN RAISE(ABORT,'Remboursement avance invalide') END;
+        END;
+        CREATE TRIGGER advance_allocation_refund_guard BEFORE INSERT ON advance_allocations BEGIN
+          SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM available_advances a WHERE a.id=NEW.receipt_id AND NEW.amount_minor<=a.available)
+          THEN RAISE(ABORT,'Avance insuffisante') END;
+        END;
+        CREATE TRIGGER advance_refunds_no_update BEFORE UPDATE ON advance_refunds BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER advance_refunds_no_delete BEFORE DELETE ON advance_refunds BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER advance_refund_sources_no_update BEFORE UPDATE ON advance_refund_sources BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER advance_refund_sources_no_delete BEFORE DELETE ON advance_refund_sources BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        UPDATE schema_version SET version=42;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

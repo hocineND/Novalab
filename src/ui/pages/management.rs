@@ -499,6 +499,7 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
     let b=&a.billing;let money=|v|database::money(v,&a.money_mode);
+    if b.refund_mode||b.refund_completed.is_some(){return refund_form(a);}
     let step=if b.receipt_completed.is_some(){2}else if b.receipt_plan.is_some(){1}else{0};
     let mut form=column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],step,a.dark)].spacing(theme::SECTION);
     if !b.receipt_error.is_empty(){form=form.push(container(text(&b.receipt_error).size(theme::BODY)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Danger)));}
@@ -522,6 +523,7 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     let amount=database::parse_price(&b.payment_amount);
     let selected_due=if b.payment_customer.is_some(){b.receipt_choices.iter().filter(|p|b.receipt_selection.contains(&p.invoice)).map(|p|p.due).fold(0i64,i64::saturating_add)}else{remaining};
     form=form.push(text(format!("Reste à régler : {}",money(remaining))).size(theme::HEADING));
+    if b.payment_customer.is_some()&&b.credit_available>0&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&b.payment_amount.trim().is_empty()&&b.payment_reference.trim().is_empty(){form=form.push(controls::action_kind("Rembourser une avance","wallet",a.dark,ActionKind::Secondary).on_press(Message::PaymentRefundMode));}
     if b.credit_available>0||b.use_credit{
         form=form.push(container(column![text(format!("Avance disponible : {}",money(b.credit_available))).size(theme::HEADING),iced::widget::checkbox("Utiliser une avance déjà encaissée",b.use_credit).on_toggle(Message::PaymentUseCredit)].spacing(8)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Neutral)));
     }
@@ -550,16 +552,41 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     }
     form
 }
+fn refund_form(a:&App)->Column<'_,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls};
+    let b=&a.billing;let money=|v|database::money(v,&a.money_mode);
+    let step=if b.refund_completed.is_some(){2}else if b.refund_plan.is_some(){1}else{0};
+    let mut form=column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],step,a.dark),text("Remboursement d’une avance").size(theme::TITLE)].spacing(theme::SECTION);
+    if !b.receipt_error.is_empty(){form=form.push(management_status(&b.receipt_error,theme::Tone::Danger));}
+    if let Some(plan)=&b.refund_completed{return form.push(management_status("Remboursement enregistré",theme::Tone::Success)).push(text(money(plan.amount)).size(26)).push(text(format!("Avance restante : {}",money(plan.available-plan.amount))));}
+    if let Some(plan)=&b.refund_plan{
+        return form.push(text(format!("Montant à rembourser : {}",money(plan.amount))).size(24))
+            .push(text(format!("Avance avant : {} · Après : {}",money(plan.available),money(plan.available-plan.amount))))
+            .push(text(format!("Mode : {} · Référence : {}",b.payment_method,b.payment_reference)))
+            .push(text(format!("Motif : {}",b.refund_reason)))
+            .push(text("Confirmez uniquement si les fonds ont effectivement été remis au client. Les factures restent inchangées.").size(theme::BODY));
+    }
+    form=form.push(text(format!("Avance disponible : {}",money(b.credit_available))).size(theme::HEADING))
+        .push(controls::labelled("Montant remboursé (DA)",controls::field("Montant",&b.payment_amount).on_input(Message::PaymentAmount)));
+    if database::parse_price(&b.payment_amount).is_some_and(|v|v>b.credit_available){form=form.push(management_status("Le montant dépasse l’avance disponible.",theme::Tone::Danger));}
+    form.push(controls::labelled("Mode",iced::widget::pick_list(vec!["Espèces","Virement"],Some(b.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).width(Length::Fill).style(theme::dropdown)))
+        .push(controls::labelled("Référence (obligatoire pour un virement)",controls::field("Référence",&b.payment_reference).on_input(Message::PaymentReference)))
+        .push(controls::labelled("Motif obligatoire",controls::field("Motif du remboursement",&b.refund_reason).on_input(Message::PaymentRefundReason)))
+        .push(text("Enregistrement d’une sortie de fonds réelle, sans modification des factures.").size(theme::CAPTION))
+}
 /// Fixed action bar: always visible, even for long invoice allocations.
 pub(crate) fn payment_bar(a:&App)->iced::Element<'_,Message>{
     use super::super::{theme,controls::{self,ActionKind}};
     let b=&a.billing;
-    let actions=if b.receipt_completed.is_some(){
+    let actions=if b.receipt_completed.is_some()||b.refund_completed.is_some(){
         row![controls::action_kind("Terminer","check",a.dark,ActionKind::Primary).on_press(Message::PaymentFinish)]
+    }else if b.refund_plan.is_some(){
+        row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind("Confirmer le remboursement","check",a.dark,ActionKind::Primary).on_press(Message::RecordCustomerPayment)]
     }else if let Some(plan)=&b.receipt_plan{
         row![controls::action_kind("Annuler","close",a.dark,ActionKind::Quiet).on_press(Message::PaymentCancel),controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind(if b.use_credit{"Confirmer l’affectation"}else{"Confirmer le règlement"},"check",a.dark,ActionKind::Primary).on_press_maybe((plan.advance==0||b.receipt_advance).then_some(Message::RecordCustomerPayment))]
     }else{
-        row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind("Vérifier le règlement","forward",a.dark,ActionKind::Primary).on_press(Message::PreviewCustomerPayment)]
+        row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind(if b.refund_mode{"Vérifier le remboursement"}else{"Vérifier le règlement"},"forward",a.dark,ActionKind::Primary).on_press(Message::PreviewCustomerPayment)]
     };
     container(controls::horizontal(actions.spacing(theme::SPACE))).padding([8,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome).into()
 }
@@ -568,9 +595,14 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
     if let Some(b)=a.billing.customer_balances.iter().find(|b|Some(b.dentist_id)==a.billing.payment_customer){
-        return body.push(row![controls::icon_action("Retour aux règlements","back",a.dark,Some(Message::CloseBillingDetail)),text(&b.name).size(theme::TITLE)].align_y(iced::Alignment::Center))
+        body=body.push(row![controls::icon_action("Retour aux règlements","back",a.dark,Some(Message::CloseBillingDetail)),text(&b.name).size(theme::TITLE)].align_y(iced::Alignment::Center))
             .push(text(format!("Avance disponible : {}",database::money(b.advance,&a.money_mode))).size(theme::CAPTION))
             .push(management_panel(payment_form(a,b.billed-b.paid)));
+        if !a.billing.refunds.is_empty()&&!a.billing.refund_mode&&a.billing.receipt_plan.is_none(){
+            body=body.push(text("Historique des remboursements").size(theme::HEADING));
+            for r in &a.billing.refunds{body=body.push(management_panel(column![row![text(format!("Remboursement #{} · {}",r.id,r.date)).width(Length::Fill),text(database::money(r.amount,&a.money_mode))],text(format!("{} · {} · {}",r.method,r.reference,r.reason)).size(theme::CAPTION),text(&r.actor).size(theme::CAPTION)].spacing(4)));}
+        }
+        return body;
     }
     if let Some(i)=a.billing.invoices.iter().find(|i|Some(i.id)==a.billing.invoice_id){
         return body.push(row![controls::icon_action("Retour aux règlements","back",a.dark,Some(Message::CloseBillingDetail)),column![text(&i.number).size(theme::TITLE),text(&i.client).size(theme::BODY)]].align_y(iced::Alignment::Center))

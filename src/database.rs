@@ -296,6 +296,15 @@ mod tests {
         assert!(record_receipt_checked(&path,&plan,None,true,"Virement","BANK-001","test").is_err());
         let b=customer_balances(&path).unwrap().remove(0);assert_eq!(b.advance,100000);assert_eq!(b.paid,b.billed);
         assert_eq!(finance(&path,"").unwrap().received,4800000);
+        let refund=preview_refund(&path,dentist,40000).unwrap();
+        assert_eq!(refund.available,100000);
+        assert!(record_refund_checked(&path,&refund,"Virement","","test","test").is_err());
+        record_refund_checked(&path,&refund,"Virement","REFUND-1","Retour avance","test").unwrap();
+        assert!(record_refund_checked(&path,&refund,"Virement","REFUND-1","Retour avance","test").is_err());
+        assert_eq!(customer_balances(&path).unwrap()[0].advance,60000);
+        assert!(preview_refund(&path,dentist,60001).is_err());
+        let fin=finance(&path,"").unwrap();assert_eq!((fin.received,fin.refunded,fin.outstanding),(4800000,40000,0));
+        assert_eq!(advance_refunds(&path,dentist).unwrap().len(),1);
         assert!(c.execute("DELETE FROM tariff_history",[]).is_err());
         drop(c);std::fs::remove_file(path).unwrap();
     }
