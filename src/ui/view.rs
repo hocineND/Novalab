@@ -100,15 +100,15 @@ fn login_view(a:&App)->Element<'_,Message>{
     use super::controls::{self,ActionKind};
     let selected=a.remembered_accounts.iter().find(|i|Some(i.id)==a.selected_login);
     let heading=if a.setup{"Créer le premier administrateur".to_owned()}else if let Some(i)=selected{format!("Bonjour, {}",i.name)}else{"Connexion".to_owned()};
-    let mut form=column![row![brand_mark(a.dark,64),text("Novalab").size(34)].spacing(12).align_y(iced::Alignment::Center),text(heading).size(theme::TITLE)].spacing(14);
+    let mut form=column![container(row![brand_mark(a.dark,64),text("Novalab").size(34)].spacing(12).align_y(iced::Alignment::Center)).center_x(Length::Fill),text(heading).size(theme::TITLE).width(Length::Fill).align_x(iced::alignment::Horizontal::Center)].spacing(14);
     if !a.setup&&!a.remembered_accounts.is_empty(){
         let mut tiles=row![].spacing(theme::SPACE);
         for i in &a.remembered_accounts{
             let chosen=Some(i.id)==a.selected_login;
-            let tile=column![crate::profiles::avatar(i.photo.as_ref(),&i.profession,&i.role,a.dark,48),text(&i.name).size(theme::BODY),text(&i.username).size(theme::CAPTION)].spacing(4).align_x(iced::Alignment::Center);
+            let tile=column![crate::profiles::avatar(i.photo.as_ref(),&i.profession,&i.role,a.dark,48),text(&i.name).size(theme::BODY).width(Length::Fill).align_x(iced::alignment::Horizontal::Center)].spacing(4).align_x(iced::Alignment::Center);
             tiles=tiles.push(button(tile).padding(10).width(128).style(move|t,s|theme::nav_button(t,s,chosen)).on_press(Message::SelectLogin(i.id)));
         }
-        form=form.push(scrollable(tiles).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
+        form=form.push(scrollable(container(tiles).center_x(Length::Fill)).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill));
     }
     if selected.is_none(){
         form=form.push(controls::labelled("Identifiant",controls::field("Votre identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false))));
@@ -119,9 +119,9 @@ fn login_view(a:&App)->Element<'_,Message>{
     let ready=a.path.is_some()&&!a.login_name.trim().is_empty()&&!a.password.is_empty()&&(!a.setup||a.password==a.confirm);
     form=form.push(controls::action_kind(if a.setup{"Créer le compte"}else{"Se connecter"},"login",a.dark,ActionKind::Primary).width(Length::Fill).on_press_maybe(ready.then_some(Message::Login)));
     if let Some(i)=selected{
-        form=form.push(column![button(text("Utiliser un autre compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::OtherLogin),button(text("Oublier ce compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::ForgetLogin(i.id))].spacing(4));
+        form=form.push(container(column![button(text("Utiliser un autre compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::OtherLogin),button(text("Oublier ce compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::ForgetLogin(i.id))].spacing(4).align_x(iced::Alignment::Center)).center_x(Length::Fill));
     }
-    if !a.message.is_empty(){form=form.push(text(&a.message).size(theme::BODY));}
+    if !a.message.is_empty()&&a.message!="Base locale prête."{form=form.push(text(&a.message).size(theme::CAPTION).width(Length::Fill).align_x(iced::alignment::Horizontal::Center));}
     container(scrollable(container(container(form.padding(24)).width(Length::Fill).max_width(480).style(theme::panel)).center_x(Length::Fill).padding(16)).height(Length::Shrink)).center_x(Length::Fill).center_y(Length::Fill).into()
 }
 
