@@ -130,64 +130,122 @@ pub fn export_navette(db:&Path,o:&crate::database::Order,items:&[crate::database
     Err("Trop de copies de fiche navette.".into())
 }
 
-#[derive(Debug,Clone)]
-struct TicketLine{value:String,size:i32,bold:bool}
-fn ticket_lines(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>,width:u16)->Vec<TicketLine>{
-    let mut lines=Vec::new();
-    let mut add=|value:&str,size:i32,bold:bool|{
-        // Conservative maximum glyph width, no clipping or omitted technical instructions.
-        let usable=if width==58{130}else{192};
-        let limit=(usable/size).max(1) as usize;
-        let clean=value.split_whitespace().collect::<Vec<_>>().join(" ");
-        let chars:Vec<char>=clean.chars().collect();
-        if chars.is_empty(){return;}
-        for chunk in chars.chunks(limit){lines.push(TicketLine{value:chunk.iter().collect(),size,bold});}
-    };
-    add("NOVALAB / FICHE NAVETTE",8,true);
-    add(&o.reference,14,true);
-    if let Some(p)=p{add(&format!("Prothèse P{}",p.id),10,true);}
-    let date=|s:&str|if s.is_empty(){"Non définie".into()}else{crate::order_tools::display_date(s)};
-    add("RÉCEPTION",8,true);add(&date(&o.received),12,true);
-    add("LIVRAISON PRÉVUE",8,true);add(&date(&o.due),12,true);
-    add(&format!("Dr : {}",o.dentist),9,false);
-    if !o.patient_ref.is_empty(){add(&format!("Patient : {}",o.patient_ref),9,false);}
+// Adobe standard Helvetica glyph advance widths (1000 units/em), ASCII 32..126.
+// Accented Latin letters use the base letter advance; other WinAnsi symbols
+// use their own advances or a conservative upper bound.
+const REG:[u16;95]=[
+278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,
+556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,
+667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,
+278,278,278,469,556,333,
+556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,
+334,260,334,584];
+const BOLD:[u16;95]=[
+278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,
+556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,
+722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,
+333,278,333,584,556,333,
+556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,
+389,280,389,584];
+fn glyph_width(c:char,bold:bool)->u16{
+    let base=match c{
+        'À'|'Á'|'Â'|'Ã'|'Ä'|'Å'=>'A','à'|'á'|'â'|'ã'|'ä'|'å'=>'a',
+        'Ç'=>'C','ç'=>'c','È'|'É'|'Ê'|'Ë'=>'E','è'|'é'|'ê'|'ë'=>'e',
+        'Ì'|'Í'|'Î'|'Ï'=>'I','ì'|'í'|'î'|'ï'=>'i','Ñ'=>'N','ñ'=>'n',
+        'Ò'|'Ó'|'Ô'|'Õ'|'Ö'|'Ø'=>'O','ò'|'ó'|'ô'|'õ'|'ö'|'ø'=>'o',
+        'Ù'|'Ú'|'Û'|'Ü'=>'U','ù'|'ú'|'û'|'ü'=>'u','Ý'|'Ÿ'=>'Y','ý'|'ÿ'=>'y',
+        '\u{a0}'|'\u{202f}'=>' ', '’'|'‘'=>'\'',_=>c};
+    if (' '..='~').contains(&base){return if bold{BOLD}else{REG}[base as usize-32];}
+    match base{'–'=>556,'—'=>1000,'•'=>350,'Œ'=>1000,'œ'=>944,'Æ'=>1000,'æ'=>889,_=>1100}
+}
+fn text_width(s:&str,size:i32,bold:bool)->f64{
+    s.chars().map(|c|f64::from(glyph_width(c,bold))).sum::<f64>()*f64::from(size)/1000.
+}
+fn wrap_words(s:&str,size:i32,bold:bool,width:i32)->Vec<String>{
+    let mut result=Vec::new();let mut line=String::new();
+    for word in s.split_whitespace(){
+        let proposed=if line.is_empty(){word.to_owned()}else{format!("{line} {word}")};
+        if text_width(&proposed,size,bold)<=f64::from(width){line=proposed;continue;}
+        if !line.is_empty(){result.push(std::mem::take(&mut line));}
+        // Break only a token too wide for an entire line, never ordinary words.
+        for c in word.chars(){if !line.is_empty()&&text_width(&line,size,bold)+text_width(&c.to_string(),size,bold)>f64::from(width){result.push(std::mem::take(&mut line));}line.push(c);}
+    }
+    if !line.is_empty(){result.push(line);}result
+}
+fn fit_size(value:&str,preferred:i32,min:i32,width:i32,bold:bool)->Result<i32,String>{
+    (min..=preferred).rev().find(|&size|text_width(value,size,bold)<=f64::from(width)).ok_or_else(||"Référence trop longue pour une lecture sur ce rouleau. Utilisez le format A4.".into())
+}
+struct Ticket{stream:String,y:i32,width:i32,margin:i32}
+impl Ticket{
+    fn new(width:i32)->Self{Self{stream:"0 g\n".into(),y:0,width,margin:17}}
+    fn usable(&self)->i32{self.width-2*self.margin}
+    fn emit(&mut self,x:i32,y:i32,size:i32,bold:bool,value:&str)->Result<(),String>{crate::invoice_pdf::line(&mut self.stream,x,y,size,bold,value).map_err(|e|e.to_string())}
+    fn line(&mut self,value:&str,size:i32,bold:bool)->Result<(),String>{
+        for line in wrap_words(value,size,bold,self.usable()){
+            self.y-=size+3;self.emit(self.margin,self.y,size,bold,&line)?;
+        }Ok(())
+    }
+    fn center(&mut self,value:&str,size:i32,bold:bool)->Result<(),String>{
+        self.y-=size+3;
+        let x=((f64::from(self.width)-text_width(value,size,bold))/2.).floor() as i32;
+        self.emit(x,self.y,size,bold,value)
+    }
+    fn rule(&mut self){self.y-=6;writeln!(self.stream,"0 G 0.4 w {} {} m {} {} l S",self.margin,self.y,self.width-self.margin,self.y).unwrap();self.y-=3;}
+    fn dates(&mut self,received:&str,due:&str,wide:bool)->Result<(),String>{
+        let date=|s:&str|if s.is_empty(){"Non définie".into()}else{crate::order_tools::display_date(s)};
+        let (received,due)=(date(received),date(due));
+        if wide{
+            let col=(self.usable()-8)/2;let x2=self.margin+col+8;
+            self.y-=10;self.emit(self.margin,self.y,8,true,"RÉCEPTION")?;self.emit(x2,self.y,8,true,"LIVRAISON")?;
+            self.y-=14;let a=fit_size(&received,12,8,col,true)?;let b=fit_size(&due,12,8,col,true)?;
+            self.emit(self.margin,self.y,a,true,&received)?;self.emit(x2,self.y,b,true,&due)?;
+        }else{
+            self.line("RÉCEPTION",8,true)?;self.line(&received,12,true)?;
+            self.line("LIVRAISON PRÉVUE",8,true)?;self.line(&due,12,true)?;
+        }Ok(())
+    }
+}
+fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>,width:u16)->Result<(i32,i32,String),String>{
+    let page_w=(f64::from(width)*72./25.4).round() as i32;
+    let mut t=Ticket::new(page_w);
+    t.y-=5;t.center("FICHE NAVETTE",8,true)?;
+    let size=fit_size(&o.reference,16,8,t.usable(),true)?;
+    t.center(&o.reference,size,true)?;t.rule();
+    t.dates(&o.received,&o.due,width==80)?;t.rule();
+    t.line(&format!("Dr : {}",o.dentist),9,false)?;
+    if !o.patient_ref.is_empty(){t.line(&format!("Patient : {}",o.patient_ref),9,false)?;}
     if let Some(p)=p{
-        add(&format!("{} / {}",p.kind,p.material),10,true);
-        let arch=crate::dental_catalogue::tooth_configuration(&p.teeth).map(|c|c.arch()).unwrap_or("Arcade non précisée");
-        add(arch,10,true);add(&format!("FDI : {}",p.teeth),9,false);
-        add(&format!("Teinte : {} {}",p.details.shade_system,p.shade),9,true);
-        if !p.details.instructions.is_empty(){add(&format!("Rem. : {}",p.details.instructions),9,false);}
+        t.line(&p.kind,11,true)?;
+        let arch=match crate::dental_catalogue::tooth_configuration(&p.teeth).map(|c|c.arch()){Some("Haut")=>"Maxillaire",Some("Bas")=>"Mandibule",Some(a)=>a,None=>"Arcade non précisée"};
+        t.line(&format!("{} · {arch}",p.material),9,false)?;
+        if !p.teeth.is_empty(){t.line(&format!("FDI : {}",p.teeth),10,true)?;}
+        if !p.shade.is_empty(){t.line(&format!("Teinte : {}",p.shade),12,true)?;}
+        if !p.details.shade_system.is_empty(){t.line(&p.details.shade_system,8,false)?;}
+        if !p.details.instructions.is_empty(){t.line(&format!("Rem. : {}",p.details.instructions),9,false)?;}
         for (n,u) in &p.details.units{
-            if !u.shade.is_empty()||!u.notes.is_empty()||(!u.role.is_empty()&&u.role!="Non précisé"){
-                add(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),9,false);
-            }
+            if !u.shade.is_empty()||!u.notes.is_empty()||(!u.role.is_empty()&&u.role!="Non précisé"){t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),9,false)?;}
         }
-    }else{add("Prescription à compléter",10,true);}
-    if !o.notes.is_empty(){add(&format!("Obs. commande : {}",o.notes),9,false);}
-    lines
+    }else{t.line("Prescription à compléter",10,true)?;}
+    if !o.notes.is_empty(){t.line(&format!("Obs. commande : {}",o.notes),9,false)?;}
+    t.rule();
+    let barcode=symbols(&o.reference).ok().and_then(|s|{
+        let modules:usize=s.iter().map(|&i|PATTERNS[i].bytes().map(|b|(b-b'0') as usize).sum::<usize>()).sum();
+        let module=(f64::from(t.usable())/(modules+20) as f64).min(1.42);
+        (module>=0.70866).then_some((s,modules,module))
+    });
+    if let Some((symbols,modules,module))=barcode{
+        t.y-=28;let mut x=(f64::from(page_w)-(modules+20) as f64*module)/2.+10.*module;
+        for i in symbols{for(j,b)in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(t.stream,"{x:.4} {} {w:.4} 24 re f",t.y).unwrap();}x+=w;}}
+    }else{t.center("Code-barres indisponible",8,false)?;}
+    if let Some(p)=p{t.center(&format!("Prothèse P{}",p.id),8,false)?;}
+    let height=-t.y+12;
+    if height>2800{return Err("Ticket trop long pour le rouleau ; utilisez le bon de travail PDF.".into());}
+    Ok((page_w,height,format!("q 1 0 0 1 0 {height} cm\n{}Q\n",t.stream)))
 }
 pub fn thermal_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis],width:u16)->Result<Vec<u8>,String>{
     if !matches!(width,58|80){return Err("Largeur thermique invalide.".into());}
-    let page_w=(f64::from(width)*72./25.4).round() as i32;
-    let margin=17;
     let mut pages=Vec::new();
-    for i in 0..items.len().max(1){
-        let lines=ticket_lines(o,items.get(i),width);
-        let height=lines.iter().map(|l|l.size+3).sum::<i32>()+57;
-        if height>2800{return Err("Ticket trop long pour le rouleau ; utilisez le bon de travail PDF.".into());}
-        let mut out=String::from("0 g\n");let mut y=height-13;
-        for l in lines{crate::invoice_pdf::line(&mut out,margin,y,l.size,l.bold,&l.value).map_err(|e|e.to_string())?;y-=l.size+3;}
-        let barcode=symbols(&o.reference).ok().and_then(|s|{
-            let modules:usize=s.iter().map(|&i|PATTERNS[i].bytes().map(|b|(b-b'0') as usize).sum::<usize>()).sum();
-            let module=((page_w-2*margin) as f64/(modules+20) as f64).min(1.42);
-            (module>=0.70866).then_some((s,modules,module))
-        });
-        if let Some((symbols,modules,module))=barcode{
-            let mut x=(page_w as f64-(modules+20) as f64*module)/2.+10.*module;
-            for i in symbols{for(j,b)in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(out,"{x:.4} 14 {w:.4} 24 re f").unwrap();}x+=w;}}
-        }else{crate::invoice_pdf::line(&mut out,margin,22,8,false,"Scanner indisponible").map_err(|e|e.to_string())?;}
-        pages.push((page_w,height,out));
-    }
+    for i in 0..items.len().max(1){pages.push(thermal_page(o,items.get(i),width)?);}
     crate::invoice_pdf::encode_sized_pages(pages).map_err(|e|e.to_string())
 }
 pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database::Prosthesis],width:u16)->Result<PathBuf,String>{
@@ -201,12 +259,20 @@ pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database
 }
 #[cfg(test)]mod thermal_tests{
     use super::*;
+    #[test]fn reference_and_words_fit(){
+        let r="NOV-2026-000004";
+        for w in [130,193]{let size=fit_size(r,16,8,w,true).unwrap();assert!(text_width(r,size,true)<=f64::from(w));}
+        assert_eq!(wrap_words("VITA Classical A2",9,true,130),vec!["VITA Classical A2"]);
+        assert_eq!(wrap_words("Bridge sur implants",11,true,193),vec!["Bridge sur implants"]);
+        assert!(wrap_words("Un mot particulièrement long",9,false,60).iter().all(|l|text_width(l,9,false)<=60.));
+    }
     #[test]fn roll_geometry_and_dates(){
         let o=crate::database::Order{id:42,reference:"CMD-0042".into(),dentist:"Dr Exemple".into(),dentist_id:1,received:"2026-12-09".into(),due:"2026-12-16".into(),notes:"".into(),patient_ref:"PAT-012".into(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};
         for (width,points) in [(58,164),(80,227)]{
-            let lines=ticket_lines(&o,None,width);
-            assert!(lines.iter().any(|l|l.value=="09/12/2026"));
-            assert!(lines.iter().any(|l|l.value=="16/12/2026"));
+            let (_,_,stream)=thermal_page(&o,None,width).unwrap();
+            assert!(stream.contains("/F2 12 Tf"));
+            assert!(stream.contains("\\060\\071\\057\\061\\062\\057\\062\\060\\062\\066"));
+            assert!(stream.contains("\\061\\066\\057\\061\\062\\057\\062\\060\\062\\066"));
             let bytes=thermal_pdf(&o,&[],width).unwrap();
             assert!(String::from_utf8_lossy(&bytes).contains(&format!("/MediaBox [0 0 {points} ")));
         }

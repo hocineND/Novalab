@@ -45,6 +45,7 @@ fn glyph(key:&str)->&'static str{
         "save"=>"M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8",
         "edit"=>"M4 16L16 4l4 4L8 20H4zM14 6l4 4",
         "share"=>"M7 12l10-6M7 12l10 6M4 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
+        "thermal_ticket"=>"M7 8V2h10v6M7 17H3V8h18v9h-4M7 13h10v9l-2-2-3 2-3-2-2 2zM10 15v3M12 15v3M14 15v3M17 10h1",
         "print"=>"M7 9V3h10v6M7 17H3V9h18v8h-4M7 14h10v7H7zM17 11h1",
         "download"=>"M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
         "copy"=>"M8 8h12v13H8zM4 16V3h12v2",

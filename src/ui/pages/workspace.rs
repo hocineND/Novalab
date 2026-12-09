@@ -108,7 +108,7 @@ fn home_job<'a>(a:&App,o:&'a database::Order,p:&'a database::RegistryProsthesis,
     let stage=if p.stage=="prete"{"Prête à livrer".into()}else if let Some(next)=next{format!("{} → {}",database::stage_label(&p.stage),database::stage_label(next))}else{database::stage_label(&p.stage).to_owned()};
     let mut labels=column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("{} · {}",o.reference,o.dentist)).size(theme::CAPTION),text(stage).size(theme::CAPTION)].spacing(3).width(Length::Fill);
     if assigned{labels=labels.push(text("Mon affectation").size(theme::CAPTION));}
-    home_link(a,row![crate::restoration_icons::icon(&p.kind,a.dark,36),labels,management_status(due,if o.overdue{Tone::Danger}else if o.today{Tone::Warning}else if p.stage=="prete"{Tone::Success}else{Tone::Neutral})],Message::HomeOpenOrder(o.id,Some(p.id),destination))
+    row![home_link(a,row![crate::restoration_icons::icon(&p.kind,a.dark,36),labels,management_status(due,if o.overdue{Tone::Danger}else if o.today{Tone::Warning}else if p.stage=="prete"{Tone::Success}else{Tone::Neutral})],Message::HomeOpenOrder(o.id,Some(p.id),destination)),crate::ui::controls::icon_action("Imprimer la fiche navette","thermal_ticket",a.dark,a.documents.pdf_io_job.is_none().then_some(Message::PrintThermal(o.id,Some(p.id))))].spacing(theme::SPACE).align_y(iced::Alignment::Center).into()
 }
 
 pub(crate) fn agenda<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
@@ -186,13 +186,13 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let editable=o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id);
         detail=detail.push(row![controls::action_kind("Réduire","back",a.dark,ActionKind::Quiet).on_press_maybe(a.documents.case_job.is_none().then_some(Message::CloseOrderInspection)),text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
         let busy=a.documents.case_job.is_some();
-        let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        let mut actions=row![controls::action_kind("Fiche navette","thermal_ticket",a.dark,ActionKind::Primary).on_press_maybe((!busy&&o.status!="cancelled"&&a.documents.pdf_io_job.is_none()).then_some(Message::PrintThermal(o.id,None)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         if admin&&o.status!="cancelled"{
-            actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Primary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
+            actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
         }
-        actions=actions.push(controls::action_kind("Modifier","edit",a.dark,if admin{ActionKind::Secondary}else{ActionKind::Primary}).on_press_maybe((editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
+        actions=actions.push(controls::action_kind("Modifier","edit",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
             .push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::BrowseCase(o.id,crate::case_files::Folder::Scans))));
-        let mut more=vec![ProductionAction{label:"Bon de travail PDF",message:Message::ExportWorkOrder(o.id)},ProductionAction{label:"Imprimer les tickets thermiques",message:Message::PrintThermal(o.id,None)},ProductionAction{label:"Aperçu tickets thermiques",message:Message::ExportThermal(o.id,None)},ProductionAction{label:"Fiches navettes A4",message:Message::ExportNavette(o.id,None)},ProductionAction{label:"Étiquette Code 128",message:Message::ExportLabel(o.id)},ProductionAction{label:"Dupliquer la commande",message:Message::DuplicateOrder(o.id)}];
+        let mut more=vec![ProductionAction{label:"Bon de travail PDF",message:Message::ExportWorkOrder(o.id)},ProductionAction{label:"Aperçu fiche navette",message:Message::ExportThermal(o.id,None)},ProductionAction{label:"Fiches navettes A4",message:Message::ExportNavette(o.id,None)},ProductionAction{label:"Étiquette Code 128",message:Message::ExportLabel(o.id)},ProductionAction{label:"Dupliquer la commande",message:Message::DuplicateOrder(o.id)}];
         if admin&&(o.status=="cancelled"||editable)&&!busy{
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
         }
@@ -368,13 +368,14 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         // Keep the primary next-stage action visible; secondary operations depend on the stage and role.
         if p.stage=="fabrication"{actions=actions.push(crate::ui::controls::action("Consommer une matière","barcode",a.dark,false).on_press_maybe((!editing).then_some(Message::OpenConsumption(p.id))));}
         if p.stage=="finition"&&current.is_some_and(|i|i>1){actions=actions.push(crate::ui::controls::action("Retouche","back",a.dark,false).on_press_maybe((!editing).then_some(Message::OpenRework(p.id))));}
-        let mut menu=vec![ProductionAction{label:"Imprimer le ticket thermique",message:Message::PrintThermal(o.id,Some(p.id))},ProductionAction{label:"Aperçu du ticket thermique",message:Message::ExportThermal(o.id,Some(p.id))},ProductionAction{label:"Fiche navette A4",message:Message::ExportNavette(o.id,Some(p.id))},ProductionAction{label:if a.production.history_id==Some(p.id)&&a.production.history_step.is_none(){"Masquer l’historique"}else{"Historique complet"},message:Message::History(p.id)}];
+        let mut menu=vec![ProductionAction{label:"Aperçu fiche navette",message:Message::ExportThermal(o.id,Some(p.id))},ProductionAction{label:"Fiche navette A4",message:Message::ExportNavette(o.id,Some(p.id))},ProductionAction{label:if a.production.history_id==Some(p.id)&&a.production.history_step.is_none(){"Masquer l’historique"}else{"Historique complet"},message:Message::History(p.id)}];
         if !matches!(p.stage.as_str(),"reception"|"prete"|"livree"|"fabrication"){menu.push(ProductionAction{label:"Consommer une matière",message:Message::OpenConsumption(p.id)});}
         if p.stage!="prete"&&p.stage!="livree"{menu.push(ProductionAction{label:"Traçabilité manuelle",message:Message::EditTrace(p.id)});}
         if p.stage!="livree"&&p.stage!="finition"&&current.is_some_and(|i|i>1){menu.push(ProductionAction{label:"Demander une retouche",message:Message::OpenRework(p.id)});}
         if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
         if admin{menu.push(ProductionAction{label:if a.production.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"},message:if a.production.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}});}
         if admin&&p.stage=="reception"{menu.push(ProductionAction{label:"Supprimer la prescription…",message:Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))});}
+        actions=actions.push(controls::action_kind("Fiche navette","thermal_ticket",a.dark,ActionKind::Secondary).on_press_maybe((!editing&&a.documents.pdf_io_job.is_none()).then_some(Message::PrintThermal(o.id,Some(p.id)))));
         let more=iced::widget::pick_list(menu,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
         if !editing{actions=actions.push(more);}
         actions=actions.push(controls::action_kind(if expanded{"Masquer les détails"}else{"Détails"},"eye",a.dark,ActionKind::Quiet).on_press(Message::ToggleProductionDetails(p.id)));
@@ -512,7 +513,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         body=body.push(container(panel).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
     if a.production.prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Ajoutez une prescription pour commencer le suivi de production."));}
-    body=body.push(text("Dossier numérique").size(18)).push(row![button("Ouvrir le dossier complet").style(crate::ui::theme::secondary).on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)),button("Imprimer les tickets").style(crate::ui::theme::secondary).on_press_maybe(a.documents.pdf_io_job.is_none().then_some(Message::PrintThermal(order_id,None))),button("Fiches navettes A4").style(crate::ui::theme::secondary).on_press(Message::ExportNavette(order_id,None)),button("Étiquette Code 128").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE)).push(super::super::case_panel::panel(a,order_id));
+    body=body.push(text("Dossier numérique").size(18)).push(row![button("Ouvrir le dossier complet").style(crate::ui::theme::secondary).on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)),button("Fiches navettes A4").style(crate::ui::theme::secondary).on_press(Message::ExportNavette(order_id,None)),button("Étiquette Code 128").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE)).push(super::super::case_panel::panel(a,order_id));
     if admin{body=body.push(container(column![text("Échéance").size(17),super::super::date_field::field(a,crate::calendar::Target::Revision),crate::ui::controls::action("Modifier l’échéance","calendar",a.dark,false).on_press(Message::SaveDue)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body
 }

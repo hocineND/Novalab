@@ -106,9 +106,13 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.documents.pdf{v.io_status=status.clone();}a.message=status;}
         },
         Message::PrintThermal(order,prosthesis)=>{
-            if !pdf_session_valid(a)||!allowed(a.account.as_ref().unwrap().role,&msg)||!case_order_selected(a,order)||a.documents.pdf_io_job.is_some(){return Task::none();}
+            if !pdf_session_valid(a)||!allowed(a.account.as_ref().unwrap().role,&msg)||!super::permissions::workspace_allowed(a.page,&msg)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some(){return Task::none();}
             let settings=a.thermal_saved.clone();
-            if settings.printer.trim().is_empty(){a.message="Configurez l’imprimante thermique dans Paramètres.".into();return Task::none();}
+            if settings.printer.trim().is_empty(){
+                // The same primary action previews the ticket when no printer is configured.
+                match thermal_ticket(a,order,prosthesis){Ok(path)=>{show_pdf(a,path);a.message="Imprimante non configurée : aperçu du ticket. Configurez la file Windows dans Paramètres.".into();return schedule_pdf(a);},Err(e)=>a.message=e}
+                return Task::none();
+            }
             let path=match thermal_ticket(a,order,prosthesis){Ok(p)=>p,Err(e)=>{a.message=e;return Task::none();}};
             let token=crate::pdf_viewer::next_token();
             let (tx,rx)=futures_channel::oneshot::channel();
@@ -660,8 +664,12 @@ fn start_backup(a:&mut App,p:PathBuf,daily:bool)->Task<Message>{
     Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Sauvegarde interrompue.".into()))},move|result|Message::BackupFinished(token,result))
 }
 
+fn thermal_target(a:&App,order:i64,prosthesis:Option<i64>)->bool{
+    if a.page==Page::Home{return prosthesis.is_some_and(|id|a.orders.iter().any(|o|o.id==order&&!matches!(o.status.as_str(),"cancelled"|"delivered"))&&a.registry_prostheses.get(&order).is_some_and(|ps|ps.iter().any(|p|p.id==id&&p.stage!="livree")));}
+    case_order_selected(a,order)
+}
 fn thermal_ticket(a:&App,order:i64,prosthesis:Option<i64>)->Result<PathBuf,String>{
-    if !case_order_selected(a,order){return Err("Commande non sélectionnée.".into());}
+    if !thermal_target(a,order,prosthesis){return Err("Commande non sélectionnée.".into());}
     let db=a.path.as_ref().ok_or("Base indisponible.")?;
     let o=database::load_orders(db).map_err(|e|e.to_string())?.into_iter().find(|o|o.id==order).ok_or("Commande introuvable.")?;
     if o.status=="cancelled"{return Err("Commande annulée.".into());}
