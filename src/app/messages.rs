@@ -55,6 +55,7 @@ pub(crate) enum Message {
     StockFilter(StockFilter),ToggleStockCreate,OpenStockNotice(i64),CloseStockLot,OpenLotCase(i64),
     ToggleStockScan,StockScanCode(String),LookupStockBarcode,ReceiptItem(Option<i64>),ReceiptName(String),ReceiptUnit(String),ReceiptThreshold(String),ReceiptBatch(String),ReceiptExpiry(String),ReceiptQuantity(String),ReceiptSupplier(String),ReceiptManufacturer(String),ReceiptPackSize(String),ReceiptPackCount(String),ReceiptPurchaseTotal(String),ReceiptPackages(bool),ConfirmStockReceipt,
     LookupProductOnline,CancelProductLookup,ProductLookupFinished(u64,Result<crate::product_lookup::Lookup,String>),UseProductCandidate(usize),
+    ProductTemplateQuery(String),UseProductTemplate(String),
     ProductFamily(String),ProductBrand(String),ProductLine(String),ProductReference(String),ProductManufacturer(String),ProductAttribute(String,String),
     StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, CloseStockDetail,SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
     StaffName(String), StaffSpecialty(String), StaffFunctionChoice(Option<String>), LinkPersonnel(i64,i64), StaffFromAccount(Option<i64>), AddStaff, StaffActive(i64,bool), AssignStaff(i64,i64),

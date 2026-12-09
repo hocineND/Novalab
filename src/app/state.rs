@@ -332,6 +332,7 @@ mod prescription_editor_tests{
 
 #[derive(Default)]
 pub(crate) struct ProductEditor {
+    pub(crate) template_query:String,pub(crate) template_key:Option<String>,
     pub(crate) family:String,pub(crate) brand:String,pub(crate) line:String,pub(crate) reference:String,pub(crate) manufacturer:String,
     pub(crate) attributes:std::collections::BTreeMap<String,String>,
 }

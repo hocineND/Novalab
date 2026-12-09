@@ -111,12 +111,13 @@ pub(super) fn insert_variant(tx:&Connection,actor:&Account,d:&ProductDraft<'_>)-
     Ok(id)
 }
 /// Create a distinct product and zero-balance local stock article atomically.
-pub fn create_structured_stock(path:&Path,actor:&Account,d:&ProductDraft<'_>,unit:&str,threshold:i64)->Result<i64,String>{
+pub fn create_structured_stock(path:&Path,actor:&Account,d:&ProductDraft<'_>,unit:&str,threshold:i64,template:Option<&str>)->Result<i64,String>{
     let err=|e:rusqlite::Error|e.to_string();
     let mut c=super::open(path).map_err(err)?;
     let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
     admin(&tx,actor)?;
     let id=insert_structured_stock(&tx,actor,d,unit,threshold)?;
+    if let Some(key)=template{record_template_source(&tx,id,d,key)?;}
     tx.commit().map_err(err)?;
     Ok(id)
 }
@@ -136,6 +137,10 @@ pub(super) fn insert_structured_stock(tx:&Connection,actor:&Account,d:&ProductDr
 pub(super) fn record_openfda_source(tx:&Connection,item:i64,source:&crate::product_lookup::Candidate)->Result<(),String>{
     tx.execute("INSERT INTO product_sources(variant_id,source_kind,record_id,source_url,retrieved_at,reuse_note,confirmed) SELECT variant_id,?1,?2,?3,datetime(?4,'unixepoch'),?5,1 FROM stock_items WHERE id=?6",params![source.provider.label(),source.id,source.provider.url(),source.retrieved,"Public UDI identity reviewed by operator; no restricted fields retained",item]).map_err(|e|e.to_string())?;
     Ok(())
+}
+pub(super) fn record_template_source(tx:&Connection,item:i64,d:&ProductDraft<'_>,key:&str)->Result<(),String>{
+    let t=crate::product_templates::get(key).filter(|t|t.family==d.family).ok_or("Gamme incompatible.")?;
+    tx.execute("INSERT INTO product_sources(variant_id,source_kind,record_id,source_url,retrieved_at,reuse_note,confirmed) SELECT variant_id,'manufacturer_line',?1,?2,datetime('now'),'Product line suggestion; variant attributes entered by operator',1 FROM stock_items WHERE id=?3",params![key,t.source,item]).map_err(|e|e.to_string())?;Ok(())
 }
 pub fn product_variants(path:&Path) -> rusqlite::Result<Vec<ProductVariant>> {
     let c=super::open(path)?;

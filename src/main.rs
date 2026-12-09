@@ -23,6 +23,7 @@ mod barcode;
 mod thermal;
 mod dental_catalogue;
 mod product_lookup;
+mod product_templates;
 use iced::Task;
 
 pub fn main() -> iced::Result {

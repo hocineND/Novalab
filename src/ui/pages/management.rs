@@ -157,6 +157,13 @@ fn guided_product(a:&App,scan:bool)->iced::Element<'_,Message>{
     let families:Vec<&'static str>=database::FAMILIES.iter().map(|f|f.label).collect();
     let selected=database::family(&p.family).map(|f|f.label);
     let mut form=column![controls::labelled("Famille de matériau",pick_list(families,selected,|label|Message::ProductFamily(database::FAMILIES.iter().find(|f|f.label==label).map(|f|f.key).unwrap_or("other").to_owned())).placeholder("Choisir une famille").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))].spacing(theme::SPACE);
+    form=form.push(controls::labelled("Catalogue de gammes (facultatif)",controls::field("Nom ou marque : ex. Katana, Ivoclar",&p.template_query).on_input(Message::ProductTemplateQuery)));
+    if !p.template_query.trim().is_empty(){
+        let matches=crate::product_templates::search(&p.template_query,&p.family);
+        if matches.is_empty(){form=form.push(text("Aucune gamme proposée. Continuez manuellement.").size(theme::CAPTION));}
+        for t in matches{let key=t.key.to_owned();form=form.push(row![column![text(t.name),text(format!("{} · {}",t.brand,database::family(t.family).map(|f|f.label).unwrap_or(""))).size(theme::CAPTION)].width(Length::Fill),controls::action("Utiliser","check",a.dark,false).on_press(Message::UseProductTemplate(key))].spacing(theme::SPACE));}
+    }
+    if let Some(t)=p.template_key.as_deref().and_then(crate::product_templates::get){form=form.push(text(format!("Gamme proposée : {}. Source : {}",t.name,t.source)).size(theme::CAPTION));}
     if let Some(f)=database::family(&p.family){
         let name=if scan{&i.receipt_name}else{&i.stock_name};let unit=if scan{&i.receipt_unit}else{&i.stock_unit};
         let manufacturer=if scan{&i.receipt_manufacturer}else{&p.manufacturer};
