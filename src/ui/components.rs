@@ -61,7 +61,7 @@ pub(crate) fn selector(items:Vec<(i64,String)>,query:&str,selected:Option<i64>,m
         count+=1;
         list=list.push(button(text(if selected==Some(id){format!("✓ {label}")}else{label}).size(14)).style(if selected==Some(id){crate::ui::theme::primary}else{crate::ui::theme::quiet}).width(Length::Fill).padding(6).on_press(message(id)));
     }
-    if count==0{list=list.push(text("Aucun résultat").size(13));}
+    if count==0{list=list.push(text("Aucun résultat").size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}));}
     container(scrollable(list).height(144).spacing(6)).style(super::theme::panel).padding(5).width(Length::Fill).into()
 }
 

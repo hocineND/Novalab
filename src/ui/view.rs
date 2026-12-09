@@ -1,13 +1,13 @@
 use crate::{App,Message,Page};
 use crate::app::permissions::page_allowed;
 use iced::{Element,Length};
-use iced::widget::{column,container,row,scrollable,text,text_input};
+use iced::widget::{column,container,row,scrollable,text};
 use super::{pages,theme};
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let Some(user)=&a.account else{
-        let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),text_input("Identifiant",&a.login_name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),text_input("Mot de passe",&a.password).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
-        let form=if a.setup{form.push(text_input("Confirmer le mot de passe",&a.confirm).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
+        let form=column![text("Novalab").size(34),text(if a.setup{"Créer le premier administrateur"}else{"Connexion"}).size(22),text(&a.message),crate::ui::controls::field("Identifiant",&a.login_name).on_input(Message::LoginName).on_submit(Message::FocusTab(false)),crate::ui::controls::field("Mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})].spacing(14).padding(24).width(400);
+        let form=if a.setup{form.push(crate::ui::controls::field("Confirmer le mot de passe",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login))}else{form};
         return container(container(form.push(super::controls::action(if a.setup{"Créer le compte"}else{"Se connecter"},if a.setup{"add"}else{"login"},a.dark,true).padding(12).width(Length::Fill).on_press(Message::Login))).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     };
     if let Some(action)=a.record_action{
@@ -45,7 +45,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let nav=container(column![container(header).padding(8),scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
     let page_title=match a.page {Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",Page::Production=>"Suivi des prothèses",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Paramètres",Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",Page::Stock=>"Stock et matériaux",Page::Personnel=>"Personnel",Page::Accounts=>"Comptes utilisateurs",Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",Page::About=>"À propos de Novalab",Page::Appearance=>"Apparence"};
     let workspace=||{
-    let page_header=container(row![text(page_title).size(theme::TITLE).width(Length::Fill),crate::ui::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh))].align_y(iced::Alignment::Center).spacing(theme::SPACE)).style(theme::chrome).padding([12,theme::PAGE_PADDING]).width(Length::Fill);
+    let page_header=super::controls::page_header(page_title,super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
     let mut body=column![].spacing(theme::SECTION);
     body=match a.page {
         Page::Home=>pages::workspace::home(a,body),

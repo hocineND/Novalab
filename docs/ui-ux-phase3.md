@@ -40,3 +40,6 @@ Reviewed view, theme, controls, workspace, management, system, prescription, mes
 
 ## Open limitations
 No live screenshots, actual operator observation or Windows runtime testing performed in this audit. Phase 2 has not been compiled since baseline. Layout decisions remain hypotheses until tested. Baseline task timings and resource measurements unavailable. Major visual changes should be documented with their rationale, not individually pre-approved.
+
+## 3.1 — first implementation: shared controls
+Introduced semantic ActionKind, standard text input, labelled controls, reusable page header and empty-state primitive; standardized field and dropdown metrics in existing screens (62 exact input constructions replaced). Icon action hit target increased from 32 to 36 logical pixels, common action padding increased modestly. Existing action API remains as compatibility wrapper until screen-level redesign. Date control and shell header adopt the new primitives. No new dependencies, schema or behavior changes intended. Keyboard focus/accessibility, visual contrast and runtime layout require Windows testing; no claim of formal compliance. Empty states and quiet semantic actions will be adopted during screen redesign.

@@ -35,7 +35,7 @@ pub(crate) fn agenda<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         text_input("Heure HH:MM (facultative)",&a.agenda_time).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::AgendaTime),
         crate::ui::controls::action("Ajouter","add",a.dark,false).padding(theme::CONTROL_PADDING).on_press(Message::AddAgenda)]))
         .push(row![metric("À faire",a.agenda.iter().filter(|e|!e.done).count()),metric("Terminés",a.agenda.iter().filter(|e|e.done).count())].spacing(theme::SPACE))
-        .push(text_input("Rechercher un événement ou une date",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search))
+        .push(crate::ui::controls::field("Rechercher un événement ou une date",&a.search).on_input(Message::Search))
         .push(management_heading("Événements",events.len()));
     let mut list=column![];
     if events.is_empty(){list=list.push(text("Aucun événement correspondant.").size(theme::BODY));}
@@ -55,11 +55,11 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let entries:Vec<_>=a.dentists.iter().filter(|d|d.active!=a.show_archived_dentists&&(admin||d.active)&&matches_query(&a.search,&[&d.name,&d.practice,&d.email,&d.phone])).collect();
     body=body.push(management_panel(column![text(if a.edit_dentist.is_some(){"Modifier le dentiste"}else{"Nouveau dentiste"}).size(18),
-        row![text_input("Nom",&a.name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Name),text_input("Prénom",&a.first_name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FirstName)].spacing(theme::SPACE),
-        text_input("Nom du cabinet",&a.practice).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Practice),
-        row![text_input("Adresse e-mail",&a.email).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::DentistEmail),text_input("Téléphone",&a.phone).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::DentistPhone)].spacing(theme::SPACE),
+        row![crate::ui::controls::field("Nom",&a.name).on_input(Message::Name),crate::ui::controls::field("Prénom",&a.first_name).on_input(Message::FirstName)].spacing(theme::SPACE),
+        crate::ui::controls::field("Nom du cabinet",&a.practice).on_input(Message::Practice),
+        row![crate::ui::controls::field("Adresse e-mail",&a.email).on_input(Message::DentistEmail),crate::ui::controls::field("Téléphone",&a.phone).on_input(Message::DentistPhone)].spacing(theme::SPACE),
         row![crate::ui::controls::action("Enregistrer","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddDentist),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelDentistEdit)].spacing(theme::SPACE)]));
-    let mut toolbar=row![text_input("Rechercher un dentiste ou cabinet",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search)].spacing(theme::SPACE);
+    let mut toolbar=row![crate::ui::controls::field("Rechercher un dentiste ou cabinet",&a.search).on_input(Message::Search)].spacing(theme::SPACE);
     if admin{toolbar=toolbar.push(iced::widget::toggler(a.show_archived_dentists).label("Archivés").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowArchivedDentists));}
     body=body.push(toolbar).push(management_heading(if a.show_archived_dentists{"Dentistes archivés"}else{"Dentistes actifs"},entries.len()));
     let mut list=column![];
@@ -81,10 +81,10 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     use super::super::theme;
     if let Some(id)=a.order_metadata_edit{
         return body.push(container(column![text(format!("Modifier la commande #{}",id)).size(20),
-            text_input("Référence patient",&a.rx.patient_ref).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::PatientRef),
+            crate::ui::controls::field("Référence patient",&a.rx.patient_ref).on_input(Message::PatientRef),
             super::super::date_field::field(a,crate::calendar::Target::Reception),
             super::super::date_field::field(a,crate::calendar::Target::Order),
-            text_input("Observations administratives",&a.rx.notes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Notes),
+            crate::ui::controls::field("Observations administratives",&a.rx.notes).on_input(Message::Notes),
             row![crate::ui::controls::action("Enregistrer","save",a.dark,true).on_press(Message::SaveOrderMetadata),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelOrderMetadata)].spacing(theme::SPACE)
         ].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
@@ -108,7 +108,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
                 iced::widget::pick_list(["Bon de travail PDF","Étiquette PDF"],None::<&str>,move|choice|match choice{
                     "Bon de travail PDF"=>Message::ExportWorkOrder(id),
                     _=>Message::ExportLabel(id),
-                }).placeholder("Documents PDF").padding([7,10]).text_size(14).style(theme::dropdown)
+                }).placeholder("Documents PDF").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)
             },
             crate::ui::controls::action("Dossier numérique","open",a.dark,false).on_press(Message::BrowseCase(o.id,crate::case_files::Folder::Scans))
         ].spacing(theme::SPACE)).push(row![
@@ -120,7 +120,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         return body;
     }
     body=body.push(row![text("Registre des commandes").size(18).width(Length::Fill),crate::ui::controls::action(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
-    body=body.push(scan_field(a)).push(row![text_input("Référence, patient ou dentiste",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search).width(Length::Fill),iced::widget::toggler(a.show_cancelled_orders).label("Annulées").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowCancelledOrders)].spacing(theme::SPACE));
+    body=body.push(scan_field(a)).push(row![crate::ui::controls::field("Référence, patient ou dentiste",&a.search).on_input(Message::Search).width(Length::Fill),iced::widget::toggler(a.show_cancelled_orders).label("Annulées").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowCancelledOrders)].spacing(theme::SPACE));
     body=body.push(order_header());
     let mut count=0;
     for o in &a.orders{
@@ -136,7 +136,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.production.order&&o.status!="cancelled") else{
         body=body.push(text("Commandes en production").size(18)).push(scan_field(a))
-            .push(text_input("Référence ou dentiste",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search)).push(order_header());
+            .push(crate::ui::controls::field("Référence ou dentiste",&a.search).on_input(Message::Search)).push(order_header());
         let mut count=0;
         for o in &a.orders{
             if o.status=="cancelled"||!format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){continue;}
@@ -181,7 +181,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
         if admin{menu.push(ProductionAction{label:if a.production.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"},message:if a.production.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}});}
         if admin&&p.stage=="reception"{menu.push(ProductionAction{label:"Supprimer la prescription…",message:Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))});}
-        let more=iced::widget::pick_list(menu,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding([7,10]).text_size(14).style(theme::dropdown);
+        let more=iced::widget::pick_list(menu,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
         actions=actions.push(iced::widget::Space::with_width(Length::Fill)).push(more);
         let mut responsible=column![text("Technicien responsable").size(theme::CAPTION)].spacing(4).width(Length::Fill);
         if p.stage!="prete"&&p.stage!="livree"{
@@ -194,7 +194,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 responsible=responsible.push(iced::widget::pick_list(choices,selected,move|choice:String|{
                     let id=people.iter().find(|(id,name)|format!("{name} · #{id}")==choice).map(|(id,_)|*id).unwrap_or(0);
                     Message::AssignStaff(pid,id)
-                }).placeholder("Affecter un technicien").padding([7,10]).text_size(14).style(theme::dropdown));
+                }).placeholder("Affecter un technicien").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));
             }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)).push(text("Aucun collaborateur actif.").size(theme::CAPTION));}
             if p.personnel_id.is_none()&&!p.technician.is_empty(){responsible=responsible.push(text(format!("Ancienne affectation : {}",p.technician)).size(theme::CAPTION));}
             else if p.personnel_id.is_some()&&!a.personnel.iter().any(|person|person.active&&Some(person.id)==p.personnel_id){responsible=responsible.push(text(format!("Affectation inactive : {}",p.technician)).size(theme::CAPTION));}
@@ -214,7 +214,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     text(format!("{} consommation(s) sans coût · {}",c.unknown_material,if c.reviewed{"Vérifié"}else{"Non vérifié"})).size(12),
                     text(format!("Marge sur coût vérifié : {}",fmt(p.agreed_price.zip(c.complete()).and_then(|(s,c)|s.checked_sub(c))))),
                     text("Saisir les minutes et le taux horaire pour la main-d’œuvre ; laisser les minutes vides pour un autre coût forfaitaire.").size(12),
-                    text_input("Technicien / travail / frais", &a.production.cost_description).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostDescription),
+                    crate::ui::controls::field("Technicien / travail / frais", &a.production.cost_description).on_input(Message::CostDescription),
                     row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8),
                     crate::ui::controls::action("Ajouter le coût","add",a.dark,false).on_press(Message::AddRecordedCost)].spacing(8);
                 for e in &c.entries{costs=costs.push(row![text(format!("{} · {}{} · {}",if e.category=="labour"{"Main-d’œuvre"}else{"Autres frais"},e.description,e.minutes.map(|m|format!(" ({m} min)")).unwrap_or_default(),fmt(Some(e.amount)))).width(Length::Fill),button("Annuler l’entrée").style(crate::ui::theme::quiet).on_press(Message::VoidRecordedCost(e.id))].spacing(8));}
@@ -232,7 +232,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 ProductionEditor::Trace(_) if p.stage!="prete"&&p.stage!="livree"=>{
                     controls=controls.push(text("Traçabilité matière").size(17))
                         .push(text("Lot de matière utilisé").size(theme::CAPTION))
-                        .push(text_input("Référence du lot",&a.production.edit_batch).padding([7,10]).size(14).style(theme::input).on_input(Message::EditBatch));
+                        .push(crate::ui::controls::field("Référence du lot",&a.production.edit_batch).on_input(Message::EditBatch));
                     if p.personnel_id.is_none(){controls=controls.push(text_input("Technicien (ancien champ)",&a.production.edit_tech).padding([7,10]).size(14).style(theme::input).on_input(Message::EditTech));}
                     controls=controls.push(crate::ui::controls::action("Enregistrer la traçabilité","save",a.dark,true).on_press(Message::SaveTrace(p.id,p.stage.clone())));
                 },
@@ -247,7 +247,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                         let value=a.production.inspection_checks.get(&id).copied();
                         controls=controls.push(row![text(&e.label).width(Length::Fill),iced::widget::radio("Conforme",true,value,move|v|Message::QualityCheck(id,Some(v))).size(17).text_size(13),iced::widget::radio("N/A",false,value,move|v|Message::QualityCheck(id,Some(v))).size(17).text_size(13),crate::ui::controls::icon_action("Effacer le choix","close",a.dark,value.map(|_|Message::QualityCheck(id,None)))].spacing(8).align_y(iced::Alignment::Center));
                     }
-                    controls=controls.push(text_input("Observations complémentaires / justification N/A",&a.production.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
+                    controls=controls.push(crate::ui::controls::field("Observations complémentaires / justification N/A",&a.production.reason).on_input(Message::Reason))
                         .push(crate::ui::controls::action("Valider — prête à livrer","check",a.dark,true).on_press_maybe(ready.then_some(Message::Approve(p.id))));
                 },
                 ProductionEditor::Rework(_) if p.stage!="livree"&&current.is_some_and(|i|i>1)=>{
@@ -255,13 +255,13 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     let selected=choices.iter().find(|c|a.production.rework_target.as_ref()==Some(&c.code)).cloned();
                     controls=controls.push(text("Demander une retouche").size(17))
                         .push(text("Retour à une étape précédente").size(theme::CAPTION))
-                        .push(iced::widget::pick_list(choices,selected,|c:ReworkChoice|Message::ReworkTarget(c.code)).placeholder("Choisir une étape").padding([7,10]).text_size(14).style(theme::dropdown))
+                        .push(iced::widget::pick_list(choices,selected,|c:ReworkChoice|Message::ReworkTarget(c.code)).placeholder("Choisir une étape").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))
                         .push(text("Motifs prédéfinis").size(theme::CAPTION));
                     for e in database::inspection_options(&a.catalog.dental_references,&p.kind,false){
                         let id=e.id;
                         controls=controls.push(iced::widget::checkbox(&e.label,a.production.retouch_checks.contains(&id)).size(18).on_toggle(move|v|Message::RetouchCheck(id,v)));
                     }
-                    controls=controls.push(text_input("Autre motif / précisions",&a.production.reason).padding([7,10]).size(14).style(theme::input).on_input(Message::Reason))
+                    controls=controls.push(crate::ui::controls::field("Autre motif / précisions",&a.production.reason).on_input(Message::Reason))
                         .push(crate::ui::controls::action("Confirmer la retouche","back",a.dark,true).on_press_maybe(a.production.rework_target.as_ref().filter(|_|!a.production.reason.trim().is_empty()||!a.production.retouch_checks.is_empty()).map(|to|Message::Rework(p.id,p.stage.clone(),to.clone()))));
                 },
                 _=>{controls=controls.push(text("Cette opération n’est plus disponible."));}
@@ -285,7 +285,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
 
 pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             body=body.push(row![button("Toutes").on_press(Message::Filter(OrderFilter::All)),button("Retards").on_press(Message::Filter(OrderFilter::Overdue)),button("Aujourd’hui").on_press(Message::Filter(OrderFilter::Today)),button("Prêtes").on_press(Message::Filter(OrderFilter::Ready)),button("Livrées").on_press(Message::Filter(OrderFilter::Delivered))].spacing(6))
-                .push(text_input("Référence ou dentiste",&a.search).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::Search));
+                .push(crate::ui::controls::field("Référence ou dentiste",&a.search).on_input(Message::Search));
             for o in &a.orders {
                 let show=match a.filter {OrderFilter::All=>o.status!="cancelled",OrderFilter::Overdue=>o.overdue,OrderFilter::Today=>o.today,OrderFilter::Ready=>o.status=="ready",OrderFilter::Delivered=>o.status=="delivered"};
                 if show && format!("{} {}",o.reference,o.dentist).to_lowercase().contains(&a.search.to_lowercase()){body=body.push(order_line(o));}
@@ -295,7 +295,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
 
 
 fn scan_field(a:&App)->iced::Element<'_,Message>{
-    row![text_input("Scanner le code-barres ou saisir la référence",&a.barcode_input).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),crate::ui::controls::action("Retrouver","search",a.dark,false).on_press(Message::ScanOrder)].spacing(8).into()
+    row![crate::ui::controls::field("Scanner le code-barres ou saisir la référence",&a.barcode_input).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),crate::ui::controls::action("Retrouver","search",a.dark,false).on_press(Message::ScanOrder)].spacing(8).into()
 }
 
 #[derive(Debug,Clone,PartialEq,Eq)]

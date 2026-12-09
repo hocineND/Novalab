@@ -7,7 +7,13 @@ pub const CAPTION:u16=12;
 pub const BODY:u16=14;
 pub const TITLE:u16=24;
 pub const HEADING:u16=18;
-pub const CONTROL_PADDING:[u16;2]=[6,10];
+pub const CONTROL_PADDING:[u16;2]=[7,12];
+pub const FIELD_PADDING:[u16;2]=[7,10];
+pub const CONTROL_HEIGHT:u16=34;
+pub const ICON_SIZE:u16=16;
+pub const ICON_TARGET:u16=36;
+pub const FIELD_GAP:u16=4;
+pub const DIALOG_PADDING:u16=24;
 pub const RADIUS:f32=8.0;
 pub const CONTROL_RADIUS:f32=4.0;
 fn rgb(r:u8,g:u8,b:u8)->Color{Color::from_rgb8(r,g,b)}

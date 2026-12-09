@@ -1,5 +1,5 @@
 use crate::{App,Message,database,auth::Role};
-use iced::{Length,widget::{Column,button,row,text,text_input}};
+use iced::{Length,widget::{Column,button,row,text}};
 
 pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
             body=body.push(text("Novalab").size(34))
@@ -18,12 +18,12 @@ pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::au
                 body=body.push(iced::widget::horizontal_rule(1)).push(button(if a.update_advanced{"− Paramètres avancés"}else{"+ Paramètres avancés (jeton GitHub, SHA-256)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleUpdateAdvanced));
                 if a.update_advanced{
                     body=body.push(text("Dépôt privé : jeton GitHub limité à Novalab, Contents lecture seule.").size(13))
-                    .push(text_input("Jeton GitHub", &a.update_token).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::UpdateToken))
+                    .push(crate::ui::controls::field("Jeton GitHub", &a.update_token).secure(true).on_input(Message::UpdateToken))
                     .push(row![crate::ui::controls::action("Enregistrer le jeton","save",a.dark,false).on_press_maybe((!a.update_busy&&!a.update_token.is_empty()).then_some(Message::StoreUpdateToken)),crate::ui::controls::action("Oublier le jeton","trash",a.dark,false).on_press_maybe((!a.update_busy).then_some(Message::ForgetUpdateToken))].spacing(8))
                     .push(text("Vérifier un installateur téléchargé").size(20))
                     .push(text("Copier le SHA-256 depuis la publication GitHub authentifiée. Une somme identique ne remplace pas une signature numérique."))
-                    .push(text_input("Chemin de l’installateur",&a.update_file).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::UpdateFile))
-                    .push(text_input("SHA-256 attendu",&a.update_hash).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::UpdateHash))
+                    .push(crate::ui::controls::field("Chemin de l’installateur",&a.update_file).on_input(Message::UpdateFile))
+                    .push(crate::ui::controls::field("SHA-256 attendu",&a.update_hash).on_input(Message::UpdateHash))
                     .push(crate::ui::controls::action("Vérifier le fichier","check",a.dark,false).on_press(Message::VerifyUpdate));
                 }
             }
@@ -38,15 +38,15 @@ pub(crate) fn audit<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
 
 pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             body=body.push(text("Modifier mon mot de passe").size(20))
-                .push(text_input("Mot de passe actuel",&a.old_password).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false)))
-                .push(text_input("Nouveau mot de passe",&a.change_password).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false)))
-                .push(text_input("Confirmer",&a.change_confirm).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::ChangeConfirm).on_submit(Message::SavePassword))
+                .push(crate::ui::controls::field("Mot de passe actuel",&a.old_password).secure(true).on_input(Message::OldPassword).on_submit(Message::FocusTab(false)))
+                .push(crate::ui::controls::field("Nouveau mot de passe",&a.change_password).secure(true).on_input(Message::ChangePassword).on_submit(Message::FocusTab(false)))
+                .push(crate::ui::controls::field("Confirmer",&a.change_confirm).secure(true).on_input(Message::ChangeConfirm).on_submit(Message::SavePassword))
                 .push(crate::ui::controls::action("Modifier","edit",a.dark,false).on_press(Message::SavePassword));
     body
 }
 
 pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
-            body=body.push(text("Nouveau compte").size(20)).push(text_input("Identifiant",&a.new_name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::NewName).on_submit(Message::FocusTab(false))).push(text_input("Mot de passe initial",&a.new_password).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::NewPassword));
+            body=body.push(text("Nouveau compte").size(20)).push(crate::ui::controls::field("Identifiant",&a.new_name).on_input(Message::NewName).on_submit(Message::FocusTab(false))).push(crate::ui::controls::field("Mot de passe initial",&a.new_password).secure(true).on_input(Message::NewPassword));
             for r in [Role::Admin,Role::Secretary,Role::Technician]{body=body.push(iced::widget::radio(r.label(),r,Some(a.new_role.unwrap_or(Role::Technician)),Message::NewRole).size(18).text_size(14));}
             body=body.push(crate::ui::controls::action("Créer le compte","add",a.dark,true).on_press(Message::CreateAccount));
             for u in &a.accounts{let mut line=row![text(format!("{} — {} — {}",u.username,u.role.label(),if u.active{"Actif"}else{"Inactif"})).width(Length::Fill)].spacing(8);
@@ -65,10 +65,10 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             body=body.push(text(database::money(1500000,&a.money_mode)).size(24)).push(text("Les montants des factures et la saisie restent en DA."))
                 .push(text("Identité du laboratoire sur les factures").size(22))
                 .push(text("Ces coordonnées sont copiées sur les nouvelles factures. Les anciennes restent inchangées."))
-                .push(text_input("Raison sociale",&a.issuer.name).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(0,v)))
-                .push(text_input("Adresse",&a.issuer.address).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(1,v)))
-                .push(text_input("Téléphone / e-mail",&a.issuer.contact).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(2,v)))
-                .push(text_input("Identifiants légaux et fiscaux",&a.issuer.legal).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(|v|Message::IssuerField(3,v)))
+                .push(crate::ui::controls::field("Raison sociale",&a.issuer.name).on_input(|v|Message::IssuerField(0,v)))
+                .push(crate::ui::controls::field("Adresse",&a.issuer.address).on_input(|v|Message::IssuerField(1,v)))
+                .push(crate::ui::controls::field("Téléphone / e-mail",&a.issuer.contact).on_input(|v|Message::IssuerField(2,v)))
+                .push(crate::ui::controls::field("Identifiants légaux et fiscaux",&a.issuer.legal).on_input(|v|Message::IssuerField(3,v)))
                 .push(crate::ui::controls::action("Enregistrer l’identité","save",a.dark,true).on_press(Message::SaveIssuer))
                 .push(text("Organisation du laboratoire").size(22))
                 .push(iced::widget::radio("Affectation manuelle — équipe",false,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(14))
@@ -86,9 +86,9 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 .push(iced::widget::toggler(a.daily_backup).size(20).text_size(14).spacing(10).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup))
                 .push(crate::ui::controls::action("Créer une sauvegarde vérifiée","save",a.dark,false).on_press(Message::BackupNow))
                 .push(text("La restauration remplace les données et les comptes. Fermez les autres instances. Une copie de sécurité est créée avant restauration."))
-                .push(text_input("Chemin complet du fichier SQLite",&a.backup_source).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::BackupSource))
-                .push(text_input("Saisir RESTAURER",&a.backup_confirmation).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::BackupConfirmation))
-                .push(text_input("Mot de passe administrateur",&a.backup_password).padding([7,10]).size(14).style(crate::ui::theme::input).secure(true).on_input(Message::BackupPassword))
+                .push(crate::ui::controls::field("Chemin complet du fichier SQLite",&a.backup_source).on_input(Message::BackupSource))
+                .push(crate::ui::controls::field("Saisir RESTAURER",&a.backup_confirmation).on_input(Message::BackupConfirmation))
+                .push(crate::ui::controls::field("Mot de passe administrateur",&a.backup_password).secure(true).on_input(Message::BackupPassword))
                 .push(crate::ui::controls::action("Restaurer la sauvegarde","upload",a.dark,false).on_press(Message::RestoreBackup));
     body
 }

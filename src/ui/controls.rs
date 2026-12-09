@@ -3,19 +3,51 @@ use crate::Message;
 use iced::{Alignment,widget::{button,row,text,image}};
 use super::theme;
 
-pub(crate) fn action<'a>(label:&'static str,icon:&str,dark:bool,primary:bool)->button::Button<'a,Message>{
-    let color=if primary{"#ffffff"}else if dark{"#e6e6e6"}else{"#323232"};
-    let symbol=image(crate::nav_icons::handle(icon,color)).width(16).height(16);
-    button(row![symbol,text(label).size(theme::BODY)].spacing(8).align_y(Alignment::Center))
+/// Semantic hierarchy: a primary action advances the current task; a quiet
+/// action is ancillary; destructive actions must be separately confirmed.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum ActionKind { Primary, Secondary, Quiet, Destructive }
+
+pub(crate) fn action_kind<'a>(label:impl Into<String>,icon:&str,dark:bool,kind:ActionKind)->button::Button<'a,Message>{
+    let color=if matches!(kind,ActionKind::Primary|ActionKind::Destructive){"#ffffff"}else if dark{"#e6e6e6"}else{"#323232"};
+    let symbol=image(crate::nav_icons::handle(icon,color)).width(theme::ICON_SIZE).height(theme::ICON_SIZE);
+    button(row![symbol,text(label.into()).size(theme::BODY)].spacing(theme::SPACE).align_y(Alignment::Center))
         .padding(theme::CONTROL_PADDING)
-        .style(if primary{theme::primary}else{theme::secondary})
+        .style(move|t,s|match kind{ActionKind::Primary=>theme::primary(t,s),ActionKind::Secondary=>theme::secondary(t,s),ActionKind::Quiet=>theme::quiet(t,s),ActionKind::Destructive=>theme::danger(t,s)})
+}
+
+/// Compatibility wrapper for screens awaiting task-specific redesign.
+pub(crate) fn action<'a>(label:&'static str,icon:&str,dark:bool,primary:bool)->button::Button<'a,Message>{
+    action_kind(label,icon,dark,if primary{ActionKind::Primary}else{ActionKind::Secondary})
+}
+
+/// Standard text input, with native editing and keyboard behavior retained.
+pub(crate) fn field<'a>(placeholder:&str,value:&str)->iced::widget::TextInput<'a,Message>{
+    iced::widget::text_input(placeholder,value).padding(theme::FIELD_PADDING).size(theme::BODY).style(theme::input)
+}
+
+pub(crate) fn page_header<'a>(title:&'a str,actions:impl Into<iced::Element<'a,Message>>)->iced::Element<'a,Message>{
+    use iced::{Length,widget::container};
+    container(row![text(title).size(theme::TITLE).width(Length::Fill),actions.into()].spacing(theme::SPACE).align_y(Alignment::Center))
+        .style(theme::chrome).padding([theme::SECTION,theme::PAGE_PADDING]).width(Length::Fill).into()
+}
+
+pub(crate) fn labelled<'a>(label:&'a str,control:impl Into<iced::Element<'a,Message>>)->iced::Element<'a,Message>{
+    use iced::{Length,widget::column};
+    column![text(label).size(theme::BODY),control.into()].spacing(theme::FIELD_GAP).width(Length::Fill).into()
+}
+
+pub(crate) fn empty_state<'a>(title:&'a str,description:&'a str)->iced::Element<'a,Message>{
+    use iced::{Length,widget::{column,container}};
+    container(column![text(title).size(theme::HEADING),text(description).size(theme::BODY).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))})].spacing(theme::SPACE))
+        .padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel).into()
 }
 
 pub(crate) fn icon_action<'a>(label:&'static str,icon:&str,dark:bool,message:Option<Message>)->iced::Element<'a,Message>{
     let color=if message.is_none(){if dark{"#777777"}else{"#999999"}}else if dark{"#e6e6e6"}else{"#323232"};
-    let symbol=image(crate::nav_icons::handle(icon,color)).width(16).height(16);
+    let symbol=image(crate::nav_icons::handle(icon,color)).width(theme::ICON_SIZE).height(theme::ICON_SIZE);
     let control=button(iced::widget::container(symbol).center_x(iced::Length::Fill).center_y(iced::Length::Fill))
-        .width(32).height(32).padding(0).style(theme::quiet).on_press_maybe(message);
+        .width(theme::ICON_TARGET).height(theme::ICON_TARGET).padding(0).style(theme::quiet).on_press_maybe(message);
     iced::widget::tooltip(control,text(label).size(theme::CAPTION),iced::widget::tooltip::Position::Top)
         .style(theme::panel).padding(6).into()
 }
@@ -34,14 +66,13 @@ pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:boo
 
 pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,details:&'a str,dark:bool,destructive:bool,cancel:Message,confirm:Message)->iced::Element<'a,Message>{
     use iced::{Length,widget::{column,container,Space}};
-    let confirm_button=action(if destructive{"Confirmer la suppression"}else{"Confirmer"},if destructive{"trash"}else{"check"},dark,true)
-        .style(if destructive{theme::danger}else{theme::primary}).on_press(confirm);
+    let confirm_button=action_kind(if destructive{"Confirmer la suppression"}else{"Confirmer"},if destructive{"trash"}else{"check"},dark,if destructive{ActionKind::Destructive}else{ActionKind::Primary}).on_press(confirm);
     let content=column![
         text(title.into()).size(22),
         text(description).size(16),
         text(details).size(theme::BODY),
-        row![Space::with_width(Length::Fill),action("Annuler","close",dark,false).on_press(cancel),confirm_button].spacing(8).align_y(Alignment::Center)
+        row![Space::with_width(Length::Fill),action_kind("Annuler","close",dark,ActionKind::Secondary).on_press(cancel),confirm_button].spacing(8).align_y(Alignment::Center)
     ].spacing(16);
-    container(container(content).padding(24).width(Length::Fill).max_width(500).style(theme::panel))
+    container(container(content).padding(theme::DIALOG_PADDING).width(Length::Fill).max_width(500).style(theme::panel))
         .padding(16).center_x(Length::Fill).center_y(Length::Fill).into()
 }
