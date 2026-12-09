@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) plan_editor:ProductionPlanEditor,
     pub(crate) resource_editor:ResourceEditor,pub(crate) resources:Vec<database::CostResource>,
     pub(crate) inventory:InventoryState,
     pub(crate) expanded_registry:Option<i64>,
@@ -405,4 +406,32 @@ pub(crate) struct ResourceUsageDraft{
 }
 impl ResourceUsageDraft{
     pub(crate) fn dirty(&self)->bool{self.selection.is_some()||!self.minutes.trim().is_empty()||!self.description.trim().is_empty()}
+}
+
+#[derive(Default)]
+pub(crate) struct ProductionPlanEditor{
+    pub(crate) open:bool,pub(crate) loaded:bool,pub(crate) dirty:bool,pub(crate) overhead_dirty:bool,
+    pub(crate) kind:String,pub(crate) material:String,pub(crate) method:String,pub(crate) revision:Option<i64>,
+    pub(crate) annual:String,pub(crate) hours:String,pub(crate) overhead:Option<database::OverheadRate>,
+    pub(crate) labour_complete:bool,pub(crate) machine_complete:bool,pub(crate) overhead_complete:bool,
+    pub(crate) overhead_fixed:String,pub(crate) overhead_element:String,pub(crate) rows:Vec<ProductionTimeRow>,
+    pub(crate) elements:String,pub(crate) preview:Option<Result<database::ProductionEstimate,String>>,
+}
+#[derive(Debug,Clone)]
+pub(crate) struct ProductionTimeRow{pub(crate) resource:i64,pub(crate) fixed:String,pub(crate) element:String}
+impl ProductionPlanEditor{
+    pub(crate) fn draft(&self)->Option<database::ProductionRecipe>{
+        let parse=|s:&str|s.trim().parse::<i64>().ok().filter(|n|*n>=0);
+        Some(database::ProductionRecipe{
+            labour_complete:self.labour_complete,machine_complete:self.machine_complete,overhead_complete:self.overhead_complete,
+            overhead_fixed_minutes:parse(&self.overhead_fixed)?,overhead_element_minutes:parse(&self.overhead_element)?,
+            resources:self.rows.iter().map(|r|Some(database::PlannedResourceTime{resource:r.resource,fixed_minutes:parse(&r.fixed)?,element_minutes:parse(&r.element)?})).collect::<Option<Vec<_>>>()?
+        })
+    }
+    pub(crate) fn changed(&mut self){self.dirty=true;self.preview=None;}
+    pub(crate) fn overhead_input(&self)->Option<(i64,i64)>{
+        let annual=database::parse_price(&self.annual)?;
+        let minutes=crate::quantity(&self.hours).and_then(|v|database::proportional_cost(v,60,1000)).filter(|n|(1..=525600000).contains(n))?;
+        Some((annual,minutes))
+    }
 }

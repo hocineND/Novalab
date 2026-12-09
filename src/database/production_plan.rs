@@ -112,9 +112,16 @@ fn category(lines:&[PlannedResourceCost],kind:&str,complete:bool)->Option<i64>{
 fn estimate_on(c:&Connection,kind:&str,material:&str,method:&str,n:i64,material_plan:Option<i64>,material_minor:Option<i64>)->SqlResult<ProductionEstimate>{
     let mut e=ProductionEstimate{material_plan,material:material_minor,..Default::default()};
     let Some((revision,recipe))=recipe_on(c,kind,material,method)? else{return Ok(e);};e.recipe=Some(revision);
+    apply_recipe(c,&mut e,&recipe,n)?;
+    Ok(e)
+}
+fn apply_recipe(c:&Connection,e:&mut ProductionEstimate,recipe:&ProductionRecipe,n:i64)->SqlResult<()>{
+    if !(1..=32).contains(&n)||recipe.resources.len()>100{return Err(rusqlite::Error::InvalidQuery);}
+    let mut seen=std::collections::BTreeSet::new();
     for line in &recipe.resources{
+        if !seen.insert(line.resource){return Err(rusqlite::Error::InvalidQuery);}
         let (kind,name,active,rate,hourly):(String,String,bool,Option<i64>,Option<i64>)=c.query_row("SELECT r.kind,r.name,r.active,v.id,v.hourly_minor FROM cost_resources r LEFT JOIN resource_rates v ON v.id=(SELECT MAX(id) FROM resource_rates WHERE resource_id=r.id) WHERE r.id=?1",[line.resource],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
-        let time=minutes(line.fixed_minutes,line.element_minutes,n).ok_or(rusqlite::Error::InvalidQuery)?;
+        let time=minutes(line.fixed_minutes,line.element_minutes,n).filter(|n|*n>0).ok_or(rusqlite::Error::InvalidQuery)?;
         let amount=if active{hourly.and_then(|h|super::proportional_cost(h,time,60))}else{None};
         e.lines.push(PlannedResourceCost{resource:line.resource,rate,kind,name,minutes:time,hourly,amount});
     }
@@ -124,7 +131,15 @@ fn estimate_on(c:&Connection,kind:&str,material:&str,method:&str,n:i64,material_
         e.overhead_minutes=Some(time);
         if time==0{e.overhead=Some(0);}else if let Some(rate)=overhead_on(c)?{e.overhead_rate=Some(rate.id);e.overhead_hourly=Some(rate.hourly);e.overhead=super::proportional_cost(rate.hourly,time,60);}
     }
-    Ok(e)
+    Ok(())
+}
+/// Draft simulation: no database writes, no reservation, saved overhead rate only.
+pub fn preview_production_recipe(path:&Path,kind:&str,material:&str,method:&str,n:i64,recipe:&ProductionRecipe)->Result<ProductionEstimate,String>{
+    if !(1..=32).contains(&n){return Err("Nombre d’éléments invalide.".into());}
+    let mut c=super::open(path).map_err(err)?;let tx=c.transaction().map_err(err)?;
+    let material=super::material_plan::material_estimate_on(&tx,kind,material,method,n)?.and_then(|v|v.complete());
+    let mut estimate=ProductionEstimate{material,..Default::default()};
+    apply_recipe(&tx,&mut estimate,recipe,n).map_err(err)?;Ok(estimate)
 }
 pub(super) fn snapshot_production_estimate(c:&Connection,prosthesis:i64,kind:&str,material:&str,method:&str,teeth:&str)->SqlResult<()>{
     let plan=super::material_plan::prescription_material_plan_on(c,prosthesis)?;

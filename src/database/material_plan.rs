@@ -72,7 +72,7 @@ pub fn material_estimate(path:&Path,kind:&str,material:&str,method:&str,elements
     let tx=c.transaction().map_err(err)?;
     material_estimate_on(&tx,kind,material,method,elements)
 }
-fn material_estimate_on(tx:&Connection,kind:&str,material:&str,method:&str,elements:i64)->Result<Option<MaterialEstimate>,String>{
+pub(super) fn material_estimate_on(tx:&Connection,kind:&str,material:&str,method:&str,elements:i64)->Result<Option<MaterialEstimate>,String>{
     let err=|e:rusqlite::Error|e.to_string();
     let Some((revision,lines))=recipe_on(tx,kind,material,method).map_err(err)? else{return Ok(None);};
     if lines.is_empty(){return Ok(None);}

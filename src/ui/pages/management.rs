@@ -110,6 +110,8 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         text(format!("{expiry} article(s) avec des lots expirés ou à échéance sous 30 jours.")).size(theme::CAPTION)].spacing(4));
     let mut toolbar=row![crate::nav_icons::icon("search",a.dark,false),controls::field("Matériau, fabricant ou unité…",&a.search).on_input(Message::Search).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     if admin{toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate)));}
+    if admin&&a.plan_editor.open{return body.push(controls::action("Retour au stock","close",a.dark,false).on_press(Message::ToggleProductionPlan)).push(production_plan_panel(a));}
+    if admin&&!a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open{body=body.push(controls::action("Modèles de production et charges","edit",a.dark,false).on_press(Message::ToggleProductionPlan));}
     if admin{body=body.push(controls::action(if a.inventory.recipe.open{"Fermer les modèles"}else{"Modèles de consommation"},"edit",a.dark,false).on_press(Message::ToggleRecipe));}
     if admin&&a.inventory.recipe.open{return body.push(recipe_panel(a));}
     body=body.push(toolbar).push(controls::labelled("État du stock",pick_list(vec![StockFilter::All,StockFilter::Low,StockFilter::Empty,StockFilter::Expiring,StockFilter::Expired],Some(a.inventory.filter),Message::StockFilter).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
@@ -141,6 +143,70 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
     body
+}
+
+fn production_plan_panel(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::{column,pick_list,checkbox};
+    use super::super::{theme,controls::{self,ActionKind}};
+    let e=&a.plan_editor;
+    let fmt=|v:Option<i64>|v.map(|n|database::money(n,&a.money_mode)).unwrap_or_else(||"Non renseigné".into());
+    let mut form=column![text("Modèles de production et charges").size(theme::HEADING),
+        text("Configurez les durées prévisionnelles et le coût indirect. Les prescriptions déjà confirmées conservent leurs estimations.").size(theme::CAPTION)].spacing(theme::SPACE);
+    let mut overhead=column![text("Charges indirectes annuelles").size(theme::HEADING),
+        text("Loyer, administration et autres charges non déjà imputées aux matières, aux salaires ou aux machines. Ne comptez pas deux fois l’électricité, l’entretien ou l’amortissement.").size(theme::CAPTION),
+        controls::labelled("Budget annuel (DA)",controls::field("Total des charges indirectes",&e.annual).on_input(Message::OverheadAnnual)),
+        controls::labelled("Capacité annuelle d’allocation (heures)",controls::field("Heures productives du laboratoire",&e.hours).on_input(Message::OverheadHours))].spacing(theme::FIELD_GAP);
+    let hourly=e.overhead_input().and_then(|(annual,minutes)|database::proportional_cost(annual,60,minutes));
+    overhead=overhead.push(text(format!("Taux : {} / h",fmt(hourly))).size(theme::BODY));
+    if let Some(rate)=&e.overhead{overhead=overhead.push(text(format!("Taux enregistré : {} / h · révision {}",fmt(Some(rate.hourly)),rate.id)).size(theme::CAPTION));}
+    overhead=overhead.push(row![controls::action_kind("Enregistrer le taux","save",a.dark,ActionKind::Primary).on_press_maybe((e.overhead_dirty&&hourly.is_some()).then_some(Message::SaveOverheadRate)),
+        controls::action("Annuler","close",a.dark,false).on_press_maybe(e.overhead_dirty.then_some(Message::CancelOverheadRate))].spacing(theme::SPACE));
+    form=form.push(management_panel(overhead));
+    if !e.loaded{
+        let kinds=database::merge_reference(&a.catalog.dental_references,"Type de restauration",crate::dental_catalogue::TYPES);
+        let materials=database::merge_reference(&a.catalog.dental_references,"Matériau",crate::dental_catalogue::MATERIALS);
+        let methods:Vec<String>=std::iter::once("Non spécifié".to_owned()).chain(crate::dental_catalogue::METHODS.iter().map(|s|s.to_string())).collect();
+        form=form.push(controls::labelled("Type de restauration",pick_list(kinds,(!e.kind.is_empty()).then(||e.kind.clone()),Message::PlanKind).placeholder("Choisir").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+            .push(controls::labelled("Matériau principal",pick_list(materials,(!e.material.is_empty()).then(||e.material.clone()),Message::PlanMaterial).placeholder("Choisir").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+            .push(controls::labelled("Procédé",pick_list(methods,Some(if e.method.is_empty(){"Non spécifié".into()}else{e.method.clone()}),|v:String|Message::PlanMethod(if v=="Non spécifié"{String::new()}else{v})).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+            .push(controls::action_kind("Ouvrir le modèle","open",a.dark,ActionKind::Primary).on_press_maybe((!e.kind.is_empty()&&!e.material.is_empty()).then_some(Message::LoadProductionPlan)));
+        return management_panel(form);
+    }
+    form=form.push(text(format!("{} · {} · {}",e.kind,e.material,if e.method.is_empty(){"Non spécifié"}else{&e.method})).size(theme::HEADING))
+        .push(text(e.revision.map(|id|format!("Révision {id}")).unwrap_or_else(||"Nouveau modèle".into())).size(theme::CAPTION));
+    for (i,line) in e.rows.iter().enumerate(){
+        let name=a.resources.iter().find(|r|r.id==line.resource).map(|r|format!("{} · {} / h{}",r.name,fmt(r.hourly),if r.active{""}else{" · Inactif"})).unwrap_or_else(||"Ressource indisponible".into());
+        form=form.push(management_panel(column![row![text(name).width(Length::Fill),controls::icon_action("Retirer la ressource","trash",a.dark,Some(Message::PlanRemove(i)))].spacing(theme::SPACE),
+            controls::labelled("Minutes fixes par prothèse",controls::field("0",&line.fixed).on_input(move|v|Message::PlanTime(i,false,v))),
+            controls::labelled("Minutes par élément",controls::field("0",&line.element).on_input(move|v|Message::PlanTime(i,true,v)))].spacing(theme::FIELD_GAP)));
+    }
+    #[derive(Debug,Clone,PartialEq,Eq)]struct Choice(i64,String);
+    impl std::fmt::Display for Choice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.1)}}
+    let choices:Vec<_>=a.resources.iter().filter(|r|r.active&&!e.rows.iter().any(|x|x.resource==r.id)).map(|r|Choice(r.id,format!("{} · {}",if r.kind=="labour"{"Main-d’œuvre"}else{"Machine"},r.name))).collect();
+    form=form.push(pick_list(choices,None::<Choice>,|c:Choice|Message::PlanAdd(c.0)).placeholder("Ajouter une ressource").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));
+    form=form.push(text("Composantes renseignées").size(theme::HEADING))
+        .push(text("Cocher signifie que toutes les ressources de cette catégorie sont prévues, ou qu’aucune n’est nécessaire. Sinon le coût reste inconnu.").size(theme::CAPTION))
+        .push(checkbox("Main-d’œuvre complète",e.labour_complete).on_toggle(|v|Message::PlanComplete("labour".into(),v)))
+        .push(checkbox("Machines complètes",e.machine_complete).on_toggle(|v|Message::PlanComplete("machine".into(),v)))
+        .push(checkbox("Charges indirectes complètes",e.overhead_complete).on_toggle(|v|Message::PlanComplete("overhead".into(),v)))
+        .push(controls::labelled("Minutes d’allocation fixes",controls::field("0",&e.overhead_fixed).on_input(|v|Message::PlanOverheadTime(false,v))))
+        .push(controls::labelled("Minutes d’allocation par élément",controls::field("0",&e.overhead_element).on_input(|v|Message::PlanOverheadTime(true,v))))
+        .push(text("La base d’allocation est définie par le laboratoire ; elle n’est pas la somme automatique des temps machine et personnel.").size(theme::CAPTION))
+        .push(iced::widget::horizontal_rule(1))
+        .push(controls::labelled("Nombre d’éléments pour la simulation",controls::field("1–32",&e.elements).on_input(Message::PlanElements)))
+        .push(controls::action("Calculer l’aperçu","check",a.dark,false).on_press_maybe((e.draft().is_some()&&!e.overhead_dirty).then_some(Message::PreviewProductionPlan)));
+    if let Some(preview)=&e.preview{match preview{
+        Err(err)=>form=form.push(text(err).size(theme::CAPTION)),
+        Ok(est)=>{
+            for (name,value) in [("Matières",est.material),("Main-d’œuvre",est.labour),("Machines",est.machine),("Charges indirectes",est.overhead)]{form=form.push(text(format!("{name} : {}",fmt(value))));}
+            form=form.push(text(format!("Coût complet : {}",fmt(est.total()))).size(theme::HEADING));
+            if est.total().is_none(){form=form.push(text(format!("Sous-total connu : {} — incomplet",fmt(est.known_subtotal()))).size(theme::CAPTION));}
+            for line in &est.lines{form=form.push(text(format!("{} · {} min · {}",line.name,line.minutes,fmt(line.amount))).size(theme::CAPTION));}
+        }
+    }}
+    form=form.push(row![controls::action_kind("Enregistrer le modèle","save",a.dark,ActionKind::Primary).on_press_maybe((e.dirty&&e.draft().is_some()).then_some(Message::SaveProductionPlan)),
+        controls::action(if e.dirty{"Annuler les modifications"}else{"Changer de modèle"},"close",a.dark,false).on_press(Message::CancelProductionPlan)].spacing(theme::SPACE));
+    management_panel(form)
 }
 
 fn recipe_panel(a:&App)->iced::Element<'_,Message>{
