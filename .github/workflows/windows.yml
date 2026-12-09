@@ -144,8 +144,7 @@ jobs:
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
           $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
           if ($env:GITHUB_REF -eq 'refs/heads/main') {
-            if ($version -notmatch '^\d+\.\d+\.\d+
-) { throw "Stable semantic version required" }
+            if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Stable semantic version required" }
             $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
             gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab $version" --notes-file docs/release-1.0.0.md
           } else {
