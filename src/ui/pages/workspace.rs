@@ -209,7 +209,7 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     let id=people.iter().find(|(id,name)|format!("{name} · #{id}")==choice).map(|(id,_)|*id).unwrap_or(0);
                     Message::AssignStaff(pid,id)
                 }).placeholder("Affecter un technicien").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));
-            }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)).push(text("Aucun technicien actif. Créez ou réactivez un technicien dans Gestion → Personnel.").size(theme::BODY));if admin{responsible=responsible.push(controls::action_kind("Gérer le personnel","users",a.dark,ActionKind::Primary).on_press(Message::Navigate(Page::Personnel)));}}
+            }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)).push(text("Aucun technicien actif. Créez ou réactivez un technicien dans Gestion → Personnel.").size(theme::BODY));if admin{responsible=responsible.push(controls::action_kind("Gérer le personnel","users",a.dark,ActionKind::Primary).on_press(Message::Navigate(crate::Page::Personnel)));}}
             if p.personnel_id.is_none()&&!p.technician.is_empty(){responsible=responsible.push(text(format!("Ancienne affectation : {}",p.technician)).size(theme::CAPTION));}
             else if p.personnel_id.is_some()&&!a.personnel.iter().any(|person|person.active&&Some(person.id)==p.personnel_id){responsible=responsible.push(text(format!("Affectation inactive : {}",p.technician)).size(theme::CAPTION));}
         }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17));}
