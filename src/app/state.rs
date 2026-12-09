@@ -25,7 +25,7 @@ pub(crate) struct App {
     
     pub(crate) barcode_input:String,
     pub(crate) calendar:Option<crate::calendar::Calendar>,
-    pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,
+    pub(crate) dentist_title:Option<String>,pub(crate) first_name:String,pub(crate) practice:String,pub(crate) email:String,pub(crate) phone:String,pub(crate) edit_dentist:Option<i64>,
     pub(crate) appearance_mode:String,pub(crate) accent:String,
 
     pub(crate) compact_nav:bool, pub(crate) client_query:String, 

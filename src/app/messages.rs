@@ -26,7 +26,7 @@ pub(crate) enum Message {
     BarcodeInput(String),ScanOrder,ExportLabel(i64),
     ToggleCalendar(crate::calendar::Target),ShiftCalendar(i32),CalendarDay(u32),CalendarToday,
     ShadeSystem(String),MaterialBrand(String),Manufacturer(String),Translucency(String),ManufacturingMethod(String),PrescriptionInstructions(String),
-    FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
+    DentistTitle(String),FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
     GenerateReference,
     PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
     OpenCaseFolder(i64,crate::case_files::Folder),

@@ -55,6 +55,7 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let entries:Vec<_>=a.dentists.iter().filter(|d|d.active!=a.show_archived_dentists&&(admin||d.active)&&matches_query(&a.search,&[&d.name,&d.practice,&d.email,&d.phone])).collect();
     body=body.push(management_panel(column![text(if a.edit_dentist.is_some(){"Modifier le dentiste"}else{"Nouveau dentiste"}).size(18),
+        crate::ui::controls::labelled("Titre professionnel",iced::widget::pick_list(vec!["Dr","Pr","Sans titre"],Some(match a.dentist_title.as_deref().unwrap_or("Dr"){"Dr"=>"Dr","Pr"=>"Pr",_=>"Sans titre"}),|s|Message::DentistTitle(if s=="Sans titre"{String::new()}else{s.to_string()})).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)),
         row![crate::ui::controls::labelled("Nom",crate::ui::controls::field("",&a.name).on_input(Message::Name)),crate::ui::controls::labelled("Prénom",crate::ui::controls::field("",&a.first_name).on_input(Message::FirstName))].spacing(theme::SPACE),
         crate::ui::controls::labelled("Nom du cabinet",crate::ui::controls::field("",&a.practice).on_input(Message::Practice)),
         row![crate::ui::controls::labelled("Adresse e-mail",crate::ui::controls::field("",&a.email).on_input(Message::DentistEmail)),crate::ui::controls::labelled("Téléphone",crate::ui::controls::field("",&a.phone).on_input(Message::DentistPhone))].spacing(theme::SPACE),

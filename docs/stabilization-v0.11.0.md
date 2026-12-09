@@ -117,3 +117,6 @@ Team creation uses active Référentiel entries under Fonction professionnelle p
 
 ## P5 — date defaults
 Fresh order reception/delivery dates and reference now initialized on opening a new editor, not on earlier navigation or previous save. Restored drafts and saved records retain their dates. Empty agenda date resolves to current local date at save; expense date clears after save. Explicit selected dates retained until save. Added date fallback test; Windows validation pending.
+
+## P5 — dentist professional titles
+Schema 31 adds a constrained separate title (Dr, Pr, or none). New UI forms default to Dr; editing loads the persisted title. Existing names remain untouched during migration, including any manually entered titles; no automatic case normalization or title inference. Live display name is composed at save, preserving existing consumers of dentists.name and historic invoice snapshots. Secretary access retained. Compilation and migration verification pending.

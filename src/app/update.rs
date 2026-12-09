@@ -364,8 +364,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Filter(f)=>{a.filter=f;if a.page==Page::Orders{a.show_cancelled_orders=false;}},
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Theme=>{a.dark=!a.dark;a.appearance_mode=if a.dark{"dark"}else{"light"}.into();if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}},
-        Message::FirstName(s)=>a.first_name=s,Message::Practice(s)=>a.practice=s,Message::DentistEmail(s)=>a.email=s,Message::DentistPhone(s)=>a.phone=s,
-        Message::EditDentist(id)=>{if let Some(d)=a.dentists.iter().find(|d|d.id==id){a.edit_dentist=Some(id);a.name=if d.last_name.is_empty(){d.name.clone()}else{d.last_name.clone()};a.first_name=d.first_name.clone();a.practice=d.practice.clone();a.email=d.email.clone();a.phone=d.phone.clone();}},
+        Message::DentistTitle(s)=>{if a.page==Page::Dentists&&["","Dr","Pr"].contains(&s.as_str()){a.dentist_title=Some(s);}},Message::FirstName(s)=>a.first_name=s,Message::Practice(s)=>a.practice=s,Message::DentistEmail(s)=>a.email=s,Message::DentistPhone(s)=>a.phone=s,
+        Message::EditDentist(id)=>{if let Some(d)=a.dentists.iter().find(|d|d.id==id){a.edit_dentist=Some(id);a.dentist_title=Some(d.title.clone());a.name=if d.last_name.is_empty(){d.name.clone()}else{d.last_name.clone()};a.first_name=d.first_name.clone();a.practice=d.practice.clone();a.email=d.email.clone();a.phone=d.phone.clone();}},
         Message::CancelDentistEdit=>clear_dentist(a),
         Message::GenerateReference=>{if let Ok(s)=crate::order_tools::reference(p){a.rx.reference=s;}},
         Message::AppearanceMode(mode)=>{if ["light","dark","auto"].contains(&mode.as_str()){a.appearance_mode=mode;a.dark=appearance::is_dark(&a.appearance_mode);if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}}},
@@ -383,7 +383,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
-                Message::AddDentist if !a.name.trim().is_empty()=>database::save_dentist(&p,a.edit_dentist,&a.name,&a.first_name,&a.practice,&a.email,&a.phone),
+                Message::AddDentist if !a.name.trim().is_empty()=>database::save_titled_dentist(&p,a.edit_dentist,a.dentist_title.as_deref().unwrap_or("Dr"),&a.name,&a.first_name,&a.practice,&a.email,&a.phone),
                 Message::AddOrder if empty_order_ready(a)=>database::register_order(&p,&a.rx.reference,a.rx.dentist.unwrap(),&crate::order_tools::iso_date(&a.rx.received).unwrap_or_default(),&crate::order_tools::iso_date(&a.rx.due).unwrap(),&a.rx.patient_ref,&a.rx.notes,&[]).map(|_|()),
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
@@ -399,7 +399,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     }
 }
 
-fn clear_dentist(a:&mut App){a.edit_dentist=None;a.name.clear();a.first_name.clear();a.practice.clear();a.email.clear();a.phone.clear();}
+fn clear_dentist(a:&mut App){a.edit_dentist=None;a.dentist_title=None;a.name.clear();a.first_name.clear();a.practice.clear();a.email.clear();a.phone.clear();}
 
 fn set_calendar_date(a:&mut App,target:crate::calendar::Target,date:String){match target{crate::calendar::Target::Reception=>a.rx.received=date,crate::calendar::Target::Order=>a.rx.due=date,crate::calendar::Target::Revision=>a.production.revised_due=date,crate::calendar::Target::Agenda=>a.agenda_date=date};a.calendar=None;}
 
