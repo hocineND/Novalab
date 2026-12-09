@@ -14,7 +14,7 @@ pub(super) fn payment_target(a:&App)->Option<database::PaymentTarget>{
     }
 }
 pub(super) fn price_input(v:Option<i64>)->String{v.map(|n|format!("{}.{:02}",n/100,n%100)).unwrap_or_default()}
-pub(super) fn clear_tariff(a:&mut App){a.catalog.tariff_form=false;a.catalog.tariff_reason.clear();a.catalog.tariff_edit=None;a.catalog.cat_kind.clear();a.catalog.cat_material.clear();a.catalog.cat_price.clear();a.catalog.tariff_per_element=false;a.catalog.tariff_material_cost.clear();a.catalog.tariff_labour_cost.clear();a.catalog.tariff_fixed_cost.clear();}
+pub(super) fn clear_tariff(a:&mut App){a.catalog.rule_target=None;a.catalog.rule_draft.clear();a.catalog.rule_reason.clear();a.catalog.tariff_form=false;a.catalog.tariff_reason.clear();a.catalog.tariff_edit=None;a.catalog.cat_kind.clear();a.catalog.cat_material.clear();a.catalog.cat_price.clear();a.catalog.tariff_per_element=false;a.catalog.tariff_material_cost.clear();a.catalog.tariff_labour_cost.clear();a.catalog.tariff_fixed_cost.clear();}
 
 
 // Called only after the central session, role and workspace checks.

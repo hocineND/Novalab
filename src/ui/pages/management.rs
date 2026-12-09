@@ -239,6 +239,7 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
         crate::ui::controls::labelled("Motif du changement (facultatif)",crate::ui::controls::field("",&a.catalog.tariff_reason).on_input(Message::TariffReason)),
         row![crate::ui::controls::action("Enregistrer le tarif","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddCatalogue),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelTariff)].spacing(theme::SPACE)
     ]));}
+    if let Some(item)=a.catalog.catalogue.iter().find(|c|Some(c.id)==a.catalog.rule_target){body=body.push(graduated_rules(a,item));}
     let standards:Vec<_>=a.catalog.catalogue.iter().filter(|c|Some(c.id)==a.catalog.tariff_edit||matches_query(&a.search,&[&c.kind,&c.material])).collect();
     body=body
         .push(crate::ui::controls::field("Rechercher une prestation ou un matériau",&a.search).on_input(Message::Search))
@@ -250,11 +251,11 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
         list=list.push(management_row(row![
             crate::restoration_icons::icon(&c.kind,a.dark,48),
             column![text(format!("{} / {}",c.kind,c.material)).size(theme::BODY),
-                text(format!("Vente : {} / {}",money(c.price_minor),if c.per_element{"élément"}else{"restauration"})).size(theme::CAPTION),
+                text(if c.rules.is_empty(){format!("Vente : {} / {}",money(c.price_minor),if c.per_element{"élément"}else{"restauration"})}else{format!("Vente : grille de {} règle(s)",c.rules.len())}).size(theme::CAPTION),
                 text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost))).size(theme::CAPTION),
                 text(format!("Frais fixes : {}",cost(c.fixed_cost))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
             management_status(if complete{"Coûts renseignés"}else{"Coûts incomplets"},if complete{Tone::Success}else{Tone::Warning}),
-            crate::ui::controls::icon_action("Modifier le tarif","edit",a.dark,Some(Message::EditTariff(c.id))),button("Historique").style(theme::quiet).on_press(Message::ShowTariffHistory(c.id,None))]));
+            button("Grille tarifaire").style(theme::secondary).on_press_maybe((!c.per_element).then_some(Message::EditRules(c.id))),crate::ui::controls::icon_action("Modifier le tarif","edit",a.dark,Some(Message::EditTariff(c.id))),button("Historique").style(theme::quiet).on_press(Message::ShowTariffHistory(c.id,None))]));
     }
     body.push(management_panel(list))
 }
@@ -264,7 +265,7 @@ pub(crate) fn prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     let money=|v|database::money(v,&a.money_mode);
     let negotiated:Vec<_>=a.catalog.prices.iter().filter(|p|a.catalog.price_dentist.is_none_or(|d|d==p.dentist_id)&&matches_query(&a.search,&[&p.dentist,&p.item])).collect();
     let item=a.catalog.catalogue.iter().find(|c|Some(c.id)==a.catalog.price_item);
-    let valid=a.dentists.iter().any(|d|d.active&&Some(d.id)==a.catalog.price_dentist)&&item.is_some()&&database::parse_price(&a.catalog.custom_price).is_some();
+    let valid=a.dentists.iter().any(|d|d.active&&Some(d.id)==a.catalog.price_dentist)&&item.is_some_and(|c|c.rules.is_empty())&&database::parse_price(&a.catalog.custom_price).is_some();
     let mut form=column![text("Tarif spécifique par dentiste et prestation").size(theme::HEADING),
             text("Le tarif négocié utilise la même unité de facturation que le tarif standard.").size(theme::CAPTION),
             controls::labelled("Dentiste",dentist_picker(a,a.catalog.price_dentist,Message::PriceDentist)),
@@ -272,7 +273,7 @@ pub(crate) fn prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
                 record_picker(a.catalog.catalogue.iter().map(|c|(c.id,format!("{} · {}",c.kind,c.material))).collect(),&a.catalog.catalogue_query,a.catalog.price_item,"Choisir une prestation",Message::PriceItem)
             ].spacing(theme::SPACE).align_y(iced::Alignment::Center)),
             controls::labelled("Filtrer les prestations",controls::field("Restauration ou matériau",&a.catalog.catalogue_query).on_input(Message::CatalogueQuery))];
-    if let Some(item)=item{form=form.push(text(format!("Tarif standard : {} / {}",money(item.price_minor),if item.per_element{"élément FDI"}else{"restauration"})).size(theme::CAPTION));}
+    if let Some(item)=item{form=form.push(text(if item.rules.is_empty(){format!("Tarif standard : {} / {}",money(item.price_minor),if item.per_element{"élément FDI"}else{"restauration"})}else{"Grille graduée : tarif client forfaitaire indisponible. Utilisez un prix convenu explicite.".into()}).size(theme::CAPTION));}
     form=form.push(controls::labelled("Tarif personnalisé par unité (DA)",controls::field("",&a.catalog.custom_price).on_input(Message::CustomPrice)))
         .push(controls::labelled("Motif (facultatif)",controls::field("",&a.catalog.tariff_reason).on_input(Message::TariffReason)));
     if !valid{form=form.push(text("Choisissez un dentiste et une prestation, puis saisissez un tarif valide.").size(theme::CAPTION));}
@@ -585,4 +586,22 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
             button(if e.active{"Archiver"}else{"Réactiver"}).style(crate::ui::theme::quiet).on_press(Message::ReferenceActive(e.id,!e.active))]));
     }
     body.push(management_panel(list))
+}
+
+fn graduated_rules<'a>(a:&'a App,item:&'a database::CatalogueItem)->iced::Element<'a,Message>{
+    use super::super::{theme,controls};
+    let c=&a.catalog;
+    let mut form=column![row![text(format!("Grille — {} / {}",item.kind,item.material)).size(theme::HEADING).width(Length::Fill),button("Fermer").style(theme::quiet).on_press(Message::CloseRules)].spacing(theme::SPACE),
+        text("Prix total par prothèse. Les plages ne doivent pas se chevaucher pour une même configuration. Hors grille : prix convenu obligatoire.").size(theme::CAPTION)].spacing(theme::SPACE);
+    for (i,r) in c.rule_draft.iter().enumerate(){
+        form=form.push(row![text(r.label()).width(Length::Fill),text(database::money(r.price,&a.money_mode)),controls::icon_action("Retirer la règle","close",a.dark,Some(Message::RemoveRule(i)))].spacing(theme::SPACE));
+    }
+    form=form.push(row![controls::labelled("Minimum de dents",controls::field("1",&c.rule_min).on_input(Message::RuleMin)),controls::labelled("Maximum de dents",controls::field("32",&c.rule_max).on_input(Message::RuleMax))].spacing(theme::SPACE))
+        .push(row![controls::labelled("Côtés",iced::widget::pick_list(vec!["Tous","Unilatéral","Bilatéral"],Some(match c.rule_sides.as_str(){"unilateral"=>"Unilatéral","bilateral"=>"Bilatéral",_=>"Tous"}),|v|Message::RuleSides(match v{"Unilatéral"=>"unilateral","Bilatéral"=>"bilateral",_=>"any"}.into())).width(Length::Fill)),controls::labelled("Groupes",iced::widget::pick_list(vec!["Tous","Contigu","Séparés"],Some(match c.rule_groups.as_str(){"contiguous"=>"Contigu","separate"=>"Séparés",_=>"Tous"}),|v|Message::RuleGroups(match v{"Contigu"=>"contiguous","Séparés"=>"separate",_=>"any"}.into())).width(Length::Fill))].spacing(theme::SPACE))
+        .push(controls::labelled("Prix total (DA)",controls::field("",&c.rule_price).on_input(Message::RulePrice)))
+        .push(button("Ajouter la règle").style(theme::secondary).on_press(Message::AddRule))
+        .push(text("Grille vide : retour au tarif forfaitaire. Les prix déjà convenus restent inchangés. Les deux arcades doivent être chiffrées séparément ou manuellement.").size(theme::CAPTION))
+        .push(controls::labelled("Motif obligatoire",controls::field("",&c.rule_reason).on_input(Message::RuleReason)))
+        .push(button("Enregistrer la grille").style(theme::primary).on_press_maybe((!c.rule_reason.trim().is_empty()&&database::rules_valid(&c.rule_draft)).then_some(Message::SaveRules)));
+    management_panel(form).into()
 }

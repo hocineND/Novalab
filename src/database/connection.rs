@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=38;
+pub const SCHEMA_VERSION:i64=39;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -497,6 +497,26 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TRIGGER material_resolution_no_update BEFORE UPDATE ON material_cost_resolutions BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
         CREATE TRIGGER material_resolution_no_delete BEFORE DELETE ON material_cost_resolutions BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
         UPDATE schema_version SET version=38;")?;
+    }
+    if version<=38{
+        tx.execute_batch("CREATE TABLE catalogue_rules(
+            id INTEGER PRIMARY KEY,
+            catalogue_id INTEGER NOT NULL REFERENCES catalogue(id),
+            min_teeth INTEGER NOT NULL CHECK(min_teeth BETWEEN 1 AND 32),
+            max_teeth INTEGER NOT NULL CHECK(max_teeth BETWEEN min_teeth AND 32),
+            sides TEXT NOT NULL CHECK(sides IN ('any','unilateral','bilateral')),
+            groups TEXT NOT NULL CHECK(groups IN ('any','contiguous','separate')),
+            price_minor INTEGER NOT NULL CHECK(price_minor>=0)
+        );
+        CREATE INDEX catalogue_rules_item ON catalogue_rules(catalogue_id);
+        CREATE TABLE catalogue_rule_history(
+            id INTEGER PRIMARY KEY,catalogue_id INTEGER NOT NULL REFERENCES catalogue(id),
+            previous_rules TEXT NOT NULL,new_rules TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,
+            changed_at TEXT NOT NULL DEFAULT(datetime('now'))
+        );
+        CREATE TRIGGER catalogue_rule_history_no_update BEFORE UPDATE ON catalogue_rule_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER catalogue_rule_history_no_delete BEFORE DELETE ON catalogue_rule_history BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        UPDATE schema_version SET version=39;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;

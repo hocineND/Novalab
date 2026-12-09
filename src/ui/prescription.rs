@@ -160,7 +160,7 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
         if let Some(item)=a.catalog.catalogue.iter().find(|c|c.kind==a.rx.kind&&c.material==a.rx.material){
             let custom=a.catalog.prices.iter().find(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id);
             let amount=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price)).sale;
-            left=left.push(text(amount.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24)).push(text(if custom.is_some(){"Tarif personnalisé du dentiste"}else{"Tarif catalogue"}).size(12));
+            left=left.push(text(amount.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24)).push(text(if !item.rules.is_empty(){if amount.is_none(){"Hors grille : saisir un prix convenu"}else{"Grille tarifaire / prix convenu"}}else if custom.is_some(){"Tarif personnalisé du dentiste"}else{"Tarif catalogue"}).size(12));
         }else{left=left.push(text("Tarif non renseigné pour cette prestation.").size(13));}
         left=left.push(text("Montant indicatif par prothèse ; ne constitue pas une facture.").size(12));
     }

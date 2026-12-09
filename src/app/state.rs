@@ -192,6 +192,7 @@ pub(crate) struct CatalogueState {
     pub(crate) tariff_history_target:Option<(i64,Option<i64>)>,
     pub(crate) tariff_edit:Option<i64>,
     pub(crate) tariff_per_element:bool,
+    pub(crate) rule_target:Option<i64>,pub(crate) rule_draft:Vec<database::TariffRule>,pub(crate) rule_min:String,pub(crate) rule_max:String,pub(crate) rule_sides:String,pub(crate) rule_groups:String,pub(crate) rule_price:String,pub(crate) rule_reason:String,
     pub(crate) tariff_material_cost:String,
     pub(crate) tariff_labour_cost:String,
     pub(crate) tariff_fixed_cost:String,

@@ -272,6 +272,7 @@ pub fn change_client_price(path:&Path,dentist:i64,item:i64,amount:Option<i64>,ac
     let (kind,material,unit,client):(String,String,bool,String)=tx.query_row("SELECT c.kind,c.material,c.per_element,d.name FROM catalogue c CROSS JOIN dentists d WHERE c.id=?1 AND d.id=?2",params![item,dentist],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
     let old:Option<i64>=tx.query_row("SELECT price_minor FROM client_prices WHERE dentist_id=?1 AND catalogue_id=?2",params![dentist,item],|r|r.get(0)).optional()?;
     if old==amount{return Ok(());}
+    if amount.is_some()&&!super::pricing::load_rules(&tx,item)?.is_empty(){return Err(rusqlite::Error::InvalidQuery);}
     super::pricing::freeze_unpriced(&tx,&kind,&material,Some(dentist))?;
     if let Some(v)=amount{tx.execute("INSERT INTO client_prices(dentist_id,catalogue_id,price_minor) VALUES(?1,?2,?3) ON CONFLICT(dentist_id,catalogue_id) DO UPDATE SET price_minor=excluded.price_minor",params![dentist,item,v])?;}
     else{tx.execute("DELETE FROM client_prices WHERE dentist_id=?1 AND catalogue_id=?2",params![dentist,item])?;}

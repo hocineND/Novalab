@@ -63,6 +63,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::AddStaff|Message::StaffActive(_,_)|Message::StaffFromAccount(_)=>page==Page::Personnel,
         Message::LinkPersonnel(_,_)=>matches!(page,Page::Personnel|Page::Accounts),
         Message::SavePrice|Message::RemovePrice(_,_)=>page==Page::Prices,
+        Message::EditRules(_)|Message::CloseRules|Message::RuleMin(_)|Message::RuleMax(_)|Message::RuleSides(_)|Message::RuleGroups(_)|Message::RulePrice(_)|Message::RuleReason(_)|Message::AddRule|Message::RemoveRule(_)|Message::SaveRules=>page==Page::Catalogue,
         Message::AddCatalogue|Message::SaveWorkflow|Message::SaveReference|Message::ReferenceActive(_,_)=>page==Page::Catalogue,
         Message::AddDentist=>page==Page::Dentists,
         Message::AddOrder|Message::InspectOrderStep(_,_,_)=>page==Page::Orders,

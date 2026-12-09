@@ -264,13 +264,15 @@ pub struct CatalogueItem {
     pub material: String,
     pub price_minor: i64,
     pub per_element:bool,pub material_cost:Option<i64>,pub labour_cost:Option<i64>,pub fixed_cost:Option<i64>,
+    pub rules:Vec<super::pricing::TariffRule>,
 }
 pub fn load_catalogue(path: &Path) -> SqlResult<Vec<CatalogueItem>> {
     let c = open(path)?;
     let mut s = c.prepare("SELECT id,kind,material,price_minor,per_element,material_cost_minor,labour_cost_minor,fixed_cost_minor FROM catalogue ORDER BY kind,material")?;
-    let rows = s.query_map([], |r| Ok(CatalogueItem {id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,price_minor:r.get(3)?,per_element:r.get(4)?,material_cost:r.get(5)?,labour_cost:r.get(6)?,fixed_cost:r.get(7)?}))?;
-    let result = rows.collect();
-    result
+    let rows = s.query_map([], |r| Ok(CatalogueItem {id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,price_minor:r.get(3)?,per_element:r.get(4)?,material_cost:r.get(5)?,labour_cost:r.get(6)?,fixed_cost:r.get(7)?,rules:Vec::new()}))?;
+    let mut result:Vec<CatalogueItem>=rows.collect::<SqlResult<_>>()?;
+    for item in &mut result{item.rules=super::pricing::load_rules(&c,item.id)?;}
+    Ok(result)
 }
 pub fn add_catalogue(path: &Path, kind: &str, material: &str, price: i64) -> SqlResult<()> {
     super::pricing::save_tariff(path,None,kind,material,price,false,None,None,None)
