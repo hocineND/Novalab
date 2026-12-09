@@ -201,12 +201,15 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             let choices:Vec<String>=people.iter().map(|(id,name)|format!("{name} · #{id}")).collect();
             let selected=people.iter().find(|(id,_)|Some(*id)==p.personnel_id).map(|(id,name)|format!("{name} · #{id}"));
             let pid=p.id;
-            if !choices.is_empty(){
+            if choices.len()==1&&!can_start{
+                let (id,name)=&people[0];
+                responsible=responsible.push(controls::action_kind(format!("Affecter : {name}"),"user",a.dark,ActionKind::Primary).on_press(Message::AssignStaff(pid,*id)));
+            }else if !choices.is_empty(){
                 responsible=responsible.push(iced::widget::pick_list(choices,selected,move|choice:String|{
                     let id=people.iter().find(|(id,name)|format!("{name} · #{id}")==choice).map(|(id,_)|*id).unwrap_or(0);
                     Message::AssignStaff(pid,id)
                 }).placeholder("Affecter un technicien").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));
-            }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)).push(text("Aucun collaborateur actif.").size(theme::CAPTION));}
+            }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17)).push(text("Aucun technicien actif. Créez ou réactivez un technicien dans Gestion → Personnel.").size(theme::BODY));if admin{responsible=responsible.push(controls::action_kind("Gérer le personnel","users",a.dark,ActionKind::Primary).on_press(Message::Navigate(Page::Personnel)));}}
             if p.personnel_id.is_none()&&!p.technician.is_empty(){responsible=responsible.push(text(format!("Ancienne affectation : {}",p.technician)).size(theme::CAPTION));}
             else if p.personnel_id.is_some()&&!a.personnel.iter().any(|person|person.active&&Some(person.id)==p.personnel_id){responsible=responsible.push(text(format!("Affectation inactive : {}",p.technician)).size(theme::CAPTION));}
         }else{responsible=responsible.push(text(if p.technician.is_empty(){"Non affecté"}else{&p.technician}).size(17));}
@@ -216,9 +219,9 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             text(format!("FDI : {} · {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
             text(progress_text).size(theme::CAPTION),
             responsible,
+            text(if !can_start{"Avant de poursuivre, affectez un technicien actif à cette prothèse."}else if editing{"Terminez ou fermez la modification en cours avant de poursuivre."}else{""}).size(theme::BODY),
             iced::widget::scrollable(actions).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default())).width(Length::Fill)
         ].spacing(theme::SECTION);
-        if !can_start{panel=panel.push(text("Affectez un technicien actif pour commencer la préparation.").size(theme::BODY));}
         if expanded{
             let mut steps=column![text("Circuit de production").size(theme::HEADING)].spacing(theme::FIELD_GAP);
             for (n,stage) in p.workflow.iter().enumerate(){

@@ -163,7 +163,12 @@ pub(crate) fn render(path:&Path,page:u32)->Result<Rendered,String>{
     #[cfg(not(windows))]{let _=(path,page);Err("Aperçu PDF disponible sous Windows.".into())}
 }
 pub(crate) fn print(path:&Path,actual:bool)->Result<String,String>{
-    #[cfg(windows)]{native::print(path,actual)}
+    #[cfg(windows)]{
+        // Temporary crash containment: printer drivers and the native print dialog
+        // must not run inside Novalab until the Windows failure is reproduced.
+        native::open(path)?;
+        Ok(if actual{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer → Taille réelle (100 %), sans ajustement."}else{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer (Ctrl+P). "}.trim().into())
+    }
     #[cfg(not(windows))]{let _=(path,actual);Err("Impression disponible sous Windows.".into())}
 }
 pub(crate) fn open(path:&Path)->Result<String,String>{

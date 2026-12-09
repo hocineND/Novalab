@@ -73,7 +73,12 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
                 Message::SaveTrace(id,stage) if a.production.editor==ProductionEditor::Trace(*id)=>database::save_trace(p,*id,stage,&a.production.edit_batch,&a.production.edit_tech),
                 Message::Approve(id) if a.production.editor==ProductionEditor::Quality(*id)=>database::quality_approve_checked(p,*id,&a.catalog.dental_references,&a.production.inspection_checks,&a.production.reason,&a.account.as_ref().unwrap().username),
                 Message::Rework(id,from,to) if a.production.editor==ProductionEditor::Rework(*id)&&a.production.rework_target.as_ref()==Some(to)=>database::rework_checked(p,*id,from,to,&a.catalog.dental_references,&a.production.retouch_checks,&a.production.reason,&a.account.as_ref().unwrap().username),
-                Message::Advance(id,stage)=>database::advance(p,*id,stage),
+                Message::Advance(id,stage)=>{
+                    if stage=="reception"&&!a.production.prostheses.iter().find(|item|item.id==*id).is_some_and(|item|a.personnel.iter().any(|person|person.active&&Some(person.id)==item.personnel_id)){
+                        a.message="Affectez un technicien actif avant de commencer la préparation.".into();return;
+                    }
+                    database::advance(p,*id,stage)
+                },
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
             super::mutation::finish(a,p,&action,result,|a|{if matches!(action,Message::AssignStaff(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::SaveTrace(_,_)){a.production.close_editor();}});

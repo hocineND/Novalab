@@ -10,7 +10,7 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
         action(if p.expanded{"Réduire l’aperçu"}else{"Agrandir l’aperçu"},"expand",Some(Message::PdfExpand)),
         action("Fermer l’aperçu","close",Some(Message::PdfClose))].align_y(iced::Alignment::Center);
     let tools=row![
-        action("Imprimer…","print",(!busy).then_some(Message::PdfPrint)),
+        action("Imprimer dans le lecteur PDF…","print",(!busy).then_some(Message::PdfPrint)),
         action("Enregistrer une copie…","save",(!busy).then_some(Message::PdfSave)),
         action("Exporter pour partager…","share",(!busy).then_some(Message::PdfShare)),
         action("Ouvrir dans l’application par défaut","external",(!busy).then_some(Message::PdfOpen)),
@@ -28,8 +28,8 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
         action("Ajuster à la largeur","fit_width",Some(Message::PdfFit(true))),
     ].spacing(2).align_y(iced::Alignment::Center);
     let horizontal=|r:iced::widget::Row<'a,Message>|scrollable(r).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default())).width(Length::Fill);
-    let mut bar=column![title,horizontal(tools),horizontal(row![navigation,zoom].spacing(10).align_y(iced::Alignment::Center)),checkbox("Imprimer à 100 % (taille réelle)",p.actual_size).size(16).text_size(12).on_toggle(Message::PdfActualSize)].spacing(4).padding(8);
-    if p.actual_size{bar=bar.push(text("Respecter le format papier ; marges matérielles possibles.").size(11));}
+    let mut bar=column![title,horizontal(tools),horizontal(row![navigation,zoom].spacing(10).align_y(iced::Alignment::Center)),checkbox("Rappel : imprimer à 100 % (taille réelle)",p.actual_size).size(16).text_size(12).on_toggle(Message::PdfActualSize)].spacing(4).padding(8);
+    if p.actual_size{bar=bar.push(text("Dans le lecteur PDF, sélectionnez Taille réelle (100 %) et le bon format papier.").size(11));}
     if !p.io_status.is_empty(){bar=bar.push(text(&p.io_status).size(12));}
     let document:Element<'a,Message>=if let Some(bitmap)=&p.bitmap{
         match p.fit{
