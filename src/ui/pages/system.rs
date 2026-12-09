@@ -50,7 +50,7 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         text(format!("Identifiant : {}",user.username)).size(theme::BODY),
         row![controls::action("Choisir une photo","upload",a.dark,false).on_press(Message::ChooseProfilePhoto),
             controls::action("Retirer la photo","trash",a.dark,false).on_press_maybe(a.profile_photo.is_some().then_some(Message::RemoveProfilePhoto))].spacing(theme::SPACE),
-        text("Le nom et la fonction nécessitent une validation. Les droits d’accès sont indépendants.").size(theme::CAPTION)
+        text(if user.role==Role::Admin{"Vous pouvez corriger votre identité professionnelle. Les droits d’accès restent indépendants."}else{"Le nom et la fonction nécessitent une validation. Les droits d’accès sont indépendants."}).size(theme::CAPTION)
     ]));
     let mut contact=column![text("Coordonnées personnelles").size(theme::HEADING),text("Facultatives. Modifiez ou effacez vos propres coordonnées.").size(theme::CAPTION)];
     if let Some(saved)=&a.profile_saved{
@@ -64,13 +64,16 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     }
     body=body.push(management_panel(contact));
     let pending=a.own_requests.iter().any(|r|r.status=="pending");
-    let mut identity=column![text("Modification d’identité").size(theme::HEADING),text("Seuls les champs renseignés seront modifiés après validation par un autre administrateur.").size(theme::CAPTION)];
-    if user.personnel_id.is_none(){identity=identity.push(text("Demandez à un administrateur d’associer votre compte à un membre de l’équipe."));}
-    else if pending{identity=identity.push(text("Une demande est en attente de validation."));}
+    let admin=user.role==Role::Admin;
+    let mut identity=column![text("Modification d’identité").size(theme::HEADING),text(if admin{"Les modifications administratives sont enregistrées directement dans le journal d’audit."}else{"Seuls les champs renseignés seront modifiés après validation par un administrateur."}).size(theme::CAPTION)];
+    if user.personnel_id.is_none()&&!admin{identity=identity.push(text("Demandez à un administrateur d’associer votre compte à un membre de l’équipe."));}
+    else if pending&&!admin{identity=identity.push(text("Une demande est en attente de validation."));}
     else{
+        if admin&&user.personnel_id.is_none(){identity=identity.push(text("Renseignez les deux champs pour créer votre identité professionnelle.").size(theme::CAPTION));}
+        if admin&&pending{identity=identity.push(text("L’ancienne demande en attente sera remplacée par cette correction directe.").size(theme::CAPTION));}
         identity=identity.push(controls::labelled("Nouveau nom complet",controls::field("Laisser vide pour conserver le nom",&a.identity_name).on_input(Message::IdentityName)))
             .push(controls::labelled("Nouvelle fonction professionnelle",controls::field("Laisser vide pour conserver la fonction",&a.identity_function).on_input(Message::IdentityFunction)))
-            .push(controls::action_kind("Envoyer la demande","check",a.dark,ActionKind::Primary).on_press_maybe((!a.identity_name.trim().is_empty()||!a.identity_function.trim().is_empty()).then_some(Message::SubmitIdentity)));
+            .push(controls::action_kind(if admin{"Enregistrer l’identité"}else{"Envoyer la demande"},"check",a.dark,ActionKind::Primary).on_press_maybe((if admin&&user.personnel_id.is_none(){!a.identity_name.trim().is_empty()&&!a.identity_function.trim().is_empty()}else{!a.identity_name.trim().is_empty()||!a.identity_function.trim().is_empty()}).then_some(Message::SubmitIdentity)));
     }
     for r in &a.own_requests{
         let status=match r.status.as_str(){"pending"=>"En attente","approved"=>"Acceptée",_=>"Refusée"};
@@ -199,9 +202,10 @@ pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'
             requests=requests.push(iced::widget::horizontal_rule(1)).push(text(format!("{} · #{}",r.username,r.id)).size(theme::BODY)).push(text(&r.created).size(theme::CAPTION));
             if let Some(name)=&r.new_name{requests=requests.push(text(format!("Nom : {} → {name}",r.old_name)));}
             if let Some(function)=&r.new_function{requests=requests.push(text(format!("Fonction : {} → {function}",r.old_function)));}
-            if own{requests=requests.push(text("Un autre administrateur doit traiter cette demande.").size(theme::CAPTION));}
+            if own{requests=requests.push(text("Ancienne demande administrative : corrigez votre identité directement dans Mon compte.").size(theme::CAPTION)).push(controls::action("Mon compte","user",a.dark,false).on_press(Message::Navigate(Page::MyAccount)));}
             else if a.review_request==Some(r.id){
-                requests=requests.push(controls::labelled("Motif (obligatoire en cas de refus)",controls::field("",&a.review_note).on_input(Message::ReviewNote)))
+                requests=requests.push(controls::labelled("Motif prédéfini",iced::widget::pick_list(crate::profiles::REVIEW_REASONS.to_vec(),crate::profiles::REVIEW_REASONS.iter().copied().find(|s|*s==a.review_note.as_str()),|s:&str|Message::ReviewNote(s.to_owned())).placeholder("Choisir un motif…").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
+                    .push(controls::labelled("Motif modifiable (obligatoire en cas de refus)",controls::field("Précisez la décision",&a.review_note).on_input(Message::ReviewNote)))
                     .push(row![controls::action_kind("Accepter","check",a.dark,ActionKind::Primary).on_press(Message::DecideIdentity(true)),
                         controls::action_kind("Refuser","close",a.dark,ActionKind::Destructive).on_press_maybe((!a.review_note.trim().is_empty()).then_some(Message::DecideIdentity(false))),
                         controls::action("Annuler","close",a.dark,false).on_press(Message::CancelReviewIdentity)].spacing(theme::SPACE));
@@ -218,6 +222,7 @@ pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'
         if n.stock_item_id.is_some()&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){
             line=line.push(controls::icon_action("Consulter le stock","stock",a.dark,Some(Message::OpenStockNotice(n.id))));
         }
+        if let Some(id)=n.request_id{if a.pending_requests.iter().any(|r|r.id==id&&a.account.as_ref().is_some_and(|u|u.id!=r.account_id)){line=line.push(controls::icon_action("Examiner la demande","open",a.dark,Some(Message::ReviewIdentity(id))));}}
         if !n.read{line=line.push(controls::icon_action("Marquer comme lu","check",a.dark,Some(Message::MarkNoticeRead(Some(n.id)))));}
         inbox=inbox.push(iced::widget::horizontal_rule(1)).push(line);
     }

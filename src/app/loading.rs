@@ -6,6 +6,9 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     let page=a.page;
     let role=a.account.as_ref().map(|u|u.role);
     a.home_date=if page==Page::Home{crate::order_tools::date_or_today(p,"")?}else{String::new()};
+    if let Some(old)=a.account.as_ref(){
+        if let Ok(current)=auth::current(p,old.id){if current.active&&current.session_version==old.session_version&&current.role==old.role{a.account=Some(current);}}
+    }
     if let Some(account)=a.account.as_ref(){
         a.profile_photo=crate::profiles::load_photo(p,account)?;
         database::sync_stock_alerts(p,account)?;

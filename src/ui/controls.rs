@@ -127,3 +127,23 @@ pub(crate) fn task_stepper<'a>(labels:&[&'static str],current:usize,dark:bool)->
     }
     container(line).width(Length::Fill).padding([8,0]).into()
 }
+
+pub(crate) fn notification_navigation<'a>(dark:bool,selected:bool,compact:bool,count:i64)->iced::Element<'a,Message>{
+    use iced::{Length,widget::{container,Space,tooltip,stack}};
+    let bell=crate::nav_icons::icon("bell",dark,false);
+    let glyph:iced::Element<'a,Message>=if count>0{
+        let label=if count>99{"99+".to_owned()}else{count.to_string()};
+        let badge=container(text(label).size(9)).padding([1,4]).style(|_:&iced::Theme|container::Style{
+            background:Some(iced::Color::from_rgb8(185,28,28).into()),text_color:Some(iced::Color::WHITE),
+            border:iced::Border{radius:20.0.into(),..Default::default()},..Default::default()
+        });
+        stack![container(bell).width(28).height(28).center_x(28).center_y(28),container(badge).width(32).height(28).align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top)].width(32).height(28).into()
+    }else{container(bell).width(32).height(28).center_x(32).center_y(28).into()};
+    let indicator=container(Space::with_height(16)).width(3).style(move|t:&iced::Theme|container::Style{
+        background:if selected{Some(t.palette().primary.into())}else{None},border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
+    });
+    let mut content=row![indicator,glyph].align_y(Alignment::Center).spacing(if compact{3}else{6});
+    if !compact{content=content.push(text("Notifications").size(theme::BODY));}
+    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(Message::Navigate(crate::Page::Notifications));
+    tooltip(item,text(if count>0{format!("{count} notification(s) non lue(s)")}else{"Notifications".into()}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
+}

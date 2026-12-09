@@ -512,7 +512,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::SubmitIdentity=>{
             if let Some(account)=a.account.as_ref(){
                 match crate::profiles::submit(p,account,&a.identity_name,&a.identity_function){
-                    Ok(())=>{a.identity_name.clear();a.identity_function.clear();a.message="Demande envoyée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
+                    Ok(())=>{a.identity_name.clear();a.identity_function.clear();a.message=if role==Role::Admin{"Identité enregistrée."}else{"Demande envoyée."}.into();if role==Role::Admin{if let Ok(current)=auth::current(p,id){a.account=Some(current);}}if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},
                     Err(e)=>a.message=e,
                 }
             }

@@ -190,7 +190,7 @@ mod tests {
     #[test] fn migration_keeps_legacy_stock(){
         let mut c=Connection::open_in_memory().unwrap();
         super::super::initialize_connection(&mut c).unwrap();
-        c.execute_batch("DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources; DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans; DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
+        c.execute_batch("DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id; DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources; DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans; DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
             DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;
             UPDATE schema_version SET version=44;
             INSERT INTO stock_items(id,name,unit,threshold) VALUES(81,'Legacy','g',1000);
