@@ -186,7 +186,11 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
 mod shared_validation_tests{
     use super::*;
     #[test]fn technical_only_input_is_not_an_empty_order(){
-        let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.reference="TEST".into();a.rx.dentist=Some(1);a.rx.received="2026-01-01".into();
-        assert!(empty_order_ready(&a));a.rx.prescription.instructions="note".into();assert!(current_prescription_started(&a));assert!(!empty_order_ready(&a));a.rx.prescription.instructions.clear();a.rx.rx_personnel_id=Some(2);assert!(!empty_order_ready(&a));
+        let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.reference="TEST".into();a.rx.dentist=Some(1);a.rx.received="01/01/2026".into();a.rx.prescription.shade_system="VITA Classical".into();
+        assert!(reception_dates_valid(&a));assert!(empty_order_ready(&a));
+        a.rx.due="31/12/2025".into();assert!(!empty_order_ready(&a));
+        a.rx.due="02/01/2026".into();assert!(empty_order_ready(&a));
+        a.rx.received="2026-01-01".into();assert!(!empty_order_ready(&a));
+        a.rx.received="01/01/2026".into();assert!(empty_order_ready(&a));a.rx.prescription.instructions="note".into();assert!(current_prescription_started(&a));assert!(!empty_order_ready(&a));a.rx.prescription.instructions.clear();a.rx.rx_personnel_id=Some(2);assert!(!empty_order_ready(&a));
     }
 }

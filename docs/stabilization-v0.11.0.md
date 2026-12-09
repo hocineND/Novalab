@@ -102,3 +102,6 @@ Added an opt-in Windows portable-executable comparison script and [benchmark pro
 
 ## P5 — first Windows compiler repair
 Run 48327726367 failed before tests could execute: six unresolved controls/ActionKind references in payment_form, one ScanOrder path borrow conflict, and one order_status lifetime mismatch. Added the missing imports, took an owned database path before editor guard, and tied the widget lifetime to the order reference. Rebuild required; test success not yet established. No automatic workflow dispatch.
+
+## P5 — first compiled regression run
+Hosted run 48332453624 compiled the test binary and passed 43/44 tests. The failing empty-order test used ISO YYYY-MM-DD in the reception UI state, which expects DD/MM/YYYY (see order_tools::iso_date). Corrected fixture to match the actual editor initialization, including default shade system. Added checks for earlier due date, valid subsequent due date, and rejection of ISO UI input. Production validation unchanged; technical-only and personnel-only input rejection assertions retained. Release build and all-green test run still pending. No workflow triggered.
