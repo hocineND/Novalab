@@ -1,0 +1,34 @@
+# I8.3 — Inventory identity and migration design
+Status: design only; baseline schema 44, commit fa9c062. No runtime change or build.
+
+## Existing code audit
+- database/connection.rs: stock_items UNIQUE(name,unit); stock_lots UNIQUE(item_id,batch); stock_movements reference lot and optional prosthesis; stock_barcodes code primary key maps to item and optional package quantity; stock_receipts snapshot purchase metadata and link uniquely to movement.
+- database/inventory.rs: quantities are integer thousandths of the stock unit, purchase totals integer centimes; transactional receipt validates active administrator, mapping, lot expiry, package quantity and weighted average. Unknown costs propagate and prior consumption snapshots remain unchanged.
+- app/inventory.rs: local scan populates lot, expiry, package and item, unknown scans branch to existing or generic new item. Confirmation is explicit; no network.
+- Existing uniqueness on name/unit is inadequate for distinct commercial variants; existing unit is free text. Do not silently normalize old rows or infer variant identity from names.
+- Existing manual receipt requires a batch even for unbatched products. Do not fabricate manufacturer lot IDs; separate internal tracking identity from declared manufacturer batch in a later migration.
+- GS1 serial is parsed but not a serialized inventory ledger. Do not promise individual serial traceability.
+
+## Proposed additive schema (next migration, 45 if head unchanged)
+1. product_variants: integer primary key; stable family key, display name, optional manufacturer/brand/product line/manufacturer reference, lifecycle status; no uniqueness on display name. Reference not globally unique; duplicate candidate review using manufacturer + REF + variant attributes. No automatic merging.
+2. product_variant_attributes: variant FK, stable attribute key, typed value validated against Rust family definitions; primary key(variant_id,attribute_key). Enumerated codes where universal, preserve manufacturer-specific text and unknowns. Numeric dimensions use scaled integers and explicit units. Unknown fields absent, not guessed.
+3. stock_items: nullable variant_id FK and index; keep original IDs, name, unit, threshold and constraints during first migration. Many legacy items can link to one confirmed variant, but do not merge stock or costs. New structured items need a unique local display label under existing name/unit constraint (show distinguishing manufacturer/REF); revisit constraint in separate tested migration if collision remains. Product variant creation is independent of receipt.
+4. Retain stock_barcodes as authoritative local package mapping, not duplicate table. Add optional identifier namespace and provenance later; existing exact code preserved. Structured items resolve variant through stock_items. Package conversion remains per mapping; no assumption that one GTIN equals one physical unit. Do not normalize opaque IDs; validate GS1 GTIN and handle valid GTIN aliases with explicit collision detection before adding canonical mappings.
+5. product_sources: variant FK, source kind, source record identifier, URL, retrieved time, license/reuse note, confirmation state. Preserve original imported values in a bounded snapshot only where reuse permits; no patient, supplier, purchase or lot data in remote request/cache. External lookup cache separate from confirmed product records in later migration.
+6. Unit registry in Rust: dimension and canonical unit (mass g, volume mL, length mm or m, count piece/card/disc/block etc.). Preserve legacy text and integer scale exactly. New structured stock selects a compatible stock unit; package quantity is explicitly confirmed in that unit. Never convert mass/volume without verified density, or card/individual tooth without explicit component identity. Reject overflow and fractional quantities for indivisible items in structured flows; legacy behavior unchanged.
+
+## Family profile contract
+Stable keys independent of French labels: prosthetic_teeth, cad_disc, cad_block, press_ingot, layering_ceramic, conventional_resin, print_resin, casting_alloy, gypsum, silicone, wax, rotary_tool, implant_component, investment, orthodontic_wire, other. Fields per research document; distinguish mandatory identity (family + display name) from optional technical attributes. Family changes require review and retain history; do not silently discard existing attributes. No fabricated SKU seed or hard count cap. Manufacturer-specific shade and mould codes preserve original case and leading zeros.
+
+## UX and transaction boundaries
+Known scan: retain fast receipt route, show confirmed variant summary and package. Unknown scan: existing local item search, optional remote candidate lookup (I9), guided create. Manual no-barcode creation works offline and does not increase balances. Review before linking a product or barcode. Confirm registration with admin authorization and audit; receipt remains a distinct explicit transaction. If a combined registration/receipt action is offered later, both must commit atomically or neither. Duplicate candidates are warnings, not automatic matches. Cancel or failed lookup must leave stock unchanged. No new network behavior during I8.4.
+
+## Migration and regression gates
+- Upgrade a populated schema-44 fixture and fresh DB; run twice; validate foreign keys and restore compatibility. Preserve all stock IDs, balances, movement/receipt counts, lot costs, historical consumption costs, package mappings and financial totals exactly. No automatic variant backfill; legacy item remains usable and visibly unclassified.
+- Verify rollback on failed migration, duplicate attribute rejection, invalid family/type/unit/quantity rejection, role and stale-session denial, barcode collision, two variants with same product name and different REF/shade, zero stock on catalogue creation, cancelled registration, existing GS1 receipt and cost regression.
+- Check legacy arbitrary units remain readable and editable only via existing paths; structured unit conversion is explicit. Test 25-unit package, two packages, 0.125 g consumption, indivisible disc rejection, incompatible g/mL, unknown rate propagation, lot expiry and reverse traceability.
+- Review backup validation (fresh schema comparison) and all current receipt/consumption call sites before implementing. Update schema references in README/release notes when runtime migration lands.
+- Later: representative real Algerian labels, actual API response fixtures, licensing confirmation, barcode reader, Windows build and operator trial. No coverage claims.
+
+## Next
+I8.4 implement additive migration, typed family registry and repository tests; I8.5 guided UI; I9 online discovery and cache. Keep existing barcode/purchase/consumption paths operational throughout. No build triggered for this design-only commit.
