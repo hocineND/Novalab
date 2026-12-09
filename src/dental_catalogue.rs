@@ -36,3 +36,39 @@ impl Details{
     pub fn retain_teeth(&mut self,teeth:&str){let selected=selected_teeth(teeth);self.units.retain(|n,_|selected.contains(n));}
 }
 #[cfg(test)]mod unit_tests{use super::*;#[test]fn tooth_details(){let mut d=Details::default();d.shade_system="VITA Classical".into();d.units.insert(12,ToothUnit{role:"Intermédiaire (pontic)".into(),shade:"A2".into(),notes:String::new()});assert!(d.units_valid("11 12 13"));assert!(!d.units_valid("11 13"));d.retain_teeth("11 13");assert!(d.units.is_empty());}}
+
+/// Geometry of the selected FDI positions, not a diagnosis or a tariff rule.
+/// Count consecutive runs independently on each arch, including across the midline.
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub struct ToothConfiguration{pub count:usize,pub upper:usize,pub lower:usize,pub upper_bilateral:bool,pub lower_bilateral:bool,pub groups:usize}
+pub fn tooth_configuration(teeth:&str)->Option<ToothConfiguration>{
+    if !crate::database::fdi_valid(teeth){return None;}
+    let selected=selected_teeth(teeth);
+    if selected.is_empty(){return None;}
+    let upper=selected.iter().filter(|n|**n<30).count();
+    let lower=selected.len()-upper;
+    let has=|q:u8|selected.iter().any(|n|*n/10==q);
+    let mut groups=0;
+    for arch in [[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]]{
+        let mut previous=false;
+        for n in arch{let current=selected.contains(&n);if current&&!previous{groups+=1;}previous=current;}
+    }
+    Some(ToothConfiguration{count:selected.len(),upper,lower,upper_bilateral:has(1)&&has(2),lower_bilateral:has(3)&&has(4),groups})
+}
+impl ToothConfiguration{
+    pub fn arch(&self)->&'static str{match (self.upper>0,self.lower>0){(true,true)=>"Haut + bas",(true,false)=>"Haut",(false,true)=>"Bas",_=>"Non précisée"}}
+    pub fn summary(&self)->String{
+        let sides=if self.upper>0&&self.lower>0{format!("Haut : {} / Bas : {}",if self.upper_bilateral{"bilatéral"}else{"unilatéral"},if self.lower_bilateral{"bilatéral"}else{"unilatéral"})}
+        else if self.upper_bilateral||self.lower_bilateral{"Bilatéral".into()}else{"Unilatéral".into()};
+        format!("{} dent(s) · {} · {} · {} groupe(s) contigu(s)",self.count,self.arch(),sides,self.groups)
+    }
+}
+#[cfg(test)]mod configuration_tests{
+    use super::*;
+    #[test]fn sides_are_not_adjacency(){
+        let a=tooth_configuration("14 16").unwrap();assert!(!a.upper_bilateral);assert_eq!(a.groups,2);
+        let b=tooth_configuration("11 21").unwrap();assert!(b.upper_bilateral);assert_eq!(b.groups,1);
+        let c=tooth_configuration("14 24 35 46").unwrap();assert!(c.upper_bilateral&&c.lower_bilateral);assert_eq!(c.groups,4);
+        assert!(tooth_configuration("11 11").is_none());
+    }
+}

@@ -76,3 +76,5 @@ Le [workflow Windows](https://github.com/hocineND/Novalab/actions/workflows/wind
 ## Perspectives
 
 Approfondissement de l'estimation des coûts, intégration des flux CAD/CAM et consultation légère sur navigateur mobile en réseau local. Ces perspectives ne sont pas des fonctionnalités promises pour la version 1.0.
+
+La fiche navette compacte (PDF A4, jusqu’à six par page) reprend les dates de réception et de livraison prévue, la référence, l’identifiant prothétique, le dentiste, le code patient et les données techniques. Le code-barres ouvre la commande ; les textes longs sont signalés par « voir bon ». Les étiquettes Code 128 restent disponibles.

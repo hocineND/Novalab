@@ -48,3 +48,84 @@ pub fn export(db:&Path,id:i64,reference:&str)->Result<PathBuf,String>{
     Err("Trop de copies d’étiquette.".into())
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn known_code128(){assert_eq!(symbols("AB").unwrap(),vec![104,33,34,102,106]);assert!(symbols("é").is_err());for (i,p) in PATTERNS.iter().enumerate(){assert_eq!(p.bytes().map(|b|(b-b'0') as usize).sum::<usize>(),if i==106{13}else{11});}assert!(pdf("NOV-2026-000001").unwrap().starts_with(b"%PDF-1.4"));}}
+
+const CARD_W:i32=269;
+const CARD_H:i32=207;
+fn field(out:&mut String,x:i32,y:&mut i32,label:&str,value:&str,limit:usize,lines:usize,bold:bool)->Result<(),String>{
+    let value=value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars:Vec<char>=format!("{label}{}",if value.is_empty(){"—"}else{&value}).chars().collect();
+    let clipped=chars.len()>limit*lines;
+    let mut visible:Vec<char>=chars.into_iter().take(limit*lines).collect();
+    if clipped{
+        let suffix:Vec<char>="... (voir bon)".chars().collect();
+        visible.truncate(limit*lines-suffix.len());visible.extend(suffix);
+    }
+    for part in visible.chunks(limit){
+        let s:String=part.iter().collect();
+        crate::invoice_pdf::line(out,x,*y,9,bold,&s).map_err(|e|e.to_string())?;
+        *y-=11;
+    }
+    Ok(())
+}
+fn compact_barcode(out:&mut String,reference:&str,x:i32,y:i32)->Result<(),String>{
+    let symbols=match symbols(reference){Ok(s)=>s,Err(_)=>return crate::invoice_pdf::line(out,x+8,y+7,9,false,"Code-barres indisponible").map_err(|e|e.to_string())};
+    let modules:usize=symbols.iter().map(|&i|PATTERNS[i].bytes().map(|b|(b-b'0') as usize).sum::<usize>()).sum();
+    let module=((CARD_W as f64-16.)/(modules+20) as f64).min(1.42);
+    if module<0.70866{return crate::invoice_pdf::line(out,x+8,y+7,9,false,"Code-barres indisponible").map_err(|e|e.to_string());}
+    let mut pos=x as f64+(CARD_W as f64-(modules+20) as f64*module)/2.+10.*module;
+    for i in symbols{for (j,b) in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(out,"{pos:.4} {y} {w:.4} 21 re f").unwrap();}pos+=w;}}
+    Ok(())
+}
+fn navette_card(out:&mut String,o:&crate::database::Order,p:Option<&crate::database::Prosthesis>,x:i32,y:i32)->Result<(),String>{
+    use crate::invoice_pdf::line;
+    let emit=|out:&mut String,x,y,size,bold,s:&str|line(out,x,y,size,bold,s).map_err(|e|e.to_string());
+    writeln!(out,"0 G 0.6 w {x} {y} {CARD_W} {CARD_H} re S 0 g").unwrap();
+    let top=y+CARD_H;
+    emit(out,x+8,top-12,9,true,"NOVALAB / FICHE NAVETTE")?;
+    if let Some(p)=p{emit(out,x+190,top-12,9,true,&format!("P{}",p.id))?;}
+    // Reference is never silently shortened; size permits a second line.
+    let reference:Vec<char>=o.reference.chars().collect();
+    if reference.len()>56{return Err("Référence trop longue pour la fiche navette.".into());}
+    for (i,part) in reference.chunks(28).enumerate(){emit(out,x+8,top-25-i as i32*11,10,true,&part.iter().collect::<String>())?;}
+    let date=|s:&str|if s.is_empty(){"Non définie".into()}else{crate::order_tools::display_date(s)};
+    emit(out,x+8,top-49,8,true,"RÉCEPTION")?;
+    emit(out,x+139,top-49,8,true,"LIVRAISON PRÉVUE")?;
+    emit(out,x+8,top-62,12,true,&date(&o.received))?;
+    emit(out,x+139,top-62,12,true,&date(&o.due))?;
+    writeln!(out,"0.35 w {} {} m {} {} l S",x+8,top-68,x+CARD_W-8,top-68).unwrap();
+    let mut cursor=top-79;
+    field(out,x+8,&mut cursor,"Dr : ",&o.dentist,28,1,false)?;
+    field(out,x+8,&mut cursor,"Patient : ",&o.patient_ref,28,1,false)?;
+    if let Some(p)=p{
+        field(out,x+8,&mut cursor,"",&format!("{} / {}",p.kind,p.material),28,2,true)?;
+        let config=crate::dental_catalogue::tooth_configuration(&p.teeth);
+        let arch=config.map(|c|c.arch()).unwrap_or("Arcade non précisée");
+        field(out,x+8,&mut cursor,"",&format!("{arch} | FDI {} | {}",p.teeth,p.shade),28,2,false)?;
+        field(out,x+8,&mut cursor,"Rem. : ",&p.details.instructions,28,2,false)?;
+    }else{
+        field(out,x+8,&mut cursor,"","Prescription à compléter",28,1,true)?;
+        field(out,x+8,&mut cursor,"Rem. : ",&o.notes,28,2,false)?;
+    }
+    if cursor<y+30{return Err("Fiche trop longue.".into());}
+    // Reference barcode remains the existing order scanner format; P-ID is printed separately.
+    compact_barcode(out,&o.reference,x,y+5)?;
+    Ok(())
+}
+pub fn navette_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis])->Result<Vec<u8>,String>{
+    let count=items.len().max(1);let mut pages=Vec::new();
+    for index in 0..count{
+        if index%6==0{pages.push(String::new());}
+        let pos=index%6;
+        navette_card(pages.last_mut().unwrap(),o,items.get(index),23+(pos%2) as i32*280,842-26-CARD_H-(pos/2) as i32*(CARD_H+10))?;
+    }
+    crate::invoice_pdf::encode_pages(pages).map_err(|e|e.to_string())
+}
+pub fn export_navette(db:&Path,o:&crate::database::Order,items:&[crate::database::Prosthesis])->Result<PathBuf,String>{
+    let bytes=navette_pdf(o,items)?;
+    let dir=crate::case_files::ensure(db,o.id,&o.reference)?.join("01_Prescription");
+    for n in 0..10000{let p=dir.join(format!("Fiche-navette-{}-{n}.pdf",o.id));match std::fs::OpenOptions::new().write(true).create_new(true).open(&p){
+        Ok(mut f)=>{if let Err(e)=f.write_all(&bytes).and_then(|_|f.sync_all()){drop(f);let _=std::fs::remove_file(&p);return Err(e.to_string());}return Ok(p);},
+        Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,Err(e)=>return Err(e.to_string())
+    }}
+    Err("Trop de copies de fiche navette.".into())
+}

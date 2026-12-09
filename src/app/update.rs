@@ -309,6 +309,17 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             })();
             a.message=match result{Ok(path)=>{let status=format!("Bon de travail créé : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
+        Message::ExportNavette(order,prosthesis)=>{
+            if !case_order_selected(a,order){return;}
+            let result=(||->Result<std::path::PathBuf,String>{
+                let o=database::load_orders(p).map_err(|e|e.to_string())?.into_iter().find(|o|o.id==order).ok_or("Commande introuvable")?;
+                if o.status=="cancelled"{return Err("Commande annulée : fiche de production indisponible.".into());}
+                let mut items=database::load_prostheses(p,order).map_err(|e|e.to_string())?;
+                if let Some(id)=prosthesis{items.retain(|p|p.id==id);if items.is_empty(){return Err("Prothèse introuvable.".into());}}
+                crate::barcode::export_navette(p,&o,&items)
+            })();
+            a.message=match result{Ok(path)=>{let status=format!("Fiche navette créée : {} — imprimer à 100 %.",path.display());show_pdf(a,path);status},Err(e)=>e};
+        },
         Message::ExportLabel(order)=>{
             let result=(||->Result<std::path::PathBuf,String>{let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;crate::barcode::export(p,order,&reference)})();
             a.message=match result{Ok(path)=>{let status=format!("Étiquette PDF créée : {} — imprimer à 100 %.",path.display());show_pdf(a,path);status},Err(e)=>e};

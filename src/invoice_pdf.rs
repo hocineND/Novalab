@@ -19,7 +19,7 @@ fn literal(s: &str) -> io::Result<String> {
     out.push(')');
     Ok(out)
 }
-fn line(out:&mut String,x:i32,y:i32,size:i32,bold:bool,s:&str)->io::Result<()> {
+pub(crate) fn line(out:&mut String,x:i32,y:i32,size:i32,bold:bool,s:&str)->io::Result<()> {
     use std::fmt::Write as _;
     writeln!(out,"BT /F{} {} Tf 1 0 0 1 {} {} Tm {} Tj ET",if bold{2}else{1},size,x,y,literal(s)?).unwrap();
     Ok(())
@@ -112,7 +112,7 @@ pub fn render_document(invoice:&Invoice,doc:&crate::database::InvoiceDocument)->
     line(s,42,y-28,9,false,"Consulter le compte client pour le solde global actuel.")?;
     encode_pages(pages)
 }
-fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
+pub(crate) fn encode_pages(pages:Vec<String>)->io::Result<Vec<u8>>{
     let mut objects=vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         Vec::new(),

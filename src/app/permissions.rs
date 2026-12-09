@@ -14,7 +14,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     match msg {
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact|Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::IdentityName(_)|Message::IdentityFunction(_)|Message::SubmitIdentity|Message::MarkNoticeRead(_)=>true,
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
-        Message::ToggleScan|Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)=>true,
+        Message::ToggleScan|Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)|Message::ExportNavette(_,_)=>true,
         Message::InspectOrder(_)|Message::InspectOrderStep(_,_,_)|Message::CloseOrderInspection|Message::ShowCancelledOrders=>role==Role::Secretary,
         Message::EditOrderMetadata(_)|Message::SaveOrderMetadata|Message::CancelOrderMetadata|Message::DuplicateOrder(_)|Message::Received(_)|Message::PatientRef(_)|Message::AgreedPrice(_)|Message::ExportWorkOrder(_)=>role==Role::Secretary,
         Message::RxPersonnel(_)=>matches!(role,Role::Secretary|Role::Technician),
@@ -57,6 +57,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::ConfirmDelivery(_,_)=>page==Page::Deliveries,
         Message::OpenStockNotice(_)=>page==Page::Notifications,
         Message::OpenLotCase(_)=>page==Page::Stock,
+        Message::ExportNavette(_,_)=>matches!(page,Page::Orders|Page::Production),
         Message::StockFilter(_)|Message::ToggleStockCreate|Message::CloseStockLot|Message::ToggleStockScan|Message::StockScanCode(_)|Message::LookupStockBarcode|Message::ReceiptItem(_)|Message::ReceiptName(_)|Message::ReceiptUnit(_)|Message::ReceiptThreshold(_)|Message::ReceiptBatch(_)|Message::ReceiptExpiry(_)|Message::ReceiptQuantity(_)|Message::ReceiptSupplier(_)|Message::ReceiptManufacturer(_)|Message::ReceiptPackSize(_)|Message::ReceiptPackCount(_)|Message::ReceiptPurchaseTotal(_)|Message::ReceiptPackages(_)|Message::ConfirmStockReceipt|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)|Message::SaveLotCost=>page==Page::Stock,
         Message::AddStaff|Message::StaffActive(_,_)|Message::StaffFromAccount(_)=>page==Page::Personnel,
         Message::LinkPersonnel(_,_)=>matches!(page,Page::Personnel|Page::Accounts),
