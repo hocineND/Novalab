@@ -10,7 +10,10 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
     match msg{
         Message::ToggleProductionDetails(id)=>{if a.page==Page::Production&&a.production.prostheses.iter().any(|p|p.id==id){a.production.detail_id=if a.production.detail_id==Some(id){None}else{Some(id)};}},
         Message::CloseTraceEditor=>{a.production.close_editor();},
-        Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::OpenCosting(id)=>{if role!=Role::Admin||a.page!=Page::Production||!a.production.prostheses.iter().any(|p|p.id==id){return;}match database::recorded_cost(p,id){
+                Ok(costing)=>{a.production.costing=costing;a.production.costing_id=Some(id);a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
+                Err(e)=>a.message=format!("Coût de production indisponible : {e}"),
+            }},
         Message::CloseCosting=>{a.production.costing_id=None;a.production.costing=Default::default();a.production.cost_description.clear();a.production.cost_minutes.clear();a.production.cost_amount.clear();},
         Message::CostDescription(s)=>a.production.cost_description=s,Message::CostMinutes(s)=>a.production.cost_minutes=s,Message::CostAmount(s)=>a.production.cost_amount=s,
         Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost=>{
@@ -33,7 +36,27 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
         Message::RetouchCheck(id,checked)=>{if matches!(a.production.editor,ProductionEditor::Rework(_)){if checked{a.production.retouch_checks.insert(id);}else{a.production.retouch_checks.remove(&id);}}},
         Message::ReworkTarget(s)=>{if matches!(a.production.editor,ProductionEditor::Rework(_)){a.production.rework_target=Some(s);}},
         Message::EditBatch(s)=>a.production.edit_batch=s, Message::EditTech(s)=>a.production.edit_tech=s, Message::Reason(s)=>a.production.reason=s,
-        Message::History(id)=>{a.production.history_id=if a.production.history_id==Some(id){None}else{Some(id)};if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::History(id)=>{
+            if a.page!=Page::Production||!a.production.prostheses.iter().any(|item|item.id==id){return;}
+            if a.production.history_id==Some(id){
+                a.production.history_id=None;
+                a.production.history.clear();
+                a.production.assignments.clear();
+            }else{
+                // Read both datasets before changing selection, so a failed read
+                // cannot display the previous prosthesis's history under this ID.
+                match (|| -> rusqlite::Result<_> {
+                    Ok((database::load_history(p,id)?,database::load_assignments(p,id)?))
+                })(){
+                    Ok((history,assignments))=>{
+                        a.production.history=history;
+                        a.production.assignments=assignments;
+                        a.production.history_id=Some(id);
+                    },
+                    Err(e)=>a.message=format!("Historique indisponible : {e}"),
+                }
+            }
+        },
         Message::RevisedDue(s)=>a.production.revised_due=s,
         Message::Order(id)=>{
             if a.page==Page::Production&&a.production.order==Some(id){return;}
