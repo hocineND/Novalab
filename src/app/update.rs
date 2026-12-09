@@ -24,7 +24,43 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         }
         return Task::none();
     }
+    if let Message::ProfilePhotoChosen(token,result)=&msg {
+        if a.profile_photo_job!=Some(*token){return Task::none();}
+        a.profile_photo_job=None;
+        let Some((p,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
+        if !auth::current(p,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){
+            *a=start();return Task::none();
+        }
+        match result {
+            Ok(Some(bytes))=>match crate::profiles::save_photo(p,account,Some(bytes)){
+                Ok(())=>{a.profile_photo=crate::profiles::photo_handle(Some(bytes.clone()));a.message="Photo enregistrée.".into();},
+                Err(e)=>a.message=e,
+            },
+            Ok(None)=>a.message="Sélection annulée.".into(),
+            Err(e)=>a.message=e.clone(),
+        }
+        return Task::none();
+    }
     if a.backup_job.is_some(){return Task::none();}
+    if a.profile_photo_job.is_some() && matches!(&msg,Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::Logout|Message::RestoreBackup|Message::SavePassword|Message::BackupNow|Message::InstallUpdate){
+        a.message="Fermez la sélection de photo avant cette opération.".into();return Task::none();
+    }
+    if matches!(&msg,Message::ChooseProfilePhoto){
+        let Some((p,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
+        if a.page!=Page::MyAccount||!auth::current(p,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+        let token=crate::pdf_viewer::next_token();
+        let (sender,receiver)=futures_channel::oneshot::channel();
+        let worker=std::thread::Builder::new().name("novalab-profile-photo".into()).spawn(move||{
+            let result=rfd::FileDialog::new().set_title("Choisir une photo de profil")
+                .add_filter("Image PNG ou JPEG",&["png","jpg","jpeg"]).pick_file()
+                .map(|path|crate::profiles::decode_photo(&path)).transpose();
+            let _=sender.send(result);
+        });
+        if let Err(e)=worker{a.message=format!("Sélection impossible : {e}");return Task::none();}
+        a.profile_photo_job=Some(token);
+        a.message="Sélection de la photo en cours…".into();
+        return Task::perform(async move{receiver.await.unwrap_or_else(|_|Err("Sélection interrompue.".into()))},move|result|Message::ProfilePhotoChosen(token,result));
+    }
     if matches!(&msg,Message::BackupNow){
         let Some((p,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
         if a.page!=Page::Settings||!auth::current(&p,account.id).is_ok_and(|new|new.role==Role::Admin&&new.session_version==account.session_version){return Task::none();}
@@ -436,15 +472,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::OpenReleases=>{a.message=match updates::open_releases(){Ok(())=>"Publications ouvertes dans le navigateur.".into(),Err(e)=>e};},
         Message::UpdateFile(s)=>a.update_file=s,Message::UpdateHash(s)=>a.update_hash=s,
         Message::VerifyUpdate=>{a.message=match updates::verify(std::path::Path::new(a.update_file.trim()),&a.update_hash){Ok(())=>"SHA-256 correspondant. Vérifiez aussi l’origine du fichier ; aucune installation automatique.".into(),Err(e)=>e};},
-        Message::ChooseProfilePhoto=>{
-            if let Some(path)=rfd::FileDialog::new().set_title("Choisir une photo de profil").add_filter("Image PNG ou JPEG",&["png","jpg","jpeg"]).pick_file(){
-                if let Some(account)=a.account.as_ref(){
-                    match crate::profiles::decode_photo(&path).and_then(|bytes|{crate::profiles::save_photo(p,account,Some(&bytes))?;Ok(bytes)}){
-                        Ok(bytes)=>{a.profile_photo=crate::profiles::photo_handle(Some(bytes));a.message="Photo enregistrée.".into();},Err(e)=>a.message=e,
-                    }
-                }
-            }
-        },
+        Message::ChooseProfilePhoto|Message::ProfilePhotoChosen(..)=>{},
         Message::RemoveProfilePhoto=>{
             if let Some(account)=a.account.as_ref(){match crate::profiles::save_photo(p,account,None){Ok(())=>{a.profile_photo=None;a.message="Photo retirée.".into();},Err(e)=>a.message=e}}
         },

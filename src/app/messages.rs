@@ -43,7 +43,7 @@ pub(crate) enum Message {
     OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     SelectLogin(i64), OtherLogin, ForgetLogin(i64), RememberLogin(bool), LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewPasswordConfirm(String), NewRole(Role), NewFirst(String), NewLast(String), NewFunction(Option<String>), NewCustomFunction(String), NewPersonnel(Option<i64>), CancelNewAccount, CreateAccount, AccountActive(i64,bool),
-    ChooseProfilePhoto,RemoveProfilePhoto,IdentityName(String),IdentityFunction(String),SubmitIdentity,ReviewIdentity(i64),ReviewNote(String),CancelReviewIdentity,DecideIdentity(bool),MarkNoticeRead(Option<i64>),
+    ChooseProfilePhoto,ProfilePhotoChosen(u64,Result<Option<Vec<u8>>,String>),RemoveProfilePhoto,IdentityName(String),IdentityFunction(String),SubmitIdentity,ReviewIdentity(i64),ReviewNote(String),CancelReviewIdentity,DecideIdentity(bool),MarkNoticeRead(Option<i64>),
     ProfileEmail(String),ProfilePhone(String),SaveProfileContact,CancelProfileContact,
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
     CatalogueTab(u8), NewTariff, TariffReason(String), ShowTariffHistory(i64,Option<i64>), CloseTariffHistory, OpenClientTariffs(i64),

@@ -39,6 +39,7 @@ pub(crate) struct App {
     pub(crate) agenda:Vec<database::AgendaEntry>, pub(crate) agenda_title:String, pub(crate) agenda_date:String, pub(crate) agenda_time:String,
     pub(crate) audit_entries:Vec<String>, pub(crate) daily_backup:bool, pub(crate) old_password:String, pub(crate) change_password:String, pub(crate) change_confirm:String,
     pub(crate) backup_job:Option<u64>,
+    pub(crate) profile_photo_job:Option<u64>,
     pub(crate) backup_source:String, pub(crate) backup_confirmation:String, pub(crate) backup_password:String,
     pub(crate) profile_photo:Option<iced::widget::image::Handle>,pub(crate) identity_name:String,pub(crate) identity_function:String,pub(crate) own_requests:Vec<crate::profiles::Request>,pub(crate) pending_requests:Vec<crate::profiles::Request>,pub(crate) review_request:Option<i64>,pub(crate) review_note:String,pub(crate) notices:Vec<crate::profiles::Notice>,pub(crate) unread_notices:i64,
     pub(crate) profile_saved:Option<auth::ContactDetails>, pub(crate) profile_email:String,pub(crate) profile_phone:String,
