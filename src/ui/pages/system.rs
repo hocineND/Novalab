@@ -11,7 +11,7 @@ pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::au
             if user.role==Role::Admin{
                 body=body.push(text("Mises à jour").size(23)).push(text(format!("Build installé : {}",crate::updates::BUILD)))
                     .push(iced::widget::toggler(a.update_dev).size(20).text_size(14).spacing(10).label("Recevoir les versions de développement").on_toggle_maybe((!a.update_busy).then_some(Message::UpdateChannel)))
-                    .push(text(if a.update_dev{"Canal : développement — préférence conservée après mise à jour."}else{"Canal : stable — préférence conservée après mise à jour."}).size(13))
+                    .push(text(if a.update_dev{"Canal : stable + développement — préférence conservée après mise à jour."}else{"Canal : stable — préférence conservée après mise à jour."}).size(13))
                     .push(crate::ui::controls::action("Rechercher les mises à jour","refresh",a.dark,false).on_press_maybe((!a.update_busy).then_some(Message::CheckUpdates)))
                     .push(text(&a.update_status));
                 if let Some(v)=&a.update_available{body=body.push(text(format!("{} · {:.1} Mio",v.tag,v.size as f64/1048576.0)));if a.update_downloaded.is_none(){body=body.push(crate::ui::controls::action("Télécharger et vérifier","download",a.dark,false).on_press_maybe((!a.update_busy).then_some(Message::DownloadUpdate)));}}

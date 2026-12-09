@@ -18,3 +18,6 @@ Sauvegarder la base existante avant tout essai. L'installateur Windows x64 et SH
 
 ## Identité visuelle
 Workflow Matrix : quatre modules interconnectés, couronne prothétique et validation qualité. SVG adaptatif clair/sombre dans la connexion, la navigation et À propos ; icône Windows universelle ardoise/mint, générée depuis la même géométrie en 16, 24, 32, 48, 64, 128 et 256 px. Aucun changement de données ou de dépendances. Les PDF fiscaux restent inchangés.
+
+## Canaux de mise à jour (correction post-build 126)
+Le canal développement accepte aussi les publications stables plus récentes ; le canal stable exclut les préversions. Les brouillons et les numéros de build non supérieurs restent exclus. Ce changement source nécessite une nouvelle compilation ; le build 126 conserve l'ancien comportement.

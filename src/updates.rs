@@ -87,14 +87,18 @@ fn choose(releases:&serde_json::Value,current:u64,development:bool)->Option<Avai
     for release in releases.as_array()?{
         if release["draft"].as_bool()!=Some(false){continue;}
         let tag=release["tag_name"].as_str().unwrap_or("");
-        let build=if development{
-            if release["prerelease"].as_bool()!=Some(true){continue;}
-            match parse_build(tag){Some(n)=>n,None=>continue}
-        }else{
-            // Stable channel uses explicitly published, non-prerelease tags with build suffix.
-            if release["prerelease"].as_bool()!=Some(false){continue;}
-            match tag.rsplit_once("-build-").and_then(|(_,n)|n.parse::<u64>().ok()){Some(n)=>n,None=>continue}
+        // Development opt-in includes stable releases; stable excludes prereleases.
+        // Both channels retain monotonic workflow build numbers and reject drafts.
+        let build=match release["prerelease"].as_bool(){
+            Some(true) if development=>parse_build(tag),
+            Some(false)=>tag.rsplit_once("-build-").and_then(|(version,n)|{
+                let parts:Vec<_>=version.strip_prefix('v')?.split('.').collect();
+                if parts.len()!=3||!parts.iter().all(|p|!p.is_empty()&&p.bytes().all(|b|b.is_ascii_digit())){return None;}
+                n.parse::<u64>().ok()
+            }),
+            _=>None,
         };
+        let Some(build)=build else{continue;};
         if build<=current||best.as_ref().is_some_and(|b|b.build>=build){continue;}
         let Some(assets)=release["assets"].as_array() else{continue;};
         let setup=assets.iter().find(|a|a["name"].as_str().is_some_and(|n|n.starts_with("Novalab-Setup-")&&n.ends_with("-x64.exe")&&n.bytes().all(|b|b.is_ascii_alphanumeric()||b".-_".contains(&b))));
@@ -190,3 +194,25 @@ pub fn launch(db:&Path,download:&Downloaded)->Result<(),String>{
     #[cfg(not(windows))]{Err("Windows requis".into())}
 }
 #[cfg(test)]mod updater_tests{use super::*;#[test]fn release_filter(){let v=serde_json::json!([{"draft":false,"prerelease":true,"tag_name":"dev-build-90","assets":[{"id":1,"name":"Novalab-Setup-0.9.1-dev-x64.exe","size":100},{"id":2,"name":"SHA256SUMS.txt"}]}]);assert_eq!(choose(&v,89,true).unwrap().build,90);assert!(choose(&v,90,true).is_none());assert!(choose(&v,0,false).is_none());assert!(expected_hash("bad  file.exe","file.exe").is_err());}}
+
+#[cfg(test)]
+mod inclusive_channel_tests{
+    use super::*;
+    fn release(tag:&str,draft:bool,pre:bool)->serde_json::Value{
+        serde_json::json!({"tag_name":tag,"draft":draft,"prerelease":pre,
+            "assets":[{"id":1,"name":"Novalab-Setup-1.0.0-x64.exe","size":100},{"id":2,"name":"SHA256SUMS.txt"}]})
+    }
+    #[test]fn stable_and_development_channels(){
+        let stable=release("v1.0.0-build-126",false,false);
+        let dev=release("dev-build-117",false,true);
+        let draft=release("v1.0.1-build-130",true,false);
+        let v=serde_json::json!([stable.clone(),dev,draft]);
+        assert_eq!(choose(&v,117,true).unwrap().build,126);
+        assert_eq!(choose(&v,117,false).unwrap().build,126);
+        assert!(choose(&v,126,true).is_none());
+        let newer=serde_json::json!([stable,release("dev-build-127",false,true)]);
+        assert_eq!(choose(&newer,117,true).unwrap().build,127);
+        assert_eq!(choose(&newer,117,false).unwrap().build,126);
+        assert!(choose(&serde_json::json!([release("dev-build-999",false,false)]),0,true).is_none());
+    }
+}
