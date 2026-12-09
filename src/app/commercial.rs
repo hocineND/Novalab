@@ -14,15 +14,15 @@ pub(super) fn payment_target(a:&App)->Option<database::PaymentTarget>{
     }
 }
 pub(super) fn receipt_dirty(a:&App)->bool{
-    !a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()||a.billing.refund_plan.is_some()||!a.billing.refund_reason.trim().is_empty()||a.billing.transaction.evidence.is_some()
+    !a.billing.payment_amount.trim().is_empty()||!a.billing.payment_reference.trim().is_empty()||a.billing.receipt_plan.is_some()||a.billing.refund_plan.is_some()||!a.billing.refund_reason.trim().is_empty()||a.billing.transaction.evidence.is_some()||a.billing.cheque_registration.is_some()||!a.billing.cheque_action.is_empty()
 }
 pub(super) fn clear_receipt(a:&mut App){
     a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();
     a.billing.receipt_plan=None;a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();
-    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();a.billing.receipt_completed=None;a.billing.receipt_discard=false;a.billing.use_credit=false;a.billing.credit_available=0;a.billing.credit_plan=None;a.billing.credit_completed=false;a.billing.refund_mode=false;a.billing.refund_reason.clear();a.billing.refund_plan=None;a.billing.refund_completed=None;a.billing.refunds.clear();a.billing.transaction=Default::default();a.billing.completed_transaction_id=None;
+    a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();a.billing.receipt_completed=None;a.billing.receipt_discard=false;a.billing.use_credit=false;a.billing.credit_available=0;a.billing.credit_plan=None;a.billing.credit_completed=false;a.billing.refund_mode=false;a.billing.refund_reason.clear();a.billing.refund_plan=None;a.billing.refund_completed=None;a.billing.refunds.clear();a.billing.transaction=Default::default();a.billing.completed_transaction_id=None;a.billing.cheque_draft=Default::default();a.billing.cheque_registration=None;a.billing.cheque_registered=None;a.billing.cheque_selected=None;a.billing.cheque_action.clear();a.billing.cheque_reason.clear();a.billing.cheque_date.clear();
 }
 fn invalidate_receipt(a:&mut App){
-    a.billing.payment_preview.clear();a.billing.receipt_plan=None;a.billing.credit_plan=None;a.billing.refund_plan=None;a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
+    a.billing.payment_preview.clear();a.billing.receipt_plan=None;a.billing.credit_plan=None;a.billing.refund_plan=None;a.billing.cheque_registration=None;a.billing.receipt_advance=false;a.billing.receipt_error.clear();a.billing.receipt_success.clear();
 }
 fn load_receipt_choices(a:&mut App,p:&std::path::Path){
     a.billing.receipt_choices.clear();a.billing.receipt_selection.clear();a.billing.credit_available=0;a.billing.refunds.clear();
@@ -50,6 +50,35 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
     if a.billing.receipt_discard&&!matches!(&msg,Message::PaymentKeep|Message::PaymentDiscard){return;}
     if (a.billing.receipt_completed.is_some()||a.billing.refund_completed.is_some())&&matches!(&msg,Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentDate(_)|Message::PaymentEvidenceChoose|Message::PaymentEvidenceRemove|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::PaymentBack|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentRefundMode|Message::PaymentRefundReason(_)|Message::PaymentToCustomer){return;}
     match msg{
+        Message::ChequeInstitution(s)=>{a.billing.cheque_draft.institution=s;invalidate_receipt(a);},
+        Message::ChequeSeries(s)=>{a.billing.cheque_draft.series=s;invalidate_receipt(a);},
+        Message::ChequeHolder(s)=>{a.billing.cheque_draft.holder=s;invalidate_receipt(a);},
+        Message::ChequeIssued(s)=>{a.billing.cheque_draft.issued_on=s;invalidate_receipt(a);},
+        Message::ChequeOpen(id)=>{
+            if !matches!(a.page,Page::Home|Page::Payments)||!can_leave_editor(a){return;}
+            if !database::cheques(p).is_ok_and(|rows|rows.iter().any(|q|q.id==id)){return;}
+            leave_workspace(a);a.page=Page::Payments;a.billing.cheque_selected=Some(id);
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
+        Message::ChequeClose=>{if receipt_dirty(a){a.billing.receipt_discard=true;}else{clear_receipt(a);a.billing.payment_customer=None;a.billing.invoice_id=None;}},
+        Message::ChequeAction(action)=>{
+            let Some(q)=a.billing.cheques.iter().find(|q|Some(q.id)==a.billing.cheque_selected).cloned()else{return;};
+            if !matches!((q.state.as_str(),action.as_str()),("received","deposited")|("deposited","rejected")|("deposited","cleared")){return;}
+            a.billing.cheque_action=action;a.billing.cheque_reason.clear();a.billing.cheque_date=database::transaction_today(p).unwrap_or_default();
+            if a.billing.cheque_action=="cleared"{
+                a.billing.payment_customer=Some(q.dentist);a.billing.invoice_id=None;a.billing.payment_amount=price_input(Some(q.amount));a.billing.payment_method="Chèque".into();a.billing.transaction.date=a.billing.cheque_date.clone();load_receipt_choices(a,p);
+            }
+        },
+        Message::ChequeDate(s)=>{a.billing.cheque_date=s.clone();a.billing.transaction.date=s;invalidate_receipt(a);},
+        Message::ChequeReason(s)=>a.billing.cheque_reason=s,
+        Message::ChequeConfirm=>{
+            let Some(id)=a.billing.cheque_selected else{return;};
+            if !matches!(a.billing.cheque_action.as_str(),"deposited"|"rejected"){return;}
+            match database::advance_cheque(p,id,&a.billing.cheque_action,&a.billing.cheque_date,&a.billing.cheque_reason,&a.account.as_ref().unwrap().username){
+                Ok(())=>{a.billing.cheque_action.clear();a.billing.cheque_reason.clear();a.billing.receipt_error.clear();if let Err(e)=refresh(a){a.billing.receipt_error=e.to_string();}},
+                Err(_)=>a.billing.receipt_error="Transition impossible. Vérifiez la date, l’état et le motif.".into()
+            }
+        },
         Message::ExportInvoice(id)=>{
             if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.billing.invoices.iter().any(|i|i.id==id){return;}
             let result=(||->Result<PathBuf,String>{
@@ -98,7 +127,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
         },
         Message::PaymentRefundReason(s)=>{if a.billing.refund_mode{a.billing.refund_reason=s;invalidate_receipt(a);}},
         Message::PaymentUseCredit(value)=>{
-            if !a.billing.refund_mode&&payment_target(a).is_some()&&(!value||a.billing.credit_available>0){
+            if a.billing.cheque_action.is_empty()&&!a.billing.refund_mode&&payment_target(a).is_some()&&(!value||a.billing.credit_available>0){
                 a.billing.use_credit=value;a.billing.payment_amount.clear();a.billing.payment_reference.clear();invalidate_receipt(a);
             }
         },
@@ -115,7 +144,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
         Message::PaymentCancel=>{if receipt_dirty(a){a.billing.receipt_discard=true;}else{clear_receipt(a);load_receipt_choices(a,p);}},
         Message::PaymentKeep=>a.billing.receipt_discard=false,
         Message::PaymentDiscard=>{if a.billing.receipt_discard{clear_receipt(a);load_receipt_choices(a,p);}},
-        Message::PaymentFinish=>{if a.billing.receipt_completed.is_some()||a.billing.refund_completed.is_some(){clear_receipt(a);a.billing.invoice_id=None;a.billing.payment_customer=None;}},
+        Message::PaymentFinish=>{if a.billing.receipt_completed.is_some()||a.billing.refund_completed.is_some()||a.billing.cheque_registered.is_some(){clear_receipt(a);a.billing.invoice_id=None;a.billing.payment_customer=None;}},
 
         Message::PaymentToCustomer=>{
             if let Some(database::PaymentTarget::Invoice(id))=payment_target(a){
@@ -145,7 +174,16 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
                 }
                 return;
             }
-            if a.billing.payment_method=="Chèque"&&a.billing.payment_reference.trim().is_empty(){a.billing.receipt_error="Le numéro du chèque est obligatoire.".into();return;}
+            if a.billing.cheque_action=="cleared"{
+                let Some(q)=a.billing.cheques.iter().find(|q|Some(q.id)==a.billing.cheque_selected&&q.state=="deposited")else{return;};
+                if amount!=q.amount||target!=database::PaymentTarget::Customer(q.dentist){a.billing.receipt_error="Le montant du chèque est fixe.".into();return;}
+                match database::preview_receipt(p,target,amount,selection){Ok(plan)=>a.billing.receipt_plan=Some(plan),Err(e)=>a.billing.receipt_error=e.to_string()}return;
+            }
+            if a.billing.payment_method=="Chèque"{
+                let Ok(plan)=database::preview_receipt(p,target,amount,Some(&[])).or_else(|_|database::preview_receipt(p,target,amount,None))else{a.billing.receipt_error="Client indisponible.".into();return;};
+                if let Err(e)=database::validate_cheque(p,plan.dentist,&a.billing.payment_reference,&a.billing.cheque_draft,&a.billing.transaction){a.billing.receipt_error=e;return;}
+                a.billing.cheque_registration=Some((plan.dentist,amount));return;
+            }
             if let Err(e)=database::validate_transaction(p,&a.billing.payment_method,&a.billing.payment_reference,&a.billing.transaction,false){a.billing.receipt_error=e;return;}
             match database::preview_receipt(p,target,amount,selection){
                 Ok(plan) if plan.advance>0&&matches!(target,database::PaymentTarget::Invoice(_))=>{a.billing.receipt_error="Montant supérieur au solde. Ouvrez le compte client pour répartir le versement ou conserver une avance.".into();},
@@ -155,6 +193,12 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
         },
         Message::RecordCustomerPayment=>{
             if a.page!=Page::Payments{return;}
+            if let Some((dentist,amount))=a.billing.cheque_registration{
+                match database::register_cheque(p,dentist,amount,&a.billing.payment_reference,&a.billing.cheque_draft,&a.billing.transaction,&a.account.as_ref().unwrap().username){
+                    Ok(id)=>{clear_receipt(a);a.billing.cheque_registered=Some(id);if let Err(e)=refresh(a){a.billing.receipt_error=e.to_string();}},
+                    Err(e)=>{invalidate_receipt(a);a.billing.receipt_error=format!("Chèque non enregistré : {e}");}
+                }return;
+            }
             if a.billing.refund_mode{
                 let Some(plan)=a.billing.refund_plan.clone()else{a.billing.receipt_error="Vérifiez le remboursement avant confirmation.".into();return;};
                 if !a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)||payment_target(a)!=Some(database::PaymentTarget::Customer(plan.dentist))||database::parse_price(&a.billing.payment_amount)!=Some(plan.amount){return;}
@@ -168,7 +212,9 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             let selection=matches!(plan.target,database::PaymentTarget::Customer(_)).then_some(a.billing.receipt_selection.as_slice());
             let using_credit=a.billing.use_credit;
             let actor=&a.account.as_ref().unwrap().username;
-            let result=if using_credit{
+            let result=if a.billing.cheque_action=="cleared"{
+                match a.billing.cheque_selected{Some(id)=>database::clear_cheque_checked(p,id,&plan,&a.billing.receipt_selection,a.billing.receipt_advance,&a.billing.cheque_date,actor).map(Some),None=>Err(rusqlite::Error::InvalidQuery)}
+            }else if using_credit{
                 match a.billing.credit_plan.as_ref(){Some(credit) if credit.allocation==plan=>database::apply_advance_checked(p,credit,selection,actor).map(|_|None),_=>Err(rusqlite::Error::InvalidQuery)}
             }else{database::record_receipt_detailed(p,&plan,selection,a.billing.receipt_advance,&a.billing.payment_method,&a.billing.payment_reference,actor,&a.billing.transaction).map(Some)};
             match result{
@@ -233,7 +279,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             }
         },
         Message::PaymentEvidenceRemove=>{a.billing.transaction.evidence=None;invalidate_receipt(a);},
-        Message::PaymentAmount(s)=>{a.billing.payment_amount=s;invalidate_receipt(a);}, Message::PaymentMethod(s)=>{a.billing.payment_method=s;invalidate_receipt(a);}, Message::PaymentReference(s)=>{a.billing.payment_reference=s;invalidate_receipt(a);},
+        Message::PaymentAmount(s)=>{if a.billing.cheque_action!="cleared"{a.billing.payment_amount=s;invalidate_receipt(a);}}, Message::PaymentMethod(s)=>{if a.billing.cheque_action!="cleared"{a.billing.payment_method=s;if a.billing.payment_method=="Chèque"&&a.billing.cheque_draft.institution.is_empty(){a.billing.cheque_draft.institution="Algérie Poste".into();a.billing.cheque_draft.issued_on=database::transaction_today(p).unwrap_or_default();}invalidate_receipt(a);}}, Message::PaymentReference(s)=>{a.billing.payment_reference=s;invalidate_receipt(a);},
         _=>unreachable!("non-billing event routed to billing handler"),
     }
 }

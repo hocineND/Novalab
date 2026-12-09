@@ -72,6 +72,12 @@ pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
             queue=queue.push(home_link(a,row![crate::nav_icons::icon("wallet",a.dark,false),column![text(&c.reference),text(&c.client).size(theme::CAPTION),text(c.blocker.as_deref().unwrap_or("Prête à facturer")).size(theme::CAPTION)].width(Length::Fill),text(c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(theme::BODY)],Message::HomeInvoice(c.order)));
         }
         if !candidates.is_empty(){body=body.push(home_section(a,"Facturation à traiter",candidates.len(),crate::Page::Invoices,queue));}
+        let pending:Vec<_>=a.billing.cheques.iter().filter(|q|matches!(q.state.as_str(),"received"|"deposited")).collect();
+        if !pending.is_empty(){
+            let mut queue=column![].spacing(theme::SPACE);
+            for q in pending.iter().take(5){queue=queue.push(home_link(a,row![crate::nav_icons::icon("wallet",a.dark,false),column![text(&q.client),text(format!("{} · {}",q.institution,q.label())).size(theme::CAPTION)].width(Length::Fill),text(database::money(q.amount,&a.money_mode))],Message::ChequeOpen(q.id)));}
+            body=body.push(home_section(a,"Chèques à encaisser",pending.len(),crate::Page::Payments,queue));
+        }
         let events:Vec<_>=a.agenda.iter().filter(|e|!e.done).collect();
         if !events.is_empty(){
             let mut agenda=column![].spacing(theme::SPACE);

@@ -153,6 +153,63 @@ pub fn record_receipt_detailed(path:&Path,expected:&ReceiptPlan,selection:Option
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Règlement enregistré',?2)",params![actor,format!("Versement #{receipt} : {} centimes, avance {} centimes",actual.received,actual.advance)])?;
     tx.commit()?;Ok(receipt)
 }
+#[derive(Debug,Clone,Default)]
+pub struct ChequeDraft{pub institution:String,pub series:String,pub holder:String,pub issued_on:String}
+#[derive(Debug,Clone)]
+pub struct Cheque{pub id:i64,pub dentist:i64,pub client:String,pub amount:i64,pub institution:String,pub number:String,pub series:String,pub received_on:String,pub state:String,pub event_date:String,pub reason:String}
+impl Cheque{
+    pub fn label(&self)->&'static str{match self.state.as_str(){"received"=>"Reçu","deposited"=>"Remis à l’encaissement","cleared"=>"Encaissé","rejected"=>"Rejeté",_=>"État inconnu"}}
+}
+pub fn cheques(path:&Path)->SqlResult<Vec<Cheque>>{
+    let c=open(path)?;let mut q=c.prepare("SELECT q.id,q.dentist_id,d.name,q.amount_minor,q.institution,q.number,q.series,q.received_on,q.state,q.event_date,q.reason FROM cheque_current q JOIN dentists d ON d.id=q.dentist_id ORDER BY CASE q.state WHEN 'received' THEN 0 WHEN 'deposited' THEN 1 ELSE 2 END,q.id DESC")?;
+    let rows=q.query_map([],|r|Ok(Cheque{id:r.get(0)?,dentist:r.get(1)?,client:r.get(2)?,amount:r.get(3)?,institution:r.get(4)?,number:r.get(5)?,series:r.get(6)?,received_on:r.get(7)?,state:r.get(8)?,event_date:r.get(9)?,reason:r.get(10)?}))?;
+    rows.collect()
+}
+fn cheque_date(c:&rusqlite::Connection,date:&str)->SqlResult<bool>{
+    c.query_row("SELECT COALESCE(length(?1)=10 AND date(?1,'+0 days')=?1 AND ?1<=date('now','localtime'),0)",[date],|r|r.get(0))
+}
+fn check_cheque(c:&rusqlite::Connection,dentist:i64,number:&str,draft:&ChequeDraft,details:&TransactionDetails)->SqlResult<()>{
+    check_transaction(c,"Chèque",number,details,false)?;
+    if draft.institution.trim().is_empty()||[number,&draft.institution,&draft.series,&draft.holder].iter().any(|s|s.chars().count()>160||s.chars().any(char::is_control))||!cheque_date(c,&draft.issued_on)?||!cheque_date(c,&details.date)?||draft.issued_on>details.date{return Err(rusqlite::Error::InvalidQuery);}
+    let duplicate:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM cheques WHERE dentist_id=?1 AND institution=?2 COLLATE NOCASE AND number=?3 AND series=?4 COLLATE NOCASE)",params![dentist,draft.institution.trim(),number.trim(),draft.series.trim()],|r|r.get(0))?;
+    if duplicate{return Err(rusqlite::Error::InvalidQuery);}Ok(())
+}
+pub fn validate_cheque(path:&Path,dentist:i64,number:&str,draft:&ChequeDraft,details:&TransactionDetails)->Result<(),String>{
+    check_cheque(&open(path).map_err(|e|e.to_string())?,dentist,number,draft,details).map_err(|_|"Vérifiez les dates, le numéro, l’établissement et l’absence de doublon.".into())
+}
+pub fn register_cheque(path:&Path,dentist:i64,amount:i64,number:&str,draft:&ChequeDraft,details:&TransactionDetails,actor:&str)->SqlResult<i64>{
+    if amount<=0{return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    check_cheque(&tx,dentist,number,draft,details)?;
+    let evidence=details.evidence.as_ref();
+    tx.execute("INSERT INTO cheques(dentist_id,amount_minor,institution,number,series,holder,issued_on,received_on,actor,evidence_filename,evidence_media,evidence_content) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![dentist,amount,draft.institution.trim(),number.trim(),draft.series.trim(),draft.holder.trim(),draft.issued_on,details.date,actor,evidence.map(|e|e.filename.as_str()),evidence.map(|e|e.media_type.as_str()),evidence.map(|e|e.content.as_slice())])?;
+    let id=tx.last_insert_rowid();
+    tx.execute("INSERT INTO cheque_events(cheque_id,state,event_date,reason,actor) VALUES(?1,'received',?2,'',?3)",params![id,details.date,actor])?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Chèque reçu',?2)",params![actor,format!("Chèque #{id}")])?;
+    tx.commit()?;Ok(id)
+}
+pub fn advance_cheque(path:&Path,id:i64,state:&str,date:&str,reason:&str,actor:&str)->SqlResult<()>{
+    if !matches!(state,"deposited"|"rejected")||reason.chars().count()>250||reason.chars().any(char::is_control)||state=="rejected"&&reason.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !cheque_date(&tx,date)?{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("INSERT INTO cheque_events(cheque_id,state,event_date,reason,actor) VALUES(?1,?2,?3,?4,?5)",params![id,state,date,reason.trim(),actor])?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'État chèque modifié',?2)",params![actor,format!("Chèque #{id} : {state}")])?;
+    tx.commit()
+}
+pub fn clear_cheque_checked(path:&Path,id:i64,expected:&ReceiptPlan,selection:&[i64],allow_advance:bool,date:&str,actor:&str)->SqlResult<i64>{
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let (dentist,amount,number,institution,series,last):(i64,i64,String,String,String,String)=tx.query_row("SELECT dentist_id,amount_minor,number,institution,series,event_date FROM cheque_current WHERE id=?1 AND state='deposited'",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))?;
+    if !cheque_date(&tx,date)?||date<last.as_str()||expected.target!=PaymentTarget::Customer(dentist)||expected.received!=amount{return Err(rusqlite::Error::InvalidQuery);}
+    let actual=receipt_plan_on(&tx,PaymentTarget::Customer(dentist),amount,Some(selection))?;
+    if actual!=*expected||actual.advance>0&&!allow_advance{return Err(rusqlite::Error::InvalidQuery);}
+    let reference=format!("{institution} {series} {number}");
+    tx.execute("INSERT INTO customer_receipts(dentist_id,amount_minor,method,reference,actor,advance_minor,transaction_date) VALUES(?1,?2,'Chèque',?3,?4,?5,?6)",params![dentist,amount,reference,actor,actual.advance,date])?;
+    let receipt=tx.last_insert_rowid();
+    for part in &actual.allocations{tx.execute("INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(?1,?2,'Chèque',?3,?4)",params![part.invoice,part.amount,reference,receipt])?;}
+    tx.execute("INSERT INTO cheque_events(cheque_id,state,event_date,reason,actor,receipt_id) VALUES(?1,'cleared',?2,'',?3,?4)",params![id,date,actor,receipt])?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Chèque encaissé',?2)",params![actor,format!("Chèque #{id} / reçu #{receipt}")])?;
+    tx.commit()?;Ok(receipt)
+}
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub struct AdvanceSource{pub receipt:i64,pub available:i64,pub amount:i64}
 #[derive(Debug,Clone,PartialEq,Eq)]

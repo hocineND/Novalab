@@ -501,6 +501,7 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     use super::super::{theme,controls::{self,ActionKind}};
     let b=&a.billing;let money=|v|database::money(v,&a.money_mode);
     if b.refund_mode||b.refund_completed.is_some(){return refund_form(a);}
+    if b.cheque_registered.is_some()||b.cheque_registration.is_some(){return cheque_registration_form(a);}
     let step=if b.receipt_completed.is_some(){2}else if b.receipt_plan.is_some(){1}else{0};
     let mut form=column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],step,a.dark)].spacing(theme::SECTION);
     if !b.receipt_error.is_empty(){form=form.push(container(text(&b.receipt_error).size(theme::BODY)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Danger)));}
@@ -526,11 +527,11 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     let amount=database::parse_price(&b.payment_amount);
     let selected_due=if b.payment_customer.is_some(){b.receipt_choices.iter().filter(|p|b.receipt_selection.contains(&p.invoice)).map(|p|p.due).fold(0i64,i64::saturating_add)}else{remaining};
     form=form.push(text(format!("Reste à régler : {}",money(remaining))).size(theme::HEADING));
-    if b.payment_customer.is_some()&&b.credit_available>0&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&b.payment_amount.trim().is_empty()&&b.payment_reference.trim().is_empty(){form=form.push(controls::action_kind("Rembourser une avance","wallet",a.dark,ActionKind::Secondary).on_press(Message::PaymentRefundMode));}
-    if b.credit_available>0||b.use_credit{
+    if b.cheque_action.is_empty()&&b.payment_customer.is_some()&&b.credit_available>0&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&b.payment_amount.trim().is_empty()&&b.payment_reference.trim().is_empty(){form=form.push(controls::action_kind("Rembourser une avance","wallet",a.dark,ActionKind::Secondary).on_press(Message::PaymentRefundMode));}
+    if b.cheque_action.is_empty()&&(b.credit_available>0||b.use_credit){
         form=form.push(container(column![text(format!("Avance disponible : {}",money(b.credit_available))).size(theme::HEADING),iced::widget::checkbox("Utiliser une avance déjà encaissée",b.use_credit).on_toggle(Message::PaymentUseCredit)].spacing(8)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Neutral)));
     }
-    form=form.push(controls::labelled(if b.use_credit{"Montant à affecter (DA)"}else{"Montant reçu (DA)"},controls::field("Saisir le montant",&b.payment_amount).on_input(Message::PaymentAmount)));
+    if b.cheque_action=="cleared"{form=form.push(text(format!("Montant du chèque : {}",money(amount.unwrap_or(0)))).size(24)).push(controls::labelled("Date d’encaissement (AAAA-MM-JJ)",controls::field("AAAA-MM-JJ",&b.cheque_date).on_input(Message::ChequeDate)));}else{form=form.push(controls::labelled(if b.use_credit{"Montant à affecter (DA)"}else{"Montant reçu (DA)"},controls::field("Saisir le montant",&b.payment_amount).on_input(Message::PaymentAmount)));}
     if !b.payment_amount.trim().is_empty()&&amount.is_none_or(|v|v<=0){form=form.push(management_status("Saisissez un montant positif valide.",theme::Tone::Danger));}
     if b.use_credit&&amount.is_some_and(|v|v>b.credit_available){form=form.push(management_status("Le montant dépasse l’avance disponible.",theme::Tone::Danger));}
     if let Some(v)=amount.filter(|v|*v>selected_due){
@@ -540,16 +541,22 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     }
     if b.use_credit{form=form.push(controls::action_kind("Utiliser le maximum disponible","check",a.dark,ActionKind::Secondary).on_press(Message::PaymentCreditMax));}
     else if selected_due>0{form=form.push(controls::action_kind("Utiliser le montant du solde sélectionné","check",a.dark,ActionKind::Secondary).on_press(Message::PaymentAmount(format!("{}.{:02}",selected_due/100,selected_due%100))));}
-    if !b.use_credit{
+    if !b.use_credit&&b.cheque_action!="cleared"{
     form=form.push(controls::labelled("Mode de règlement",iced::widget::pick_list(database::PAYMENT_METHODS.to_vec(),Some(b.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).width(Length::Fill)));
     let reference_required=b.payment_method=="Chèque";
     form=form.push(controls::labelled(match b.payment_method.as_str(){"Chèque"=>"Numéro du chèque","BaridiMob"=>"Identifiant de transaction Algérie Poste (facultatif)","Versement CCP"=>"Numéro du justificatif CCP (facultatif)","Virement"=>"Référence bancaire (facultative)",_=>"Référence facultative"},controls::field(if reference_required{"Obligatoire"}else{"Facultatif"},&b.payment_reference).on_input(Message::PaymentReference)));
     if reference_required&&b.payment_reference.trim().is_empty(){form=form.push(text("Le numéro du chèque est obligatoire.").size(theme::CAPTION));}
     if b.payment_method=="BaridiMob"{form=form.push(text("Identifiant généré par Algérie Poste, disponible sur le justificatif si accessible.").size(theme::CAPTION));}
     form=form.push(transaction_fields(a));
-    if b.payment_method=="Chèque"{form=form.push(text("Enregistrer uniquement un chèque effectivement encaissé.").size(theme::CAPTION));}
-    }else{form=form.push(text("Aucun nouvel encaissement : les fonds ont déjà été reçus.").size(theme::CAPTION));}
-    if b.payment_customer.is_some(){
+    if b.payment_method=="Chèque"{
+        form=form.push(controls::labelled("Établissement émetteur",controls::field("Algérie Poste ou banque",&b.cheque_draft.institution).on_input(Message::ChequeInstitution)))
+            .push(controls::labelled("Série (facultative)",controls::field("AP",&b.cheque_draft.series).on_input(Message::ChequeSeries)))
+            .push(controls::labelled("Titulaire (facultatif)",controls::field("Si différent du client",&b.cheque_draft.holder).on_input(Message::ChequeHolder)))
+            .push(controls::labelled("Date d’émission (AAAA-MM-JJ)",controls::field("AAAA-MM-JJ",&b.cheque_draft.issued_on).on_input(Message::ChequeIssued)))
+            .push(text("À la réception, aucune facture n’est réglée.").size(theme::CAPTION));
+    }
+    }else if b.use_credit{form=form.push(text("Aucun nouvel encaissement : les fonds ont déjà été reçus.").size(theme::CAPTION));}
+    if b.payment_customer.is_some()&&(b.payment_method!="Chèque"||b.cheque_action=="cleared"||b.use_credit){
         form=form.push(text("Factures à régler").size(theme::HEADING)).push(text("Affectation chronologique aux factures sélectionnées.").size(theme::CAPTION));
         for part in &b.receipt_choices{form=form.push(iced::widget::checkbox(format!("{} · {}",part.number,money(part.due)),b.receipt_selection.contains(&part.invoice)).on_toggle(move |_|Message::PaymentSelectInvoice(part.invoice)));}
         if b.receipt_choices.is_empty(){form=form.push(text(if b.use_credit{"Aucune facture impayée à régler avec cette avance."}else{"Aucune facture impayée : versement intégral en avance."}).size(theme::CAPTION));}
@@ -557,10 +564,35 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     }
     form
 }
+fn cheque_registration_form(a:&App)->Column<'_,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls};
+    let b=&a.billing;
+    if let Some(id)=b.cheque_registered{return column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],2,a.dark),management_status("Chèque enregistré — en attente d’encaissement",theme::Tone::Success),text(format!("CHQ-{id:06}")),text("Aucun règlement de facture enregistré.")].spacing(theme::SECTION);}
+    let amount=b.cheque_registration.map_or(0,|(_,n)|n);
+    column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],1,a.dark),text("Vérifiez le chèque").size(theme::HEADING),text(database::money(amount,&a.money_mode)).size(26),text(format!("{} · {} {}",b.cheque_draft.institution,b.cheque_draft.series,b.payment_reference)),text(format!("Émission : {} · Réception : {}",b.cheque_draft.issued_on,b.transaction.date)),transaction_review(a),text("Le chèque est enregistré en attente. Aucun fonds ni règlement de facture n’est comptabilisé.")].spacing(theme::SECTION)
+}
+fn cheque_detail(a:&App,q:&database::Cheque)->Column<'_,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls::{self,ActionKind}};
+    let b=&a.billing;
+    let mut form=column![row![controls::icon_action("Retour","back",a.dark,Some(Message::ChequeClose)),text(format!("CHQ-{:06} · {}",q.id,q.client)).size(theme::TITLE)].align_y(iced::Alignment::Center),text(database::money(q.amount,&a.money_mode)).size(26),text(format!("{} · {} {}",q.institution,q.series,q.number)),management_status(q.label(),if q.state=="cleared"{theme::Tone::Success}else if q.state=="rejected"{theme::Tone::Danger}else{theme::Tone::Warning}),text(format!("Dernier état : {}",q.event_date))].spacing(theme::SECTION);
+    if !b.receipt_error.is_empty(){form=form.push(management_status(&b.receipt_error,theme::Tone::Danger));}
+    if !q.reason.is_empty(){form=form.push(text(&q.reason));}
+    if b.cheque_action=="cleared"{return form.push(payment_form(a,a.billing.customer_balances.iter().find(|v|v.dentist_id==q.dentist).map_or(0,|v|v.billed-v.paid)));}
+    if matches!(b.cheque_action.as_str(),"deposited"|"rejected"){
+        form=form.push(controls::labelled("Date (AAAA-MM-JJ)",controls::field("AAAA-MM-JJ",&b.cheque_date).on_input(Message::ChequeDate)));
+        if b.cheque_action=="rejected"{form=form.push(controls::labelled("Motif du rejet",controls::field("Motif obligatoire",&b.cheque_reason).on_input(Message::ChequeReason)));}
+        return form.push(row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind("Confirmer","check",a.dark,ActionKind::Primary).on_press(Message::ChequeConfirm)].spacing(theme::SPACE));
+    }
+    if q.state=="received"{form=form.push(controls::action_kind("Remettre à l’encaissement","wallet",a.dark,ActionKind::Primary).on_press(Message::ChequeAction("deposited".into())));}
+    if q.state=="deposited"{form=form.push(row![controls::action_kind("Confirmer l’encaissement","check",a.dark,ActionKind::Primary).on_press(Message::ChequeAction("cleared".into())),controls::action_kind("Signaler un rejet","close",a.dark,ActionKind::Secondary).on_press(Message::ChequeAction("rejected".into()))].spacing(theme::SPACE));}
+    form
+}
 fn transaction_fields(a:&App)->iced::Element<'_,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    let mut fields=column![controls::labelled("Date de transaction (AAAA-MM-JJ)",controls::field("AAAA-MM-JJ",&a.billing.transaction.date).on_input(Message::PaymentDate))].spacing(theme::SPACE);
+    let mut fields=column![controls::labelled(if a.billing.payment_method=="Chèque"{"Date de réception (AAAA-MM-JJ)"}else{"Date de transaction (AAAA-MM-JJ)"},controls::field("AAAA-MM-JJ",&a.billing.transaction.date).on_input(Message::PaymentDate))].spacing(theme::SPACE);
     if let Some(e)=&a.billing.transaction.evidence{
         fields=fields.push(row![text(format!("Justificatif : {}",e.filename)).width(Length::Fill),controls::icon_action("Retirer le justificatif","close",a.dark,Some(Message::PaymentEvidenceRemove))]);
     }else{fields=fields.push(controls::action_kind("Ajouter un justificatif (facultatif)","folder",a.dark,ActionKind::Secondary).on_press(Message::PaymentEvidenceChoose));}
@@ -599,8 +631,10 @@ fn refund_form(a:&App)->Column<'_,Message>{
 pub(crate) fn payment_bar(a:&App)->iced::Element<'_,Message>{
     use super::super::{theme,controls::{self,ActionKind}};
     let b=&a.billing;
-    let actions=if b.receipt_completed.is_some()||b.refund_completed.is_some(){
+    let actions=if b.receipt_completed.is_some()||b.refund_completed.is_some()||b.cheque_registered.is_some(){
         row![controls::action_kind("Terminer","check",a.dark,ActionKind::Primary).on_press(Message::PaymentFinish)]
+    }else if b.cheque_registration.is_some(){
+        row![controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind("Enregistrer le chèque","check",a.dark,ActionKind::Primary).on_press(Message::RecordCustomerPayment)]
     }else if b.refund_plan.is_some(){
         row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind("Confirmer le remboursement","check",a.dark,ActionKind::Primary).on_press(Message::RecordCustomerPayment)]
     }else if let Some(plan)=&b.receipt_plan{
@@ -614,6 +648,7 @@ pub(crate) fn payment_bar(a:&App)->iced::Element<'_,Message>{
 pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
+    if let Some(q)=a.billing.cheques.iter().find(|q|Some(q.id)==a.billing.cheque_selected){return body.push(management_panel(cheque_detail(a,q)));}
     if let Some(b)=a.billing.customer_balances.iter().find(|b|Some(b.dentist_id)==a.billing.payment_customer){
         body=body.push(row![controls::icon_action("Retour aux règlements","back",a.dark,Some(Message::CloseBillingDetail)),text(&b.name).size(theme::TITLE)].align_y(iced::Alignment::Center))
             .push(text(format!("Avance disponible : {}",database::money(b.advance,&a.money_mode))).size(theme::CAPTION))
@@ -629,7 +664,11 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             .push(management_panel(payment_form(a,i.total-i.paid)));
     }
     body=body.push(controls::labelled("Rechercher",controls::field("Dentiste ou numéro de facture",&a.search).on_input(Message::Search)))
-        .push(text("Encaisser un règlement client").size(theme::HEADING));
+        .push(text("Chèques").size(theme::HEADING));
+    for q in a.billing.cheques.iter().filter(|q|matches_query(&a.search,&[&q.client,&q.number,&q.institution])){
+        body=body.push(registry_panel(registry_header(row![column![text(format!("CHQ-{:06} · {}",q.id,q.client)),text(format!("{} · {}",q.institution,q.label())).size(theme::CAPTION)].width(Length::Fill),text(database::money(q.amount,&a.money_mode))],false,a.dark,Some(Message::ChequeOpen(q.id)))));
+    }
+    body=body.push(text("Encaisser un règlement client").size(theme::HEADING));
     let mut count=0;
     for b in a.billing.customer_balances.iter().filter(|b|Some(b.dentist_id)==a.billing.payment_customer||matches_query(&a.search,&[&b.name])){
         count+=1;

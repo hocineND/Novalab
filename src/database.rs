@@ -313,6 +313,25 @@ mod tests {
         let db=open(&path).unwrap();
         assert_eq!(db.query_row("SELECT reference FROM customer_receipts WHERE id=?1",[id],|r|r.get::<_,String>(0)).unwrap(),"000123");
         assert_eq!(db.query_row("SELECT COUNT(*) FROM payment_evidence WHERE receipt_id=?1",[id],|r|r.get::<_,i64>(0)).unwrap(),1);
+        let date=transaction_today(&path).unwrap();
+        let draft=ChequeDraft{institution:"Algérie Poste".into(),series:"AP".into(),holder:String::new(),issued_on:date.clone()};
+        let details=TransactionDetails{date:date.clone(),evidence:None};
+        let before=finance(&path,"").unwrap().received;
+        let cheque=register_cheque(&path,dentist,50000,"000001",&draft,&details,"test").unwrap();
+        assert!(register_cheque(&path,dentist,50000,"000001",&draft,&details,"test").is_err());
+        assert_eq!(finance(&path,"").unwrap().received,before);
+        let plan=preview_receipt(&path,PaymentTarget::Customer(dentist),50000,Some(&[])).unwrap();
+        assert!(clear_cheque_checked(&path,cheque,&plan,&[],true,&date,"test").is_err());
+        advance_cheque(&path,cheque,"deposited",&date,"","test").unwrap();
+        assert!(clear_cheque_checked(&path,cheque,&plan,&[],false,&date,"test").is_err());
+        clear_cheque_checked(&path,cheque,&plan,&[],true,&date,"test").unwrap();
+        assert!(clear_cheque_checked(&path,cheque,&plan,&[],true,&date,"test").is_err());
+        assert_eq!(finance(&path,"").unwrap().received,before+50000);
+        let rejected=register_cheque(&path,dentist,20000,"000002",&draft,&details,"test").unwrap();
+        advance_cheque(&path,rejected,"deposited",&date,"","test").unwrap();
+        assert!(advance_cheque(&path,rejected,"rejected",&date,"","test").is_err());
+        advance_cheque(&path,rejected,"rejected",&date,"Provision insuffisante","test").unwrap();
+        assert_eq!(finance(&path,"").unwrap().received,before+50000);
         assert!(c.execute("DELETE FROM tariff_history",[]).is_err());
         drop(c);std::fs::remove_file(path).unwrap();
     }

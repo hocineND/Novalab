@@ -51,6 +51,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.billing.invoice_lines=match a.billing.invoice_id{Some(id)=>database::invoice_details(p,id)?,None=>vec![]};
         a.billing.payments=match a.billing.invoice_id{Some(id)=>database::load_payments(p,id)?,None=>vec![]};
     }else{a.billing.invoices.clear();a.billing.invoice_lines.clear();a.billing.payments.clear();}
+    a.billing.cheques=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Home|Page::Payments){database::cheques(p)?}else{vec![]};
     a.billing.customer_balances=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Dentists|Page::Invoices|Page::Payments){database::customer_balances(p)?}else{vec![]};
     a.billing.invoiced_order_ids=if matches!(page,Page::Orders|Page::Production)&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
     a.billing.invoice_candidates=if matches!(page,Page::Home|Page::Invoices)&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};

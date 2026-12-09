@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=43;
+pub const SCHEMA_VERSION:i64=44;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -591,6 +591,41 @@ UPDATE schema_version SET version=22;")?;}
         CREATE TRIGGER payment_evidence_no_update BEFORE UPDATE ON payment_evidence BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
         CREATE TRIGGER payment_evidence_no_delete BEFORE DELETE ON payment_evidence BEGIN SELECT RAISE(ABORT,'Justificatif immuable'); END;
         UPDATE schema_version SET version=43;")?;
+    }
+    if version<=43{
+        tx.execute_batch("CREATE TABLE cheques(
+            id INTEGER PRIMARY KEY,dentist_id INTEGER NOT NULL REFERENCES dentists(id),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),institution TEXT NOT NULL,number TEXT NOT NULL,series TEXT NOT NULL,
+            holder TEXT NOT NULL,issued_on TEXT NOT NULL,received_on TEXT NOT NULL,actor TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT(datetime('now')),
+            evidence_filename TEXT,evidence_media TEXT,evidence_content BLOB,
+            UNIQUE(dentist_id,institution,number,series),
+            CHECK(evidence_content IS NULL OR length(evidence_content) BETWEEN 1 AND 8388608)
+        );
+        CREATE TABLE cheque_events(
+            id INTEGER PRIMARY KEY,cheque_id INTEGER NOT NULL REFERENCES cheques(id),
+            state TEXT NOT NULL CHECK(state IN ('received','deposited','cleared','rejected')),
+            event_date TEXT NOT NULL,reason TEXT NOT NULL,actor TEXT NOT NULL,
+            receipt_id INTEGER UNIQUE REFERENCES customer_receipts(id),
+            created_at TEXT NOT NULL DEFAULT(datetime('now')),
+            CHECK((state='cleared')=(receipt_id IS NOT NULL)),
+            CHECK(state<>'rejected' OR length(trim(reason))>0)
+        );
+        CREATE INDEX cheque_events_lookup ON cheque_events(cheque_id,id);
+        CREATE VIEW cheque_current AS SELECT q.*,e.state,e.event_date,e.reason,e.receipt_id FROM cheques q JOIN cheque_events e ON e.id=(SELECT MAX(id) FROM cheque_events WHERE cheque_id=q.id);
+        CREATE TRIGGER cheque_event_guard BEFORE INSERT ON cheque_events BEGIN
+          SELECT CASE WHEN NOT (
+            (NEW.state='received' AND NOT EXISTS(SELECT 1 FROM cheque_events WHERE cheque_id=NEW.cheque_id))
+            OR (NEW.state='deposited' AND EXISTS(SELECT 1 FROM cheque_current WHERE id=NEW.cheque_id AND state='received' AND event_date<=NEW.event_date))
+            OR (NEW.state IN ('cleared','rejected') AND EXISTS(SELECT 1 FROM cheque_current WHERE id=NEW.cheque_id AND state='deposited' AND event_date<=NEW.event_date))
+          ) THEN RAISE(ABORT,'Transition chèque invalide') END;
+          SELECT CASE WHEN NEW.state='cleared' AND NOT EXISTS(SELECT 1 FROM cheques q JOIN customer_receipts r ON r.id=NEW.receipt_id WHERE q.id=NEW.cheque_id AND r.dentist_id=q.dentist_id AND r.amount_minor=q.amount_minor AND r.method='Chèque') THEN RAISE(ABORT,'Encaissement chèque invalide') END;
+        END;
+        CREATE TRIGGER cheques_no_update BEFORE UPDATE ON cheques BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER cheques_no_delete BEFORE DELETE ON cheques BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER cheque_events_no_update BEFORE UPDATE ON cheque_events BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        CREATE TRIGGER cheque_events_no_delete BEFORE DELETE ON cheque_events BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+        UPDATE schema_version SET version=44;")?;
     }
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;
