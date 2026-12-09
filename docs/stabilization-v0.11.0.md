@@ -99,3 +99,6 @@ Manual verified backup and the post-login daily backup check/copy run on a dedic
 
 ## P4 — benchmark preparation
 Added an opt-in Windows portable-executable comparison script and [benchmark protocol](windows-performance-benchmark.md). Measures approximate window readiness, pre-login idle working set/private bytes/CPU and executable size; authenticated workflow timings are separate. No workflow triggered. P4 implementation first pass complete, measurements remain pending. Proceed to P5 consolidated Windows build and regression validation before claiming performance improvement or releasing.
+
+## P5 — first Windows compiler repair
+Run 48327726367 failed before tests could execute: six unresolved controls/ActionKind references in payment_form, one ScanOrder path borrow conflict, and one order_status lifetime mismatch. Added the missing imports, took an owned database path before editor guard, and tied the widget lifetime to the order reference. Rebuild required; test success not yet established. No automatic workflow dispatch.

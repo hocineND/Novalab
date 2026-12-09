@@ -345,7 +345,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 
 fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     use iced::widget::column;
-    use super::super::theme;
+    use super::super::{theme,controls::{self,ActionKind}};
     let mut form=column![controls::labelled("Montant reçu (DA)",controls::field("Saisir le montant",&a.billing.payment_amount).on_input(Message::PaymentAmount)),controls::action_kind("Régler le solde","check",a.dark,ActionKind::Secondary).on_press(Message::PaymentAmount(format!("{}.{:02}",remaining/100,remaining%100))),text("Mode de règlement").size(theme::BODY)].spacing(theme::SPACE);
     for method in database::PAYMENT_METHODS{
         form=form.push(iced::widget::radio(method,method,Some(a.billing.payment_method.as_str()),|v|Message::PaymentMethod(v.into())).size(18).text_size(14));

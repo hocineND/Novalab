@@ -214,10 +214,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         action @ (Message::DuplicateOrder(_)|Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::ReviewPrescription|Message::BackPrescription|Message::QueuePrescription|Message::RemoveQueuedPrescription(_)|Message::EditQueuedPrescription(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
         Message::Search(s)=>a.search=s,
         Message::BarcodeInput(s)=>a.barcode_input=s,
-        Message::ScanOrder=>{if !can_leave_editor(a){return;}
+        Message::ScanOrder=>{let db=p.clone();if !can_leave_editor(a){return;}
             let reference=a.barcode_input.trim().to_string();
             if reference.is_empty(){a.message="Scannez ou saisissez une référence.".into();return;}
-            match database::order_id_by_reference(p,&reference){
+            match database::order_id_by_reference(&db,&reference){
                 Ok(order)=>{
                     if a.orders.iter().any(|o|o.id==order&&o.status=="cancelled"){a.message="Commande annulée : réactivation requise.".into();return;}
                     leave_workspace(a);

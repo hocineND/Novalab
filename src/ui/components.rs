@@ -36,7 +36,7 @@ pub(crate) fn order_header()->Element<'static,Message>{
     container(row![text("Référence / Dentiste").size(theme::CAPTION).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(96)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn order_line(o: &Order) -> Element<'_,Message> {order_line_action(o,Message::Order(o.id))}
-pub(crate) fn order_status(o:&Order)->Element<'static,Message>{
+pub(crate) fn order_status(o:&Order)->Element<'_,Message>{
     let urgency=if o.status=="cancelled"{"Annulée"}else if o.overdue {"En retard"}else if o.today {"Aujourd’hui"}else{database::order_label(&o.status)};
     let tone=if o.overdue||o.status=="cancelled"{Tone::Danger}else if o.today{Tone::Warning}else if matches!(o.status.as_str(),"ready"|"delivered"){Tone::Success}else{Tone::Neutral};
     container(text(urgency).size(theme::CAPTION)).padding([3,6]).style(move|t|theme::status_surface(t,tone)).into()
