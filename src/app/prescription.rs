@@ -80,9 +80,12 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             if (new_order&&a.page!=Page::Orders)||(!new_order&&(a.page!=Page::Production||a.production.order.is_none())){return;}
             if new_order&&a.rx.saved_order_draft.is_some(){restore_order_draft(a);return;}
             if new_order{
-                if a.rx.received.is_empty(){a.rx.received=crate::order_tools::today(p).unwrap_or_default();}
-                if a.rx.reference.is_empty(){a.rx.reference=crate::order_tools::reference(p).unwrap_or_default();}
-                if a.rx.due.is_empty(){a.rx.due=crate::order_tools::today(p).unwrap_or_default();}
+                // Initialize fresh records at the moment the editor opens, never from a cached date.
+                let (today,reference)=match (crate::order_tools::today(p),crate::order_tools::reference(p)){
+                    (Ok(today),Ok(reference))=>(today,reference),
+                    _=>{a.message="Impossible d’initialiser la nouvelle commande.".into();return;}
+                };
+                a.rx.received=today.clone();a.rx.due=today;a.rx.reference=reference;
                 a.inspected_order=None;a.inspected_prostheses.clear();a.documents.pdf=None;
                 clear_case_selection(a);
             }
@@ -156,7 +159,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             })();
             match result{Ok(id)=>{
                 let mut warning=String::new();
-                if a.rx.editor.is_new_order(){if let Err(e)=crate::case_files::ensure(p,id,a.rx.reference.trim()){warning=format!(" | Dossier numérique : {e}");}a.rx.reference=crate::order_tools::reference(p).unwrap_or_default();a.rx.due=crate::order_tools::today(p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();}
+                if a.rx.editor.is_new_order(){if let Err(e)=crate::case_files::ensure(p,id,a.rx.reference.trim()){warning=format!(" | Dossier numérique : {e}");}a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();}
                 if a.rx.editor.edit_id().is_none(){if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Prescription enregistrée",&id.to_string()){warning.push_str(&format!(" | Journal : {e}"));}}
                 if a.rx.editor.is_new_order(){a.rx.saved_order_draft=None;}clear_rx(a);a.message=format!("Prescription enregistrée.{warning}");if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}
             },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }

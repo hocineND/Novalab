@@ -348,13 +348,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
             if !can_leave_editor(a){return;}
             leave_workspace(a);a.page=page;
-            if let Some(db)=a.path.as_ref(){
-                if page==Page::Agenda&&a.agenda_date.is_empty(){a.agenda_date=crate::order_tools::today(db).unwrap_or_default();}
-                if page==Page::Orders{
-                    if a.rx.reference.is_empty(){a.rx.reference=crate::order_tools::reference(db).unwrap_or_default();}
-                    if a.rx.due.is_empty(){a.rx.due=crate::order_tools::today(db).unwrap_or_default();}
-                }
-            }
             if page==Page::Orders{restore_order_draft(a);}
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
@@ -384,7 +377,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         action => {
             let Some(p)=a.path.clone() else {a.message="Base indisponible.".into();return;};
             let result=match &action {
-                Message::AddAgenda if crate::order_tools::iso_date(&a.agenda_date).is_some_and(|d|!d.is_empty())=>database::add_agenda(&p,&a.agenda_title,&crate::order_tools::iso_date(&a.agenda_date).unwrap(),&a.agenda_time),
+                Message::AddAgenda=>crate::order_tools::date_or_today(&p,&a.agenda_date).and_then(|date|database::add_agenda(&p,&a.agenda_title,&date,&a.agenda_time)),
                 Message::CompleteAgenda(id,done)=>database::complete_agenda(&p,*id,*done),
                 Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
@@ -400,7 +393,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                             crate::case_files::ensure(&p,order,a.rx.reference.trim()).map(|_|())
                         })().err()
                     }else{None}}else{None};
-            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date=crate::order_tools::today(&p).unwrap_or_default();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference=crate::order_tools::reference(&p).unwrap_or_default();a.rx.due=crate::order_tools::today(&p).unwrap_or_default();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},_=>{}}});
+            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;clear_rx(a);a.calendar=None;a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},_=>{}}});
             if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
         }
     }

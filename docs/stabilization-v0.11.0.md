@@ -114,3 +114,6 @@ Schema 30 adds nullable unique accounts.personnel_id FK. Existing records remain
 
 ## P5 — professional-function choices
 Team creation uses active Référentiel entries under Fonction professionnelle plus an explicit Autre… custom field. Seven defaults are inserted once using a preference marker; existing personnel specialty strings are retained. Rename/archive affects future choices only. No schema change beyond existing v30; no dependency added. Build and runtime verification pending.
+
+## P5 — date defaults
+Fresh order reception/delivery dates and reference now initialized on opening a new editor, not on earlier navigation or previous save. Restored drafts and saved records retain their dates. Empty agenda date resolves to current local date at save; expense date clears after save. Explicit selected dates retained until save. Added date fallback test; Windows validation pending.
