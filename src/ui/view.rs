@@ -22,7 +22,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     }
     let nav_width=if a.compact_nav{64}else{184};
     let mut header=row![crate::ui::controls::icon_action("Afficher ou réduire la navigation","menu",a.dark,Some(Message::ToggleNavigation))].spacing(8).align_y(iced::Alignment::Center);
-    if !a.compact_nav{header=header.push(brand_mark(a.dark,30)).push(text("Novalab").size(19));}
+    if !a.compact_nav{header=header.push(text("Novalab").size(19));}
     let mut nav=column![].spacing(4).padding(8).width(Length::Fill);
     for group in super::shell::MAIN {
         if let Some(target)=group.destination(user.role,a.page){
