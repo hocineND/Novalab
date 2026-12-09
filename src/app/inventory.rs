@@ -8,7 +8,7 @@ fn clear_purchase(i:&mut super::state::InventoryState){
 }
 pub(super) fn clear_scan(a:&mut App){
     let i=&mut a.inventory;clear_purchase(i);
-    i.scan_open=false;i.scan_code.clear();i.scan_match=None;i.receipt_item=None;i.receipt_new=false;
+    i.product=Default::default();i.scan_open=false;i.scan_code.clear();i.scan_match=None;i.receipt_item=None;i.receipt_new=false;
     i.receipt_name.clear();i.receipt_unit.clear();i.receipt_threshold.clear();i.receipt_batch.clear();i.receipt_expiry.clear();i.receipt_quantity.clear();
 }
 
@@ -17,13 +17,13 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};let p=db.as_path();
     match msg{
         Message::StockFilter(f)=>{if a.page==Page::Stock{a.inventory.filter=f;}},
-        Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.create_item_open=!a.inventory.create_item_open;}},
+        Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{let opening=!a.inventory.create_item_open;clear_scan(a);a.inventory.create_item_open=opening;a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold="0".into();}},
         Message::CloseStockLot=>{if a.page==Page::Stock{a.inventory.stock_lot=None;a.inventory.movements.clear();a.inventory.lot_uses.clear();a.inventory.purchases.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
         Message::ToggleStockScan=>{
             if a.page!=Page::Stock||role!=Role::Admin{return;}
-            let opening=!a.inventory.scan_open;clear_scan(a);a.inventory.scan_open=opening;
+            let opening=!a.inventory.scan_open;a.inventory.create_item_open=false;clear_scan(a);a.inventory.scan_open=opening;
         },
-        Message::StockScanCode(s)=>{if a.inventory.scan_open{clear_purchase(&mut a.inventory);a.inventory.scan_code=s;a.inventory.scan_match=None;a.inventory.receipt_item=None;a.inventory.receipt_new=false;a.inventory.receipt_batch.clear();a.inventory.receipt_expiry.clear();a.inventory.receipt_quantity.clear();}},
+        Message::StockScanCode(s)=>{if a.inventory.scan_open{clear_purchase(&mut a.inventory);a.inventory.product=Default::default();a.inventory.scan_code=s;a.inventory.scan_match=None;a.inventory.receipt_item=None;a.inventory.receipt_new=false;a.inventory.receipt_batch.clear();a.inventory.receipt_expiry.clear();a.inventory.receipt_quantity.clear();}},
         Message::LookupStockBarcode=>{
             if !a.inventory.scan_open||role!=Role::Admin{return;}
             match database::find_stock_barcode(p,&a.inventory.scan_code){
@@ -41,9 +41,12 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         },
         Message::ReceiptItem(id)=>{
             if a.inventory.scan_match.as_ref().is_some_and(|m|m.item_id.is_none())&&(id.is_none()||a.inventory.stock.iter().any(|i|Some(i.id)==id)){
-                a.inventory.receipt_item=id;a.inventory.receipt_new=id.is_none();a.inventory.receipt_manufacturer=a.inventory.stock.iter().find(|i|Some(i.id)==id).map(|i|i.manufacturer.clone()).unwrap_or_default();
+                a.inventory.product=Default::default();a.inventory.receipt_item=id;a.inventory.receipt_new=id.is_none();a.inventory.receipt_manufacturer=a.inventory.stock.iter().find(|i|Some(i.id)==id).map(|i|i.manufacturer.clone()).unwrap_or_default();
             }
         },
+        Message::ProductFamily(key)=>{if role==Role::Admin&&(a.inventory.create_item_open||a.inventory.receipt_new)&&database::family(&key).is_some(){a.inventory.product.family=key;a.inventory.product.attributes.clear();a.inventory.stock_unit.clear();a.inventory.receipt_unit.clear();}},
+        Message::ProductBrand(v)=>a.inventory.product.brand=v,Message::ProductLine(v)=>a.inventory.product.line=v,Message::ProductReference(v)=>a.inventory.product.reference=v,Message::ProductManufacturer(v)=>a.inventory.product.manufacturer=v,
+        Message::ProductAttribute(key,value)=>{if database::family(&a.inventory.product.family).is_some_and(|f|f.attributes.iter().any(|x|x.key==key)){a.inventory.product.attributes.insert(key,value);}},
         Message::ReceiptName(s)=>a.inventory.receipt_name=s,Message::ReceiptUnit(s)=>a.inventory.receipt_unit=s,Message::ReceiptThreshold(s)=>a.inventory.receipt_threshold=s,
         Message::ReceiptBatch(s)=>a.inventory.receipt_batch=s,Message::ReceiptExpiry(s)=>a.inventory.receipt_expiry=s,Message::ReceiptQuantity(s)=>a.inventory.receipt_quantity=s,
         Message::ReceiptSupplier(s)=>a.inventory.receipt_supplier=s,
@@ -71,12 +74,20 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             let total=if a.inventory.receipt_purchase_total.trim().is_empty(){None}else{
                 match database::parse_price(&a.inventory.receipt_purchase_total){Some(t)=>Some(t),None=>{a.message="Coût d’achat invalide.".into();return;}}
             };
+            let attrs=if a.inventory.receipt_new{match a.inventory.product.values(){Ok(v)=>v,Err(e)=>{a.message=e;return;}}}else{vec![]};
             let item=if let Some(id)=a.inventory.receipt_item{database::ReceiptItem::Existing(id)}else if a.inventory.receipt_new{
                 let Some(threshold)=quantity(&a.inventory.receipt_threshold) else{a.message="Seuil invalide.".into();return;};
-                database::ReceiptItem::New{name:&a.inventory.receipt_name,unit:&a.inventory.receipt_unit,threshold}
+                database::ReceiptItem::Structured{draft:database::ProductDraft{family:&a.inventory.product.family,name:&a.inventory.receipt_name,manufacturer:&a.inventory.receipt_manufacturer,brand:&a.inventory.product.brand,line:&a.inventory.product.line,reference:&a.inventory.product.reference,attributes:&attrs},unit:&a.inventory.receipt_unit,threshold}
             }else{return;};
             let result=database::receive_stock_purchase(p,a.account.as_ref().unwrap(),database::StockReceipt{code:&found.code,item,batch:&a.inventory.receipt_batch,expiry:&a.inventory.receipt_expiry,quantity:n},database::PurchaseDetails{supplier:&a.inventory.receipt_supplier,manufacturer:&a.inventory.receipt_manufacturer,package,total});
             match result{Ok((item,lot))=>{clear_scan(a);a.inventory.stock_item=Some(item);a.inventory.stock_lot=Some(lot);a.message="Réception enregistrée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+        },
+        Message::AddStockItem=>{
+            if role!=Role::Admin||!a.inventory.create_item_open{return;}
+            let Some(threshold)=quantity(&a.inventory.stock_threshold) else{a.message="Seuil invalide.".into();return;};
+            let attrs=match a.inventory.product.values(){Ok(v)=>v,Err(e)=>{a.message=e;return;}};
+            let d=database::ProductDraft{family:&a.inventory.product.family,name:&a.inventory.stock_name,manufacturer:&a.inventory.product.manufacturer,brand:&a.inventory.product.brand,line:&a.inventory.product.line,reference:&a.inventory.product.reference,attributes:&attrs};
+            match database::create_structured_stock(p,a.account.as_ref().unwrap(),&d,&a.inventory.stock_unit,threshold){Ok(id)=>{a.inventory.create_item_open=false;a.inventory.product=Default::default();a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_item=Some(id);a.inventory.stock_lot=None;a.message="Article créé, stock initial nul.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}
         },
         Message::StockName(s)=>a.inventory.stock_name=s, Message::StockUnit(s)=>a.inventory.stock_unit=s, Message::StockThreshold(s)=>a.inventory.stock_threshold=s,
         Message::LotBatch(s)=>a.inventory.lot_batch=s, Message::LotExpiry(s)=>a.inventory.lot_expiry=s, Message::StockQuantity(s)=>a.inventory.stock_quantity=s, Message::StockReason(s)=>a.inventory.stock_reason=s, Message::StockProsthesis(s)=>a.inventory.stock_prosthesis=s,
@@ -87,8 +98,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::SaveLotCost=>{if a.page!=Page::Stock||role!=Role::Admin{return;}if let (Some(lot),Some(rate))=(a.inventory.stock_lot,database::parse_price(&a.inventory.lot_cost)){match database::set_lot_cost(p,lot,rate,&a.account.as_ref().unwrap().username){Ok(())=>{a.inventory.lot_cost.clear();a.message="Coût du lot enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e.to_string()}}else{a.message="Saisir un coût unitaire valide.".into();}},
         action=>{
             let result=match &action{
-                Message::AddStockItem if quantity(&a.inventory.stock_threshold).is_some()=>database::add_stock_item(p,&a.inventory.stock_name,&a.inventory.stock_unit,quantity(&a.inventory.stock_threshold).unwrap()),
-                Message::AddStockLot if a.inventory.stock_item.is_some() && date_valid(a.inventory.lot_expiry.trim())=>database::add_stock_lot(p,a.inventory.stock_item.unwrap(),&a.inventory.lot_batch,&a.inventory.lot_expiry),
+                 Message::AddStockLot if a.inventory.stock_item.is_some() && date_valid(a.inventory.lot_expiry.trim())=>database::add_stock_lot(p,a.inventory.stock_item.unwrap(),&a.inventory.lot_batch,&a.inventory.lot_expiry),
                 Message::MoveStock(inbound) if a.inventory.stock_lot.is_some() && quantity(&a.inventory.stock_quantity).is_some() && (a.inventory.stock_prosthesis.trim().is_empty() || a.inventory.stock_prosthesis.trim().parse::<i64>().is_ok())=>{
                     let n=quantity(&a.inventory.stock_quantity).unwrap();
                     database::move_stock(p,a.inventory.stock_lot.unwrap(),if *inbound{n}else{-n},&a.inventory.stock_reason,a.inventory.stock_prosthesis.trim().parse().ok())

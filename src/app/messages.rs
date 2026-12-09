@@ -54,6 +54,7 @@ pub(crate) enum Message {
     EditTrace(i64), OpenQuality(i64), OpenRework(i64), QualityCheck(i64,Option<bool>), QualityAll, RetouchCheck(i64,bool), ReworkTarget(String), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     StockFilter(StockFilter),ToggleStockCreate,OpenStockNotice(i64),CloseStockLot,OpenLotCase(i64),
     ToggleStockScan,StockScanCode(String),LookupStockBarcode,ReceiptItem(Option<i64>),ReceiptName(String),ReceiptUnit(String),ReceiptThreshold(String),ReceiptBatch(String),ReceiptExpiry(String),ReceiptQuantity(String),ReceiptSupplier(String),ReceiptManufacturer(String),ReceiptPackSize(String),ReceiptPackCount(String),ReceiptPurchaseTotal(String),ReceiptPackages(bool),ConfirmStockReceipt,
+    ProductFamily(String),ProductBrand(String),ProductLine(String),ProductReference(String),ProductManufacturer(String),ProductAttribute(String,String),
     StockName(String), StockUnit(String), StockThreshold(String), AddStockItem, CloseStockDetail,SelectStockItem(i64), LotBatch(String), LotExpiry(String), AddStockLot, SelectStockLot(i64), StockQuantity(String), StockReason(String), StockProsthesis(String), MoveStock(bool),
     StaffName(String), StaffSpecialty(String), StaffFunctionChoice(Option<String>), LinkPersonnel(i64,i64), StaffFromAccount(Option<i64>), AddStaff, StaffActive(i64,bool), AssignStaff(i64,i64),
     IssuerField(u8,String), SaveIssuer, OrganizationMode(bool), DefaultTechnician(i64), SaveOrganization,

@@ -234,6 +234,7 @@ pub(crate) struct CatalogueState {
 
 #[derive(Default)]
 pub(crate) struct InventoryState {
+    pub(crate) product:ProductEditor,
     pub(crate) lot_uses:Vec<database::LotUse>,
     pub(crate) filter:crate::app::messages::StockFilter,pub(crate) create_item_open:bool,
     pub(crate) scan_open:bool,pub(crate) scan_code:String,pub(crate) scan_match:Option<database::BarcodeMatch>,pub(crate) receipt_item:Option<i64>,pub(crate) receipt_new:bool,
@@ -325,5 +326,27 @@ mod prescription_editor_tests{
             editor.back();assert_eq!(editor,PrescriptionEditor::Editing(task));
         }
         assert_eq!(editor.edit_id(),Some(42));assert!(!editor.is_new_order());
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ProductEditor {
+    pub(crate) family:String,pub(crate) brand:String,pub(crate) line:String,pub(crate) reference:String,pub(crate) manufacturer:String,
+    pub(crate) attributes:std::collections::BTreeMap<String,String>,
+}
+impl ProductEditor {
+    pub(crate) fn values(&self)->Result<Vec<(&str,database::AttributeValue)>,String>{
+        let f=database::family(&self.family).ok_or("Choisissez une famille.")?;
+        let mut values=Vec::new();
+        for spec in f.attributes{
+            let Some(raw)=self.attributes.get(spec.key).map(|s|s.trim()).filter(|s|!s.is_empty()) else{continue;};
+            let value=match spec.kind{
+                database::ValueKind::Text=>database::AttributeValue::Text(raw.to_owned()),
+                database::ValueKind::PositiveMicrometres=>database::AttributeValue::Number(crate::quantity(raw).filter(|n|*n>0).ok_or_else(||format!("{} : dimension positive en mm.",spec.label))?),
+                database::ValueKind::PositiveInteger=>database::AttributeValue::Number(raw.parse::<i64>().ok().filter(|n|*n>0).ok_or_else(||format!("{} : entier positif.",spec.label))?),
+            };
+            values.push((spec.key,value));
+        }
+        Ok(values)
     }
 }

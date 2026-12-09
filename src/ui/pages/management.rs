@@ -63,10 +63,9 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     if admin&&a.inventory.scan_open{body=body.push(stock_receipt(a));}
     if admin&&a.inventory.create_item_open{
         body=body.push(management_panel(column![text("Créer un article").size(theme::HEADING),
-            controls::labelled("Nom du matériau",controls::field("Nom",&a.inventory.stock_name).on_input(Message::StockName)),
-            controls::labelled("Unité",controls::field("g, ml, pièce…",&a.inventory.stock_unit).on_input(Message::StockUnit)),
+            guided_product(a,false),
             controls::labelled("Seuil d’alerte",controls::field("Ex. 2,500",&a.inventory.stock_threshold).on_input(Message::StockThreshold)),
-            controls::action_kind("Créer l’article","add",a.dark,ActionKind::Primary).on_press_maybe((!a.inventory.stock_name.trim().is_empty()&&!a.inventory.stock_unit.trim().is_empty()&&crate::quantity(&a.inventory.stock_threshold).is_some()).then_some(Message::AddStockItem)),
+            controls::action_kind("Créer l’article","add",a.dark,ActionKind::Primary).on_press_maybe((!a.inventory.stock_name.trim().is_empty()&&database::family(&a.inventory.product.family).is_some_and(|f|f.units.contains(&a.inventory.stock_unit.as_str()))&&crate::quantity(&a.inventory.stock_threshold).is_some()).then_some(Message::AddStockItem)),
             controls::action("Annuler","close",a.dark,false).on_press(Message::ToggleStockCreate)]));
     }
     let mut entries:Vec<_>=stock.iter().filter(|i|{
@@ -81,6 +80,7 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         let (status,tone)=if i.balance==0{("Rupture",Tone::Danger)}else if i.balance<=i.threshold{("Stock bas",Tone::Warning)}else{("Disponible",Tone::Success)};
         let mut labels=column![text(&i.name).size(theme::HEADING),text(format!("{} {} disponibles · seuil {}",quantity_label(i.balance),i.unit,quantity_label(i.threshold))).size(theme::CAPTION)].spacing(3).width(Length::Fill);
         if !i.manufacturer.is_empty(){labels=labels.push(text(&i.manufacturer).size(theme::CAPTION));}
+        labels=labels.push(text(i.family.as_deref().and_then(database::family).map(|f|f.label).unwrap_or("Article non classé")).size(theme::CAPTION));
         let mut card=registry_header(row![crate::material_icons::icon(&i.name,a.dark,44),labels,management_status(status,tone)],expanded,a.dark,Some(if expanded{Message::CloseStockDetail}else{Message::SelectStockItem(i.id)}));
         if i.expired_lots>0{card=card.push(management_status(format!("{} lot(s) expiré(s)",i.expired_lots),Tone::Danger));}
         if i.expiring_lots>0{card=card.push(management_status(format!("{} lot(s) à échéance sous 30 jours",i.expiring_lots),Tone::Warning));}
@@ -150,6 +150,32 @@ fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     body
 }
 
+fn guided_product(a:&App,scan:bool)->iced::Element<'_,Message>{
+    use iced::widget::{column,pick_list};
+    use super::super::{theme,controls};
+    let i=&a.inventory;let p=&i.product;
+    let families:Vec<&'static str>=database::FAMILIES.iter().map(|f|f.label).collect();
+    let selected=database::family(&p.family).map(|f|f.label);
+    let mut form=column![controls::labelled("Famille de matériau",pick_list(families,selected,|label|Message::ProductFamily(database::FAMILIES.iter().find(|f|f.label==label).map(|f|f.key).unwrap_or("other").to_owned())).placeholder("Choisir une famille").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))].spacing(theme::SPACE);
+    if let Some(f)=database::family(&p.family){
+        let name=if scan{&i.receipt_name}else{&i.stock_name};let unit=if scan{&i.receipt_unit}else{&i.stock_unit};
+        let manufacturer=if scan{&i.receipt_manufacturer}else{&p.manufacturer};
+        form=form.push(controls::labelled("Nom commercial",controls::field("Nom sur l’emballage",name).on_input(move|s|if scan{Message::ReceiptName(s)}else{Message::StockName(s)})))
+            .push(controls::labelled("Fabricant (facultatif)",controls::field("",manufacturer).on_input(move|s|if scan{Message::ReceiptManufacturer(s)}else{Message::ProductManufacturer(s)})))
+            .push(controls::labelled("Marque",controls::field("Facultatif",&p.brand).on_input(Message::ProductBrand)))
+            .push(controls::labelled("Gamme",controls::field("Facultatif",&p.line).on_input(Message::ProductLine)))
+            .push(controls::labelled("Référence fabricant (REF)",controls::field("Conserver les zéros initiaux",&p.reference).on_input(Message::ProductReference)))
+            .push(text("Caractéristiques techniques — renseignez uniquement les données connues.").size(theme::CAPTION));
+        for spec in f.attributes{
+            let hint=match spec.kind{database::ValueKind::Text=>"Facultatif",database::ValueKind::PositiveMicrometres=>"mm, ex. 12,5",database::ValueKind::PositiveInteger=>"Nombre entier"};
+            let key=spec.key;
+            form=form.push(controls::labelled(spec.label,controls::field(hint,p.attributes.get(key).map(String::as_str).unwrap_or("")).on_input(move|v|Message::ProductAttribute(key.to_owned(),v))));
+        }
+        form=form.push(controls::labelled("Unité de stock",pick_list(f.units.to_vec(),f.units.iter().copied().find(|u|*u==unit.as_str()),move|u:&str|if scan{Message::ReceiptUnit(u.to_owned())}else{Message::StockUnit(u.to_owned())}).placeholder("Choisir l’unité").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+    }
+    form.into()
+}
+
 fn stock_receipt(a:&App)->iced::Element<'_,Message>{
     use iced::widget::{column,pick_list};
     use super::super::{theme,controls::{self,ActionKind}};
@@ -176,8 +202,7 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
             options.push(Choice::New);
             let selected=if i.receipt_new{Some(Choice::New)}else{options.iter().find(|c|matches!(c,Choice::Existing(id,_) if Some(*id)==i.receipt_item)).cloned()};
             form=form.push(controls::labelled("Article",pick_list(options,selected,|c|Message::ReceiptItem(match c{Choice::Existing(id,_)=>Some(id),Choice::New=>None})).placeholder("Choisir un article").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
-            if i.receipt_new{form=form.push(controls::labelled("Nom du matériau",controls::field("",&i.receipt_name).on_input(Message::ReceiptName)))
-                .push(controls::labelled("Unité de stock",controls::field("g, ml, pièce…",&i.receipt_unit).on_input(Message::ReceiptUnit)))
+            if i.receipt_new{form=form.push(guided_product(a,true))
                 .push(controls::labelled("Seuil d’alerte",controls::field("0",&i.receipt_threshold).on_input(Message::ReceiptThreshold)));}
         }
         let unit=i.stock.iter().find(|x|Some(x.id)==i.receipt_item).map(|x|x.unit.as_str()).unwrap_or(i.receipt_unit.as_str());
@@ -187,7 +212,7 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
         let expiry_field=if found.gs1.as_ref().is_some_and(|g|g.expiry.is_some()){expiry_field}else{expiry_field.on_input(Message::ReceiptExpiry)};
         form=form.push(controls::labelled("Numéro du lot",batch_field))
             .push(controls::labelled("Expiration",expiry_field));
-        form=form.push(controls::labelled("Fabricant (facultatif)",controls::field("Fabricant",&i.receipt_manufacturer).on_input(Message::ReceiptManufacturer)));
+        if !i.receipt_new{form=form.push(controls::labelled("Fabricant (facultatif)",controls::field("Fabricant",&i.receipt_manufacturer).on_input(Message::ReceiptManufacturer)));}
         if !i.suppliers.is_empty(){
             form=form.push(controls::labelled("Fournisseur connu",pick_list(i.suppliers.clone(),i.suppliers.iter().find(|s|*s==&i.receipt_supplier).cloned(),Message::ReceiptSupplier).placeholder("Choisir un fournisseur").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
         }
@@ -210,7 +235,7 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
             form=form.push(text(format!("Coût de cette réception : {} / {}",database::money(rate,&a.money_mode),unit)).size(theme::CAPTION));
         }
         form=form.push(text("Le coût moyen du stock restant est recalculé si les deux coûts sont connus. Sinon, le coût reste à vérifier.").size(theme::CAPTION));
-        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&!i.receipt_unit.trim().is_empty()&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&received.is_some_and(|q|q>0)&&(i.receipt_purchase_total.trim().is_empty()||total.is_some());
+        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&database::family(&i.product.family).is_some_and(|f|f.units.contains(&i.receipt_unit.as_str()))&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&received.is_some_and(|q|q>0)&&(i.receipt_purchase_total.trim().is_empty()||total.is_some());
         form=form.push(controls::action_kind("Confirmer la réception","check",a.dark,ActionKind::Primary).on_press_maybe(valid.then_some(Message::ConfirmStockReceipt)));
     }
     management_panel(form)

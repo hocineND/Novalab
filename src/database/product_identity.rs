@@ -94,6 +94,13 @@ pub fn create_product_variant(path:&Path, actor:&Account, d:&ProductDraft<'_>) -
     let mut c=super::open(path).map_err(err)?;
     let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
     admin(&tx,actor)?;
+    let id=insert_variant(&tx,actor,d)?;
+    tx.commit().map_err(err)?;
+    Ok(id)
+}
+pub(super) fn insert_variant(tx:&Connection,actor:&Account,d:&ProductDraft<'_>)->Result<i64,String>{
+    validate_product(d)?;
+    let err=|e:rusqlite::Error|e.to_string();
     tx.execute("INSERT INTO product_variants(family,name,manufacturer,brand,product_line,manufacturer_ref) VALUES(?1,?2,?3,?4,?5,?6)",params![d.family,d.name.trim(),d.manufacturer.trim(),d.brand.trim(),d.line.trim(),d.reference.trim()]).map_err(err)?;
     let id=tx.last_insert_rowid();
     for (key,value) in d.attributes {
@@ -101,8 +108,30 @@ pub fn create_product_variant(path:&Path, actor:&Account, d:&ProductDraft<'_>) -
         tx.execute("INSERT INTO product_variant_attributes(variant_id,attribute_key,text_value,number_value) VALUES(?1,?2,?3,?4)",params![id,key,text,number]).map_err(err)?;
     }
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Produit catalogue créé',?2)",params![actor.username,id.to_string()]).map_err(err)?;
+    Ok(id)
+}
+/// Create a distinct product and zero-balance local stock article atomically.
+pub fn create_structured_stock(path:&Path,actor:&Account,d:&ProductDraft<'_>,unit:&str,threshold:i64)->Result<i64,String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    let mut c=super::open(path).map_err(err)?;
+    let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
+    admin(&tx,actor)?;
+    let id=insert_structured_stock(&tx,actor,d,unit,threshold)?;
     tx.commit().map_err(err)?;
     Ok(id)
+}
+pub(super) fn insert_structured_stock(tx:&Connection,actor:&Account,d:&ProductDraft<'_>,unit:&str,threshold:i64)->Result<i64,String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    if !family(d.family).is_some_and(|f|f.units.contains(&unit)) || threshold<0 || (threshold>0&&!validate_structured_quantity(d.family,unit,threshold)){return Err("Unité ou seuil incompatible.".into());}
+    let id=insert_variant(tx,actor,d)?;
+    let mut label=d.name.trim().to_string();
+    for value in [d.manufacturer,d.reference]{if !value.trim().is_empty(){label.push_str(" · ");label.push_str(value.trim());}}
+    if label.chars().count()>160{label=label.chars().take(140).collect();}
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_items WHERE name=?1 COLLATE NOCASE AND unit=?2 COLLATE NOCASE)",params![label,unit],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Article similaire déjà présent : précisez un nom distinct (teinte, moule ou référence), ou sélectionnez l’article existant.".into());}
+    tx.execute("INSERT INTO stock_items(name,unit,threshold,manufacturer,variant_id) VALUES(?1,?2,?3,?4,?5)",params![label,unit,threshold,d.manufacturer.trim(),id]).map_err(err)?;
+    let item=tx.last_insert_rowid();
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Article structuré créé',?2)",params![actor.username,item.to_string()]).map_err(err)?;
+    Ok(item)
 }
 pub fn product_variants(path:&Path) -> rusqlite::Result<Vec<ProductVariant>> {
     let c=super::open(path)?;

@@ -3,15 +3,15 @@ use std::path::Path;
 use super::open;
 
 #[derive(Debug,Clone)]
-pub struct StockItem {pub id:i64,pub name:String,pub unit:String,pub threshold:i64,pub balance:i64,pub manufacturer:String,pub expiring_lots:i64,pub expired_lots:i64}
+pub struct StockItem {pub id:i64,pub variant_id:Option<i64>,pub family:Option<String>,pub name:String,pub unit:String,pub threshold:i64,pub balance:i64,pub manufacturer:String,pub expiring_lots:i64,pub expired_lots:i64}
 #[derive(Debug,Clone)]
 pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool,pub unit_cost:Option<i64>,pub expiring:bool}
 #[derive(Debug,Clone)]
 pub struct StockMovement {pub delta:i64,pub reason:String,pub date:String,pub prosthesis:Option<i64>}
 pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
     let c=open(path)?;
-    let mut s=c.prepare("SELECT i.id,i.name,i.unit,i.threshold,COALESCE(SUM(CASE WHEN l.expiry='' OR l.expiry>=date('now','localtime') THEN l.balance ELSE 0 END),0),i.manufacturer,COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry>=date('now','localtime') AND l.expiry<=date('now','localtime','+30 days') THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry<date('now','localtime') THEN 1 ELSE 0 END),0) FROM stock_items i LEFT JOIN stock_lots l ON l.item_id=i.id GROUP BY i.id ORDER BY i.name")?;
-    let rows=s.query_map([],|r|Ok(StockItem{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,threshold:r.get(3)?,balance:r.get(4)?,manufacturer:r.get(5)?,expiring_lots:r.get(6)?,expired_lots:r.get(7)?}))?;
+    let mut s=c.prepare("SELECT i.id,i.name,i.unit,i.threshold,COALESCE(SUM(CASE WHEN l.expiry='' OR l.expiry>=date('now','localtime') THEN l.balance ELSE 0 END),0),i.manufacturer,COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry>=date('now','localtime') AND l.expiry<=date('now','localtime','+30 days') THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry<date('now','localtime') THEN 1 ELSE 0 END),0)  ,i.variant_id,(SELECT family FROM product_variants WHERE id=i.variant_id) FROM stock_items i LEFT JOIN stock_lots l ON l.item_id=i.id GROUP BY i.id ORDER BY i.name")?;
+    let rows=s.query_map([],|r|Ok(StockItem{id:r.get(0)?,name:r.get(1)?,unit:r.get(2)?,threshold:r.get(3)?,balance:r.get(4)?,manufacturer:r.get(5)?,expiring_lots:r.get(6)?,expired_lots:r.get(7)?,variant_id:r.get(8)?,family:r.get(9)?}))?;
     let result=rows.collect();result
 }
 pub fn stock_lots(path:&Path,item:i64)->SqlResult<Vec<StockLot>>{
@@ -45,9 +45,15 @@ pub fn move_stock(path:&Path,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64
     move_stock_tx(&tx,lot,delta,reason,prosthesis)?;
     tx.commit()
 }
+fn structured_quantity_ok(c:&rusqlite::Connection,item:i64,n:i64)->SqlResult<bool>{
+    let (unit,family):(String,Option<String>)=c.query_row("SELECT i.unit,v.family FROM stock_items i LEFT JOIN product_variants v ON v.id=i.variant_id WHERE i.id=?1",[item],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    Ok(family.as_deref().map_or(true,|f|super::validate_structured_quantity(f,&unit,n)))
+}
 fn move_stock_tx(tx:&rusqlite::Transaction<'_>,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64>)->SqlResult<()>{
     if delta==0||reason.trim().is_empty()||(delta>0&&prosthesis.is_some()){return Err(rusqlite::Error::InvalidQuery);}
     let (balance,expired,unit_cost):(i64,bool,Option<i64>)=tx.query_row("SELECT balance,expiry<>'' AND expiry<date('now','localtime'),unit_cost_minor FROM stock_lots WHERE id=?1",[lot],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let item:i64=tx.query_row("SELECT item_id FROM stock_lots WHERE id=?1",[lot],|r|r.get(0))?;
+    if !structured_quantity_ok(tx,item,delta.checked_abs().ok_or(rusqlite::Error::InvalidQuery)?)?{return Err(rusqlite::Error::InvalidQuery);}
     let next=balance.checked_add(delta).filter(|n|*n>=0).ok_or(rusqlite::Error::InvalidQuery)?;
     if prosthesis.is_some() && expired{return Err(rusqlite::Error::InvalidQuery);}
     if let Some(id)=prosthesis {
@@ -164,7 +170,7 @@ pub fn find_stock_barcode(path:&Path,code:&str)->Result<BarcodeMatch,String>{
 }
 /// Explicit receipt; a scan alone never changes balances. Unknown identifiers
 /// may be associated with an existing article or a newly created article.
-pub enum ReceiptItem<'a>{Existing(i64),New{name:&'a str,unit:&'a str,threshold:i64}}
+pub enum ReceiptItem<'a>{Existing(i64),New{name:&'a str,unit:&'a str,threshold:i64},Structured{draft:super::ProductDraft<'a>,unit:&'a str,threshold:i64}}
 pub struct StockReceipt<'a>{pub code:&'a str,pub item:ReceiptItem<'a>,pub batch:&'a str,pub expiry:&'a str,pub quantity:i64}
 #[derive(Default)]
 pub struct PurchaseDetails<'a>{
@@ -215,6 +221,10 @@ pub fn receive_stock_purchase(path:&Path,actor:&crate::auth::Account,receipt:Sto
             if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_items WHERE id=?1)",[id],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Article introuvable.".into());}
             id
         },
+        ReceiptItem::Structured{draft,unit,threshold}=>{
+            if mapped.is_some(){return Err("Ce code est déjà connu.".into());}
+            super::product_identity::insert_structured_stock(&tx,actor,&draft,unit,threshold)?
+        },
         ReceiptItem::New{name,unit,threshold}=>{
             if mapped.is_some(){return Err("Ce code est déjà connu. Sélectionnez son article.".into());}
             let name=name.trim();let unit=unit.trim();
@@ -224,6 +234,7 @@ pub fn receive_stock_purchase(path:&Path,actor:&crate::auth::Account,receipt:Sto
             tx.last_insert_rowid()
         }
     };
+    if !structured_quantity_ok(&tx,item,receipt.quantity).map_err(err)? || purchase.package.is_some_and(|(size,_)|!structured_quantity_ok(&tx,item,size).unwrap_or(false)){return Err("Quantité incompatible avec l’unité du produit.".into());}
     let saved_manufacturer:String=tx.query_row("SELECT manufacturer FROM stock_items WHERE id=?1",[item],|r|r.get(0)).map_err(err)?;
     if !manufacturer.is_empty()&&!saved_manufacturer.is_empty()&&manufacturer!=saved_manufacturer{return Err("Fabricant différent : vérifiez l’article sélectionné.".into());}
     let actual_manufacturer=if manufacturer.is_empty(){saved_manufacturer.as_str()}else{manufacturer};
