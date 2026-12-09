@@ -67,3 +67,6 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## P2 — obsolete payment and prescription entry points
 - Removed unused `AddProsthesis` and `RecordPayment` application events; the active UI uses the validated SavePrescription and shared RecordCustomerPayment paths. Removed redundant database payment wrappers, updated existing tests to use the unified preview/checked transaction API. Kept historical database compatibility and legacy migration module for separate verified removal. No build triggered.
+
+## P2 — remove retired ProLab importer
+- Deleted the nine retired Rust migration source files (including importer-specific tests), removed module registration and the direct CSV dependency. No active call sites found in reviewed application/database/UI paths. Historical documentation retained and marked obsolete. Existing SQLite migrations, legacy table definitions, reconciliation guards and digital case file import remain unchanged. No schema change. Windows compilation and remaining regressions pending. Deferred barcode inventory proposal remains untouched.

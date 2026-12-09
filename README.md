@@ -17,7 +17,7 @@ cargo test
 cargo build --release
 ```
 
-Le premier lancement crée automatiquement la base de données. Le prototype comprend les dentistes, commandes, prothèses, étapes de fabrication, un catalogue de prestations et un sélecteur FDI permanent. Facturation, sauvegardes et import CSV normalisé sont implémentés, avec limites documentées. Les prix du catalogue sont enregistrés en centimes de DZD, sans calcul flottant.
+Le premier lancement crée automatiquement la base de données. Le prototype comprend les dentistes, commandes, prothèses, étapes de fabrication, un catalogue de prestations et un sélecteur FDI permanent. Facturation et sauvegardes sont implémentées, avec limites documentées. Les prix du catalogue sont enregistrés en centimes de DZD, sans calcul flottant.
 
 **Sécurité :** ne pas importer de données réelles de patients ou de clients dans ce prototype. Les comptes, autorisations, sauvegardes et un audit partiel sont implémentés ; la sécurité et la conformité restent à valider. Ne jamais committer de base SQLite, de fichiers médicaux ou de sauvegardes.
 
@@ -27,7 +27,7 @@ Windows 10/11 x64 d'abord ; application Iced entièrement native et stockage SQL
 
 ## Origine des données
 
-ProLab V2.20 utilise PHP et MySQL. Un export ancien contenant **21 tables** a été identifié dans l'archive `dentalspace(1).zip`, qui n'est pas ajouté au dépôt. La migration sera réalisée par un outil séparé avec contrôle d'intégrité et conservation des identifiants historiques.
+ProLab V2.20 utilise PHP et MySQL. Un export ancien contenant **21 tables** a été identifié dans l'archive `dentalspace(1).zip`, qui n'est pas ajouté au dépôt. ProLab est uniquement une référence fonctionnelle : Novalab démarre avec une base neuve.
 
 ### Production
 Historique horodaté par prothèse, échéances modifiables, tableau de bord et filtres de livraison. Les étapes restent fixes à ce stade.
@@ -56,7 +56,7 @@ Sauvegarde SQLite cohérente via Online Backup API dans `%LOCALAPPDATA%/Novalab/
 
 Journal des opérations métier réussies (écriture séparée, non inviolable), changement du mot de passe personnel et invalidation des sessions au prochain événement, sauvegarde quotidienne au premier login de la journée si activée. Pas de service Windows en arrière-plan. Restauration limitée au schéma 9. L'audit ne couvre pas encore toutes les opérations administratives et ne constitue pas un journal réglementaire.
 
-### Migration ProLab (phase 1)
+### Historique du développement — ancien import ProLab (retiré en v0.11.0)
 Import administrateur de clients depuis CSV normalisé UTF-8 `legacy_id;name`, simulation transactionnelle sans modification, correspondance des IDs par source, détection de conflits et sauvegarde préalable. Aucun SQL historique exécuté. Les autres tables ne sont pas encore importées. Schéma 10 requis pour restauration.
 
 Phase 2 de migration : catalogue et commandes normalisés, IDs historiques, quantités entières, états explicitement mappés, facturation historique bloquée jusqu’au rapprochement. Schéma 11. Les détails de prothèses et finances historiques restent à importer.
@@ -90,7 +90,7 @@ Refactorisation phase 2 : pages séparées par domaine et dépôts SQLite spéci
 Refactorisation phase 3 : moteur d’import transactionnel séparé des modules clients, production, finances, stock, agenda et validation. Les tests de migration existants sont conservés. Nettoyage des avertissements d’import et diagnostic Clippy en CI (non bloquant à ce stade). Aucun changement de schéma ni de format CSV.
 
 ## Orientation produit — nouveau laboratoire
-ProLab sert de référence fonctionnelle et de vocabulaire, pas de modèle de données obligatoire. Les imports historiques restent facultatifs. Novalab accompagne le flux de numérisation, DentalCAD et Blender sans remplacer les logiciels de conception. Les nouvelles commandes créent sept sous-dossiers de travail dans `%LOCALAPPDATA%/Novalab/cases` ; les commandes existantes peuvent les créer à l'ouverture. Chemins techniques fondés sur l'ID et le SHA-256 de la référence, sans nom patient. Aucun fichier existant écrasé. Les sauvegardes SQLite ne couvrent PAS ces dossiers : sauvegarder séparément le dossier cases, avec protection adaptée. Pas d'intégration API CAD, aperçu 3D ni import de fichiers automatisé à ce stade. Une erreur de création de dossier ne supprime pas la commande enregistrée.
+ProLab sert de référence fonctionnelle et de vocabulaire, pas de modèle de données obligatoire. L’import historique ProLab a été retiré en v0.11.0. Novalab accompagne le flux de numérisation, DentalCAD et Blender sans remplacer les logiciels de conception. Les nouvelles commandes créent sept sous-dossiers de travail dans `%LOCALAPPDATA%/Novalab/cases` ; les commandes existantes peuvent les créer à l'ouverture. Chemins techniques fondés sur l'ID et le SHA-256 de la référence, sans nom patient. Aucun fichier existant écrasé. Les sauvegardes SQLite ne couvrent PAS ces dossiers : sauvegarder séparément le dossier cases, avec protection adaptée. Pas d'intégration API CAD, aperçu 3D ni import de fichiers automatisé à ce stade. Une erreur de création de dossier ne supprime pas la commande enregistrée.
 
 Dossiers numériques phase 2 : navigateur intégré par catégorie, nom/taille, actualisation manuelle, affichage dans l’Explorateur et import par chemin de fichier avec copie sans écrasement. Les liens symboliques/points de réanalyse sont refusés ; aucun lancement automatique de fichier. Import synchrone d’un fichier ordinaire à la fois, sans sélecteur natif ni glisser-déposer. Les dossiers de projets CAD complets restent gérés dans l’Explorateur. Sauvegarder cases séparément.
 
@@ -149,3 +149,7 @@ Schéma 22 : annulation/réactivation manuelle par administrateur, confirmation 
 
 ## Current development milestone: v0.10.0
 The tested v0.9.1 native baseline (Windows build 93, SQLite schema 22) is consolidated into main. All active UI/UX refactoring is on `refactor/v0.10.0`. Feature expansion is frozen until the refactor is validated. See [refactor plan](docs/refactor-v0.10.0.md). Old ProLab data is reference only; importing it is not required.
+
+## Stabilisation v0.11.0
+
+Le moteur d’import CSV ProLab a été supprimé : Novalab est destiné à un nouveau laboratoire, sans import de données historiques. Les notes anciennes ci-dessus documentent le développement passé, pas les fonctionnalités actuelles. Les fichiers numériques des commandes (PDF, scans, STL/CAD) restent importables. Le schéma SQLite 29 et les garde-fous concernant d’éventuelles données historiques sont conservés. Voir [le plan de stabilisation](docs/stabilization-v0.11.0.md).

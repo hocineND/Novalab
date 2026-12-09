@@ -1,3 +1,5 @@
+> **Document historique — fonctionnalité retirée en v0.11.0.** L’import CSV ProLab décrit ci-dessous n’est plus disponible. Conservé uniquement pour référence technique.
+
 # Migration ProLab — phase 1
 
 Exporter localement la table `client` depuis phpMyAdmin. Identifier et vérifier les colonnes d'identifiant et de nom dans la base réelle avant de créer un CSV UTF-8 à deux colonnes `legacy_id;name` (séparateur point-virgule). Ne pas inclure les données de patient, mots de passe ou autres colonnes. Exemple fictif :
