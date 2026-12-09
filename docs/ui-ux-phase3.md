@@ -55,3 +55,6 @@ Moved the primary save operation into a shared shell footer outside the scrollab
 
 ## 3.5 — production and deliveries
 Replaced always-rendered full timelines with current step, next step and on-demand circuit/position detail. Kept instructions visible. Outstanding work sorted before delivered orders; actions disabled during an open production editor or case import. Delivery registry shares search, filters and empty-state controls; authorized users can open production from deliveries, secretary opens order inspection without expanded privileges. Existing database transitions and quality/rework/costing safeguards unchanged. Runtime, DPI and regression tests pending; no build triggered.
+
+## 3.6a — billing workflow
+Separated issued invoice detail from registry; visible outstanding balance and ready-to-invoice count; draft above selection registry; direct invoice-to-payment route with unchanged secretary/admin policy; payment detail separate from customer/invoice selection; explicit amount received, full-balance shortcut and allocation preview. Existing transactional invoice and payment checks unchanged. Remaining management/settings consistency sweep follows. Build pending.

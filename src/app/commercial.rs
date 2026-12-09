@@ -33,6 +33,14 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             })();
             a.message=match result{Ok(path)=>{let status=format!("PDF enregistré : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
+        Message::CloseBillingDetail=>{
+            if matches!(a.page,Page::Invoices|Page::Payments){a.billing.invoice_id=None;a.billing.payment_customer=None;a.billing.payment_amount.clear();a.billing.payment_preview.clear();a.billing.payment_reference.clear();a.documents.pdf=None;}
+        },
+        Message::PayInvoice(id)=>{
+            if a.page!=Page::Invoices||!a.billing.invoices.iter().any(|i|i.id==id&&i.paid<i.total){return;}
+            if !can_leave_editor(a){return;}leave_workspace(a);a.page=Page::Payments;a.billing.invoice_id=Some(id);
+            if let Err(e)=refresh(a){a.message=e.to_string();}
+        },
         Message::InvoiceTab(tab)=>{
             if a.page==Page::Invoices&&tab<=3{a.billing.invoice_tab=tab;a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_number.clear();a.documents.pdf=None;}
         },
