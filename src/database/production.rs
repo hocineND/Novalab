@@ -152,15 +152,56 @@ pub fn edit_priced_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&
 }
 
 pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>> {
-    let c = open(path)?;
-    let mut s = c.prepare("SELECT id,kind,material,tooth_numbers,shade,technician,stage,batch,personnel_id,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions,agreed_price_minor,estimated_cost_minor FROM prostheses WHERE order_id=?1 ORDER BY id")?;
-    let rows = s.query_map([order_id], |r| Ok(Prosthesis{id:r.get(0)?,kind:r.get(1)?,material:r.get(2)?,teeth:r.get(3)?,shade:r.get(4)?,technician:r.get(5)?,stage:r.get(6)?,batch:r.get(7)?,personnel_id:r.get(8)?,details:crate::dental_catalogue::Details{shade_system:r.get(9)?,brand:r.get(10)?,manufacturer:r.get(11)?,translucency:r.get(12)?,method:r.get(13)?,instructions:r.get(14)?,units:Default::default()},workflow:vec![],agreed_price:r.get(15)?,estimated_cost:r.get(16)?}))?;
-    let mut result=rows.collect::<SqlResult<Vec<Prosthesis>>>()?;
-    let mut units=c.prepare("SELECT tooth,role,shade,notes FROM prescription_units WHERE prosthesis_id=?1 ORDER BY tooth")?;
-    for p in &mut result{
-        p.workflow=super::steps_for(&c,p.id)?;
-        let rows=units.query_map([p.id],|r|Ok((r.get::<_,u8>(0)?,crate::dental_catalogue::ToothUnit{role:r.get(1)?,shade:r.get(2)?,notes:r.get(3)?})))?;
-        p.details.units=rows.collect::<SqlResult<std::collections::BTreeMap<_,_>>>()?;
+    let connection = open(path)?;
+    let mut statement = connection.prepare(
+        "SELECT p.id, p.kind, p.material, p.tooth_numbers, p.shade, p.technician,
+                p.stage, p.batch, p.personnel_id, p.shade_system, p.material_brand,
+                p.manufacturer, p.translucency, p.manufacturing_method, p.instructions,
+                p.agreed_price_minor, p.estimated_cost_minor, w.steps,
+                u.tooth, u.role, u.shade, u.notes
+         FROM prostheses p
+         LEFT JOIN prosthesis_workflows w ON w.prosthesis_id = p.id
+         LEFT JOIN prescription_units u ON u.prosthesis_id = p.id
+         WHERE p.order_id = ?1
+         ORDER BY p.id, u.tooth",
+    )?;
+    let mut rows = statement.query([order_id])?;
+    let mut result: Vec<Prosthesis> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        if result.last().map(|item| item.id) != Some(id) {
+            result.push(Prosthesis {
+                id,
+                kind: row.get(1)?,
+                material: row.get(2)?,
+                teeth: row.get(3)?,
+                shade: row.get(4)?,
+                technician: row.get(5)?,
+                stage: row.get(6)?,
+                batch: row.get(7)?,
+                personnel_id: row.get(8)?,
+                details: crate::dental_catalogue::Details {
+                    shade_system: row.get(9)?,
+                    brand: row.get(10)?,
+                    manufacturer: row.get(11)?,
+                    translucency: row.get(12)?,
+                    method: row.get(13)?,
+                    instructions: row.get(14)?,
+                    units: Default::default(),
+                },
+                agreed_price: row.get(15)?,
+                estimated_cost: row.get(16)?,
+                workflow: super::workflow::decode_steps(row.get(17)?)?,
+            });
+        }
+        if let Some(tooth) = row.get::<_, Option<u8>>(18)? {
+            let item = result.last_mut().expect("the current prosthesis was inserted above");
+            item.details.units.insert(tooth, crate::dental_catalogue::ToothUnit {
+                role: row.get(19)?,
+                shade: row.get(20)?,
+                notes: row.get(21)?,
+            });
+        }
     }
     Ok(result)
 }

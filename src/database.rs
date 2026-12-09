@@ -161,6 +161,41 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
     #[test]
+    fn order_detail_groups_teeth_and_preserves_saved_workflows() {
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("novalab-order-detail-{}-{unique}.db", std::process::id()));
+        initialize(&path).unwrap();
+        let connection = open(&path).unwrap();
+        connection.execute_batch(
+            "INSERT INTO dentists(id, name) VALUES (1, 'Dr Test');
+             INSERT INTO orders(id, reference, dentist_id, received_on) VALUES
+                 (1, 'MULTI', 1, '2026-12-01'), (2, 'OTHER', 1, '2026-12-01');
+             INSERT INTO prostheses(id, order_id, kind) VALUES
+                 (5, 1, 'Couronne'), (6, 2, 'Facette'), (9, 1, 'Bridge');
+             INSERT INTO prosthesis_workflows(prosthesis_id, steps) VALUES
+                 (9, 'reception|preparation|cad|finition|prete|livree');
+             INSERT INTO prescription_units(prosthesis_id, tooth, role, shade, notes) VALUES
+                 (9, 22, 'Couronne', 'A3', 'Distal'), (6, 22, 'Facette', 'A1', 'Autre commande'),
+                 (9, 21, 'Couronne', 'A2', 'Mésial');",
+        ).unwrap();
+
+        assert!(load_prostheses(&path, 3).unwrap().is_empty());
+        let items = load_prostheses(&path, 1).unwrap();
+        assert_eq!(items.iter().map(|p| p.id).collect::<Vec<_>>(), [5, 9]);
+        assert_eq!(items[0].workflow, standard());
+        assert!(items[0].details.units.is_empty());
+        assert_eq!(items[1].workflow.join("|"), "reception|preparation|cad|finition|prete|livree");
+        let units = &items[1].details.units;
+        assert_eq!(units.keys().copied().collect::<Vec<_>>(), [21, 22]);
+        assert_eq!(units[&21].shade, "A2");
+        assert_eq!(units[&22].notes, "Distal");
+
+        connection.execute("UPDATE prosthesis_workflows SET steps='invalid' WHERE prosthesis_id=9", []).unwrap();
+        assert!(matches!(load_prostheses(&path, 1), Err(rusqlite::Error::InvalidQuery)));
+        drop(connection);
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
     fn prescription_price_integrity(){
         let path=std::env::temp_dir().join(format!("novalab-reprice-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         initialize(&path).unwrap();add_dentist(&path,"Dr Test").unwrap();let dentist=load_dentists(&path).unwrap()[0].id;

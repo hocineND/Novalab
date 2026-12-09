@@ -9,9 +9,9 @@ Workflow first. Automate predictable tasks; expose exceptional actions. Keep nat
 ## Sequence
 - [x] Establish baseline, preserve history, create stabilization branch.
 - [x] P1 implementation (tests pending): prescription changes versus agreed price snapshots; payment allocation; role checks; navigation and draft lifecycle; safe backup restoration.
-- [ ] P2 architecture: group state by domain, replace contradictory flags with typed states, separate update handlers by responsibility, consolidate redundant entry points. Preserve public behavior and test each coherent batch.
-- [ ] P3 UI: shared input/action/tab/list/detail/confirmation/notification components; consistent spacing, typography, icons, focus, empty/error states. Simplify daily navigation around reception, production, delivery, billing. Preserve access to management functions and roles.
-- [ ] P4 reduction: retire unused ProLab import code after tracing references; keep native case file imports, historical Novalab upgrades and backup safety. Measure and reduce redundant database refreshes, startup and idle memory. Benchmark before renderer/dependency changes.
+- [x] P2 architecture (implementation complete, Windows validation pending): group state by domain, replace contradictory flags with typed states, separate update handlers by responsibility, consolidate redundant entry points. Preserve public behavior and test each coherent batch.
+- [x] P3 UI (first implementation and static consistency pass complete, operator evaluation pending in P5): shared input/action/tab/list/detail/confirmation/notification components; consistent spacing, typography, icons, focus, empty/error states. Simplify daily navigation around reception, production, delivery, billing. Preserve access to management functions and roles.
+- [ ] P4 reduction (in progress): retire unused ProLab import code after tracing references; keep native case file imports, historical Novalab upgrades and backup safety. Measure and reduce redundant database refreshes, startup and idle memory. Benchmark before renderer/dependency changes.
 - [ ] P5 validation: end-to-end laboratory flow, financial regression tests, Windows light/dark and narrow window checks, native PDF rendering/printing, installer and updates, performance measurements.
 
 ## Development discipline
@@ -76,3 +76,11 @@ Work only on stabilization/v0.11.0; main remains the baseline until validation. 
 
 ## Phase 3 — revised mandate
 Evidence-based UI/UX redesign with delegated design decisions, not cosmetic unification alone. See [Phase 3 source audit and implementation plan](ui-ux-phase3.md). Analysis recorded before UI code changes; Phase 2 build validation pending.
+
+## P4 — loading a laboratory order
+
+Opening an order in Commandes or Production loads prescriptions, their saved workflows and per-tooth details. The previous loader issued one SELECT for the order’s prostheses and two more per prosthesis. The revised loader reads them in one statement, keeping prostheses with no tooth details and the standard workflow for older records without a snapshot. An invalid saved workflow still raises an error.
+
+A SQLite statement trace using the schema 29 migrations and fictional orders with 0, 1, 3, 8 and 32 prostheses counted 1, 3, 7, 17 and 65 SELECTs respectively in the original loader queries and one in each revised query. The two query paths returned the same fields, saved workflows and ordered tooth details. A Rust regression test covers grouping, order isolation, missing and malformed workflows. Execution of the Rust tests and Windows latency measurements are pending.
+
+Next, trace the full workspace refresh triggered by opening production history. Record Windows startup time and idle memory against the validated baseline before considering renderer changes.

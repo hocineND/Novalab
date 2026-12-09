@@ -1,5 +1,5 @@
 //! Workflow snapshots preserve the sequence assigned at prescription creation.
-use rusqlite::{params,Connection,Result as SqlResult};
+use rusqlite::{params,Connection,OptionalExtension,Result as SqlResult};
 use std::path::Path;
 use super::open;
 pub const OPTIONAL:&[(&str,&str)]=&[("scan","Numérisation"),("cad","Conception CAO"),("cam","Préparation FAO"),("milling","Usinage"),("printing","Impression 3D"),("sintering","Frittage"),("casting","Coulée"),("layering","Stratification"),("polymerisation","Polymérisation"),("fabrication","Fabrication"),("essayage","Essayage")];
@@ -24,10 +24,19 @@ pub fn snapshot(c:&Connection,id:i64,kind:&str)->SqlResult<()>{
     if !valid_steps(&steps){return Err(rusqlite::Error::InvalidQuery);}
     c.execute("INSERT INTO prosthesis_workflows(prosthesis_id,steps) VALUES(?1,?2)",params![id,steps.join("|")])?;Ok(())
 }
-pub fn steps_for(c:&Connection,id:i64)->SqlResult<Vec<String>>{
-    match c.query_row("SELECT steps FROM prosthesis_workflows WHERE prosthesis_id=?1",[id],|r|r.get::<_,String>(0)){
-        Ok(raw)=>{let steps=raw.split('|').map(str::to_owned).collect::<Vec<_>>();if valid_steps(&steps){Ok(steps)}else{Err(rusqlite::Error::InvalidQuery)}},
-        Err(rusqlite::Error::QueryReturnedNoRows)=>Ok(standard()),Err(e)=>Err(e)
+pub(super) fn decode_steps(raw: Option<String>) -> SqlResult<Vec<String>> {
+    let Some(raw) = raw else { return Ok(standard()) };
+    let steps: Vec<String> = raw.split('|').map(str::to_owned).collect();
+    if valid_steps(&steps) {
+        Ok(steps)
+    } else {
+        Err(rusqlite::Error::InvalidQuery)
     }
+}
+
+pub fn steps_for(c: &Connection, id: i64) -> SqlResult<Vec<String>> {
+    let raw = c.query_row("SELECT steps FROM prosthesis_workflows WHERE prosthesis_id=?1", [id], |r| r.get(0))
+        .optional()?;
+    decode_steps(raw)
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn mandatory_gates(){assert!(valid_steps(&standard()));let mut x=standard();x.remove(4);assert!(!valid_steps(&x));let mut x=standard();x.insert(2,"cad".into());assert!(valid_steps(&x));x.insert(3,"cad".into());assert!(!valid_steps(&x));}}
