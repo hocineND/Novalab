@@ -21,6 +21,7 @@ image = { version = "0.24.9", default-features = false, features = ["png", "jpeg
 
 # Native HTTPS and Windows Credential Manager for private GitHub updates.
 ureq = { version = "2.12", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
