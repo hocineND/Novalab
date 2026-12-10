@@ -374,7 +374,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{if a.account.is_none()&&a.selected_login.is_none(){a.login_name=s.clone();}return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some()||(a.rx.saved_order_draft.is_some()&&a.rx.draft_revision.is_none()){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some()||(a.rx.saved_order_draft.is_some()&&a.rx.draft_unsaved){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -814,13 +814,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::ClassifyInboxAsset(asset,category)=>{if let Some(account)=a.account.as_ref(){match database::classify_inbox_asset(p,account,asset,category){Ok(())=>{a.message="Classement enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}}},
         Message::Navigate(page)=>{
             if a.page==page{
-                if page==Page::Orders&&!a.rx.editor.is_open()&&a.order_metadata_edit.is_none()&&a.documents.case_job.is_none(){restore_order_draft(a);}
                 return;
             }
             if !can_leave_editor(a){return;}
             leave_workspace(a);a.page=page;
             if page==Page::Deliveries{a.filter=super::OrderFilter::Ready;}else if page==Page::Orders{a.filter=super::OrderFilter::All;}
-            if page==Page::Orders{restore_order_draft(a);}
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
@@ -867,7 +865,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                             crate::case_files::ensure(&p,order,a.rx.reference.trim()).map(|_|())
                         })().err()
                     }else{None}}else{None};
-            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;a.rx.draft_revision=None;clear_rx(a);a.calendar=None;a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},_=>{}}});
+            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;a.rx.draft_revision=None;a.rx.draft_unsaved=false;clear_rx(a);a.calendar=None;a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},_=>{}}});
             if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
         }
     }

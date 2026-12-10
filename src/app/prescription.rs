@@ -24,6 +24,7 @@ pub(super) fn paint_teeth(a:&mut App,teeth:&[u8],add:bool){
 
 pub(super) fn stash_order_draft(a:&mut App){
     if a.rx.editor.is_open()&&a.rx.editor.is_new_order(){
+        a.rx.draft_unsaved=true;
         a.rx.saved_order_draft=Some(super::state::OrderDraft{received:a.rx.received.clone(),patient_ref:a.rx.patient_ref.clone(),agreed_price:a.rx.agreed_price.clone(),queue:a.rx.rx_queue.clone(),reference:a.rx.reference.clone(),due:a.rx.due.clone(),notes:a.rx.notes.clone(),dentist:a.rx.dentist,client_query:a.client_query.clone(),kind:a.rx.kind.clone(),material:a.rx.material.clone(),teeth:a.rx.teeth.clone(),shade:a.rx.shade.clone(),technician:a.rx.technician.clone(),rx_personnel_id:a.rx.rx_personnel_id,details:a.rx.prescription.clone(),custom_kind:a.rx.rx_custom_kind,custom_material:a.rx.rx_custom_material,advanced:a.rx.rx_advanced,units_open:a.rx.rx_units_open});
     }
 }
@@ -35,7 +36,7 @@ pub(super) fn load_persistent_draft(a:&mut App)->Result<(),String>{
     if let Some((revision,payload))=database::order_drafts::load(db,actor).map_err(|_|"Brouillon indisponible.")?{
         let d:super::state::OrderDraft=serde_json::from_str(&payload).map_err(|_|"Brouillon illisible ; aucune donnée remplacée.")?;
         if d.queue.len()>100{return Err("Brouillon trop volumineux.".into());}
-        a.rx.draft_revision=Some(revision);a.rx.saved_order_draft=Some(d);
+        a.rx.draft_revision=Some(revision);a.rx.saved_order_draft=Some(d);a.rx.draft_unsaved=false;
     }
     Ok(())
 }
@@ -47,11 +48,12 @@ fn save_and_close_draft(a:&mut App)->Result<(),String>{
     let actor=a.account.as_ref().ok_or("Session indisponible.")?;
     let db=a.path.as_ref().ok_or("Base indisponible.")?;
     let rev=database::order_drafts::save(db,actor,a.rx.draft_revision,&payload).map_err(|_|"Brouillon non enregistré : vérifiez la base ou une autre session.")?;
-    a.rx.draft_revision=Some(rev);clear_rx(a);a.calendar=None;
+    a.rx.draft_revision=Some(rev);a.rx.draft_unsaved=false;clear_rx(a);a.calendar=None;
     a.message="Brouillon enregistré. Reprenez-le depuis Commandes.".into();Ok(())
 }
 pub(super) fn restore_order_draft(a:&mut App){
     if let Some(d)=a.rx.saved_order_draft.take(){
+        a.rx.draft_unsaved=true;
         a.rx.received=d.received;a.rx.patient_ref=d.patient_ref;a.rx.agreed_price=d.agreed_price;a.rx.rx_queue=d.queue;a.rx.reference=d.reference;a.rx.due=d.due;a.rx.notes=d.notes;a.rx.dentist=d.dentist;a.client_query=d.client_query;
         a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.kind=d.kind;a.rx.material=d.material;a.rx.teeth=d.teeth;a.rx.shade=d.shade;a.rx.technician=d.technician;a.rx.rx_personnel_id=d.rx_personnel_id;a.rx.prescription=d.details;a.rx.rx_custom_kind=d.custom_kind;a.rx.rx_custom_material=d.custom_material;a.rx.rx_advanced=d.advanced;a.rx.rx_units_open=d.units_open;
     }
@@ -78,6 +80,8 @@ pub(crate) fn prescription_review_ready(a:&App)->bool{
     let price_confirmed=changed_commercial_prescription(a).is_none()||(admin&&database::parse_price(&a.rx.agreed_price).is_some());
     price_confirmed&&if a.rx.editor.is_new_order(){
         (current_prescription_valid(a)||(!current_prescription_started(a)&&!a.rx.rx_queue.is_empty()))
+        &&a.rx.rx_queue.iter().all(database::PrescriptionDraft::valid)
+        &&a.rx.rx_queue.len()+usize::from(current_prescription_started(a))<=100
         &&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&reception_dates_valid(a)
     }else{current_prescription_valid(a)}
 }
@@ -142,7 +146,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         Message::ConfirmDiscardOrderDraft=>{
             if a.page!=Page::Orders||!a.rx.editor.is_new_order()||!a.rx.discard_draft_confirm{return;}
             match database::order_drafts::discard(p,a.account.as_ref().unwrap(),a.rx.draft_revision){
-                Ok(())=>{a.rx.saved_order_draft=None;a.rx.draft_revision=None;clear_rx(a);a.rx.received.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.rx.reference.clear();a.rx.due.clear();a.rx.dentist=None;a.client_query.clear();a.calendar=None;a.message="Brouillon abandonné.".into();},
+                Ok(())=>{a.rx.saved_order_draft=None;a.rx.draft_revision=None;a.rx.draft_unsaved=false;clear_rx(a);a.rx.received.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.rx.reference.clear();a.rx.due.clear();a.rx.dentist=None;a.client_query.clear();a.calendar=None;a.message="Brouillon abandonné.".into();},
                 Err(_)=>a.message="Impossible d’abandonner le brouillon : vérifiez la session.".into(),
             }
         },
@@ -153,17 +157,20 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         Message::ReviewPrescription=>{if a.rx.editor.is_open()&&prescription_review_ready(a){a.rx.editor.review();a.message.clear();}else{a.message="Vérifiez les informations obligatoires avant de continuer.".into();}},
         Message::BackPrescription=>a.rx.editor.back(),
         Message::QueuePrescription=>{
-            if a.rx.editor.is_open()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&a.rx.rx_queue.len()<99{
+            if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&a.rx.rx_queue.len()<99{
                 let item=current_prescription(a);
                 if current_prescription_valid(a){a.rx.rx_queue.push(item);reset_current_prescription(a);a.message="Prothèse ajoutée au brouillon.".into();}
                 else{a.message="Complétez la prescription avant de l’ajouter.".into();}
             }
         },
-        Message::RemoveQueuedPrescription(i)=>{if a.rx.editor.is_open()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&i<a.rx.rx_queue.len(){a.rx.rx_queue.remove(i);}},
+        Message::RemoveQueuedPrescription(i)=>{if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&i<a.rx.rx_queue.len(){a.rx.rx_queue.remove(i);}},
         Message::EditQueuedPrescription(i)=>{
-            if a.rx.editor.is_open()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&i<a.rx.rx_queue.len(){
-                if current_prescription_started(a){a.message="Ajoutez ou terminez la prescription actuelle avant de modifier une autre.".into();return;}
-                let item=a.rx.rx_queue.remove(i);reset_current_prescription(a);
+            if a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&i<a.rx.rx_queue.len(){
+                let started=current_prescription_started(a);
+                if started&&!current_prescription_valid(a){a.message="Terminez la prothèse en cours avant de changer de prothèse.".into();return;}
+                let current=started.then(||current_prescription(a));
+                let item=if let Some(current)=current{std::mem::replace(&mut a.rx.rx_queue[i],current)}else{a.rx.rx_queue.remove(i)};
+                reset_current_prescription(a);
                 a.rx.kind=item.kind;a.rx.material=item.material;a.rx.teeth=item.teeth;a.rx.shade=item.shade;a.rx.technician=item.technician;a.rx.rx_personnel_id=item.personnel_id;a.rx.prescription=item.details;a.rx.agreed_price=item.agreed_price.map(|n|format!("{}.{:02}",n/100,n%100)).unwrap_or_default();
                 a.rx.rx_custom_kind=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Type de restauration"&&e.label==a.rx.kind);
                 a.rx.rx_custom_material=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Matériau"&&e.label==a.rx.material);
@@ -202,7 +209,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 let mut warning=String::new();
                 if a.rx.editor.is_new_order(){if let Err(e)=crate::case_files::ensure(p,id,a.rx.reference.trim()){warning=format!(" | Dossier numérique : {e}");}a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();}
                 if a.rx.editor.edit_id().is_none(){if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Prescription enregistrée",&id.to_string()){warning.push_str(&format!(" | Journal : {e}"));}}
-                let new_order=a.rx.editor.is_new_order();if new_order{a.rx.saved_order_draft=None;a.rx.draft_revision=None;}clear_rx(a);a.message=format!("Prescription enregistrée.{warning}");if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}if new_order{a.search.clear();a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;match database::load_prostheses(p,id){Ok(items)=>{a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();},Err(_)=>a.message.push_str(" | Détails à actualiser.")}}
+                let new_order=a.rx.editor.is_new_order();if new_order{a.rx.saved_order_draft=None;a.rx.draft_revision=None;a.rx.draft_unsaved=false;}clear_rx(a);a.message=format!("Prescription enregistrée.{warning}");if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}if new_order{a.search.clear();a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;match database::load_prostheses(p,id){Ok(items)=>{a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();},Err(_)=>a.message.push_str(" | Détails à actualiser.")}}
             },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }
         },
         Message::Kind(s)=>{if a.rx.kind!=s{a.rx.kind=s;a.rx.material.clear();}}, Message::Material(s)=>a.rx.material=s,
@@ -237,5 +244,18 @@ mod shared_validation_tests{
         a.rx.due="02/01/2026".into();assert!(empty_order_ready(&a));
         a.rx.received="2026-01-01".into();assert!(!empty_order_ready(&a));
         a.rx.received="01/01/2026".into();assert!(empty_order_ready(&a));a.rx.prescription.instructions="note".into();assert!(current_prescription_started(&a));assert!(!empty_order_ready(&a));a.rx.prescription.instructions.clear();a.rx.rx_personnel_id=Some(2);assert!(!empty_order_ready(&a));
+    }
+}
+
+#[cfg(test)]
+mod draft_lifecycle_tests{
+    use super::*;
+    #[test]fn navigation_marks_stashed_changes_unsaved(){
+        let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);
+        a.rx.draft_revision=Some(7);a.rx.patient_ref="fixture".into();
+        stash_order_draft(&mut a);
+        assert!(a.rx.draft_unsaved);assert_eq!(a.rx.saved_order_draft.as_ref().unwrap().patient_ref,"fixture");
+        clear_rx(&mut a);restore_order_draft(&mut a);
+        assert!(a.rx.draft_unsaved);assert_eq!(a.rx.patient_ref,"fixture");
     }
 }

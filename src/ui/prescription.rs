@@ -109,7 +109,7 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
             queued=queued.push(row![crate::restoration_icons::icon(&p.kind,a.dark,40),text(format!("{}. {} · {}",i+1,p.kind,p.material)).size(15)].align_y(iced::Alignment::Center).spacing(8))
                 .push(text(format!("Technicien : {}",if p.technician.is_empty(){"Non affecté"}else{&p.technician})).size(12))
                 .push(text(format!("FDI : {} | Teinte : {} | Prix : {}",crate::dental_catalogue::format_fdi(&p.teeth),p.shade,p.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))).size(12))
-                .push(row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press_maybe((!started).then_some(Message::EditQueuedPrescription(i))),button("Retirer").style(crate::ui::theme::quiet).on_press(Message::RemoveQueuedPrescription(i))].spacing(5));
+                .push(row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press_maybe((!started||current_valid).then_some(Message::EditQueuedPrescription(i))),button("Retirer").style(crate::ui::theme::quiet).on_press(Message::RemoveQueuedPrescription(i))].spacing(5));
         }
         if a.rx.rx_queue.is_empty(){queued=queued.push(text("La prothèse en cours sera incluse à l’étape suivante.").size(theme::CAPTION));}
         let estimate=|kind:&str,material:&str,teeth:&str,explicit:Option<i64>|crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,a.rx.dentist,kind,material,teeth,explicit);
