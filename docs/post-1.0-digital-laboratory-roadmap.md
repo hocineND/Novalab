@@ -1,0 +1,21 @@
+# Post-1.0 roadmap — Digital Laboratory Workspace
+
+Agreed 2026-12-10. Deferred until stable Novalab 1.0; feature freeze remains active. Planning only.
+
+## Design principles
+Native Windows Rust/Iced/WGPU; no WebView requirement. Reuse existing case_files.rs and structured working directories, extend to a shared digital asset registry across orders, dentists, production, personnel, stock/lot traceability, finance, invoicing, quality and delivery. Keep external CAD/CAM software responsible for design and fabrication. Files can have multiple authorized associations without unnecessary duplicate copies. Accept ordinary and technical files, unknown formats included as opaque assets; distinguish format recognition from parsing capability. Never infer patient identity, automatically create an order, change prices, execute a file or silently attach files based on names.
+
+## Roadmap
+- D1 Central file registry and metadata, stable identities, original names, categories, hashes, sizes, provenance and associations. Build on existing structured directories and import safeguards.
+- D2 Global multi-file/folder drag-and-drop with contextual import panel: new order, existing order (suggest current selection), digital inbox. Review destination/category before confirmation. Preserve source files, prevent overwrite, show progress and failures.
+- D3 Digital inbox, deferred classification, search and order/prosthesis association. Suggest classifications and links; require confirmation.
+- D4 Versioning, permissions, audit trail, duplicate detection, safe archive handling, crash-safe staging/recovery and backups covering database AND files. Backup/recovery is a prerequisite to production adoption, not something to postpone until after unsafe imports. Preserve complete project directory structure; protect sensitive data and paths.
+- D5 Native PDF/image/3D previews, initially common formats (STL, PLY, OBJ; others only when supported); bounded parsing and resource usage; WGPU rendering where appropriate. Proprietary files remain opaque unless supported.
+- D6 External exocad/Blender/CAD/CAM integration; preserve project dependencies, explicit opening with associated software, controlled return of revisions. No claim of proprietary format compatibility without verification.
+- D7 Manufacturing jobs spanning multiple restorations/orders, printer/machine, material lot, actual consumption and time, job version and quality status. Explicit auditable cost allocation; avoid double counting stock/resource costs; do not infer price from file metadata.
+- D8 Watched folders, automatic import suggestions and deduplication; no silent patient/order association.
+- D9 Secure local-network iPhone access, initially read-only where appropriate; authentication, scoped authorization, privacy and transport security before exposure.
+
+Example categories: prescriptions, scans/antagonists/bite, CAD designs, CAM/slicer/print files, photos, documents, archives and complete project folders, quality and delivery evidence, material certificates. STL alone does not distinguish scan from manufacturing output. Maintain shared UI patterns, existing SVG identity and progressive disclosure. Validate actual laboratory workflow with pilot users before expanding automation.
+
+No implementation authorized by this roadmap. Resume S6 stabilization, then S7 backup/recovery/update, S8 lab pilot and S9 stable 1.0.
