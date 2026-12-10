@@ -18,6 +18,25 @@ pub(super) fn migrate(c:&Connection)->SqlResult<()>{
         PRIMARY KEY(revision_id,item_id,per_element)
     );")
 }
+pub(super) fn migrate_cad_provenance(c:&Connection)->SqlResult<()>{
+    c.execute_batch("CREATE TABLE material_recipe_cad_sources(
+        revision_id INTEGER NOT NULL,item_id INTEGER NOT NULL,per_element INTEGER NOT NULL,
+        mapping_id INTEGER NOT NULL REFERENCES cad_stock_mappings(id),
+        PRIMARY KEY(revision_id,item_id,per_element),
+        FOREIGN KEY(revision_id,item_id,per_element) REFERENCES material_plan_lines(revision_id,item_id,per_element)
+    );
+    CREATE TRIGGER recipe_cad_source_guard BEFORE INSERT ON material_recipe_cad_sources BEGIN
+        SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM cad_stock_mappings m JOIN stock_items i ON i.id=m.stock_item_id JOIN product_variants v ON v.id=m.variant_id AND v.id=i.variant_id WHERE m.id=NEW.mapping_id AND i.id=NEW.item_id AND v.active=1) THEN RAISE(ABORT,'Correspondance CAO invalide') END;
+    END;
+    CREATE TRIGGER recipe_cad_source_no_update BEFORE UPDATE ON material_recipe_cad_sources BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;
+    CREATE TRIGGER recipe_cad_source_no_delete BEFORE DELETE ON material_recipe_cad_sources BEGIN SELECT RAISE(ABORT,'Historique immuable'); END;")
+}
+pub fn recipe_cad_sources(path:&Path,revision:i64)->SqlResult<std::collections::BTreeMap<(i64,bool),i64>>{
+    let c=super::open(path)?;
+    let mut q=c.prepare("SELECT item_id,per_element,mapping_id FROM material_recipe_cad_sources WHERE revision_id=?1")?;
+    let rows=q.query_map([revision],|r|Ok(((r.get::<_,i64>(0)?,r.get::<_,bool>(1)?),r.get::<_,i64>(2)?)))?;
+    rows.collect()
+}
 #[derive(Debug,Clone)]
 pub struct RecipeLine{pub item:i64,pub quantity:i64,pub per_element:bool,pub waste_bps:i64}
 #[derive(Debug,Clone)]
@@ -38,17 +57,27 @@ fn required(quantity:i64,elements:i64,per_element:bool,waste:i64,discrete:bool)-
 fn discrete(unit:&str)->bool{matches!(unit,"pièce"|"carte"|"ensemble"|"disque"|"bloc"|"lingot"|"kit"|"cartouche"|"feuille")}
 /// An empty revision explicitly disables a recipe. Previous revisions remain intact.
 pub fn save_material_recipe(path:&Path,actor:&Account,kind:&str,material:&str,method:&str,lines:&[RecipeLine])->Result<i64,String>{
+    save_material_recipe_reviewed(path,actor,kind,material,method,lines,&[],None,false)
+}
+/// Explicit editor save preserves reviewed CAD origins and rejects stale recipe edits.
+pub fn save_material_recipe_reviewed(path:&Path,actor:&Account,kind:&str,material:&str,method:&str,lines:&[RecipeLine],sources:&[(i64,bool,i64)],expected:Option<i64>,check_revision:bool)->Result<i64,String>{
     let err=|e:rusqlite::Error|e.to_string();
+    if sources.len()>lines.len(){return Err("Origines CAO invalides.".into());}
     if kind.trim().is_empty()||material.trim().is_empty()||[kind,material,method].iter().any(|s|!text_ok(s))||lines.len()>100{return Err("Modèle de consommation invalide.".into());}
     let mut c=super::open(path).map_err(err)?;
     let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
     if actor.role!=Role::Admin||!tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Accès refusé.".into());}
+    if check_revision&&recipe_on(&tx,kind.trim(),material.trim(),method.trim()).map_err(err)?.map(|(id,_)|id)!=expected{return Err("Modèle modifié : rechargez-le avant d’enregistrer.".into());}
     tx.execute("INSERT INTO material_plan_revisions(kind,material,method,actor) VALUES(?1,?2,?3,?4)",params![kind.trim(),material.trim(),method.trim(),actor.username]).map_err(err)?;
     let id=tx.last_insert_rowid();
     for line in lines{
         let (unit,family):(String,Option<String>)=tx.query_row("SELECT i.unit,v.family FROM stock_items i LEFT JOIN product_variants v ON v.id=i.variant_id WHERE i.id=?1",[line.item],|r|Ok((r.get(0)?,r.get(1)?))).map_err(err)?;
         if required(line.quantity,1,line.per_element,line.waste_bps,discrete(&unit)).is_none()||family.as_deref().is_some_and(|f|!super::validate_structured_quantity(f,&unit,line.quantity)){return Err("Quantité, unité ou perte invalide.".into());}
         tx.execute("INSERT INTO material_plan_lines(revision_id,item_id,unit,quantity,per_element,waste_bps) VALUES(?1,?2,?3,?4,?5,?6)",params![id,line.item,unit,line.quantity,line.per_element,line.waste_bps]).map_err(err)?;
+    }
+    for &(item,per_element,mapping) in sources{
+        if !lines.iter().any(|l|l.item==item&&l.per_element==per_element)||!super::product_identity::cad_recipe_candidate_valid_on(&tx,mapping,item)?{return Err("Correspondance CAO modifiée : révisez la matière.".into());}
+        tx.execute("INSERT INTO material_recipe_cad_sources(revision_id,item_id,per_element,mapping_id) VALUES(?1,?2,?3,?4)",params![id,item,per_element,mapping]).map_err(err)?;
     }
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Modèle de consommation enregistré',?2)",params![actor.username,id.to_string()]).map_err(err)?;
     tx.commit().map_err(err)?;Ok(id)
@@ -76,6 +105,8 @@ pub(super) fn material_estimate_on(tx:&Connection,kind:&str,material:&str,method
     let err=|e:rusqlite::Error|e.to_string();
     let Some((revision,lines))=recipe_on(tx,kind,material,method).map_err(err)? else{return Ok(None);};
     if lines.is_empty(){return Ok(None);}
+    let mut q=tx.prepare("SELECT item_id,mapping_id FROM material_recipe_cad_sources WHERE revision_id=?1").map_err(err)?;
+    for row in q.query_map([revision],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).map_err(err)?{let (item,mapping)=row.map_err(err)?;if !super::product_identity::cad_recipe_candidate_valid_on(tx,mapping,item)?{return Err("Correspondance CAO devenue indisponible : révisez le modèle.".into());}}
     for line in &lines{
         let same:bool=tx.query_row("SELECT i.unit=r.unit FROM stock_items i JOIN material_plan_lines r ON r.item_id=i.id WHERE r.revision_id=?1 AND r.item_id=?2 AND r.per_element=?3",params![revision,line.item,line.per_element],|r|r.get(0)).map_err(err)?;
         if !same{return Err("Unité de stock modifiée : révisez le modèle.".into());}
@@ -93,7 +124,7 @@ pub(super) fn estimate_draft_on(c:&Connection,lines:&[RecipeLine],elements:i64)-
 }
 fn estimate_lines(tx:&Connection,revision:i64,lines:&[RecipeLine],elements:i64)->Result<MaterialEstimate,String>{
     let err=|e:rusqlite::Error|e.to_string();
-    if elements<=0||elements>32||lines.len()>100{return Err("Simulation hors limites.".into());}
+    if elements<=0||elements>32||lines.is_empty()||lines.len()>100{return Err("Simulation hors limites.".into());}
     let mut seen=std::collections::BTreeSet::new();
     let mut quantities=std::collections::BTreeMap::<i64,(String,String,i64)>::new();
     for line in lines{
@@ -122,6 +153,28 @@ fn estimate_lines(tx:&Connection,revision:i64,lines:&[RecipeLine],elements:i64)-
 #[cfg(test)]mod tests{
     use super::*;
     #[test]fn rounding_and_waste(){assert_eq!(required(250,3,true,1000,false),Some(825));assert_eq!(required(1000,2,true,1000,true),Some(3000));assert_eq!(required(500,3,false,0,false),Some(500));assert_eq!(required(i64::MAX,32,true,10000,false),None);}
+    #[test]fn reviewed_cad_recipe_origin_and_stale_save(){
+        let path=std::env::temp_dir().join(format!("novalab-cad-recipe-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        super::super::initialize(&path).unwrap();crate::auth::create(&path,None,"admin","Test-only-password-123",Role::Admin).unwrap();
+        let actor=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        let draft=super::super::ProductDraft{family:"gypsum",name:"Fixture gypsum",manufacturer:"Fixture",brand:"",line:"",reference:"M1",attributes:&[]};
+        let item=super::super::create_structured_stock(&path,&actor,&draft,"g",0,None).unwrap();
+        let xml=br#"<WorkParameterDB><Name>Test</Name><Materials><MaterialProperties/><MaterialList><Material><ShortName>M1</ShortName></Material></MaterialList></Materials><WorkTypes><NumericParameters/><TextualParameters/><WorkTypeList><WorkType><ShortName>W1</ShortName><MaterialList><Material Id="M1"/></MaterialList></WorkType></WorkTypeList></WorkTypes></WorkParameterDB>"#;
+        super::super::save_cad_stock_mapping(&path,&actor,xml,"W1","M1",item,"Fixture reviewed").unwrap();
+        let candidates=super::super::cad_recipe_candidates(&path,&actor,"M1").unwrap();
+        let mapping=candidates[0].mapping_id;
+        let lines=[RecipeLine{item,quantity:1000,per_element:false,waste_bps:0}];
+        let sources=[(item,false,mapping)];
+        let revision=save_material_recipe_reviewed(&path,&actor,"Couronne","Fixture","",&lines,&sources,None,true).unwrap();
+        assert_eq!(recipe_cad_sources(&path,revision).unwrap().get(&(item,false)),Some(&mapping));
+        assert!(save_material_recipe_reviewed(&path,&actor,"Couronne","Fixture","",&lines,&sources,None,true).is_err());
+        let next=save_material_recipe_reviewed(&path,&actor,"Couronne","Fixture","",&lines,&sources,Some(revision),true).unwrap();
+        assert_ne!(revision,next);assert_eq!(recipe_cad_sources(&path,next).unwrap().get(&(item,false)),Some(&mapping));
+        let c=super::super::open(&path).unwrap();c.execute("UPDATE product_variants SET active=0",[]).unwrap();drop(c);
+        assert!(material_estimate(&path,"Couronne","Fixture","",1).is_err());
+        assert!(save_material_recipe_reviewed(&path,&actor,"Couronne","Fixture","",&lines,&sources,Some(next),true).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]fn estimate_does_not_change_stock(){
         let path=std::env::temp_dir().join(format!("novalab-recipe-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         super::super::initialize(&path).unwrap();crate::auth::create(&path,None,"admin","Test-only-password-123",Role::Admin).unwrap();

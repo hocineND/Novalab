@@ -35,7 +35,10 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.open||r.loaded||r.kind.trim().is_empty()||r.material.trim().is_empty(){return;}
             r.kind=r.kind.trim().to_owned();r.material=r.material.trim().to_owned();r.method=r.method.trim().to_owned();
             match database::material_recipe(p,&r.kind,&r.material,&r.method){
-                Ok(saved)=>{r.loaded=true;r.rows.clear();if let Some((id,lines))=saved{r.revision=Some(id);r.rows=lines.into_iter().map(|x|super::state::RecipeRow{item:x.item,quantity:crate::validation::quantity_label(x.quantity),waste:format!("{}.{:02}",x.waste_bps/100,x.waste_bps%100),per_element:x.per_element}).collect();}r.dirty=false;r.preview=None;},
+                Ok(saved)=>{r.rows.clear();if let Some((id,lines))=saved{
+                    let origins=match database::recipe_cad_sources(p,id){Ok(v)=>v,Err(e)=>{a.message=e.to_string();return;}};
+                    r.revision=Some(id);r.rows=lines.into_iter().map(|x|super::state::RecipeRow{item:x.item,quantity:crate::validation::quantity_label(x.quantity),waste:format!("{}.{:02}",x.waste_bps/100,x.waste_bps%100),per_element:x.per_element,cad_mapping:origins.get(&(x.item,x.per_element)).copied()}).collect();
+                }r.loaded=true;r.dirty=false;r.preview=None;},
                 Err(e)=>a.message=e.to_string(),
             }
         },
@@ -50,14 +53,14 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             let item=candidate.item;
             match database::cad_recipe_candidate_valid(p,a.account.as_ref().unwrap(),mapping,item){
                 Ok(true)=>{if a.inventory.stock.iter().any(|i|i.id==item)&&!r.rows.iter().any(|x|x.item==item&&!x.per_element){
-                    r.rows.push(super::state::RecipeRow{item,quantity:String::new(),waste:"0".into(),per_element:false});r.invalidate();
+                    r.rows.push(super::state::RecipeRow{item,quantity:String::new(),waste:"0".into(),per_element:false,cad_mapping:Some(mapping)});r.invalidate();
                 }},
                 Ok(false)=>{r.cad_candidates.clear();a.message="Correspondance indisponible : relancez la recherche.".into();},
                 Err(e)=>a.message=e,
             }
         },
         Message::RecipeQuery(v)=>{let r=&mut a.inventory.recipe;if r.loaded{r.query=v;}},
-        Message::RecipeAdd(item)=>{let r=&mut a.inventory.recipe;if r.loaded&&r.rows.len()<100&&a.inventory.stock.iter().any(|i|i.id==item)&&!r.rows.iter().any(|x|x.item==item&&!x.per_element){r.rows.push(super::state::RecipeRow{item,quantity:String::new(),waste:"0".into(),per_element:false});r.query.clear();r.invalidate();}},
+        Message::RecipeAdd(item)=>{let r=&mut a.inventory.recipe;if r.loaded&&r.rows.len()<100&&a.inventory.stock.iter().any(|i|i.id==item)&&!r.rows.iter().any(|x|x.item==item&&!x.per_element){r.rows.push(super::state::RecipeRow{item,quantity:String::new(),waste:"0".into(),per_element:false,cad_mapping:None});r.query.clear();r.invalidate();}},
         Message::RecipeRemove(index)=>{let r=&mut a.inventory.recipe;if r.loaded&&index<r.rows.len(){r.rows.remove(index);r.invalidate();}},
         Message::RecipeQty(index,v)=>{let r=&mut a.inventory.recipe;if let Some(x)=r.rows.get_mut(index){x.quantity=v;r.invalidate();}},
         Message::RecipeWaste(index,v)=>{let r=&mut a.inventory.recipe;if let Some(x)=r.rows.get_mut(index){x.waste=v;r.invalidate();}},
@@ -67,19 +70,19 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::RecipePriceIncrement(v)=>{let r=&mut a.inventory.recipe;if role==Role::Admin&&r.loaded&&r.preview.as_ref().is_some_and(|p|p.as_ref().is_ok_and(|(_,e)|e.total().is_some())){r.price_increment=v.chars().take(32).collect();}},
         Message::PreviewRecipe=>{
             let r=&mut a.inventory.recipe;if !r.loaded{return;}
-            r.preview=Some((||{let lines=r.lines()?;if lines.is_empty(){return Err("Ajoutez au moins une matière.".into());}let elements=r.elements.trim().parse::<i64>().map_err(|_|"Nombre d’éléments invalide.")?;database::preview_combined_recipe(p,&r.kind,&r.material,&r.method,elements,&lines)})());
+            r.preview=Some((||{let lines=r.lines()?;if lines.is_empty(){return Err("Ajoutez au moins une matière.".into());}for (item,_,mapping) in r.cad_sources(){if !database::cad_recipe_candidate_valid(p,a.account.as_ref().unwrap(),mapping,item)?{return Err("Correspondance CAO devenue indisponible.".into());}}let elements=r.elements.trim().parse::<i64>().map_err(|_|"Nombre d’éléments invalide.")?;database::preview_combined_recipe(p,&r.kind,&r.material,&r.method,elements,&lines)})());
         },
         Message::SaveRecipe=>{
             let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.loaded||!r.dirty||r.rows.is_empty(){return;}
             let lines=match r.lines(){Ok(v)=>v,Err(e)=>{a.message=e;return;}};
-            match database::save_material_recipe(p,a.account.as_ref().unwrap(),&r.kind,&r.material,&r.method,&lines){
+            match database::save_material_recipe_reviewed(p,a.account.as_ref().unwrap(),&r.kind,&r.material,&r.method,&lines,&r.cad_sources(),r.revision,true){
                 Ok(id)=>{r.revision=Some(id);r.dirty=false;r.preview=None;a.message=format!("Modèle enregistré — révision {id}.");},
                 Err(e)=>a.message=e,
             }
         },
         Message::DisableRecipe=>{
             let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.loaded||r.revision.is_none()||!r.rows.is_empty(){return;}
-            match database::save_material_recipe(p,a.account.as_ref().unwrap(),&r.kind,&r.material,&r.method,&[]){
+            match database::save_material_recipe_reviewed(p,a.account.as_ref().unwrap(),&r.kind,&r.material,&r.method,&[],&[],r.revision,true){
                 Ok(id)=>{r.revision=Some(id);r.dirty=false;r.preview=None;a.message="Modèle désactivé ; historique conservé.".into();},
                 Err(e)=>a.message=e,
             }

@@ -403,7 +403,7 @@ mod digital_bundle_regression{
         let bundle=create_complete_at(&db,&root.0).unwrap();
         {
             let c=Connection::open(bundle.join("database.sqlite")).unwrap();
-            c.execute_batch("DROP TABLE cad_stock_mappings; DROP TABLE digital_asset_revisions; DROP TABLE digital_asset_links; DROP TABLE digital_assets; UPDATE schema_version SET version=51;").unwrap();
+            c.execute_batch("DROP TABLE material_recipe_cad_sources; DROP TABLE cad_stock_mappings; DROP TABLE digital_asset_revisions; DROP TABLE digital_asset_links; DROP TABLE digital_assets; UPDATE schema_version SET version=51;").unwrap();
         }
         rewrite_manifest(&bundle);
         let before=hash_file(&bundle.join("database.sqlite")).unwrap();

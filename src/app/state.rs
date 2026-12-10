@@ -381,8 +381,9 @@ pub(crate) struct RecipeEditor{
     pub(crate) preview:Option<Result<(database::MaterialEstimate,database::ProductionEstimate),String>>,
 }
 #[derive(Debug,Clone)]
-pub(crate) struct RecipeRow{pub(crate) item:i64,pub(crate) quantity:String,pub(crate) waste:String,pub(crate) per_element:bool}
+pub(crate) struct RecipeRow{pub(crate) item:i64,pub(crate) quantity:String,pub(crate) waste:String,pub(crate) per_element:bool,pub(crate) cad_mapping:Option<i64>}
 impl RecipeEditor{
+    pub(crate) fn cad_sources(&self)->Vec<(i64,bool,i64)>{self.rows.iter().filter_map(|r|r.cad_mapping.map(|m|(r.item,r.per_element,m))).collect()}
     pub(crate) fn lines(&self)->Result<Vec<database::RecipeLine>,String>{
         self.rows.iter().map(|r|{
             let quantity=crate::quantity(&r.quantity).filter(|n|*n>0).ok_or("Quantité positive obligatoire.")?;

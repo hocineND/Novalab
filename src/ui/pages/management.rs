@@ -230,10 +230,11 @@ fn recipe_panel(a:&App)->iced::Element<'_,Message>{
             let item=a.inventory.stock.iter().find(|i|i.id==line.item);
             let name=item.map(|i|i.name.as_str()).unwrap_or("Article indisponible");
             let unit=item.map(|i|i.unit.as_str()).unwrap_or("?");
-            let row_form=column![row![text(name).width(Length::Fill),controls::icon_action("Retirer la matière","trash",a.dark,Some(Message::RecipeRemove(index)))].spacing(theme::SPACE),
+            let mut row_form=column![row![text(name).width(Length::Fill),controls::icon_action("Retirer la matière","trash",a.dark,Some(Message::RecipeRemove(index)))].spacing(theme::SPACE),
                 controls::labelled("Quantité nette",controls::field(unit,&line.quantity).on_input(move|v|Message::RecipeQty(index,v))),
                 controls::labelled("Pertes supplémentaires (%)",controls::field("0–100",&line.waste).on_input(move|v|Message::RecipeWaste(index,v))),
                 row![iced::widget::radio("Par prothèse",false,Some(line.per_element),move|v|Message::RecipePerElement(index,v)),iced::widget::radio("Par élément",true,Some(line.per_element),move|v|Message::RecipePerElement(index,v))].spacing(theme::SPACE)].spacing(theme::FIELD_GAP);
+            if let Some(mapping)=line.cad_mapping{row_form=row_form.push(text(format!("Origine : correspondance CAO revue #{mapping}")).size(theme::CAPTION));}
             form=form.push(management_panel(row_form));
         }
         form=form.push(controls::labelled("Ajouter une matière du stock",controls::field("Rechercher par nom ou fabricant",&r.query).on_input(Message::RecipeQuery)));

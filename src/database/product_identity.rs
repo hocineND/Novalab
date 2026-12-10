@@ -147,6 +147,9 @@ pub(crate) fn cad_recipe_candidates(path:&Path,actor:&Account,query:&str)->Resul
 }
 pub(crate) fn cad_recipe_candidate_valid(path:&Path,actor:&Account,mapping_id:i64,item:i64)->Result<bool,String>{
     let c=super::open(path).map_err(|e|e.to_string())?;admin(&c,actor)?;
+    cad_recipe_candidate_valid_on(&c,mapping_id,item)
+}
+pub(super) fn cad_recipe_candidate_valid_on(c:&Connection,mapping_id:i64,item:i64)->Result<bool,String>{
     let value=c.query_row("SELECT v.family,i.unit FROM cad_stock_mappings m JOIN stock_items i ON i.id=m.stock_item_id JOIN product_variants v ON v.id=m.variant_id AND v.id=i.variant_id WHERE m.id=?1 AND i.id=?2 AND v.active=1",params![mapping_id,item],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional().map_err(|e|e.to_string())?;
     Ok(value.is_some_and(|(key,unit)|family(&key).is_some_and(|f|f.units.contains(&unit.as_str()))))
 }
@@ -257,7 +260,7 @@ mod tests {
         let mut c=Connection::open_in_memory().unwrap();
         super::super::initialize_connection(&mut c).unwrap();
         // Reconstruct schema 44, including removal of the later digital registry (schema 52).
-        c.execute_batch("DROP TABLE cad_stock_mappings; DROP TABLE digital_asset_revisions; DROP TABLE digital_asset_links; DROP TABLE digital_assets; DROP TABLE actual_overhead_allocations; DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates; DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id; DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources; DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans; DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
+        c.execute_batch("DROP TABLE material_recipe_cad_sources; DROP TABLE cad_stock_mappings; DROP TABLE digital_asset_revisions; DROP TABLE digital_asset_links; DROP TABLE digital_assets; DROP TABLE actual_overhead_allocations; DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates; DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id; DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources; DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans; DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
             DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;
             UPDATE schema_version SET version=44;
             INSERT INTO stock_items(id,name,unit,threshold) VALUES(81,'Legacy','g',1000);
