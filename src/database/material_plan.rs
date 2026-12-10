@@ -86,7 +86,10 @@ pub(super) fn material_estimate_on(tx:&Connection,kind:&str,material:&str,method
 pub fn preview_material_recipe(path:&Path,lines:&[RecipeLine],elements:i64)->Result<MaterialEstimate,String>{
     let mut c=super::open(path).map_err(|e|e.to_string())?;
     let tx=c.transaction().map_err(|e|e.to_string())?;
-    estimate_lines(&tx,0,lines,elements)
+    estimate_draft_on(&tx,lines,elements)
+}
+pub(super) fn estimate_draft_on(c:&Connection,lines:&[RecipeLine],elements:i64)->Result<MaterialEstimate,String>{
+    estimate_lines(c,0,lines,elements)
 }
 fn estimate_lines(tx:&Connection,revision:i64,lines:&[RecipeLine],elements:i64)->Result<MaterialEstimate,String>{
     let err=|e:rusqlite::Error|e.to_string();

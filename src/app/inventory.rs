@@ -65,13 +65,13 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::RecipeElements(v)=>{let r=&mut a.inventory.recipe;if r.loaded{r.elements=v;r.preview=None;}},
         Message::PreviewRecipe=>{
             let r=&mut a.inventory.recipe;if !r.loaded{return;}
-            r.preview=Some((||{let lines=r.lines()?;if lines.is_empty(){return Err("Ajoutez au moins une matière.".into());}let elements=r.elements.trim().parse::<i64>().map_err(|_|"Nombre d’éléments invalide.")?;database::preview_material_recipe(p,&lines,elements)})());
+            r.preview=Some((||{let lines=r.lines()?;if lines.is_empty(){return Err("Ajoutez au moins une matière.".into());}let elements=r.elements.trim().parse::<i64>().map_err(|_|"Nombre d’éléments invalide.")?;database::preview_combined_recipe(p,&r.kind,&r.material,&r.method,elements,&lines)})());
         },
         Message::SaveRecipe=>{
             let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.loaded||!r.dirty||r.rows.is_empty(){return;}
             let lines=match r.lines(){Ok(v)=>v,Err(e)=>{a.message=e;return;}};
             match database::save_material_recipe(p,a.account.as_ref().unwrap(),&r.kind,&r.material,&r.method,&lines){
-                Ok(id)=>{r.revision=Some(id);r.dirty=false;a.message=format!("Modèle enregistré — révision {id}.");},
+                Ok(id)=>{r.revision=Some(id);r.dirty=false;r.preview=None;a.message=format!("Modèle enregistré — révision {id}.");},
                 Err(e)=>a.message=e,
             }
         },

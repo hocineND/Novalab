@@ -248,17 +248,23 @@ fn recipe_panel(a:&App)->iced::Element<'_,Message>{
         for candidate in &r.cad_candidates{
             form=form.push(row![text(&candidate.label).width(Length::Fill).size(theme::CAPTION),controls::action("Ajouter","add",a.dark,false).on_press_maybe((!r.rows.iter().any(|x|x.item==candidate.item&&!x.per_element)).then_some(Message::RecipeCadAdd(candidate.mapping_id)))].spacing(theme::SPACE));
         }
-        form=form.push(iced::widget::horizontal_rule(1)).push(text("Simulation du coût matière").size(theme::HEADING))
+        form=form.push(iced::widget::horizontal_rule(1)).push(text("Simulation du coût de production").size(theme::HEADING))
             .push(controls::labelled("Nombre d’éléments FDI",controls::field("1–32",&r.elements).on_input(Message::RecipeElements)))
             .push(controls::action("Calculer l’aperçu","check",a.dark,false).on_press_maybe((!r.rows.is_empty()).then_some(Message::PreviewRecipe)));
         if let Some(preview)=&r.preview{
             match preview{
                 Err(e)=>form=form.push(text(e).size(theme::CAPTION)),
-                Ok(est)=>{
+                Ok((est,production))=>{
                     for line in &est.lines{
                         form=form.push(text(format!("{} : {} {} · disponible {} · {}",line.name,quantity_label(line.quantity),line.unit,quantity_label(line.available),line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||if line.available<line.quantity{"Stock insuffisant".into()}else{"Coût inconnu".into()}))).size(theme::BODY));
                     }
-                    form=form.push(text(format!("{} : {}",if est.missing==0{"Coût matière"}else{"Sous-total connu (incomplet)"},database::money(est.subtotal,&a.money_mode))).size(theme::HEADING));
+                    form=form.push(text(format!("{} : {}",if est.missing==0{"Coût matière"}else{"Sous-total matière (incomplet)"},database::money(est.subtotal,&a.money_mode))).size(theme::HEADING));
+                    let fmt=|v:Option<i64>|v.map(|n|database::money(n,&a.money_mode)).unwrap_or_else(||"Non renseigné".into());
+                    form=form.push(text(production.recipe.map(|id|format!("Modèle de production enregistré · révision {id}")).unwrap_or_else(||"Aucun modèle de production pour ce type, matériau et procédé.".into())).size(theme::CAPTION));
+                    for (label,value) in [("Main-d’œuvre",production.labour),("Machines",production.machine),("Charges indirectes",production.overhead)]{form=form.push(text(format!("{label} : {}",fmt(value))));}
+                    form=form.push(text(format!("Coût complet : {}",fmt(production.total()))).size(theme::HEADING));
+                    if production.total().is_none(){form=form.push(text("Estimation incomplète : vérifiez les matières, ressources et charges dans les modèles de production.").size(theme::CAPTION));}
+                    form=form.push(text("Simulation uniquement : les quantités du brouillon et les taux enregistrés ne modifient ni le stock ni les prescriptions existantes.").size(theme::CAPTION));
                 }
             }
         }

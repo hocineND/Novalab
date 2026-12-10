@@ -141,6 +141,14 @@ pub fn preview_production_recipe(path:&Path,kind:&str,material:&str,method:&str,
     let mut estimate=ProductionEstimate{material,..Default::default()};
     apply_recipe(&tx,&mut estimate,recipe,n).map_err(err)?;Ok(estimate)
 }
+/// Simulate the current material draft with the saved production recipe for
+/// the exact local restoration/material/method. No writes or fallback.
+pub fn preview_combined_recipe(path:&Path,kind:&str,material:&str,method:&str,n:i64,lines:&[super::RecipeLine])->Result<(super::MaterialEstimate,ProductionEstimate),String>{
+    let mut c=super::open(path).map_err(err)?;let tx=c.transaction().map_err(err)?;
+    let materials=super::material_plan::estimate_draft_on(&tx,lines,n)?;
+    let estimate=estimate_on(&tx,kind,material,method,n,None,materials.complete()).map_err(err)?;
+    Ok((materials,estimate))
+}
 pub(super) fn snapshot_production_estimate(c:&Connection,prosthesis:i64,kind:&str,material:&str,method:&str,teeth:&str)->SqlResult<()>{
     let plan=super::material_plan::prescription_material_plan_on(c,prosthesis)?;
     let material_minor=plan.as_ref().filter(|p|p.status=="estimated").and_then(|p|p.subtotal);
@@ -159,6 +167,33 @@ pub(super) fn production_estimate_on(c:&Connection,id:i64)->SqlResult<Option<Pro
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn combined_draft_uses_exact_saved_recipe_and_preserves_stock(){
+        let path=std::env::temp_dir().join(format!("novalab-combined-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        super::super::initialize(&path).unwrap();
+        crate::auth::create(&path,None,"admin","Test-only-password-123",Role::Admin).unwrap();
+        let a=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        super::super::add_stock_item(&path,"Fixture gypsum","g",0).unwrap();
+        let item=super::super::stock_items(&path).unwrap()[0].id;
+        super::super::add_stock_lot(&path,item,"LOT","").unwrap();let lot=super::super::stock_lots(&path,item).unwrap()[0].id;
+        super::super::move_stock(&path,lot,10000,"Fixture",None).unwrap();
+        super::super::set_lot_cost(&path,lot,100,"admin").unwrap();
+        let labour=super::super::create_cost_resource(&path,&a,"labour","Fixture labour",None).unwrap();
+        let machine=super::super::create_cost_resource(&path,&a,"machine","Fixture machine",None).unwrap();
+        super::super::save_resource_rate(&path,&a,labour,&super::super::RateBasis::Manual{hourly:600}).unwrap();
+        super::super::save_resource_rate(&path,&a,machine,&super::super::RateBasis::Manual{hourly:1200}).unwrap();
+        save_overhead_rate(&path,&a,6000,600).unwrap();
+        let recipe=ProductionRecipe{labour_complete:true,machine_complete:true,overhead_complete:true,overhead_fixed_minutes:10,overhead_element_minutes:0,resources:vec![PlannedResourceTime{resource:labour,fixed_minutes:10,element_minutes:10},PlannedResourceTime{resource:machine,fixed_minutes:0,element_minutes:5}]};
+        let revision=save_production_recipe(&path,&a,"Couronne","Fixture","CAD",&recipe).unwrap();
+        let lines=[super::super::RecipeLine{item,quantity:2000,per_element:true,waste_bps:0}];
+        let (m,e)=preview_combined_recipe(&path,"Couronne","Fixture","CAD",2,&lines).unwrap();
+        assert_eq!(m.complete(),Some(400));assert_eq!(e.recipe,Some(revision));
+        assert_eq!((e.material,e.labour,e.machine,e.overhead,e.total()),(Some(400),Some(300),Some(200),Some(100),Some(1000)));
+        assert_eq!(preview_combined_recipe(&path,"Couronne","Fixture","Other",2,&lines).unwrap().1.total(),None);
+        assert_eq!(preview_combined_recipe(&path,"Couronne","Fixture","CAD",6,&lines).unwrap().1.total(),None);
+        assert!(super::super::material_recipe(&path,"Couronne","Fixture","CAD").unwrap().is_none());
+        assert_eq!(super::super::stock_lots(&path,item).unwrap()[0].balance,10000);
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]fn complete_means_explicit_components(){
         let mut e=ProductionEstimate{material:Some(100),labour:Some(200),machine:Some(0),..Default::default()};
         assert_eq!(e.total(),None);assert_eq!(e.known_subtotal(),Some(300));e.overhead=Some(50);assert_eq!(e.total(),Some(350));
