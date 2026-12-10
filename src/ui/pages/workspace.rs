@@ -152,7 +152,7 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         row![crate::ui::controls::labelled("Nom",crate::ui::controls::field("",&a.name).on_input(Message::Name)),crate::ui::controls::labelled("Prénom",crate::ui::controls::field("",&a.first_name).on_input(Message::FirstName))].spacing(theme::SPACE),
         crate::ui::controls::labelled("Nom du cabinet",crate::ui::controls::field("",&a.practice).on_input(Message::Practice)),
         row![crate::ui::controls::labelled("Adresse e-mail",crate::ui::controls::field("",&a.email).on_input(Message::DentistEmail)),crate::ui::controls::labelled("Téléphone",crate::ui::controls::field("",&a.phone).on_input(Message::DentistPhone))].spacing(theme::SPACE),
-        row![crate::ui::controls::action("Enregistrer","save",a.dark,true).on_press_maybe((!a.name.trim().is_empty()).then_some(Message::AddDentist)),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelDentistEdit)].spacing(theme::SPACE)]));
+        crate::ui::controls::save_actions(a.dark,Some(("Annuler",Some(Message::CancelDentistEdit))),"Enregistrer",(!a.name.trim().is_empty()).then_some(Message::AddDentist))]));
     let mut toolbar=row![crate::ui::controls::field("Rechercher un dentiste ou cabinet",&a.search).on_input(Message::Search)].spacing(theme::SPACE);
     if admin{toolbar=toolbar.push(iced::widget::toggler(a.show_archived_dentists).label("Archivés").size(20).text_size(14).spacing(8).on_toggle(|_|Message::ShowArchivedDentists));}
     body=body.push(toolbar).push(management_heading(if a.show_archived_dentists{"Dentistes archivés"}else{"Dentistes actifs"},entries.len()));
@@ -182,7 +182,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             super::super::date_field::field(a,crate::calendar::Target::Reception),
             super::super::date_field::field(a,crate::calendar::Target::Order),
             controls::labelled("Observations administratives",controls::field("Facultatif",&a.rx.notes).on_input(Message::Notes)),
-            row![crate::ui::controls::action("Enregistrer","save",a.dark,true).on_press(Message::SaveOrderMetadata),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelOrderMetadata)].spacing(theme::SPACE)
+            controls::save_actions(a.dark,Some(("Annuler",Some(Message::CancelOrderMetadata))),"Enregistrer",Some(Message::SaveOrderMetadata))
         ].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
     if a.rx.editor.is_open()&&a.rx.editor.is_new_order(){return body.push(super::super::prescription::panel(a));}
@@ -453,7 +453,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     costs=costs.push(text("Ne comptabilisez pas deux fois une même durée. Minutes vides = frais forfaitaires.").size(theme::CAPTION))
                     .push(controls::field("Description", &a.production.cost_description).on_input(Message::CostDescription))
                     .push(row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8))
-                    .push(row![controls::action("Ajouter le coût manuel","add",a.dark,false).on_press(Message::AddRecordedCost),controls::action("Annuler la saisie","close",a.dark,false).on_press(Message::CancelManualCost)].spacing(theme::SPACE));
+                    .push(controls::form_actions(a.dark,Some(("Annuler la saisie",Some(Message::CancelManualCost))),None,"Ajouter le coût manuel","add",controls::ActionKind::Primary,Some(Message::AddRecordedCost)));
                 }
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Coût de revient prévisionnel").size(theme::HEADING));
                 if let Some(e)=&c.production_estimate{

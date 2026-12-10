@@ -57,8 +57,7 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         let changed=a.profile_email.trim()!=saved.email||a.profile_phone.trim()!=saved.phone;
         contact=contact.push(controls::labelled("Adresse e-mail",controls::field("exemple@domaine.dz",&a.profile_email).on_input(Message::ProfileEmail)))
             .push(controls::labelled("Téléphone",controls::field("+213…",&a.profile_phone).on_input(Message::ProfilePhone)))
-            .push(row![controls::action_kind("Enregistrer","save",a.dark,ActionKind::Primary).on_press_maybe(changed.then_some(Message::SaveProfileContact)),
-                controls::action("Annuler","close",a.dark,false).on_press_maybe(changed.then_some(Message::CancelProfileContact))].spacing(theme::SPACE));
+            .push(controls::save_actions(a.dark,Some(("Annuler",changed.then_some(Message::CancelProfileContact))),"Enregistrer",changed.then_some(Message::SaveProfileContact)));
     }else{
         contact=contact.push(text("Coordonnées indisponibles.").size(theme::BODY)).push(controls::action("Actualiser","refresh",a.dark,false).on_press(Message::Refresh));
     }

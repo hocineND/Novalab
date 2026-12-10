@@ -65,13 +65,13 @@ pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:boo
 }
 
 pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,details:&'a str,dark:bool,destructive:bool,cancel:Message,confirm:Message)->iced::Element<'a,Message>{
-    use iced::{Length,widget::{column,container,Space}};
-    let confirm_button=action_kind(if destructive{"Confirmer la suppression"}else{"Confirmer"},if destructive{"trash"}else{"check"},dark,if destructive{ActionKind::Destructive}else{ActionKind::Primary}).on_press(confirm);
+    use iced::{Length,widget::{column,container}};
+    let actions=form_actions(dark,Some(("Annuler",Some(cancel))),None,if destructive{"Confirmer la suppression"}else{"Confirmer"},if destructive{"trash"}else{"check"},if destructive{ActionKind::Destructive}else{ActionKind::Primary},Some(confirm));
     let content=column![
         text(title.into()).size(22),
         text(description).size(16),
         text(details).size(theme::BODY),
-        row![Space::with_width(Length::Fill),action_kind("Annuler","close",dark,ActionKind::Secondary).on_press(cancel),confirm_button].spacing(8).align_y(Alignment::Center)
+        actions
     ].spacing(16);
     container(container(content).padding(theme::DIALOG_PADDING).width(Length::Fill).max_width(500).style(theme::panel))
         .padding(16).center_x(Length::Fill).center_y(Length::Fill).into()
@@ -137,12 +137,22 @@ pub(crate) fn task_stepper<'a>(labels:&[&'static str],current:usize,dark:bool)->
     }
     container(line).width(Length::Fill).padding([8,0]).into()
 }
-/// Consistent review action order. Confirmation is disabled until valid.
-pub(crate) fn review_actions<'a>(dark:bool,back:Option<Message>,label:&str,confirm:Option<Message>)->iced::Element<'a,Message>{
+/// Shared form actions: cancellation, optional back/edit, then the primary action.
+pub(crate) fn form_actions<'a>(dark:bool,cancel:Option<(&str,Option<Message>)>,back:Option<Message>,label:&str,icon:&str,kind:ActionKind,submit:Option<Message>)->iced::Element<'a,Message>{
     use iced::{Length,widget::Space};
     let mut actions=row![Space::with_width(Length::Fill)].spacing(theme::SPACE).align_y(Alignment::Center);
+    if let Some((label,message))=cancel{actions=actions.push(action_kind(label.to_owned(),"close",dark,ActionKind::Secondary).on_press_maybe(message));}
     if let Some(message)=back{actions=actions.push(action_kind("Modifier","back",dark,ActionKind::Secondary).on_press(message));}
-    actions.push(action_kind(label.to_owned(),"check",dark,ActionKind::Primary).on_press_maybe(confirm)).into()
+    actions=actions.push(action_kind(label.to_owned(),icon,dark,kind).on_press_maybe(submit));
+    // Narrow windows must not clip the final action.
+    horizontal(actions).into()
+}
+pub(crate) fn save_actions<'a>(dark:bool,cancel:Option<(&str,Option<Message>)>,label:&str,save:Option<Message>)->iced::Element<'a,Message>{
+    form_actions(dark,cancel,None,label,"save",ActionKind::Primary,save)
+}
+/// Confirmation is disabled until valid.
+pub(crate) fn review_actions<'a>(dark:bool,back:Option<Message>,label:&str,confirm:Option<Message>)->iced::Element<'a,Message>{
+    form_actions(dark,None,back,label,"check",ActionKind::Primary,confirm)
 }
 #[cfg(test)]mod workflow_semantics_tests{
     use super::*;

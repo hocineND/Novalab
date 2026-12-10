@@ -141,7 +141,7 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
     let description=if new_order{format!("{count} prothèse(s) · {reason}")}else{reason.to_owned()};
     let save=controls::action_kind(if empty{"Enregistrer sans prescription"}else{"Vérifier et continuer"},"check",a.dark,ActionKind::Primary)
         .on_press_maybe(if empty{Some(Message::AddOrder)}else{ready.then_some(Message::ReviewPrescription)});
-    container(row![text(description).size(theme::BODY).width(Length::Fill),save].spacing(theme::SPACE).align_y(iced::Alignment::Center))
+    container(controls::horizontal(row![text(description).size(theme::BODY).width(Length::Fill),save].spacing(theme::SPACE).align_y(iced::Alignment::Center)))
         .padding([theme::SECTION,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
 }
 

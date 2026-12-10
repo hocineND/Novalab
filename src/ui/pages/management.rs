@@ -206,8 +206,7 @@ fn production_plan_panel(a:&App)->iced::Element<'_,Message>{
             for line in &est.lines{form=form.push(text(format!("{} · {} min · {}",line.name,line.minutes,fmt(line.amount))).size(theme::CAPTION));}
         }
     }}
-    form=form.push(row![controls::action_kind("Enregistrer le modèle","save",a.dark,ActionKind::Primary).on_press_maybe((e.dirty&&e.draft().is_some()).then_some(Message::SaveProductionPlan)),
-        controls::action(if e.dirty{"Annuler les modifications"}else{"Changer de modèle"},"close",a.dark,false).on_press(Message::CancelProductionPlan)].spacing(theme::SPACE));
+    form=form.push(controls::save_actions(a.dark,Some((if e.dirty{"Annuler les modifications"}else{"Changer de modèle"},Some(Message::CancelProductionPlan))),"Enregistrer le modèle",(e.dirty&&e.draft().is_some()).then_some(Message::SaveProductionPlan)));
     management_panel(form)
 }
 
@@ -466,7 +465,7 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
         crate::ui::controls::labelled("Main-d’œuvre par unité (DA)",crate::ui::controls::field("",&a.catalog.tariff_labour_cost).on_input(Message::TariffLabourCost)),
         crate::ui::controls::labelled("Frais fixes par restauration (DA)",crate::ui::controls::field("",&a.catalog.tariff_fixed_cost).on_input(Message::TariffFixedCost)),
         crate::ui::controls::labelled("Motif du changement (facultatif)",crate::ui::controls::field("",&a.catalog.tariff_reason).on_input(Message::TariffReason)),
-        row![crate::ui::controls::action("Enregistrer le tarif","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddCatalogue),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelTariff)].spacing(theme::SPACE)
+        crate::ui::controls::save_actions(a.dark,Some(("Annuler",Some(Message::CancelTariff))),"Enregistrer le tarif",Some(Message::AddCatalogue))
     ]));}
     if let Some(item)=a.catalog.catalogue.iter().find(|c|Some(c.id)==a.catalog.rule_target){body=body.push(graduated_rules(a,item));}
     let standards:Vec<_>=a.catalog.catalogue.iter().filter(|c|Some(c.id)==a.catalog.tariff_edit||matches_query(&a.search,&[&c.kind,&c.material])).collect();
@@ -821,7 +820,7 @@ fn cheque_detail<'a>(a:&'a App,q:&'a database::Cheque)->Column<'a,Message>{
     if matches!(b.cheque_action.as_str(),"deposited"|"rejected"){
         form=form.push(controls::labelled("Date (AAAA-MM-JJ)",controls::field("AAAA-MM-JJ",&b.cheque_date).on_input(Message::ChequeDate)));
         if b.cheque_action=="rejected"{form=form.push(controls::labelled("Motif du rejet",controls::field("Motif obligatoire",&b.cheque_reason).on_input(Message::ChequeReason)));}
-        return form.push(row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind("Confirmer","check",a.dark,ActionKind::Primary).on_press(Message::ChequeConfirm)].spacing(theme::SPACE));
+        return form.push(controls::form_actions(a.dark,Some(("Annuler",Some(Message::PaymentCancel))),None,"Confirmer","check",ActionKind::Primary,Some(Message::ChequeConfirm)));
     }
     if q.state=="received"{form=form.push(controls::action_kind("Remettre à l’encaissement","wallet",a.dark,ActionKind::Primary).on_press(Message::ChequeAction("deposited".into())));}
     if q.state=="deposited"{form=form.push(row![controls::action_kind("Confirmer l’encaissement","check",a.dark,ActionKind::Primary).on_press(Message::ChequeAction("cleared".into())),controls::action_kind("Signaler un rejet","close",a.dark,ActionKind::Secondary).on_press(Message::ChequeAction("rejected".into()))].spacing(theme::SPACE));}
@@ -869,18 +868,19 @@ fn refund_form(a:&App)->Column<'_,Message>{
 pub(crate) fn payment_bar(a:&App)->iced::Element<'_,Message>{
     use super::super::{theme,controls::{self,ActionKind}};
     let b=&a.billing;
+    let cancel=Some(("Annuler",Some(Message::PaymentCancel)));
     let actions=if b.receipt_completed.is_some()||b.refund_completed.is_some()||b.cheque_registered.is_some(){
-        row![controls::action_kind("Terminer","check",a.dark,ActionKind::Primary).on_press(Message::PaymentFinish)]
+        controls::review_actions(a.dark,None,"Terminer",Some(Message::PaymentFinish))
     }else if b.cheque_registration.is_some(){
-        row![controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind("Enregistrer le chèque","check",a.dark,ActionKind::Primary).on_press(Message::RecordCustomerPayment)]
+        controls::review_actions(a.dark,Some(Message::PaymentBack),"Enregistrer le chèque",Some(Message::RecordCustomerPayment))
     }else if b.refund_plan.is_some(){
-        row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind("Confirmer le remboursement","check",a.dark,ActionKind::Primary).on_press(Message::RecordCustomerPayment)]
+        controls::form_actions(a.dark,cancel,Some(Message::PaymentBack),"Confirmer le remboursement","check",ActionKind::Primary,Some(Message::RecordCustomerPayment))
     }else if let Some(plan)=&b.receipt_plan{
-        row![controls::action_kind("Annuler","close",a.dark,ActionKind::Quiet).on_press(Message::PaymentCancel),controls::action_kind("Modifier","back",a.dark,ActionKind::Secondary).on_press(Message::PaymentBack),controls::action_kind(if b.use_credit{"Confirmer l’affectation"}else{"Confirmer le règlement"},"check",a.dark,ActionKind::Primary).on_press_maybe((plan.advance==0||b.receipt_advance).then_some(Message::RecordCustomerPayment))]
+        controls::form_actions(a.dark,cancel,Some(Message::PaymentBack),if b.use_credit{"Confirmer l’affectation"}else{"Confirmer le règlement"},"check",ActionKind::Primary,(plan.advance==0||b.receipt_advance).then_some(Message::RecordCustomerPayment))
     }else{
-        row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::PaymentCancel),controls::action_kind(if b.refund_mode{"Vérifier le remboursement"}else{"Vérifier le règlement"},"forward",a.dark,ActionKind::Primary).on_press(Message::PreviewCustomerPayment)]
+        controls::form_actions(a.dark,cancel,None,if b.refund_mode{"Vérifier le remboursement"}else{"Vérifier le règlement"},"forward",ActionKind::Primary,Some(Message::PreviewCustomerPayment))
     };
-    container(controls::horizontal(actions.spacing(theme::SPACE))).padding([8,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome).into()
+    container(actions).padding([8,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome).into()
 }
 
 pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
@@ -973,7 +973,7 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
             text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(theme::CAPTION),
             pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.catalog.ref_category.is_empty()).then(||a.catalog.ref_category.clone()),Message::ReferenceCategory).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Catégorie").width(Length::Fill),
             crate::ui::controls::labelled("Libellé",crate::ui::controls::field("",&a.catalog.ref_label).on_input(Message::ReferenceLabel)),
-            row![crate::ui::controls::action_kind(if a.catalog.ref_edit.is_some(){"Enregistrer"}else{"Ajouter au référentiel"},"save",a.dark,crate::ui::controls::ActionKind::Primary).on_press_maybe((!a.catalog.ref_label.trim().is_empty()&&!a.catalog.ref_category.is_empty()).then_some(Message::SaveReference)),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelReference)].spacing(theme::SPACE)]));
+            crate::ui::controls::save_actions(a.dark,Some(("Annuler",Some(Message::CancelReference))),if a.catalog.ref_edit.is_some(){"Enregistrer"}else{"Ajouter au référentiel"},(!a.catalog.ref_label.trim().is_empty()&&!a.catalog.ref_category.is_empty()).then_some(Message::SaveReference))]));
     let entries:Vec<_>=a.catalog.dental_references.iter().filter(|e|(a.catalog.ref_category.is_empty()||a.catalog.ref_category==e.category)&&(Some(e.id)==a.catalog.ref_edit||matches_query(&a.search,&[&e.category,&e.label]))).collect();
     body=body.push(crate::ui::controls::field("Rechercher dans le référentiel",&a.search).on_input(Message::Search))
         .push(management_heading("Références",entries.len()));
