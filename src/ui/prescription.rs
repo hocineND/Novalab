@@ -22,6 +22,14 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         if a.rx.rx_custom_material{iced::Element::from(crate::ui::controls::field("Matériau personnalisé",&a.rx.material).on_input(Message::Material))}else{iced::Element::from(iced::widget::Space::with_height(0))},
         controls::labelled("Technicien responsable",responsible_field(a)),
         super::components::odontogram(a)].spacing(9);
+    if let Some(source)=&a.rx.external_reference{
+        let mut reference=column![row![text(format!("Référence DentalDB — dossier #{}",source.case_id)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Masquer la référence","close",a.dark,Some(Message::DentalDbHideReference))].align_y(iced::Alignment::Center),
+            text("Saisie manuelle : vérifiez le patient, le dentiste, la numérotation et les codes auprès du dossier source. Les lignes ci-dessous ne sont pas importées automatiquement.").size(theme::CAPTION)].spacing(theme::SPACE);
+        for r in source.rows.iter().filter(|r|!r.reference){
+            reference=reference.push(text(format!("Position {} · {} · {} · {}",r.position,r.work,r.material,if r.shades.is_empty(){"Teinte non précisée"}else{r.shades.as_str()})).size(theme::CAPTION));
+        }
+        body=column![container(reference).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill),body].spacing(theme::SECTION);
+    }
     body=body.push(text("Système de teinte").size(16));
     let mut systems=row![].spacing(6);
     for system in ["VITA Classical","VITA 3D-Master","Autre"]{systems=systems.push(button(system).style(if a.rx.prescription.shade_system==system{crate::ui::theme::primary}else{crate::ui::theme::secondary}).width(Length::Fill).on_press(Message::ShadeSystem(system.into())));}

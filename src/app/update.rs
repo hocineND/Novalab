@@ -52,6 +52,23 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         a.dentaldb_review_job=Some(token);
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::DentalDbReviewed(token,result));
     }
+    if matches!(&msg,Message::DentalDbHideReference){a.rx.external_reference=None;return Task::none();}
+    if matches!(&msg,Message::DentalDbOpenOrder){
+        if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||a.profile_photo_job.is_some()||a.documents.case_job.is_some(){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
+        let Some(review)=a.dentaldb_case.clone()else{return Task::none();};
+        if review.truncated||!review.rows.iter().any(|r|!r.reference)||!a.dentaldb_cases.contains(&review.case_id)||!can_leave_editor(a){return Task::none();}
+        leave_workspace(a);a.page=Page::Orders;a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;
+        if let Err(e)=refresh(a){a.message=e.to_string();return Task::none();}
+        super::prescription::handle_prescription(a,Message::OpenPrescription(true),account.role);
+        if a.rx.editor.is_new_order(){
+            // The source is reference material only. The operator chooses the patient,
+            // dentist, tooth positions, restoration, material and shade independently.
+            a.rx.external_reference=Some(review);
+        }
+        return Task::none();
+    }
     if let Message::DentalDbCaseReviewed(token,result)=&msg{
         if a.dentaldb_review_job!=Some(*token){return Task::none();}
         a.dentaldb_review_job=None;

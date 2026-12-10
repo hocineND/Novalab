@@ -175,7 +175,8 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             dentaldb=dentaldb.push(text(format!("Position {} · {} · {}{}{}",r.position,r.work,r.material,if r.shades.is_empty(){String::new()}else{format!(" · Teinte : {}",r.shades)},if r.reference{" · Référence non productive"}else{" · Correspondance à vérifier"})).size(theme::CAPTION));
         }
         if case.truncated{dentaldb=dentaldb.push(text("Résultat partiel : limite de lecture atteinte.").size(theme::CAPTION));}
-        dentaldb=dentaldb.push(text("Numérotation, matériaux et teintes non convertis. Aucun regroupement automatique en prothèses.").size(theme::CAPTION));
+        dentaldb=dentaldb.push(text("Numérotation, matériaux et teintes non convertis. Aucun regroupement automatique en prothèses.").size(theme::CAPTION))
+            .push(controls::action_kind("Ouvrir une nouvelle commande avec référence","forward",a.dark,ActionKind::Primary).on_press_maybe((!case.truncated&&case.rows.iter().any(|r|!r.reference)&&a.dentaldb_review_job.is_none()).then_some(Message::DentalDbOpenOrder)));
     }
     if !a.dentaldb_review_error.is_empty(){dentaldb=dentaldb.push(text(&a.dentaldb_review_error).size(theme::CAPTION));}
     body=body.push(setting_card("exocad — DentalDB","Examen local en lecture seule. Aucun nom de patient affiché ni aucune modification de la base source.",dentaldb));

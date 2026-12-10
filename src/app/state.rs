@@ -162,6 +162,7 @@ pub(crate) struct DocumentState {
 
 #[derive(Default)]
 pub(crate) struct ReceptionState {
+    pub(crate) external_reference:Option<crate::integrations::dentaldb::TechnicalReview>,
     pub(crate) received:String,
     pub(crate) patient_ref:String,
     pub(crate) agreed_price:String,

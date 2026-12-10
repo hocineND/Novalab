@@ -12,6 +12,7 @@ impl std::fmt::Display for StockFilter{
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     ReviewDentalDb, DentalDbReviewed(u64,Result<Option<(std::path::PathBuf,crate::integrations::dentaldb::Summary,Vec<i64>,Option<i64>)>,String>), ClearDentalDbReview,
+    DentalDbOpenOrder, DentalDbHideReference,
     DentalDbCase(i64), DentalDbCaseReviewed(u64,Result<crate::integrations::dentaldb::TechnicalReview,String>),
     DigitalRecoveryFinished(u64,Result<crate::digital_storage::RecoveryReport,String>),
     FocusTab(bool),
