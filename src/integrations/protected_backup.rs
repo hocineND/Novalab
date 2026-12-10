@@ -92,23 +92,83 @@ mod disk {
         if id==[0;16]{return Err(Error::InvalidRecord);}
         Ok(id.iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("")+".dpapi")
     }
-    /// Only a fixed application-private namespace, never a caller-selected path.
-    /// Create-new and flush; an interrupted write is rejected on load.
-    pub(super) fn save(id:[u8;16],record:&Record)->Result<(),Error>{
-        let cipher=protect(record)?;
-        let path=directory()?.join(name(id)?);
-        let mut file=OpenOptions::new().write(true).create_new(true).share_mode(0).open(path).map_err(|e|if e.kind()==std::io::ErrorKind::AlreadyExists{Error::Exists}else{Error::Io})?;
-        file.write_all(&cipher).and_then(|_|file.sync_all()).map_err(|_|Error::Io)
+    // The operation ID is included inside the DPAPI authenticated payload.
+    // A copied/renamed journal cannot be loaded as another operation.
+    fn sealed(id:[u8;16],record:&Record)->Result<Vec<u8>,Error>{
+        let mut plain=record.encode();
+        let mut payload=Vec::with_capacity(16+plain.len());
+        payload.extend_from_slice(&id);
+        payload.extend_from_slice(&plain);
+        wipe(&mut plain);
+        let result=transform(&payload,true);
+        wipe(&mut payload);
+        result
     }
-    pub(super) fn load(id:[u8;16],identity:[u8;32])->Result<Record,Error>{
-        let path=directory()?.join(name(id)?);
-        let meta=super::super::discovery::safe_metadata(&path).ok_or(Error::Io)?;
+    fn opened(cipher:&[u8],id:[u8;16],identity:[u8;32])->Result<Record,Error>{
+        let mut payload=transform(cipher,false)?;
+        let result=if payload.get(..16)==Some(id.as_slice()){
+            Record::decode(&payload[16..],identity).map_err(|_|Error::InvalidRecord)
+        }else{Err(Error::InvalidRecord)};
+        wipe(&mut payload);
+        result
+    }
+    fn read(path:&Path)->Result<Vec<u8>,Error>{
+        let meta=super::super::discovery::safe_metadata(path).ok_or(Error::Io)?;
         if !meta.is_file(){return Err(Error::Io);}
         if meta.len()>MAX_CIPHER as u64{return Err(Error::TooLarge);}
         let mut bytes=Vec::new();
-        OpenOptions::new().read(true).share_mode(0).open(&path).map_err(|_|Error::Io)?.take(MAX_CIPHER as u64+1).read_to_end(&mut bytes).map_err(|_|Error::Io)?;
+        OpenOptions::new().read(true).share_mode(0).custom_flags(0x00200000).open(path).map_err(|_|Error::Io)?.take(MAX_CIPHER as u64+1).read_to_end(&mut bytes).map_err(|_|Error::Io)?;
         if bytes.len()>MAX_CIPHER{return Err(Error::TooLarge);}
-        unprotect(&bytes,identity)
+        Ok(bytes)
+    }
+    fn identical(a:&Record,b:&Record)->bool{
+        a.original_fingerprint()==b.original_fingerprint()&&a.proposed_fingerprint()==b.proposed_fingerprint()
+    }
+    // MoveFileExW without REPLACE_EXISTING or COPY_ALLOWED: same-directory
+    // publication must not replace an existing journal or fall back to copying.
+    fn publish(stage:&Path,target:&Path)->Result<(),Error>{
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name="kernel32")]
+        extern "system" {fn MoveFileExW(existing:*const u16,new:*const u16,flags:u32)->i32;}
+        let from:Vec<u16>=stage.as_os_str().encode_wide().chain(Some(0)).collect();
+        let to:Vec<u16>=target.as_os_str().encode_wide().chain(Some(0)).collect();
+        if unsafe{MoveFileExW(from.as_ptr(),to.as_ptr(),0x8)}==0 {
+            return Err(match std::io::Error::last_os_error().raw_os_error(){Some(80|183)=>Error::Exists,_=>Error::Io});
+        }
+        Ok(())
+    }
+    pub(super) fn save(id:[u8;16],record:&Record)->Result<(),Error>{
+        let name=name(id)?;
+        let cipher=sealed(id,record)?;
+        let dir=directory()?;
+        let path=dir.join(&name);
+        let stage=dir.join(format!("{name}.partial"));
+        let mut file=OpenOptions::new().write(true).create_new(true).share_mode(0).open(&stage).map_err(|e|if e.kind()==std::io::ErrorKind::AlreadyExists{Error::Exists}else{Error::Io})?;
+        // Never delete a partial automatically: it may be needed for diagnostics.
+        file.write_all(&cipher).and_then(|_|file.sync_all()).map_err(|_|Error::Io)?;
+        drop(file);
+        let identity=record.identity();
+        let staged=opened(&read(&stage)?,id,identity)?;
+        if !identical(record,&staged){return Err(Error::InvalidRecord);}
+        if directory()?!=dir{return Err(Error::UnsafeDirectory);}
+        publish(&stage,&path)?;
+        let published=opened(&read(&path)?,id,identity)?;
+        if !identical(record,&published){return Err(Error::InvalidRecord);}
+        Ok(())
+    }
+    pub(super) fn load(id:[u8;16],identity:[u8;32])->Result<Record,Error>{
+        let path=directory()?.join(name(id)?);
+        opened(&read(&path)?,id,identity)
+    }
+    #[cfg(test)]
+    mod tests{
+        use super::*;
+        #[test]fn operation_binding(){
+            let r=super::super::tests::fixture();
+            let cipher=sealed([1;16],&r).unwrap();
+            assert!(opened(&cipher,[1;16],[3;32]).is_ok());
+            assert!(matches!(opened(&cipher,[2;16],[3;32]),Err(Error::InvalidRecord)));
+        }
     }
 }
 /// IDs must be unique operation identifiers from the future transaction coordinator.

@@ -23,6 +23,7 @@ impl Record {
         let original=backup.original_bytes().map(|b|b.to_vec());
         Ok(Self{identity,original,proposed})
     }
+    pub(super) fn identity(&self)->[u8;32]{self.identity}
     pub fn encode(&self)->Vec<u8>{
         let bytes=self.original.as_deref().unwrap_or(&[]);
         let mut out=Vec::with_capacity(HEADER+bytes.len()+32);
