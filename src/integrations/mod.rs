@@ -4,6 +4,7 @@ pub mod registry;
 pub mod version;
 pub mod profiles;
 pub mod shortcuts;
+pub mod diagnostics;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();

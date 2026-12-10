@@ -27,7 +27,7 @@ const MAX_ENTRIES: usize = 12000;
 const MAX_DEPTH: usize = 4;
 const MAX_CANDIDATES: usize = 128;
 
-fn safe_metadata(path: &Path) -> Option<std::fs::Metadata> {
+pub(super) fn safe_metadata(path: &Path) -> Option<std::fs::Metadata> {
     let m = std::fs::symlink_metadata(path).ok()?;
     if m.file_type().is_symlink() { return None; }
     #[cfg(windows)] {
@@ -67,8 +67,8 @@ pub fn discover(roots: &[PathBuf]) -> Report {
         if report.examined >= MAX_ENTRIES || report.candidates.len() >= MAX_CANDIDATES {
             report.truncated = true; break;
         }
-        let Some(m) = safe_metadata(&path) else { report.inaccessible += 1; continue; };
         report.examined += 1;
+        let Some(m) = safe_metadata(&path) else { report.inaccessible += 1; continue; };
         if m.is_file() {
             if let Some(c) = inspect_executable(&path) {
                 if seen.insert((c.product, c.executable.clone())) { report.candidates.push(c); }
