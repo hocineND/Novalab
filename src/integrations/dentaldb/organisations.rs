@@ -30,7 +30,7 @@ pub struct Practice{
     pub email:Option<String>,
     pub laboratory_exists:bool,
 }
-fn text(row:&Row<'_>,column:usize)->Result<Option<String>,Error>{
+pub(super) fn text(row:&Row<'_>,column:usize)->Result<Option<String>,Error>{
     match row.get_ref(column).map_err(|_|Error::Query)?{
         ValueRef::Null=>Ok(None),
         ValueRef::Text(b) if b.len()<=MAX_TEXT=>{
@@ -41,10 +41,10 @@ fn text(row:&Row<'_>,column:usize)->Result<Option<String>,Error>{
         _=>Err(Error::InvalidRecord),
     }
 }
-fn key(row:&Row<'_>,column:usize)->Result<i64,Error>{
+pub(super) fn key(row:&Row<'_>,column:usize)->Result<i64,Error>{
     row.get(column).map_err(|_|Error::InvalidRecord)
 }
-fn limit(size:usize)->Result<i64,Error>{
+pub(super) fn limit(size:usize)->Result<i64,Error>{
     if size==0||size>MAX_PAGE{return Err(Error::InvalidPage);}
     Ok(size as i64+1)
 }

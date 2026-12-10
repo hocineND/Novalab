@@ -3,6 +3,8 @@ use rusqlite::{Connection,OpenFlags};
 use std::{path::Path,time::Duration};
 use super::{discovery,external_identity::{ExternalKey,EntityKey}};
 mod organisations;
+mod people;
+pub use people::{PatientReference,TechnicianReference,PatientDetails};
 pub use organisations::{Laboratory,Practice,Page};
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum Error { UnsafePath, Open, UnsupportedSchema, InvalidIdentity, Query, InvalidPage, InvalidRecord }
@@ -28,7 +30,7 @@ const REQUIRED:&[(&str,&[(&str,i64)])]=&[
     ("databaseInformation",&[("id",1)]),
     ("laboratories",&[("id",1),("name",0),("language",0),("country",0),("city",0),("zip",0),("street",0)]),
     ("clients",&[("lab_id",1),("practice_id",2),("name",0),("language",0),("country",0),("city",0),("zip",0),("street",0),("email",0)]),
-    ("patients",&[("lab_id",1),("practice_id",2),("patient_id",3)]),
+    ("patients",&[("lab_id",1),("practice_id",2),("patient_id",3),("fname",0),("lname",0),("dateOfBirth",0)]),
     ("technicians",&[("lab_id",1),("tech_id",2)]),
     ("Treatment",&[("treatment_id",1),("projectGUID",0),("practice_lab_id",0),("practice_pr_id",0),("patient_lab_id",0),("patient_practice_id",0),("patient_patient_id",0),("workParamInfoId",0)]),
     ("ToothWork",&[("id",1),("treatment_id",0),("ToothId",0),("WorkTypeSN",0),("MaterialSN",0)]),
