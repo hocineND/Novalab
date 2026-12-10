@@ -10,6 +10,7 @@ pub mod effective_settings;
 pub mod change_preview;
 pub mod rollback;
 pub mod ecosystem;
+pub mod journal;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();

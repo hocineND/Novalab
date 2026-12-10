@@ -53,6 +53,9 @@ impl Backup {
         Ok(Self { original, proposed })
     }
 
+    pub(super) fn original_bytes(&self) -> Option<&[u8]> {
+        match &self.original { Original::Missing => None, Original::Present(b) => Some(b) }
+    }
     pub fn original_fingerprint(&self) -> SnapshotFingerprint { self.original.fingerprint() }
     pub fn proposed_fingerprint(&self) -> SnapshotFingerprint { self.proposed }
 
