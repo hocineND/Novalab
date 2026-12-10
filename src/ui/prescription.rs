@@ -94,10 +94,11 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
         else{"Prêt à enregistrer."};
     let label=if new_order{"Créer la commande"}else if a.rx.editor.edit_id().is_some(){"Enregistrer"}else{"Ajouter la prothèse"};
     let save=controls::action_kind(label,"check",a.dark,ActionKind::Primary).on_press_maybe(ready.then_some(Message::SavePrescription));
-    let mut actions=row![text(reason).size(theme::BODY).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    if !a.rx.cancel_confirm{actions=actions.push(save);}
-    container(controls::horizontal(actions))
-        .padding([theme::SECTION,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
+    // This row is bounded by the workspace, never by a horizontal scrollable.
+    // The text may wrap; the primary button always keeps its intrinsic width.
+    let notice=if !a.message.is_empty()&&!matches!(a.message.as_str(),"Connecté."|"Base locale prête."){format!("{} · {}",a.message,reason)}else{reason.to_owned()};
+    let actions=row![text(notice).size(theme::CAPTION).width(Length::Fill),save.width(Length::Shrink)].spacing(theme::SPACE).align_y(iced::Alignment::Center).width(Length::Fill);
+    container(actions).padding([8,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
 }
 
 fn unit_panel(a:&App)->Element<'_,Message>{

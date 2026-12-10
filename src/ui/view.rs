@@ -95,14 +95,16 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
     }
     content=content.push(super::touch_scroll::workspace(a.page,scrollable(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
-    if matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none(){
-        content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));
-    }
-    if a.page==Page::Payments&&(a.billing.invoice_id.is_some()||a.billing.payment_customer.is_some()){
-        content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
-    }
-    if !a.message.is_empty(){
-        content=content.push(iced::widget::horizontal_rule(1)).push(container(scrollable(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).height(Length::Shrink)).max_height(100).padding([theme::SPACE,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
+    let prescription_open=matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
+    if prescription_open{
+        if !a.rx.cancel_confirm{content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));}
+    }else{
+        if a.page==Page::Payments&&(a.billing.invoice_id.is_some()||a.billing.payment_customer.is_some()){
+            content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
+        }
+        if !a.message.is_empty()&&!matches!(a.message.as_str(),"Connecté."|"Base locale prête."){
+            content=content.push(iced::widget::horizontal_rule(1)).push(container(text(&a.message).size(theme::CAPTION)).padding([6,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
+        }
     }
     content
     };
