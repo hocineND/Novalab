@@ -641,6 +641,12 @@ UPDATE schema_version SET version=22;")?;}
     }
     if version<=49 {super::production_plan::migrate(&tx)?;tx.execute("UPDATE schema_version SET version=50",[])?;}
     if version<=50 {super::production_plan::migrate_actual_overhead(&tx)?;tx.execute("UPDATE schema_version SET version=51",[])?;}
+    // Additive indexes are safe for existing databases; no data or schema-version changes.
+    tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
+        CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
+        CREATE INDEX IF NOT EXISTS perf_orders_dentist ON orders(dentist_id);
+        CREATE INDEX IF NOT EXISTS perf_stage_history_case ON stage_history(prosthesis_id,id);
+        CREATE INDEX IF NOT EXISTS perf_personnel_assignments_case ON personnel_assignments(prosthesis_id,id);")?;
     super::reference::seed_inspection_templates(&tx)?;
     super::reference::seed_staff_functions(&tx)?;
     tx.commit()?;
@@ -739,5 +745,24 @@ mod migration_integrity_tests{
         c.execute("INSERT INTO schema_version VALUES(?1)",[SCHEMA_VERSION]).unwrap();
         assert!(initialize_connection(&mut c).is_err());assert_eq!(c.query_row("SELECT COUNT(*) FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),2);
         assert!(c.is_autocommit());
+    }
+}
+
+#[cfg(test)]
+mod performance_index_tests{
+    use super::*;
+    #[test]fn frequently_used_relationship_queries_have_indexes(){
+        let mut c=Connection::open_in_memory().unwrap();initialize_connection(&mut c).unwrap();
+        for (sql,index) in [
+            ("SELECT id FROM prostheses WHERE order_id=1 AND stage='livree'","perf_prostheses_order_stage"),
+            ("SELECT SUM(amount_minor) FROM payments WHERE invoice_id=1","perf_payments_invoice"),
+            ("SELECT id FROM orders WHERE dentist_id=1","perf_orders_dentist"),
+            ("SELECT * FROM stage_history WHERE prosthesis_id=1 ORDER BY id DESC","perf_stage_history_case"),
+            ("SELECT * FROM personnel_assignments WHERE prosthesis_id=1 ORDER BY id DESC","perf_personnel_assignments_case")
+        ]{
+            let mut q=c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let rows=q.query_map([],|r|r.get::<_,String>(3)).unwrap().collect::<SqlResult<Vec<_>>>().unwrap();
+            assert!(rows.iter().any(|r|r.contains(index)),"{sql}: {rows:?}");
+        }
     }
 }
