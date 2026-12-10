@@ -10,6 +10,7 @@ mod parameters;
 pub mod labels;
 pub mod provenance;
 pub mod inventory_mapping;
+pub mod validation;
 pub use parameters::{ParameterIndex,ParameterKind,ParameterEntry,ParameterScope,ParameterField,Dependency,DependencyGroup,OptionValue};
 pub use work_types::{WorkIndex,WorkDefinition,MaterialRule,PairEvidence,WorkRole};
 pub use shades::{ShadeGroup,ShadeDefinition,ShadeEvidence};
