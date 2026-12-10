@@ -6,6 +6,8 @@ mod organisations;
 mod people;
 mod treatments;
 mod tooth_work;
+mod validation;
+pub use validation::{Validation,CaseIssue,CaseReview,Orphans};
 pub use tooth_work::{ToothWork,ToothPosition,WorkRole,MaterialParameter};
 pub use treatments::{Treatment,Reference,GuidState,Parameter,RawDate};
 pub use people::{PatientReference,TechnicianReference,PatientDetails};
