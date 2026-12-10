@@ -18,4 +18,4 @@ Native Windows Rust/Iced/WGPU; no WebView requirement. Reuse existing case_files
 
 Example categories: prescriptions, scans/antagonists/bite, CAD designs, CAM/slicer/print files, photos, documents, archives and complete project folders, quality and delivery evidence, material certificates. STL alone does not distinguish scan from manufacturing output. Maintain shared UI patterns, existing SVG identity and progressive disclosure. Validate actual laboratory workflow with pilot users before expanding automation.
 
-No implementation authorized by this roadmap. Resume S6 stabilization, then S7 backup/recovery/update, S8 lab pilot and S9 stable 1.0.
+Superseded release scheduling: stable-channel 1.1 pilot, then versions 1.2–1.6 as allocated in version-roadmap.md. No feature implementation authorized merely by creating branches.

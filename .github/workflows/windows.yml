@@ -3,6 +3,8 @@ name: Windows native build
 # Manual validation: hosted fallback or trusted repository-scoped Windows x64 runner.
 # Never add pull_request triggers to this personal-machine workflow.
 on:
+  push:
+    branches: ['publish/1.1']
   workflow_dispatch:
     inputs:
       runner:
@@ -139,7 +141,7 @@ jobs:
           gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" --notes "Development build $env:GITHUB_RUN_NUMBER; test data only."
           if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
   release:
-    if: inputs.validation_only != true && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true))
+    if: inputs.validation_only != true && (github.ref == 'refs/heads/publish/1.1' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true))
     needs: build
     runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
@@ -157,10 +159,14 @@ jobs:
         run: |
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
           $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
-          if ($env:GITHUB_REF -eq 'refs/heads/main') {
+          if ($env:GITHUB_REF -eq 'refs/heads/publish/1.1') {
+            if ($version -ne '1.1.0') { throw "Pilot publication branch requires version 1.1.0" }
+            $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
+            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --latest --title "Novalab 1.1.0 — Version pilote" --notes-file docs/release-1.1.0.md
+          } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
             if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Stable semantic version required" }
             $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
-            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab $version" --notes-file docs/release-1.0.0.md
+            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab $version" --notes-file "docs/release-$version.md"
           } else {
             if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Release tag does not match Cargo version" }
             gh release create "$env:GITHUB_REF_NAME" @assets --repo "$env:GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Novalab $version" --notes "Prototype Windows x64. Données fictives uniquement."
