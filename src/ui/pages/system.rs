@@ -158,6 +158,15 @@ impl std::fmt::Display for TechnicianChoice{
 }
 pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     let mode=match a.money_mode.as_str(){"centimes"=>MoneyDisplay::Centime,"both"=>MoneyDisplay::Both,_=>MoneyDisplay::Dinar};
+    let mut dentaldb=column![controls::action_kind(if a.dentaldb_review_job.is_some(){"Analyse en cours…"}else{"Examiner une base DentalDB"},"folder",a.dark,ActionKind::Secondary).on_press_maybe(a.dentaldb_review_job.is_none().then_some(Message::ReviewDentalDb))].spacing(theme::SPACE);
+    if let Some(s)=&a.dentaldb_review{
+        dentaldb=dentaldb.push(text(format!("{} dossiers · {} cabinets · {} patients · {} lignes techniques",s.projects,s.clients,s.patients,s.tooth_work_rows)))
+            .push(text(format!("Identifiants absents ou non textuels : {} · Groupes d’identifiants répétés : {}",s.missing_project_guids,s.duplicate_guid_groups)).size(theme::CAPTION))
+            .push(text("Aucune commande créée. Les correspondances cliniques et techniques doivent être validées avant tout transfert.").size(theme::CAPTION))
+            .push(controls::action_kind("Effacer le résultat","close",a.dark,ActionKind::Secondary).on_press(Message::ClearDentalDbReview));
+    }
+    if !a.dentaldb_review_error.is_empty(){dentaldb=dentaldb.push(text(&a.dentaldb_review_error).size(theme::CAPTION));}
+    body=body.push(setting_card("exocad — DentalDB","Examen local en lecture seule. Aucun nom de patient affiché ni aucune modification de la base source.",dentaldb));
     body=body.push(text("Préférences du laboratoire").size(theme::HEADING))
         .push(setting_card("Affichage monétaire","Les factures et la saisie restent en DA.",column![
             iced::widget::pick_list(vec![MoneyDisplay::Dinar,MoneyDisplay::Centime,MoneyDisplay::Both],Some(mode),|v|Message::MoneyMode(v.key().into())).style(theme::dropdown),

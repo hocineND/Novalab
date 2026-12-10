@@ -6,6 +6,9 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) dentaldb_review:Option<crate::integrations::dentaldb::Summary>,
+    pub(crate) dentaldb_review_job:Option<u64>,
+    pub(crate) dentaldb_review_error:String,
     pub(crate) plan_editor:ProductionPlanEditor,
     pub(crate) resource_editor:ResourceEditor,pub(crate) resources:Vec<database::CostResource>,
     pub(crate) inventory:InventoryState,
