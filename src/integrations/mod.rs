@@ -17,6 +17,7 @@ pub mod elevation;
 pub mod dentaldb;
 pub mod external_identity;
 pub mod catalogue;
+pub mod project_exchange;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
