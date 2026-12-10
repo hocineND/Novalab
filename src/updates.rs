@@ -176,13 +176,31 @@ pub fn download(db:&Path,release:Available)->Result<Downloaded,String>{
     if let Err(e)=result{let _=std::fs::remove_file(&path);return Err(e);}
     Ok(Downloaded{release,path,hash})
 }
-pub fn launch(db:&Path,download:&Downloaded)->Result<(),String>{
+pub fn prepare_install(db:&Path,download:&Downloaded)->Result<std::path::PathBuf,String>{
+    validate_install(db,download)?;
+    let saved=crate::backup::create_complete(db)?;
+    validate_install(db,download)?;
+    Ok(saved)
+}
+fn validate_install(db:&Path,download:&Downloaded)->Result<(),String>{
+    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("updates");
+    let path=std::fs::canonicalize(&download.path).map_err(|e|e.to_string())?;
+    if !path.starts_with(std::fs::canonicalize(root).map_err(|e|e.to_string())?)||
+        download.path.file_name().and_then(|n|n.to_str())!=Some(download.release.name.as_str()){
+        return Err("Emplacement de l’installateur invalide.".into());
+    }
+    let meta=std::fs::symlink_metadata(&download.path).map_err(|e|e.to_string())?;
+    if !meta.is_file()||meta.file_type().is_symlink()||meta.len()!=download.release.size{return Err("Installateur modifié.".into());}
+    #[cfg(windows)]{use std::os::windows::fs::MetadataExt;if meta.file_attributes()&0x400!=0{return Err("Point de réanalyse refusé.".into());}}
+    if !development_channel(Some(db))&&download.release.tag.starts_with("dev-build-"){return Err("Version expérimentale non autorisée sur le canal stable.".into());}
     if download.release.build<=BUILD.parse().unwrap_or(0){return Err("Version non supérieure.".into());}
-    verify(&download.path,&download.hash)?;
+    verify(&download.path,&download.hash)
+}
+pub fn launch_prepared(db:&Path,download:&Downloaded)->Result<(),String>{
+    validate_install(db,download)?;
     #[cfg(windows)]{
         // Inno Setup remembers the registered installation directory, including custom paths.
         // Never install into an arbitrary portable executable directory.
-        let _saved=crate::backup::create(db,&crate::backup::directory(db)?)?;
         // Only use silent update mode when the running executable matches the
         // registered per-user Inno Setup installation. Portable copies retain the wizard.
         let current=std::env::current_exe().map_err(|e|e.to_string())?;

@@ -11,6 +11,24 @@ use super::prescription::*;
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     // Backup owns an exclusive UI operation until its worker returns.
     // In particular, restore, logout and installer launch cannot race it.
+    if let Message::UpdatePrepared(token,result)=&msg{
+        if a.backup_job!=Some(*token){return Task::none();}
+        a.backup_job=None;a.update_busy=false;
+        let Some((p,old))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
+        if !auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==Role::Admin){*a=start();return Task::none();}
+        match result{
+            Ok(saved)=>{
+                if let Some(download)=&a.update_downloaded{
+                    match updates::launch_prepared(p,download){
+                        Ok(())=>return iced::exit(),
+                        Err(e)=>a.update_status=format!("Installation impossible : {e}. Sauvegarde : {}",saved.display()),
+                    }
+                }
+            },
+            Err(e)=>a.update_status=format!("Installation annulée : {e}"),
+        }
+        return Task::none();
+    }
     if let Message::BackupVerified(token,result)=&msg{
         if a.backup_job!=Some(*token){return Task::none();}
         a.backup_job=None;
@@ -157,7 +175,18 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             match msg{
                 Message::CheckUpdates=>{a.update_busy=true;a.update_available=None;a.update_downloaded=None;a.update_status="Recherche des mises à jour…".into();let dev=a.update_dev;let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::check(dev));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},Message::UpdatesChecked);},
                 Message::DownloadUpdate=>{if let Some(release)=a.update_available.clone(){a.update_busy=true;a.update_status="Téléchargement et vérification…".into();let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::download(&p,release));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Téléchargement interrompu.".into()))},Message::UpdateDownloaded);}},
-                Message::InstallUpdate=>{if a.documents.case_job.is_some()||a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();}if let Some(download)=&a.update_downloaded{match updates::launch(&p,download){Ok(())=>return iced::exit(),Err(e)=>a.update_status=e,}}},
+                Message::InstallUpdate=>{
+                    if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some()||a.production.cost_draft_pending()||a.plan_editor.dirty||a.plan_editor.overhead_dirty||a.resource_editor.dirty||a.inventory.recipe.dirty||super::commercial::receipt_dirty(a){
+                        a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();
+                    }
+                    if let Some(download)=a.update_downloaded.clone(){
+                        let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+                        let worker=std::thread::Builder::new().name("novalab-update-backup".into()).spawn(move||{let _=tx.send(updates::prepare_install(&p,&download));});
+                        if let Err(e)=worker{a.update_status=format!("Préparation impossible : {e}");return Task::none();}
+                        a.backup_job=Some(token);a.update_busy=true;a.update_status="Sauvegarde complète avant installation…".into();
+                        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Préparation interrompue.".into()))},move|result|Message::UpdatePrepared(token,result));
+                    }
+                },
                 _=>{}
             }
             return Task::none();
