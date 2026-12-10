@@ -50,7 +50,7 @@ pub fn select_executable(expected: Product, path: &Path) -> Result<DetectedAppli
     if actual != expected { return Err(SelectionError::WrongProduct); }
     // Reject reparse/symlink ancestors rather than following an alias to another installation.
     for ancestor in path.ancestors() {
-        if ancestor.as_os_str().is_empty() { continue; }
+        if !ancestor.has_root() { continue; }
         let m = std::fs::symlink_metadata(ancestor).map_err(|_| SelectionError::Unavailable)?;
         if m.file_type().is_symlink() || discovery::safe_metadata(ancestor).is_none() {
             return Err(SelectionError::UnsafePath);

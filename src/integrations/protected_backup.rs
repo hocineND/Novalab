@@ -73,7 +73,7 @@ mod disk {
         let root=std::env::var_os("LOCALAPPDATA").map(PathBuf::from).ok_or(Error::UnsafeDirectory)?;
         use std::path::{Component,Prefix};
         if !root.is_absolute()||!matches!(root.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)))||root.components().any(|c|matches!(c,Component::ParentDir)){return Err(Error::UnsafeDirectory);}
-        for p in root.ancestors().filter(|p|!p.as_os_str().is_empty()){
+        for p in root.ancestors().filter(|p|p.has_root()){
             if !super::super::discovery::safe_metadata(p).is_some_and(|m|m.is_dir()){return Err(Error::UnsafeDirectory);}
         }
         let mut dir=root;
@@ -186,7 +186,7 @@ pub fn load(id:[u8;16],identity:[u8;32])->Result<Record,Error>{
 mod tests{
     use super::*;
     use super::super::{configuration::{ConfigFile,ConfigKind,FileState},rollback::Backup};
-    fn fixture()->Record{
+    pub(super) fn fixture()->Record{
         let file=ConfigFile{kind:ConfigKind::UserOverride,path:"fixture.xml".into(),state:FileState::Present{bytes:b"synthetic configuration".to_vec()}};
         Record::capture([3;32],&Backup::capture(&file,b"new").unwrap()).unwrap()
     }

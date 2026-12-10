@@ -30,7 +30,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<String, Error> {
     std::str::from_utf8(bytes).map(str::to_owned).map_err(|_|Error::Encoding)
 }
 pub(super) fn parse(text: &str) -> Result<Document<'_>, Error> {
-    let doc=Document::parse_with_options(text, ParsingOptions { allow_dtd:false, nodes_limit:MAX_NODES }).map_err(|_|Error::Malformed)?;
+    let doc=Document::parse_with_options(text, ParsingOptions { allow_dtd:false, nodes_limit:MAX_NODES, ..Default::default() }).map_err(|_|Error::Malformed)?;
     for node in doc.descendants().filter(|n|n.is_element()) {
         if node.ancestors().take(MAX_DEPTH+2).count()>MAX_DEPTH+1 { return Err(Error::Depth); }
     }

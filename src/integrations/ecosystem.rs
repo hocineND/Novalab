@@ -51,13 +51,12 @@ fn local_executable(raw:&str)->Option<PathBuf>{
     use std::path::{Component,Prefix};
     let expanded=expand_env(raw)?;
     let path=Path::new(&expanded);
+    if expanded.get(2..)?.contains(':'){return None;}
     // Relative paths need a verified vendor base; registry macros are deferred.
     if !path.is_absolute() || !matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_))) {return None;}
     if path.components().any(|c|matches!(c,Component::ParentDir)) {return None;}
     if !path.extension().and_then(|x|x.to_str()).is_some_and(|x|x.eq_ignore_ascii_case("exe")) {return None;}
-    for ancestor in path.ancestors().filter(|p|!p.as_os_str().is_empty()){
-        discovery::safe_metadata(ancestor)?;
-    }
+    if !discovery::safe_ancestors(path){return None;}
     if !discovery::safe_metadata(path)?.is_file(){return None;}
     path.canonicalize().ok()
 }

@@ -84,7 +84,7 @@ fn scan(roots: Vec<PathBuf>) -> Report {
 }
 pub fn discover_shortcuts() -> Report {
     #[cfg(windows)] {
-        let roots=["APPDATA","ProgramData"].iter().filter_map(std::env::var_os)
+        let roots=["APPDATA","ProgramData"].iter().filter_map(|name|std::env::var_os(*name))
             .map(|p|PathBuf::from(p).join(r"Microsoft\Windows\Start Menu\Programs")).collect();
         scan(roots)
     }

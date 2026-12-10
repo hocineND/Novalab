@@ -87,7 +87,7 @@ fn inventory(product: Product, exe: &Path) -> Inspection {
     }
     let dir = module.join("config");
     // All ancestors must be real directories, not reparse points.
-    if dir.ancestors().filter(|p| !p.as_os_str().is_empty()).any(|p| !discovery::safe_metadata(p).is_some_and(|m|m.is_dir())) {
+    if !discovery::safe_ancestors(&dir) || !discovery::safe_metadata(&dir).is_some_and(|m|m.is_dir()) {
         out.blockers.push(Blocker::UnsafeDirectory); return out;
     }
     out.directory=Some(dir.clone());
@@ -116,7 +116,7 @@ pub fn inspect(app: &DetectedApplication) -> Inspection {
 /// The result is advisory only, not a race-free transaction or write authorization.
 pub fn unchanged(file: &ConfigFile) -> bool {
     match &file.state {
-        FileState::Missing | FileState::Present{..} => read_bounded(&file.path)==file.state,
+        FileState::Missing | FileState::Present{..} => file.path.parent().is_some_and(discovery::safe_ancestors) && read_bounded(&file.path)==file.state,
         _ => false,
     }
 }

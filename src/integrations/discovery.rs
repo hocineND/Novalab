@@ -38,11 +38,22 @@ pub(super) fn safe_metadata(path: &Path) -> Option<std::fs::Metadata> {
     Some(m)
 }
 
+/// Advisory local path checks; not a race-free authorization boundary.
+pub(super) fn safe_ancestors(path:&Path)->bool{
+    if !path.is_absolute() || path.components().any(|c|matches!(c,std::path::Component::ParentDir)){return false;}
+    #[cfg(windows)] {
+        use std::path::{Component,Prefix};
+        if !matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)|Prefix::VerbatimDisk(_))){return false;}
+        // Skip bare drive prefix (C:), which is drive-relative, not a directory.
+    }
+    path.ancestors().filter(|p|p.has_root()).all(|p|safe_metadata(p).is_some())
+}
+
 /// Explicit executable hints (registry/shortcut/manual picker later).
 /// Does not launch, modify, or certify any candidate.
 pub fn inspect_executable(path: &Path) -> Option<Candidate> {
     let product = Product::from_executable(path)?;
-    if !safe_metadata(path)?.is_file() { return None; }
+    if !safe_ancestors(path) || !safe_metadata(path)?.is_file() { return None; }
     let executable = path.canonicalize().ok()?;
     Some(Candidate { product, executable })
 }
@@ -68,6 +79,7 @@ pub fn discover(roots: &[PathBuf]) -> Report {
             report.truncated = true; break;
         }
         report.examined += 1;
+        if depth==0 && !safe_ancestors(&path){report.inaccessible+=1;continue;}
         let Some(m) = safe_metadata(&path) else { report.inaccessible += 1; continue; };
         if m.is_file() {
             if let Some(c) = inspect_executable(&path) {

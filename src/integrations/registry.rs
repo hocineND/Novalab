@@ -69,6 +69,7 @@ mod native {
                     let mut len = buf.len() as u32;
                     let status = unsafe { RegEnumKeyExW(key.0, i, buf.as_mut_ptr(), &mut len, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
                     if status == 259 { break; }
+                    if i == 4095 { report.truncated = true; }
                     if status != 0 || len as usize >= buf.len() { report.unavailable += 1; continue; }
                     let mut sub = buf[..len as usize].to_vec(); sub.push(0);
                     let Some(name) = read(key.0, &sub, "DisplayName") else { continue; };
@@ -78,7 +79,6 @@ mod native {
                         if super::plausible_root(&path) && roots.len() < 64 { roots.insert(path); }
                         else { report.truncated = true; }
                     }
-                    if i == 4095 { report.truncated = true; }
                 }
             }
         }
@@ -163,7 +163,7 @@ fn plausible_root(path: &Path) -> bool {
     if parts.len() < 2 || parts.iter().any(|p| *p == "." || *p == "..") { return false; }
     let lower = s.trim_end_matches(['\\','/']).to_ascii_lowercase();
     if ["ProgramFiles","ProgramFiles(x86)","ProgramW6432","SystemRoot","USERPROFILE","LOCALAPPDATA","APPDATA","SystemDrive"].iter()
-        .filter_map(std::env::var_os).any(|p| p.to_string_lossy().trim_end_matches(['\\','/']).eq_ignore_ascii_case(&lower)) { return false; }
+        .filter_map(|name|std::env::var_os(*name)).any(|p| p.to_string_lossy().trim_end_matches(['\\','/']).eq_ignore_ascii_case(&lower)) { return false; }
     let last = parts.last().unwrap().to_ascii_lowercase();
     !matches!(last.as_str(), "windows"|"program files"|"program files (x86)"|"users"|"programdata"|"appdata"|"local"|"roaming"|"system32"|"syswow64")
 }
