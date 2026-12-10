@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 mod materials;
 mod shades;
 mod work_types;
+mod parameters;
+pub use parameters::{ParameterIndex,ParameterKind,ParameterEntry,ParameterScope,ParameterField,Dependency,DependencyGroup,OptionValue};
 pub use work_types::{WorkIndex,WorkDefinition,MaterialRule,PairEvidence,WorkRole};
 pub use shades::{ShadeGroup,ShadeDefinition,ShadeEvidence};
 pub use materials::{MaterialDefinition,MaterialRole,MaterialIndex,GroupMatch};
@@ -21,6 +23,7 @@ pub struct Catalogue {
     pub material_index:MaterialIndex,
     pub work_types:Vec<String>,
     pub work_index:WorkIndex,
+    pub parameter_index:ParameterIndex,
     pub material_properties:Vec<String>,
     pub numeric_parameters:Vec<String>,
     pub textual_parameters:Vec<String>,
@@ -67,10 +70,11 @@ pub fn inspect(bytes:&[u8])->Result<Catalogue,Error>{
     let (work_types,w)=codes(child(work,"WorkTypeList")?,&["WorkType"])?;
     let work_index=work_types::extract(work,&material_index)?;
     let (numeric,n)=codes(child(work,"NumericParameters")?,&["NumericParameter","NumericParameterEnumerative"])?;
+    let parameter_index=parameters::extract(work)?;
     let (textual,t)=codes(child(work,"TextualParameters")?,&["TextualParameter"])?;
     if materials_ids.is_empty()||work_types.is_empty(){return Err(Error::Layout);}
     // Images, links, paths, and executable or clinical settings are not consumed.
-    Ok(Catalogue{revision:Revision(Sha256::digest(bytes).into()),name,materials:materials_ids,material_index,work_types,work_index,material_properties:properties,numeric_parameters:numeric,textual_parameters:textual,unknown_parameter_elements:m+p+w+n+t})
+    Ok(Catalogue{revision:Revision(Sha256::digest(bytes).into()),name,materials:materials_ids,material_index,work_types,work_index,parameter_index,material_properties:properties,numeric_parameters:numeric,textual_parameters:textual,unknown_parameter_elements:m+p+w+n+t})
 }
 #[cfg(test)]
 mod tests{
