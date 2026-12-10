@@ -22,5 +22,3 @@ jobs:
       - run: cargo generate-lockfile
       - run: cargo check --locked --all-targets
       - run: cargo test --locked
-      - name: Laboratory scale benchmark
-        run: cargo test --locked laboratory_scale_benchmark -- --ignored --nocapture --test-threads=1

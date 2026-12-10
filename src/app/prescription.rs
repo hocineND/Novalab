@@ -185,9 +185,10 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         Message::ToothDragEnd=>a.rx.tooth_drag=None,
         Message::ClearTeeth=>{a.rx.tooth_drag=None;a.rx.teeth.clear();a.rx.prescription.units.clear();},
         Message::ToggleTooth(n)=>{
-            a.rx.prescription.units.remove(&n);
-            let mut selected: std::collections::BTreeSet<u8>=a.rx.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
-            if !selected.insert(n){selected.remove(&n);}
+            if !a.rx.editor.is_open()||a.rx.editor.is_reviewing()||!crate::dental_catalogue::FDI_ARCHES.iter().flatten().any(|&tooth|tooth==n){return;}
+            a.rx.tooth_drag=None;
+            let mut selected=crate::dental_catalogue::selected_teeth(&a.rx.teeth);
+            if !selected.insert(n){selected.remove(&n);a.rx.prescription.units.remove(&n);}
             a.rx.teeth=selected.iter().map(|n|n.to_string()).collect::<Vec<_>>().join(" ");
         },
         _=>unreachable!("non-prescription event routed to prescription handler"),

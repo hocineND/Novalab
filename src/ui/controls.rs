@@ -139,13 +139,13 @@ pub(crate) fn task_stepper<'a>(labels:&[&'static str],current:usize,dark:bool)->
 }
 /// Shared form actions: cancellation, optional back/edit, then the primary action.
 pub(crate) fn form_actions<'a>(dark:bool,cancel:Option<(&str,Option<Message>)>,back:Option<Message>,label:&str,icon:&str,kind:ActionKind,submit:Option<Message>)->iced::Element<'a,Message>{
-    use iced::{Length,widget::Space};
-    let mut actions=row![Space::with_width(Length::Fill)].spacing(theme::SPACE).align_y(Alignment::Center);
+    use iced::{Length,widget::container};
+    let mut actions=row![].spacing(theme::SPACE).align_y(Alignment::Center);
     if let Some((label,message))=cancel{actions=actions.push(action_kind(label.to_owned(),"close",dark,ActionKind::Secondary).on_press_maybe(message));}
     if let Some(message)=back{actions=actions.push(action_kind("Modifier","back",dark,ActionKind::Secondary).on_press(message));}
     actions=actions.push(action_kind(label.to_owned(),icon,dark,kind).on_press_maybe(submit));
     // Narrow windows must not clip the final action.
-    horizontal(actions).into()
+    container(horizontal(actions).width(Length::Shrink)).align_x(iced::alignment::Horizontal::Right).width(Length::Fill).into()
 }
 pub(crate) fn save_actions<'a>(dark:bool,cancel:Option<(&str,Option<Message>)>,label:&str,save:Option<Message>)->iced::Element<'a,Message>{
     form_actions(dark,cancel,None,label,"save",ActionKind::Primary,save)

@@ -6,15 +6,16 @@ use iced::widget::{button,column,container,row,pick_list,text};
 
 pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
     let selected: std::collections::BTreeSet<u8>=a.rx.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
-    let mut chart=column![row![text("Odontogramme FDI").size(19).width(Length::Fill),text("Dentition permanente").size(13)],row![text("Droite du patient").size(12).width(Length::Fill),text("Gauche du patient").size(12)]].spacing(8);
+    let mut chart=column![row![text("Odontogramme FDI").size(theme::HEADING).width(Length::Fill),text("Dentition permanente").size(theme::CAPTION)]].spacing(theme::SPACE);
+    let mut teeth_chart=column![row![text("Droite du patient").size(theme::CAPTION).width(Length::Fill),text("Gauche du patient").size(theme::CAPTION)]].spacing(theme::SPACE).width(630);
     for (label,arch) in [("Maxillaire",[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28]),("Mandibule",[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38])] {
         let mut line=row![].spacing(3);
         for (i,n) in arch.into_iter().enumerate() {
             if i==8{line=line.push(iced::widget::Space::with_width(8));}
             let active=selected.contains(&n);
-            let image=iced::widget::image(crate::raster_icons::tooth(n,active,label=="Mandibule")).width(Length::Fill).height(48);
+            let image=iced::widget::image(crate::raster_icons::tooth(n,active,label=="Mandibule")).width(32).height(48);
             let tile=container(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
-                .padding([4,2]).width(Length::Fill)
+                .padding([4,2]).width(36)
                 .style(move|theme:&iced::Theme|{
                     let palette=theme.extended_palette();
                     let pair=if active{palette.primary.strong}else{palette.background.weak};
@@ -23,9 +24,12 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
             let area=iced::widget::mouse_area(tile).on_press(Message::ToothDragStart(n)).on_enter(Message::ToothDragEnter(n)).interaction(iced::mouse::Interaction::Pointer);
             line=line.push(area);
         }
-        chart=chart.push(line);if label=="Maxillaire"{chart=chart.push(iced::widget::horizontal_rule(1));}
+        teeth_chart=teeth_chart.push(line);if label=="Maxillaire"{teeth_chart=teeth_chart.push(iced::widget::horizontal_rule(1));}
     }
+    chart=chart.push(super::controls::horizontal(teeth_chart));
     let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),crate::dental_catalogue::format_fdi(&a.rx.teeth))};
+    let choices:Vec<String>=crate::dental_catalogue::FDI_ARCHES.iter().flatten().map(|n|format!("{} · {}",n,if selected.contains(n){"Retirer"}else{"Ajouter"})).collect();
+    chart=chart.push(super::controls::labelled("Sélection par numéro (clavier)",pick_list(choices,None::<String>,|value:String|Message::ToggleTooth(value.split_whitespace().next().and_then(|n|n.parse().ok()).unwrap_or(0))).placeholder("Choisir une dent FDI").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).width(Length::Fill)));
     container(chart.push(row![button("Maxillaire").style(crate::ui::theme::quiet).on_press(Message::SelectArch(false)),button("Mandibule").style(crate::ui::theme::quiet).on_press(Message::SelectArch(true))].spacing(6)).push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(crate::ui::theme::quiet).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
 
