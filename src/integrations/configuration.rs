@@ -6,7 +6,7 @@ const MAX_CONFIG: u64 = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigKind { VendorDefaults, UserOverride, MaterialCatalogue }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum FileState {
     Missing,
     Unreadable,
@@ -14,15 +14,30 @@ pub enum FileState {
     TooLarge,
     Present { bytes: Vec<u8> },
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for FileState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => f.write_str("Missing"),
+            Self::Unreadable => f.write_str("Unreadable"),
+            Self::Unsafe => f.write_str("Unsafe"),
+            Self::TooLarge => f.write_str("TooLarge"),
+            Self::Present { bytes } => f.debug_struct("Present").field("byte_count", &bytes.len()).finish(),
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConfigFile {
     pub kind: ConfigKind,
     pub path: PathBuf,
     pub state: FileState,
 }
+impl std::fmt::Debug for ConfigFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfigFile").field("kind", &self.kind).field("state", &self.state).finish()
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blocker { UnsupportedProduct, UnrecognizedLayout, UnsafeDirectory, MissingDefaults, UnreadableDefaults, UnreadableOverride, UnverifiedBuild }
-#[derive(Debug)]
 pub struct Inspection {
     pub directory: Option<PathBuf>,
     pub files: Vec<ConfigFile>,
