@@ -144,8 +144,8 @@ mod native{
         let result=(||->Result<(),String>{
             for (index,(w,h,x,y,dw,dh)) in sizes.into_iter().enumerate(){
                 let page=doc.GetPage(index as u32).map_err(|e|e.to_string())?;
-                // Up to 300 dpi, bounded memory, with no change to physical output size.
-                let scale=(300.0f32/96.0).min(4200.0/w.max(h));
+                // Up to printer resolution or 600 dpi, bounded memory; preserve physical size.
+                let scale=((dpi_x.max(dpi_y) as f32).min(600.0)/96.0).min(4200.0/w.max(h));
                 let stream=render_stream(&page,(w*scale).round().max(1.0) as u32,(h*scale).round().max(1.0) as u32).map_err(|e|e.to_string())?;
                 let decoder=BitmapDecoder::CreateAsync(&stream).and_then(|op|op.get()).map_err(|e|e.to_string())?;
                 let sw=decoder.PixelWidth().map_err(|e|e.to_string())?;let sh=decoder.PixelHeight().map_err(|e|e.to_string())?;
@@ -165,7 +165,7 @@ mod native{
         })();
         if result.is_err(){unsafe{AbortDoc(dc);}}
         result?;
-        Ok(format!("{count} page(s) envoyée(s) à l’imprimante."))
+        Ok(format!("{count} page(s) transmise(s) au spouleur Windows. Vérifiez la file pour le résultat final."))
     }
 }
 pub(crate) fn render(path:&Path,page:u32)->Result<Rendered,String>{
@@ -174,12 +174,28 @@ pub(crate) fn render(path:&Path,page:u32)->Result<Rendered,String>{
 }
 pub(crate) fn print(path:&Path,actual:bool)->Result<String,String>{
     #[cfg(windows)]{
-        // Temporary crash containment: printer drivers and the native print dialog
-        // must not run inside Novalab until the Windows failure is reproduced.
-        native::open(path)?;
-        Ok(if actual{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer → Taille réelle (100 %), sans ajustement."}else{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer (Ctrl+P). "}.trim().into())
+        // Reuse the same executable as an isolated print worker. A defective
+        // native printer driver cannot crash the main application's process.
+        let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+        let output=std::process::Command::new(exe).arg("--novalab-native-print").arg(path).arg(if actual{"actual"}else{"fit"}).output().map_err(|e|format!("Processus d’impression indisponible : {e}"))?;
+        let status=String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if output.status.success(){if status.is_empty(){Err("Résultat d’impression inconnu ; vérifiez la file Windows avant de réimprimer.".into())}else{Ok(status)}}
+        else{Err(if status.is_empty(){"Le processus d’impression a échoué. Vérifiez le pilote et la file Windows avant de réimprimer.".into()}else{status})}
     }
     #[cfg(not(windows))]{let _=(path,actual);Err("Impression disponible sous Windows.".into())}
+}
+/// Entry point before Iced or the database is initialized.
+pub(crate) fn print_worker_entry()->Option<i32>{
+    let mut args=std::env::args_os().skip(1);
+    if args.next()?.to_str()!=Some("--novalab-native-print"){return None;}
+    let result=(||->Result<String,String>{
+        let path=PathBuf::from(args.next().ok_or("PDF absent.")?);
+        let actual=match args.next().as_deref().and_then(std::ffi::OsStr::to_str){Some("actual")=>true,Some("fit")=>false,_=>return Err("Mode d’impression invalide.".into())};
+        if args.next().is_some(){return Err("Paramètres d’impression invalides.".into());}
+        #[cfg(windows)]{native::print(&path,actual,None)}
+        #[cfg(not(windows))]{let _=(path,actual);Err("Impression disponible sous Windows.".into())}
+    })();
+    Some(match result{Ok(s)=>{println!("{s}");0},Err(e)=>{println!("{e}");1}})
 }
 pub(crate) fn print_thermal(path:&Path,printer:&str,width:u16)->Result<String,String>{
     #[cfg(windows)]{native::print(path,true,Some((printer,width)))}

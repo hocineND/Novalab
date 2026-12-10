@@ -29,6 +29,7 @@ mod product_templates;
 use iced::Task;
 
 pub fn main() -> iced::Result {
+    if let Some(code)=pdf_viewer::print_worker_entry(){std::process::exit(code);}
     if let Some(code)=thermal::worker_entry(){std::process::exit(code);}
     iced::application("Novalab", update, view)
         .subscription(|_: &App| iced::Subscription::batch([iced::keyboard::on_key_press(|key, modifiers| {
