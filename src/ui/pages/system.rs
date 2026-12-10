@@ -158,6 +158,23 @@ impl std::fmt::Display for TechnicianChoice{
 }
 pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     let mode=match a.money_mode.as_str(){"centimes"=>MoneyDisplay::Centime,"both"=>MoneyDisplay::Both,_=>MoneyDisplay::Dinar};
+    let available=a.cad_discovery_job.is_none()&&a.dentaldb_review_job.is_none();
+    let mut cad=column![
+        controls::action_kind(if a.cad_discovery_job.is_some(){"Détection en cours…"}else{"Détecter les logiciels installés"},"refresh",a.dark,ActionKind::Primary).on_press_maybe(available.then_some(Message::DiscoverCadApps)),
+        controls::action_kind("Choisir un exécutable…","folder",a.dark,ActionKind::Secondary).on_press_maybe(available.then_some(Message::ChooseCadExecutable))
+    ].spacing(theme::SPACE);
+    for app in &a.cad_apps{
+        cad=cad.push(column![
+            text(app.candidate.product.label()).size(theme::BODY),
+            text(format!("Version : {} · {}",app.version.map(|v|v.to_string()).unwrap_or_else(||"Non déterminée".into()),app.profile.label())).size(theme::CAPTION),
+            text(app.candidate.executable.display().to_string()).size(theme::CAPTION)
+        ].spacing(3));
+    }
+    if a.cad_discovery_done&&a.cad_apps.is_empty(){cad=cad.push(text("Aucun logiciel reconnu dans les emplacements examinés. Utilisez la sélection manuelle.").size(theme::CAPTION));}
+    if a.cad_discovery_partial||a.cad_discovery_unavailable>0{cad=cad.push(text("Certains emplacements n’ont pas été examinés ; la détection n’est pas exhaustive.").size(theme::CAPTION));}
+    if !a.cad_discovery_error.is_empty(){cad=cad.push(text(&a.cad_discovery_error).size(theme::CAPTION));}
+    if a.cad_discovery_done||!a.cad_apps.is_empty(){cad=cad.push(controls::action_kind("Effacer les résultats","close",a.dark,ActionKind::Quiet).on_press(Message::ClearCadApps));}
+    body=body.push(setting_card("Logiciels CAO / scanners","Détection locale à la demande : exocad, smart optics et Blender. Une détection ne confirme pas la compatibilité. Aucun logiciel lancé ni configuration modifiée.",cad));
     let mut dentaldb=column![controls::action_kind(if a.dentaldb_review_job.is_some(){"Analyse en cours…"}else{"Examiner une base DentalDB"},"folder",a.dark,ActionKind::Secondary).on_press_maybe(a.dentaldb_review_job.is_none().then_some(Message::ReviewDentalDb))].spacing(theme::SPACE);
     if let Some(s)=&a.dentaldb_review{
         dentaldb=dentaldb.push(text(format!("{} dossiers · {} cabinets · {} patients · {} lignes techniques",s.projects,s.clients,s.patients,s.tooth_work_rows)))

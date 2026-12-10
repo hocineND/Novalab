@@ -6,6 +6,12 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) cad_apps:Vec<crate::integrations::DetectedApplication>,
+    pub(crate) cad_discovery_job:Option<u64>,
+    pub(crate) cad_discovery_done:bool,
+    pub(crate) cad_discovery_partial:bool,
+    pub(crate) cad_discovery_unavailable:usize,
+    pub(crate) cad_discovery_error:String,
     pub(crate) dentaldb_review:Option<crate::integrations::dentaldb::Summary>,
     pub(crate) dentaldb_source:Option<PathBuf>,
     pub(crate) dentaldb_cases:Vec<i64>,

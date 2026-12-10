@@ -1,4 +1,4 @@
-//! Isolated 1.3 integration components; application wiring deferred.
+//! Local integration adapters, with explicit application authorization.
 pub mod discovery;
 pub mod registry;
 pub mod version;
@@ -63,7 +63,7 @@ pub fn discover_installed() -> discovery::Report {
     report
 }
 
-#[derive(Debug)]
+#[derive(Debug,Clone)]
 pub struct DetectedApplication { pub candidate: discovery::Candidate, pub version: Option<version::FileVersion>, pub profile: profiles::Profile }
 pub fn describe_candidates(report: &discovery::Report) -> Vec<DetectedApplication> {
     report.candidates.iter().map(|candidate| {

@@ -20,6 +20,7 @@ pub(super) fn clear_case_selection(a:&mut App){
     a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
 }
 pub(super) fn leave_workspace(a:&mut App){
+    a.cad_apps.clear();a.cad_discovery_job=None;a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();
     a.dentaldb_review=None;a.dentaldb_review_job=None;a.dentaldb_review_error.clear();a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;
     a.expanded_registry=None;
     a.digital_preview=None;a.digital_preview_job=None;

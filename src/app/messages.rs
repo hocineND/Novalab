@@ -11,6 +11,7 @@ impl std::fmt::Display for StockFilter{
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
+    DiscoverCadApps, ChooseCadExecutable, CadAppsDiscovered(u64,Result<(bool,Vec<crate::integrations::DetectedApplication>,bool,usize),String>), ClearCadApps,
     ReviewDentalDb, DentalDbReviewed(u64,Result<Option<(std::path::PathBuf,crate::integrations::dentaldb::Summary,Vec<i64>,Option<i64>)>,String>), ClearDentalDbReview,
     ExportTechnicalReference(i64), TechnicalReferenceExported(u64,Result<bool,String>),
     DentalDbOpenOrder, DentalDbHideReference,

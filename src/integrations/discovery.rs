@@ -9,6 +9,7 @@ pub enum Product { DentalDb, DentalCad, SmartOpticsActivity, SmartOpticsDentalSc
 pub struct Candidate { pub product: Product, pub executable: PathBuf }
 
 impl Product {
+    pub fn label(self)->&'static str{match self{Self::DentalDb=>"exocad DentalDB",Self::DentalCad=>"exocad DentalCAD",Self::SmartOpticsActivity=>"smart optics Activity",Self::SmartOpticsDentalScan=>"smart optics dental Scan",Self::Blender=>"Blender"}}
     // Candidate names only; discovery is not a compatibility guarantee.
     pub fn from_executable(path: &Path) -> Option<Self> {
         match path.file_name()?.to_str()?.to_ascii_lowercase().as_str() {
