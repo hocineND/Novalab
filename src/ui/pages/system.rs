@@ -174,6 +174,9 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         text("Sauvegarde manuelle : base SQLite, dossiers numériques et exports. Fermez les logiciels CAD/CAM et les autres instances avant la copie. La sauvegarde quotidienne reste limitée à SQLite.").size(theme::BODY),
         iced::widget::toggler(a.daily_backup).size(20).text_size(theme::BODY).spacing(theme::SPACE).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup),
         controls::action_kind("Créer une sauvegarde complète","save",a.dark,ActionKind::Primary).on_press(Message::BackupNow),
+        controls::action_kind("Sauvegarder vers un autre dossier…","external",a.dark,ActionKind::Secondary).on_press(Message::BackupExternal),
+        controls::action_kind("Vérifier une sauvegarde complète…","check",a.dark,ActionKind::Secondary).on_press(Message::VerifyBackup),
+        text("Choisissez un disque externe protégé ou un dossier local. N’utilisez pas de dossier synchronisé dans le cloud pour des données patient non chiffrées.").size(theme::CAPTION),
         text("La restauration complète des fichiers sera disponible après validation du mécanisme de récupération. Les sauvegardes locales ne sont pas chiffrées.").size(theme::CAPTION)]));
     body=body.push(management_panel(column![text("Cloud — expérimental").size(theme::HEADING),super::super::components::management_status("Non disponible · désactivé",theme::Tone::Warning),text("Sauvegarde cloud et synchronisation : prévues, non activées. Aucun transfert automatique. Chiffrement et récupération vérifiée requis avant utilisation avec des données patient.").size(theme::BODY)]));
     let ready=!a.backup_source.trim().is_empty()&&a.backup_confirmation=="RESTAURER"&&!a.backup_password.is_empty();

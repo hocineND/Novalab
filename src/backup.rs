@@ -231,8 +231,23 @@ fn inventory(root:&Path)->Result<(Vec<BundleEntry>,Vec<String>),String>{
     files.sort_by(|a,b|a.path.cmp(&b.path));dirs.sort();Ok((files,dirs))
 }
 pub fn create_complete(db:&Path)->Result<PathBuf,String>{
-    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab introuvable.")?;
     let dir=directory(db)?;std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+    create_complete_at(db,&dir)
+}
+/// Explicit, existing destination only. Never fall back to the local drive
+/// when an external disk is disconnected.
+pub fn create_complete_at(db:&Path,destination:&Path)->Result<PathBuf,String>{
+    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab introuvable.")?;
+    if !safe_bundle_meta(destination)?.is_dir(){return Err("Choisissez un dossier de destination existant.".into());}
+    let dir=std::fs::canonicalize(destination).map_err(|e|e.to_string())?;
+    let canonical_root=std::fs::canonicalize(root).map_err(|e|e.to_string())?;
+    if dir==canonical_root||["cases","exports","data"].iter().any(|name|dir.starts_with(canonical_root.join(name))){
+        return Err("Choisissez un dossier distinct des données actives.".into());
+    }
+    // Never nest snapshots inside an earlier bundle or unfinished export.
+    if dir.ancestors().any(|p|p.extension().is_some_and(|e|e=="novalab-backup"||e=="partial")){
+        return Err("Choisissez un dossier extérieur aux sauvegardes existantes.".into());
+    }
     let n=SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
     let staged=dir.join(format!("Novalab-complet-{n}.partial"));
     std::fs::create_dir(&staged).map_err(|e|e.to_string())?;
@@ -286,7 +301,11 @@ pub fn verify_complete(path:&Path)->Result<(),String>{
         crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
         std::fs::write(root.join("cases/case/Scans/model.stl"),b"scan").unwrap();
         std::fs::write(root.join("exports/invoice.pdf"),b"example").unwrap();
-        let bundle=create_complete(&db).unwrap();
+        assert!(create_complete_at(&db,&root.join("cases")).is_err());
+        assert!(create_complete_at(&db,&root.join("missing-drive")).is_err());
+        let target=root.join("external-test");std::fs::create_dir(&target).unwrap();
+        let bundle=create_complete_at(&db,&target).unwrap();
+        assert_eq!(bundle.parent().unwrap().canonicalize().unwrap(),target.canonicalize().unwrap());
         verify_complete(&bundle).unwrap();
         assert!(bundle.join("exports/invoice.pdf").is_file());
         std::fs::write(bundle.join("cases/case/Scans/model.stl"),b"changed").unwrap();
