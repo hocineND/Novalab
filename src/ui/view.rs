@@ -75,7 +75,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if let Some(group)=super::shell::section(a.page){
         content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
     }
-    content=content.push(scrollable(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill));
+    content=content.push(super::touch_scroll::workspace(a.page,scrollable(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
     if matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&!a.rx.editor.is_reviewing()&&a.order_metadata_edit.is_none(){
         content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));
     }

@@ -17,3 +17,5 @@ mod controls;
 mod pdf_pane;
 
 mod shell;
+
+mod touch_scroll;
