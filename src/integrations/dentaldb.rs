@@ -1,9 +1,11 @@
 //! Read-only DentalDB schema adapter. No local import, vendor SQL writes or PII output.
 use rusqlite::{Connection,OpenFlags};
 use std::{path::Path,time::Duration};
-use super::discovery;
+use super::{discovery,external_identity::{ExternalKey,EntityKey}};
+mod organisations;
+pub use organisations::{Laboratory,Practice,Page};
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum Error { UnsafePath, Open, UnsupportedSchema, InvalidIdentity, Query }
+pub enum Error { UnsafePath, Open, UnsupportedSchema, InvalidIdentity, Query, InvalidPage, InvalidRecord }
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum Schema { V3Candidate }
 /// Store raw identity bytes, not a guessed UUID byte order. No Debug or display.
@@ -24,8 +26,8 @@ pub struct Summary {
 // tables and expected primary key columns; additional vendor columns allowed.
 const REQUIRED:&[(&str,&[(&str,i64)])]=&[
     ("databaseInformation",&[("id",1)]),
-    ("laboratories",&[("id",1)]),
-    ("clients",&[("lab_id",1),("practice_id",2),("name",0)]),
+    ("laboratories",&[("id",1),("name",0),("language",0),("country",0),("city",0),("zip",0),("street",0)]),
+    ("clients",&[("lab_id",1),("practice_id",2),("name",0),("language",0),("country",0),("city",0),("zip",0),("street",0),("email",0)]),
     ("patients",&[("lab_id",1),("practice_id",2),("patient_id",3)]),
     ("technicians",&[("lab_id",1),("tech_id",2)]),
     ("Treatment",&[("treatment_id",1),("projectGUID",0),("practice_lab_id",0),("practice_pr_id",0),("patient_lab_id",0),("patient_practice_id",0),("patient_patient_id",0),("workParamInfoId",0)]),
@@ -90,7 +92,7 @@ impl Snapshot{
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn fixture()->Connection{
+    pub(super) fn fixture()->Connection{
         let c=Connection::open_in_memory().unwrap();
         for (table,cols) in REQUIRED{
             let definitions=cols.iter().map(|(n,_)|format!("\"{n}\" BLOB")).collect::<Vec<_>>().join(",");
