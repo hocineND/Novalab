@@ -30,9 +30,9 @@ pub fn initialize(path: &Path) -> SqlResult<()> {
 /// Also used to upgrade a staged backup before replacing the live database.
 pub fn initialize_connection(connection:&mut Connection)->SqlResult<()>{
     connection.pragma_update(None, "foreign_keys", "ON")?;
-    connection.execute_batch(
-        "BEGIN;
-         CREATE TABLE IF NOT EXISTS schema_version (
+    let tx=connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_version (
              version INTEGER NOT NULL
          );
          INSERT INTO schema_version(version)
@@ -74,10 +74,11 @@ pub fn initialize_connection(connection:&mut Connection)->SqlResult<()>{
              price_minor INTEGER NOT NULL CHECK(price_minor>=0),
              UNIQUE(kind,material)
          );
-         UPDATE schema_version SET version=2 WHERE version=1;
-         COMMIT;"
+         UPDATE schema_version SET version=2 WHERE version=1;"
     )?;
-    let tx=connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if tx.query_row("SELECT COUNT(*) FROM schema_version",[],|r|r.get::<_,i64>(0))?!=1{
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     let version:i64=tx.query_row("SELECT version FROM schema_version",[],|r|r.get(0))?;
     if version==2 {
         tx.execute_batch("ALTER TABLE prostheses ADD COLUMN batch TEXT NOT NULL DEFAULT '';
@@ -644,4 +645,99 @@ UPDATE schema_version SET version=22;")?;}
     super::reference::seed_staff_functions(&tx)?;
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod migration_integrity_tests{
+    use super::*;
+    fn schema(c:&Connection)->Vec<(String,String,String)>{
+        let mut q=c.prepare("SELECT type,name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").unwrap();
+        let rows=q.query_map([],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        rows.collect::<SqlResult<Vec<_>>>().unwrap()
+    }
+    fn version(c:&Connection)->i64{c.query_row("SELECT version FROM schema_version",[],|r|r.get(0)).unwrap()}
+    fn integrity(c:&Connection){
+        assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    }
+    fn seed_financial_records(c:&Connection){
+        c.execute_batch("INSERT INTO dentists(id,name) VALUES(900,'Migration fixture');
+            INSERT INTO orders(id,reference,dentist_id,received_on) VALUES(901,'MIGRATION-901',900,'2026-01-01');
+            INSERT INTO prostheses(id,order_id,kind,material,tooth_numbers,stage,agreed_price_minor) VALUES(902,901,'Couronne','Zircone','11','livree',120000);
+            INSERT INTO invoices(id,order_id,number,client_name,order_reference,issued_on,total_minor,discount_minor) VALUES(903,901,'MIG-903','Migration fixture','MIGRATION-901','2026-01-02',110000,10000);
+            INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor,gross_minor) VALUES(903,902,'Couronne',110000,120000);
+            INSERT INTO customer_receipts(id,dentist_id,amount_minor,method,reference,actor) VALUES(904,900,40000,'Espèces','','test');
+            INSERT INTO payments(invoice_id,amount_minor,method,reference,receipt_id) VALUES(903,40000,'Espèces','',904);
+            INSERT INTO stock_items(id,name,unit,threshold) VALUES(905,'Migration gypsum','g',1000);
+            INSERT INTO stock_lots(id,item_id,batch,balance,unit_cost_minor) VALUES(906,905,'MIG',20000,321);
+            INSERT INTO stock_movements(lot_id,delta,reason,prosthesis_id,consumption_cost_minor) VALUES(906,-1000,'Test',902,321);
+            INSERT INTO production_cost_entries(prosthesis_id,category,description,amount_minor,actor) VALUES(902,'other','Legacy cost',500,'test');
+            INSERT INTO production_cost_review(prosthesis_id,actor) VALUES(902,'test');").unwrap();
+    }
+    fn financial_snapshot(c:&Connection)->Vec<i64>{
+        ["SELECT agreed_price_minor FROM prostheses WHERE id=902",
+         "SELECT total_minor FROM invoices WHERE id=903",
+         "SELECT discount_minor FROM invoices WHERE id=903",
+         "SELECT amount_minor FROM invoice_lines WHERE invoice_id=903",
+         "SELECT gross_minor FROM invoice_lines WHERE invoice_id=903",
+         "SELECT amount_minor FROM customer_receipts WHERE id=904",
+         "SELECT amount_minor FROM payments WHERE invoice_id=903",
+         "SELECT balance FROM stock_lots WHERE id=906",
+         "SELECT unit_cost_minor FROM stock_lots WHERE id=906",
+         "SELECT consumption_cost_minor FROM stock_movements WHERE lot_id=906",
+         "SELECT amount_minor FROM production_cost_entries WHERE prosthesis_id=902",
+         "SELECT COUNT(*) FROM production_cost_review WHERE prosthesis_id=902"].iter().map(|sql|c.query_row(sql,[],|r|r.get::<_,i64>(0)).unwrap()).collect()
+    }
+    // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
+    fn synthetic_legacy(c:&Connection,target:i64){
+        for (v,sql) in [
+            (51,"DROP TABLE actual_overhead_allocations;"),
+            (50,"DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates;"),
+            (49,"DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id;"),
+            (48,"DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources;"),
+            (47,"DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans;"),
+            (46,"DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions;"),
+            (45,"DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id; DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;")
+        ]{if target<v{c.execute_batch(sql).unwrap();}}
+        c.execute("UPDATE schema_version SET version=?1",[target]).unwrap();
+    }
+    #[test]fn recent_versions_preserve_finances_and_integrity(){
+        for old in 44..=51{
+            let mut c=Connection::open_in_memory().unwrap();
+            initialize_connection(&mut c).unwrap();
+            let expected_schema=schema(&c);
+            seed_financial_records(&c);let before=financial_snapshot(&c);
+            synthetic_legacy(&c,old);
+            initialize_connection(&mut c).unwrap();
+            assert_eq!(version(&c),SCHEMA_VERSION,"upgrade from {old}");
+            assert_eq!(financial_snapshot(&c),before,"financial data from {old}");
+            // Compare object identities rather than SQL whitespace altered by SQLite ALTER TABLE.
+            let ids=|v:Vec<(String,String,String)>|v.into_iter().map(|(t,n,_)|(t,n)).collect::<Vec<_>>();
+            assert_eq!(ids(schema(&c)),ids(expected_schema),"schema objects from {old}");
+            integrity(&c);
+            let after=schema(&c);initialize_connection(&mut c).unwrap();
+            assert_eq!(schema(&c),after);assert_eq!(financial_snapshot(&c),before);integrity(&c);
+        }
+    }
+    #[test]fn failed_upgrade_rolls_back_earlier_steps(){
+        let mut c=Connection::open_in_memory().unwrap();initialize_connection(&mut c).unwrap();
+        seed_financial_records(&c);synthetic_legacy(&c,44);
+        // Deliberate name collision at version 50, after several earlier migrations.
+        c.execute_batch("CREATE TABLE overhead_rates(id INTEGER PRIMARY KEY);").unwrap();
+        let before=schema(&c);let data=financial_snapshot(&c);
+        assert!(initialize_connection(&mut c).is_err());
+        assert_eq!(version(&c),44);assert_eq!(schema(&c),before);assert_eq!(financial_snapshot(&c),data);
+        assert!(c.is_autocommit());integrity(&c);
+        c.execute_batch("DROP TABLE overhead_rates;").unwrap();
+        initialize_connection(&mut c).unwrap();assert_eq!(version(&c),SCHEMA_VERSION);assert_eq!(financial_snapshot(&c),data);integrity(&c);
+    }
+    #[test]fn invalid_versions_are_rejected_without_schema_writes(){
+        let mut c=Connection::open_in_memory().unwrap();initialize_connection(&mut c).unwrap();
+        c.execute("UPDATE schema_version SET version=?1",[SCHEMA_VERSION+1]).unwrap();
+        let before=schema(&c);
+        assert!(initialize_connection(&mut c).is_err());assert_eq!(version(&c),SCHEMA_VERSION+1);assert_eq!(schema(&c),before);
+        c.execute("INSERT INTO schema_version VALUES(?1)",[SCHEMA_VERSION]).unwrap();
+        assert!(initialize_connection(&mut c).is_err());assert_eq!(c.query_row("SELECT COUNT(*) FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        assert!(c.is_autocommit());
+    }
 }
