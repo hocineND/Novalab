@@ -68,12 +68,12 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 a.inspected_order=None;a.inspected_prostheses.clear();a.documents.pdf=None;
                 clear_case_selection(a);
             }
-            clear_rx(a);a.rx.editor=PrescriptionEditor::Editing(if new_order{PrescriptionTask::NewOrder}else{PrescriptionTask::AddProsthesis});a.rx.prescription.shade_system="VITA Classical".into();
+            clear_rx(a);a.message.clear();a.rx.editor=PrescriptionEditor::Editing(if new_order{PrescriptionTask::NewOrder}else{PrescriptionTask::AddProsthesis});a.rx.prescription.shade_system="VITA Classical".into();
         },
         Message::EditPrescription(id)=>{
             if a.page!=Page::Production||a.rx.editor.is_open(){return;}
             if let Some(item)=a.production.prostheses.iter().find(|x|x.id==id&&x.stage=="reception").cloned(){
-                clear_rx(a);a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::EditProsthesis(id));a.rx.kind=item.kind;a.rx.material=item.material;a.rx.teeth=item.teeth;a.rx.shade=item.shade;a.rx.technician=item.technician;a.rx.rx_personnel_id=item.personnel_id;a.rx.prescription=item.details;
+                clear_rx(a);a.message.clear();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::EditProsthesis(id));a.rx.kind=item.kind;a.rx.material=item.material;a.rx.teeth=item.teeth;a.rx.shade=item.shade;a.rx.technician=item.technician;a.rx.rx_personnel_id=item.personnel_id;a.rx.prescription=item.details;
                 a.rx.rx_custom_kind=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Type de restauration"&&e.label==a.rx.kind);
                 a.rx.rx_custom_material=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Matériau"&&e.label==a.rx.material);
             }
