@@ -13,6 +13,11 @@ on:
           - self-hosted
         default: self-hosted
         required: true
+      validation_only:
+        description: Compile check and tests only (no installer or release)
+        type: boolean
+        default: true
+        required: true
       release_draft:
         description: Prepare a stable release draft (main only)
         type: boolean
@@ -45,19 +50,25 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Generate dependency lockfile
         run: cargo generate-lockfile
+      - name: Compile check
+        run: cargo check --locked --all-targets
       - name: Clippy diagnostics
+        if: ${{ !inputs.validation_only }}
         run: cargo clippy --locked --all-targets
         continue-on-error: true
       - name: Test
         run: cargo test --locked
       - name: Release build
+        if: ${{ !inputs.validation_only }}
         run: cargo build --release --locked
       - name: Upload portable executable
+        if: ${{ !inputs.validation_only }}
         uses: actions/upload-artifact@v4
         with:
           name: novalab-windows-x64
           path: target/release/novalab.exe
       - name: Prepare installer icon
+        if: ${{ !inputs.validation_only }}
         shell: pwsh
         run: |
           # Generate independently of Cargo's cached, hashed OUT_DIR.
@@ -66,6 +77,7 @@ jobs:
           & "$env:RUNNER_TEMP\novalab-icon.exe" installer/novalab.ico
           if ($LASTEXITCODE -ne 0 -or !(Test-Path installer/novalab.ico)) { throw "Application icon generation failed" }
       - name: Build Windows installer
+        if: ${{ !inputs.validation_only }}
         shell: pwsh
         run: |
           $candidates = @(
@@ -90,6 +102,7 @@ jobs:
       # Do not execute installers or uninstallers on a persistent personal runner.
       # Installation smoke testing requires an isolated disposable Windows environment.
       - name: Package checksums
+        if: ${{ !inputs.validation_only }}
         shell: pwsh
         run: |
           Copy-Item target/release/novalab.exe dist/novalab.exe
@@ -98,13 +111,14 @@ jobs:
             "$hash  $($_.Name)" 
           } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - name: Upload installer
+        if: ${{ !inputs.validation_only }}
         uses: actions/upload-artifact@v4
         with:
           name: novalab-installer-x64
           path: dist/*
           if-no-files-found: error
   development:
-    if: github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/main' && inputs.release_draft != true) || github.ref == 'refs/heads/refactor/v0.10.0' || github.ref == 'refs/heads/stabilization/v0.11.0')
+    if: inputs.validation_only != true && github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/main' && inputs.release_draft != true) || github.ref == 'refs/heads/refactor/v0.10.0' || github.ref == 'refs/heads/stabilization/v0.11.0')
     needs: build
     runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
@@ -125,7 +139,7 @@ jobs:
           gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" --notes "Development build $env:GITHUB_RUN_NUMBER; test data only."
           if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true)
+    if: inputs.validation_only != true && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true))
     needs: build
     runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
