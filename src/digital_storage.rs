@@ -85,3 +85,24 @@ pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<Impo
     }
     (count,failures)
 }
+
+pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{
+    if key.len()!=64||!key.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')){return Err("Identifiant invalide.".into());}
+    if name.is_empty()||matches!(name,"."|"..")||name.ends_with(['.',' '])||name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c)){return Err("Nom de fichier invalide.".into());}
+    let stem=name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    if matches!(stem.as_str(),"CON"|"PRN"|"AUX"|"NUL")||((stem.starts_with("COM")||stem.starts_with("LPT"))&&stem.len()==4&&stem.as_bytes()[3].is_ascii_digit()){return Err("Nom Windows réservé.".into());}
+    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?;
+    let digital=root.join("digital");let entry=digital.join(key);
+    if !meta(&digital)?.is_dir()||!meta(&entry)?.is_dir()||!meta(folder)?.is_dir(){return Err("Dossier non valide.".into());}
+    let dest=folder.canonicalize().map_err(|e|e.to_string())?;
+    if dest.starts_with(root.canonicalize().map_err(|e|e.to_string())?){return Err("Choisissez un dossier extérieur aux données actives.".into());}
+    let source=entry.join("payload");
+    if hash(&source)?!=(bytes,expected.to_owned()){return Err("Intégrité du fichier non confirmée.".into());}
+    let target=dest.join(name);
+    let mut input=std::fs::File::open(&source).map_err(|e|e.to_string())?;
+    let mut output=std::fs::OpenOptions::new().create_new(true).write(true).open(&target).map_err(|e|e.to_string())?;
+    let result=std::io::copy(&mut input,&mut output).and_then(|_|output.sync_all());
+    drop(output);
+    if result.is_err()||hash(&target).ok()!=Some((bytes,expected.to_owned())){let _=std::fs::remove_file(&target);return Err("Copie non vérifiée.".into());}
+    Ok(target)
+}

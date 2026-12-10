@@ -210,6 +210,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let finance=column![text("Total convenu").size(theme::CAPTION),text(total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::BODY)].spacing(theme::SPACE);
         detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
         if a.documents.case_order==Some(o.id){detail=detail.push(super::super::case_panel::panel(a,o.id));}
+        if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));}
         detail=detail.push(text(format!("Prescriptions techniques ({})",a.inspected_prostheses.len())).size(theme::HEADING));
         for p in &a.inspected_prostheses{
             if let Some((id,step))=&a.inspected_step{if *id==p.id{
@@ -356,6 +357,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     let order_id=o.id;
     body=body.push(row![text("Travail technique").size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prescription","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="delivered"&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    if admin{body=body.push(linked_panel(a,o.id,&a.production.prostheses));}
     for p in &a.production.prostheses{
         let current=p.workflow.iter().position(|s|s==&p.stage);
         let active_editor=a.production.editor.target()==Some(p.id);
@@ -780,3 +782,18 @@ struct ProductionAction{label:&'static str,message:Message}
 impl PartialEq for ProductionAction{fn eq(&self,other:&Self)->bool{self.label==other.label}}
 impl Eq for ProductionAction{}
 impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}}
+
+fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
+    let open=a.digital_order==Some(order);
+    let mut content=column![row![text("Fichiers numériques associés").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
+    if open{
+        if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier associé. Utilisez la boîte numérique pour associer un fichier.").size(theme::CAPTION));}
+        for f in &a.digital_linked{
+            let target=match f.prosthesis{None=>"Commande entière".into(),Some(id)=>prostheses.iter().find(|p|p.id==id).map(|p|format!("{} · {}",p.kind,crate::dental_catalogue::format_fdi(&p.teeth))).unwrap_or_else(||format!("Prothèse #{id}"))};
+            let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
+            content=content.push(column![text(&f.name).size(theme::BODY),text(format!("{category} · {target} · {:.1} Mio",f.bytes as f64/1048576.0)).size(theme::CAPTION),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE));
+        }
+        content=content.push(text("Export local uniquement : choisissez un dossier protégé. Le fichier stocké reste inchangé.").size(theme::CAPTION));
+    }
+    iced::widget::container(content.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel).into()
+}

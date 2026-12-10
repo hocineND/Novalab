@@ -20,6 +20,13 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if a.page==Page::DigitalInbox{if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
         return Task::none();
     }
+    if let Message::LinkedExportFinished(token,result)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==Role::Admin));
+        if !authorized{*a=start();return Task::none();}
+        a.message=match result{Ok(Some(path))=>format!("Copie vérifiée : {}",path.display()),Ok(None)=>"Export annulé.".into(),Err(e)=>format!("Export impossible : {e}")};return Task::none();
+    }
     if a.digital_job.is_some(){return Task::none();}
     // Backup owns an exclusive UI operation until its worker returns.
     // In particular, restore, logout and installer launch cannot race it.
@@ -89,6 +96,25 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
     if a.backup_job.is_some(){return Task::none();}
+    if let Message::ExportLinkedAsset(order,asset)=&msg{
+        let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+        if selected!=Some(*order)||a.digital_order!=Some(*order)||!a.digital_linked.iter().any(|f|f.id==*asset)||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
+        if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==Role::Admin){return Task::none();}
+        let (order,asset)=(*order,*asset);let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let worker=std::thread::Builder::new().name("novalab-digital-export".into()).spawn(move||{
+            let result=(||->Result<Option<PathBuf>,String>{
+                let (key,name,bytes,hash)=database::linked_payload(&db,&account,order,asset)?;
+                let Some(folder)=rfd::FileDialog::new().set_title("Choisir un dossier local pour la copie").pick_folder() else{return Ok(None);};
+                // Recheck the session and association after the dialog.
+                if database::linked_payload(&db,&account,order,asset)?!=(key.clone(),name.clone(),bytes,hash.clone()){return Err("Association modifiée.".into());}
+                crate::digital_storage::export_payload(&db,&key,&name,bytes,&hash,&folder).map(Some)
+            })();let _=tx.send(result);
+        });
+        if let Err(e)=worker{a.message=e.to_string();return Task::none();}
+        a.digital_job=Some(token);
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Export interrompu.".into()))},move|result|Message::LinkedExportFinished(token,result));
+    }
     // Queue global drops for explicit review; never copy directly into a selected order.
     match &msg{
         Message::DroppedCaseFile(path)=>{
@@ -256,7 +282,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
-        Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)=>return Task::none(),
+        Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)=>return Task::none(),
         Message::CaseJobFinished(token,order,folder,result)=>{
             if a.documents.case_job!=Some(token){return Task::none();}
             a.documents.case_job=None;
@@ -758,6 +784,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
+        Message::ShowLinkedAssets(order)=>{
+            let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+            if selected==Some(order){if let Some(account)=a.account.as_ref(){match database::linked_assets(p,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(e)=>{a.digital_order=None;a.digital_linked.clear();a.message=e;}}}}
+        },
+        Message::CloseLinkedAssets=>{a.digital_order=None;a.digital_linked.clear();},
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::DigitalTargetSearch(query)=>{if a.digital_selected.is_some(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::ChooseDigitalTarget(target)=>{if a.digital_selected.is_some()&&a.digital_targets.contains(&target){a.digital_target=Some(target);}},

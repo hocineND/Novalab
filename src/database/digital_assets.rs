@@ -156,10 +156,18 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)
 }
-pub(crate) fn linked_assets(db:&Path,actor:&crate::auth::Account,order:i64)->Result<Vec<(String,String,Option<i64>)>,String>{
+#[derive(Debug,Clone)]
+pub struct LinkedAsset{pub id:i64,pub name:String,pub category:String,pub prosthesis:Option<i64>,pub bytes:i64}
+pub(crate) fn linked_assets(db:&Path,actor:&crate::auth::Account,order:i64)->Result<Vec<LinkedAsset>,String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
     if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
-    let mut q=c.prepare("SELECT a.original_name,a.category,l.prosthesis_id FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' ORDER BY l.id DESC").map_err(error)?;
-    let rows=q.query_map([order],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(error)?;
+    let mut q=c.prepare("SELECT a.id,a.original_name,a.category,l.prosthesis_id,a.bytes FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' ORDER BY l.id DESC").map_err(error)?;
+    let rows=q.query_map([order],|r|Ok(LinkedAsset{id:r.get(0)?,name:r.get(1)?,category:r.get(2)?,prosthesis:r.get(3)?,bytes:r.get(4)?})).map_err(error)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)
+}
+
+pub(crate) fn linked_payload(db:&Path,actor:&crate::auth::Account,order:i64,asset:i64)->Result<(String,String,u64,String),String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
+    c.query_row("SELECT a.storage_key,a.original_name,a.bytes,a.sha256 FROM digital_assets a WHERE a.id=?1 AND a.state='ready' AND EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id AND l.order_id=?2)",params![asset,order],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)? as u64,r.get::<_,String>(3)?))).map_err(error)
 }
