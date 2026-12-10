@@ -234,7 +234,7 @@ pub(crate) fn legacy_feedback(message:&str)->FeedbackKind{
         ||s.split_once(" : ").is_some_and(|(prefix,_)|prefix.ends_with(" impossible")){return FeedbackKind::Error;}
     if ["vérifiez ","terminez ","enregistrez ou annulez ","fermez ","sélectionnez ","complétez ","renseignez ","saisissez "].iter().any(|needle|s.starts_with(needle)){return FeedbackKind::Warning;}
     if s.contains("en cours")||s.contains("annulé")||s.contains("annulée"){return FeedbackKind::Info;}
-    if ["photo enregistrée.","prescription enregistrée.","commande modifiée.","remise confirmée.","opération enregistrée.","identité enregistrée.","demande envoyée.","décision enregistrée.","coordonnées enregistrées.","préférence enregistrée.","organisation du laboratoire enregistrée.","identité du laboratoire enregistrée."].contains(&s.as_str()){return FeedbackKind::Success;}
+    if ["commande créée.","fichier associé.","classement enregistré.","photo enregistrée.","prescription enregistrée.","commande modifiée.","remise confirmée.","opération enregistrée.","identité enregistrée.","demande envoyée.","décision enregistrée.","coordonnées enregistrées.","préférence enregistrée.","organisation du laboratoire enregistrée.","identité du laboratoire enregistrée."].contains(&s.as_str()){return FeedbackKind::Success;}
     if s.starts_with("facture ")&&s.ends_with(" créée."){return FeedbackKind::Success;}
     FeedbackKind::Info
 }

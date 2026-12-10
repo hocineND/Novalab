@@ -113,13 +113,11 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         if a.page==Page::Payments&&(a.billing.invoice_id.is_some()||a.billing.payment_customer.is_some()){
             content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
         }
-        if !a.message.is_empty()&&!matches!(a.message.as_str(),"Connecté."|"Base locale prête."){
-            content=content.push(row![container(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).width(Length::Fill),controls::icon_action("Fermer le message","close",a.dark,Some(Message::DismissFeedback(a.feedback_token)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding([4,theme::PAGE_PADDING]));
-        }
+
     }
     content
     };
-    if let Some(pdf)=&a.documents.pdf{
+    let main:Element<'_,Message>=if let Some(pdf)=&a.documents.pdf{
         let right=||super::pdf_pane::pane(a,pdf);
         if pdf.expanded{
             container(row![nav,right()].height(Length::Fill)).into()
@@ -129,7 +127,12 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             }).spacing(5).on_resize(9,|e|Message::PdfResize(e.split,e.ratio)).width(Length::Fill).height(Length::Fill);
             container(row![nav,split].height(Length::Fill)).into()
         }
-    }else{container(row![nav,workspace()].height(Length::Fill)).into()}
+    }else{container(row![nav,workspace()].height(Length::Fill)).into()};
+    if a.message.is_empty()||matches!(a.message.as_str(),"Connecté."|"Base locale prête."){return main;}
+    let notification=container(row![container(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).width(Length::Fill),controls::icon_action("Fermer le message","close",a.dark,Some(Message::DismissFeedback(a.feedback_token)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).max_width(420).style(theme::panel);
+    // Use a floating notification at the top right, outside the fixed save bar.
+    let overlay=container(notification).padding(theme::PAGE_PADDING).align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top).width(Length::Fill).height(Length::Fill);
+    iced::widget::stack![main,overlay].into()
 }
 
 fn login_view(a:&App)->Element<'_,Message>{

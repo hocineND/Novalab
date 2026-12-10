@@ -13,7 +13,7 @@ pub(super) fn invoice_preview_path(db:&std::path::Path,id:i64)->Result<PathBuf,S
     let base=db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
     invoice_pdf::preview_export(&base.join("exports"),&invoice,&lines).map_err(|e|e.to_string())
 }
-pub(super) fn show_pdf(a:&mut App,path:PathBuf){if let Some(v)=&mut a.documents.pdf{v.replace(path);}else{a.documents.pdf=Some(crate::pdf_viewer::Viewer::new(path));}}
+pub(super) fn show_pdf(a:&mut App,path:PathBuf){let actual=a.path.as_ref().map(|db|crate::pdf_viewer::saved_actual(db,&path)).unwrap_or_else(||crate::pdf_viewer::is_label(&path));if let Some(v)=&mut a.documents.pdf{v.replace(path);v.actual_size=actual;}else{let mut v=crate::pdf_viewer::Viewer::new(path);v.actual_size=actual;a.documents.pdf=Some(v);}}
 pub(super) fn schedule_pdf(a:&mut App)->Task<Message>{
     if a.documents.pdf_render_job.is_some(){return Task::none();}
     let Some(v)=a.documents.pdf.as_mut().filter(|v|v.pending)else{return Task::none();};

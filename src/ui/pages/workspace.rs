@@ -205,7 +205,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
         }
         if !busy&&!more.is_empty(){actions=actions.push(iced::widget::pick_list(more,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
-        detail=detail.push(crate::ui::controls::horizontal(actions));
+        detail=detail.push(actions.width(Length::Fill));
         if !editable{detail=detail.push(text("Modification administrative indisponible : commande annulée, livrée ou facturée.").size(theme::CAPTION));}
         let info=column![text(&o.dentist).size(18),text(format!("Patient : {}",if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})),text(format!("Réception : {}   ·   Livraison : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))),text(if o.notes.is_empty(){"Aucune observation"}else{&o.notes}).size(theme::BODY)].spacing(theme::SPACE);
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};

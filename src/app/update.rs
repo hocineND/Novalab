@@ -19,7 +19,7 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
     }
 }
 pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
-    if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{a.message.clear();}return Task::none();}
+    if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
     let before=a.message.clone();
     let task=update_inner(a,msg);
     if a.message!=before{
@@ -35,7 +35,7 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
 }
 fn transient_feedback(message:&str)->bool{
     // Conservative allowlist: unknown/errors/mixed outcomes stay until dismissed.
-    matches!(message.trim(),"Commande créée."|"Commande modifiée."|"Prescription enregistrée."|"Photo enregistrée."|"Fichier associé."|"Classement enregistré."|"Commande retrouvée."|"Saisie annulée."|"Impression annulée."|"Coordonnées enregistrées."|"Préférence enregistrée.")
+    message.starts_with("Copie PDF enregistrée : ")||message.starts_with("PDF ouvert dans l’application par défaut.")||message.trim().ends_with(" page(s) transmise(s) au spouleur Windows. Vérifiez la file pour le résultat final.")||matches!(message.trim(),"Commande créée."|"Commande modifiée."|"Prescription enregistrée."|"Photo enregistrée."|"Fichier associé."|"Classement enregistré."|"Commande retrouvée."|"Saisie annulée."|"Impression annulée."|"Coordonnées enregistrées."|"Préférence enregistrée.")
 }
 fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::LinkedRevisionRegistered(token,order,result)=&msg{
@@ -803,11 +803,11 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>{
             if !pdf_session_valid(a)||a.documents.pdf_io_job.is_some(){return Task::none();}
             let Some(v)=&a.documents.pdf else{return Task::none();};
-            let path=v.path.clone();let actual=v.actual_size;let token=crate::pdf_viewer::next_token();
+            let path=v.path.clone();let actual=v.actual_size;let db=a.path.clone();let token=crate::pdf_viewer::next_token();
             if matches!(&msg,Message::PdfPrint){if let Some(db)=a.path.as_ref(){if let Err(e)=crate::pdf_viewer::save_actual(db,&path,actual){a.message=format!("Préférence d’impression non enregistrée : {e}");}}}
             let (tx,rx)=futures_channel::oneshot::channel();
             let worker=std::thread::Builder::new().name("novalab-pdf-action".into()).spawn(move||{
-                let result=match msg{Message::PdfPrint=>crate::pdf_viewer::print(&path,actual),Message::PdfSave=>crate::pdf_viewer::save_copy(&path,false),Message::PdfShare=>crate::pdf_viewer::save_copy(&path,true),_=>crate::pdf_viewer::open(&path)};
+                let result=match msg{Message::PdfPrint=>crate::pdf_viewer::print(&path,actual,db.as_deref()),Message::PdfSave=>crate::pdf_viewer::save_copy(&path,false),Message::PdfShare=>crate::pdf_viewer::save_copy(&path,true),_=>crate::pdf_viewer::open(&path)};
                 let _=tx.send(result);
             });
             if let Err(e)=worker{a.message=e.to_string();return Task::none();}

@@ -113,11 +113,30 @@ fn navette_card(out:&mut String,o:&crate::database::Order,p:Option<&crate::datab
 pub fn navette_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis])->Result<Vec<u8>,String>{
     let mut pages=Vec::new();
     for index in 0..items.len().max(1){
-        let (w,h,stream)=thermal_page(o,items.get(index),80)?;
-        // Reuse the complete ticket content at its physical size on A4. Split
-        // exceptionally long prescriptions into non-clipped sections instead.
-        if h>780{return Err("Prescription trop longue pour une fiche A4 unique ; utilisez la fiche rouleau ou le dossier numérique.".into());}
-        pages.push(format!("q 1 0 0 1 {} {} cm\n{}Q\n",(595-w)/2,812-h,stream));
+        let mut t=Ticket::new(539);
+        t.page_limit=Some(750);
+        t.line(&format!("FICHE NAVETTE — {}",o.reference),15,true)?;
+        t.dates(&o.received,&o.due,true)?;
+        t.line(&format!("Dr : {}",o.dentist),11,false)?;
+        t.line(&format!("Patient : {}",o.patient_ref),11,false)?;
+        if let Some(p)=items.get(index){
+            t.line(&format!("{} / {}",p.kind,p.material),13,true)?;
+            t.line(&format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth)),11,true)?;
+            t.line(&format!("Teinte : {} {}",p.details.shade_system,p.shade),11,false)?;
+            for (label,value) in [("Fabricant",&p.details.manufacturer),("Marque",&p.details.brand),("Translucidité",&p.details.translucency),("Méthode",&p.details.method),("Instructions",&p.details.instructions)]{
+                if !value.is_empty(){t.line(&format!("{label} : {value}"),11,false)?;}
+            }
+            for (n,u) in &p.details.units{t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),11,false)?;}
+        }else{t.line("Prescription à compléter",11,true)?;}
+        if !o.notes.is_empty(){t.line(&format!("Observations : {}",o.notes),11,false)?;}
+        t.finish_page();
+        let count=t.pages.len();
+        for (i,stream) in t.pages.into_iter().enumerate(){
+            let mut page=format!("q 1 0 0 1 28 812 cm\n{stream}Q\n");
+            crate::invoice_pdf::line(&mut page,28,30,9,false,&format!("{} — {}/{}",o.reference,i+1,count)).map_err(|e|e.to_string())?;
+            compact_barcode(&mut page,&o.reference,300,22)?;
+            pages.push(page);
+        }
     }
     crate::invoice_pdf::encode_pages(pages).map_err(|e|e.to_string())
 }
@@ -176,13 +195,15 @@ fn wrap_words(s:&str,size:i32,bold:bool,width:i32)->Vec<String>{
 fn fit_size(value:&str,preferred:i32,min:i32,width:i32,bold:bool)->Result<i32,String>{
     (min..=preferred).rev().find(|&size|text_width(value,size,bold)<=f64::from(width)).ok_or_else(||"Référence trop longue pour une lecture sur ce rouleau. Utilisez le format A4.".into())
 }
-struct Ticket{stream:String,y:i32,width:i32,margin:i32}
+struct Ticket{stream:String,y:i32,width:i32,margin:i32,page_limit:Option<i32>,pages:Vec<String>}
 impl Ticket{
-    fn new(width:i32)->Self{Self{stream:"0 g\n".into(),y:0,width,margin:17}}
+    fn new(width:i32)->Self{Self{stream:"0 g\n".into(),y:0,width,margin:17,page_limit:None,pages:Vec::new()}}
+    fn finish_page(&mut self){if self.y<0{self.pages.push(std::mem::replace(&mut self.stream,"0 g\n".into()));self.y=0;}}
     fn usable(&self)->i32{self.width-2*self.margin}
     fn emit(&mut self,x:i32,y:i32,size:i32,bold:bool,value:&str)->Result<(),String>{crate::invoice_pdf::line(&mut self.stream,x,y,size,bold,value).map_err(|e|e.to_string())}
     fn line(&mut self,value:&str,size:i32,bold:bool)->Result<(),String>{
         for line in wrap_words(value,size,bold,self.usable()){
+            if self.page_limit.is_some_and(|limit|-self.y+size+3>limit){self.finish_page();}
             self.y-=size+3;self.emit(self.margin,self.y,size,bold,&line)?;
         }Ok(())
     }

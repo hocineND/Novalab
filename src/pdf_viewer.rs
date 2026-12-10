@@ -113,7 +113,7 @@ mod native{
     }
     struct Printer{dc:HDC}
     impl Drop for Printer{fn drop(&mut self){unsafe{let _=DeleteDC(self.dc);}}}
-    pub(super) fn print(path:&Path,actual:bool,named:Option<(&str,u16)>)->Result<String,String>{
+    pub(super) fn print(path:&Path,actual:bool,named:Option<(&str,u16)>,preferences:Option<&Path>)->Result<String,String>{
         let _apartment=Apartment::enter().map_err(|e|e.to_string())?;
         let doc=document(path)?;let count=doc.PageCount().map_err(|e|e.to_string())?;
         if count==0||count>500{return Err("Impression limitée à 500 pages par document.".into());}
@@ -124,6 +124,8 @@ mod native{
         let owner=unsafe{let window=GetForegroundWindow();let mut pid=0u32;GetWindowThreadProcessId(window,Some(&mut pid));if pid==std::process::id(){window}else{HWND::default()}};
         let mut dlg=PRINTDLGW{hwndOwner:owner,lStructSize:std::mem::size_of::<PRINTDLGW>() as u32,
             Flags:PD_RETURNDC|PD_NOSELECTION|PD_NOPAGENUMS|PD_USEDEVMODECOPIESANDCOLLATE|PD_DISABLEPRINTTOFILE|PD_HIDEPRINTTOFILE,nCopies:1,nMinPage:1,nMaxPage:count as u16,..Default::default()};
+        // Driver settings are owned by Windows. Store the selected printer name
+        // and paper geometry for diagnostics; always reopen the native dialog.
         let accepted=unsafe{PrintDlgW(&mut dlg).as_bool()};
         let dialog_error=if accepted{0}else{unsafe{CommDlgExtendedError().0}};
         unsafe{if !dlg.hDevMode.0.is_null(){let _=GlobalFree(dlg.hDevMode);}if !dlg.hDevNames.0.is_null(){let _=GlobalFree(dlg.hDevNames);}}
@@ -133,6 +135,10 @@ mod native{
         let printer=Printer{dc};let dc=printer.dc;
         let (dpi_x,dpi_y,area_w,area_h,off_x,off_y,physical_w,physical_h)=unsafe{(GetDeviceCaps(dc,LOGPIXELSX),GetDeviceCaps(dc,LOGPIXELSY),GetDeviceCaps(dc,HORZRES),GetDeviceCaps(dc,VERTRES),GetDeviceCaps(dc,PHYSICALOFFSETX),GetDeviceCaps(dc,PHYSICALOFFSETY),GetDeviceCaps(dc,PHYSICALWIDTH),GetDeviceCaps(dc,PHYSICALHEIGHT))};
         if dpi_x<=0||dpi_y<=0||area_w<=0||area_h<=0{return Err("Dimensions de l’imprimante indisponibles.".into());}
+        if let Some(file)=preferences{
+            let value=serde_json::json!({"width_mm":f64::from(physical_w)*25.4/f64::from(dpi_x),"height_mm":f64::from(physical_h)*25.4/f64::from(dpi_y),"dpi_x":dpi_x,"dpi_y":dpi_y});
+            let _=std::fs::write(file,value.to_string());
+        }
         if let Some((_,width))=named{
             let physical_mm=f64::from(physical_w)*25.4/f64::from(dpi_x);
             if (physical_mm-f64::from(width)).abs()>3.0{return Err(format!("Format du pilote : {physical_mm:.0} mm. Configurez le rouleau {width} mm dans Windows."));}
@@ -193,17 +199,20 @@ pub(crate) fn render(path:&Path,page:u32)->Result<Rendered,String>{
     #[cfg(windows)]{native::render(path,page)}
     #[cfg(not(windows))]{let _=(path,page);Err("Aperçu PDF disponible sous Windows.".into())}
 }
-pub(crate) fn print(path:&Path,actual:bool)->Result<String,String>{
+pub(crate) fn print(path:&Path,actual:bool,db:Option<&Path>)->Result<String,String>{
     #[cfg(windows)]{
         // Reuse the same executable as an isolated print worker. A defective
         // native printer driver cannot crash the main application's process.
         let exe=std::env::current_exe().map_err(|e|e.to_string())?;
-        let output=std::process::Command::new(exe).arg("--novalab-native-print").arg(path).arg(if actual{"actual"}else{"fit"}).output().map_err(|e|format!("Processus d’impression indisponible : {e}"))?;
+        let mut command=std::process::Command::new(exe);
+        command.arg("--novalab-native-print").arg(path).arg(if actual{"actual"}else{"fit"});
+        if let Some(dir)=db.and_then(|p|p.parent()).and_then(|p|p.parent()){command.arg(dir.join(format!("print-paper-{}.json",document_format(path))));}
+        let output=command.output().map_err(|e|format!("Processus d’impression indisponible : {e}"))?;
         let status=String::from_utf8_lossy(&output.stdout).trim().to_owned();
         if output.status.success(){if status.is_empty(){Err("Résultat d’impression inconnu ; vérifiez la file Windows avant de réimprimer.".into())}else{Ok(status)}}
         else{Err(if status.is_empty(){"Le processus d’impression a échoué. Vérifiez le pilote et la file Windows avant de réimprimer.".into()}else{status})}
     }
-    #[cfg(not(windows))]{let _=(path,actual);Err("Impression disponible sous Windows.".into())}
+    #[cfg(not(windows))]{let _=(path,actual,db);Err("Impression disponible sous Windows.".into())}
 }
 /// Entry point before Iced or the database is initialized.
 pub(crate) fn print_worker_entry()->Option<i32>{
@@ -212,14 +221,16 @@ pub(crate) fn print_worker_entry()->Option<i32>{
     let result=(||->Result<String,String>{
         let path=PathBuf::from(args.next().ok_or("PDF absent.")?);
         let actual=match args.next().as_deref().and_then(std::ffi::OsStr::to_str){Some("actual")=>true,Some("fit")=>false,_=>return Err("Mode d’impression invalide.".into())};
+        let preferences=args.next().map(PathBuf::from);
         if args.next().is_some(){return Err("Paramètres d’impression invalides.".into());}
-        #[cfg(windows)]{native::print(&path,actual,None)}
-        #[cfg(not(windows))]{let _=(path,actual);Err("Impression disponible sous Windows.".into())}
+        if preferences.as_ref().is_some_and(|p|p.file_name().and_then(|n|n.to_str())!=Some(format!("print-paper-{}.json",document_format(&path)).as_str())){return Err("Fichier de préférences invalide.".into());}
+        #[cfg(windows)]{native::print(&path,actual,None,preferences.as_deref())}
+        #[cfg(not(windows))]{let _=(path,actual,preferences);Err("Impression disponible sous Windows.".into())}
     })();
     Some(match result{Ok(s)=>{println!("{s}");0},Err(e)=>{println!("{e}");1}})
 }
 pub(crate) fn print_thermal(path:&Path,printer:&str,width:u16)->Result<String,String>{
-    #[cfg(windows)]{native::print(path,true,Some((printer,width)))}
+    #[cfg(windows)]{native::print(path,true,Some((printer,width)),None)}
     #[cfg(not(windows))]{let _=(path,printer,width);Err("Impression thermique disponible sous Windows.".into())}
 }
 pub(crate) fn open(path:&Path)->Result<String,String>{
