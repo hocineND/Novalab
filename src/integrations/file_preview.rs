@@ -30,7 +30,7 @@ pub fn inspect(ext:&str,prefix:&[u8],size:u64)->Result<Preview,Error>{
             p.photo=photo::inspect(prefix,size);
             p.state=match p.recognition.format{
                 Format::Heif=>PreviewState::NativeCodecPending,
-                _ if p.photo.is_some_and(|f|f.dimensions.is_some_and(|d|d.within_preview_budget())&&f.orientation!=OrientationEvidence::ConflictOrMalformed)
+                _ if p.photo.is_some_and(|f|f.dimensions.is_some_and(|d|d.within_preview_budget()&&u64::from(d.width)*u64::from(d.height)<=16_000_000)&&f.orientation!=OrientationEvidence::ConflictOrMalformed&&(p.recognition.format!=Format::Jpeg||f.complete_header))
                     && size<=MAX_IMAGE_BYTES as u64=>PreviewState::ThumbnailCandidate,
                 _=>PreviewState::NeedsReview,
             };
