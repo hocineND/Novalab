@@ -784,6 +784,8 @@ impl Eq for ProductionAction{}
 impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}}
 
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls::{self,ActionKind}};
     let open=a.digital_order==Some(order);
     let mut content=column![row![text("Fichiers numériques associés").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
     if open{
