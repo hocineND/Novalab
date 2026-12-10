@@ -107,3 +107,36 @@ mod tests{
         assert_eq!(check_key(&shade,&a),Err(Blocker::ShadeNotDeclared));
     }
 }
+
+/// Lightweight UI report; exact source bytes are retained only for the current review.
+#[derive(Debug,Clone)]
+pub struct CatalogueReview{
+    pub bytes:std::sync::Arc<Vec<u8>>,
+    pub name:String,
+    pub digest:String,
+    pub works:Vec<String>,
+    pub materials:Vec<(String,String)>,
+}
+pub fn read_review(path:&std::path::Path)->Result<CatalogueReview,String>{
+    use std::io::Read;
+    if !super::super::discovery::safe_ancestors(path)||!super::super::discovery::safe_metadata(path).is_some_and(|m|m.is_file()){return Err("Fichier local non autorisé.".into());}
+    let mut bytes=Vec::new();
+    std::fs::File::open(path).map_err(|_|"Catalogue inaccessible.")?.take(8*1024*1024+1).read_to_end(&mut bytes).map_err(|_|"Lecture impossible.")?;
+    let snapshot=imported_snapshot(&bytes)?;
+    let c=snapshot.catalogue();
+    let mut materials=Vec::new();
+    for work in &c.work_types{
+        if let Some(def)=c.work_index.get(work){for m in &def.materials{
+            if c.work_index.pair(&c.material_index,work,&m.code)==PairEvidence::Declared{
+                if materials.len()>=20000{return Err("Catalogue trop volumineux pour la revue.".into());}
+                materials.push((work.clone(),m.code.clone()));
+            }
+        }}
+    }
+    let digest=c.revision.bytes().iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("");
+    Ok(CatalogueReview{bytes:std::sync::Arc::new(bytes),name:c.name.clone(),digest,works:c.work_types.iter().filter(|w|materials.iter().any(|(x,_)|x==*w)).cloned().collect(),materials})
+}
+pub fn imported_snapshot(bytes:&[u8])->Result<Snapshot,String>{
+    let id=super::provenance::SourceId::new("manual_catalogue").map_err(|_|"Identité invalide.")?;
+    Snapshot::inspect(id,super::provenance::SourceKind::ImportedSnapshot,bytes).map_err(|_|"Catalogue WorkParameterDB non reconnu ou hors limites.".into())
+}

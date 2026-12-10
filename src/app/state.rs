@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) cad_mapping:CadMappingEditor,
     pub(crate) cad_configuration:Option<crate::integrations::configuration_report::Report>,
     pub(crate) cad_launch_pending:Option<crate::integrations::DetectedApplication>,
     pub(crate) cad_apps:Vec<crate::integrations::DetectedApplication>,
@@ -474,4 +475,12 @@ impl ProductionState{
         p.usage.minutes="20".into();assert!(p.cost_draft_pending());p.reset_cost_workspace();
         assert!(!p.cost_draft_pending());
     }
+}
+
+#[derive(Default)]
+pub(crate) struct CadMappingEditor{
+    pub(crate) review:Option<crate::integrations::catalogue::inventory_mapping::CatalogueReview>,
+    pub(crate) choices:Vec<database::CadStockChoice>,
+    pub(crate) work:Option<String>,pub(crate) material:Option<String>,pub(crate) stock:Option<database::CadStockChoice>,
+    pub(crate) evidence:String,pub(crate) saved:Vec<String>,pub(crate) error:String,
 }

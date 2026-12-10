@@ -11,6 +11,8 @@ impl std::fmt::Display for StockFilter{
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
+    ReviewCadCatalogue, CadCatalogueReviewed(u64,Result<Option<(crate::integrations::catalogue::inventory_mapping::CatalogueReview,Vec<crate::database::CadStockChoice>)>,String>),
+    CadMappingWork(String), CadMappingMaterial(String), CadMappingStock(crate::database::CadStockChoice), CadMappingEvidence(String), SaveCadMapping, ClearCadMapping,
     RequestCadLaunch(usize), ConfirmCadLaunch, CancelCadLaunch,
     InspectCadConfiguration(usize), CadConfigurationInspected(u64,Result<crate::integrations::configuration_report::Report,String>),
     DiscoverCadApps, ChooseCadExecutable, CadAppsDiscovered(u64,Result<(bool,Vec<crate::integrations::DetectedApplication>,bool,usize),String>), ClearCadApps,

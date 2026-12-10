@@ -66,6 +66,48 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         a.digital_job=Some(token);
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Comparaison interrompue.".into()))},move|result|Message::LinkedRevisionCompared(token,order,id,result));
     }
+    if let Message::CadCatalogueReviewed(token,result)=&msg{
+        if a.cad_discovery_job!=Some(*token){return Task::none();}
+        a.cad_discovery_job=None;
+        if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.active&&new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        match result{Ok(Some((review,choices)))=>{a.cad_mapping=Default::default();a.cad_mapping.review=Some(review.clone());a.cad_mapping.choices=choices.clone();},Ok(None)=>{},Err(e)=>a.cad_mapping.error=e.clone()}
+        return Task::none();
+    }
+    if matches!(&msg,Message::ReviewCadCatalogue|Message::CadMappingWork(_)|Message::CadMappingMaterial(_)|Message::CadMappingStock(_)|Message::CadMappingEvidence(_)|Message::SaveCadMapping|Message::ClearCadMapping){
+        if a.page!=Page::Settings||a.cad_discovery_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.dentaldb_review_job.is_some()||a.update_busy{return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.active&&new.role==account.role&&new.session_version==account.session_version){return Task::none();}
+        if matches!(&msg,Message::ReviewCadCatalogue){
+            let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+            let worker=std::thread::Builder::new().name("novalab-cad-catalogue".into()).spawn(move||{
+                let result=(||->Result<Option<_>,String>{
+                    let Some(path)=rfd::FileDialog::new().set_title("Choisir un catalogue technique WorkParameterDB").add_filter("XML",&["xml"]).pick_file()else{return Ok(None);};
+                    let review=crate::integrations::catalogue::inventory_mapping::read_review(&path)?;
+                    let choices=database::cad_stock_choices(&db,&account)?;
+                    Ok(Some((review,choices)))
+                })();let _=tx.send(result);
+            });
+            if worker.is_err(){a.cad_mapping.error="Lecture indisponible.".into();return Task::none();}
+            a.cad_discovery_job=Some(token);
+            return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Lecture interrompue.".into()))},move|result|Message::CadCatalogueReviewed(token,result));
+        }
+        let m=&mut a.cad_mapping;m.error.clear();
+        match &msg{
+            Message::ClearCadMapping=>*m=Default::default(),
+            Message::CadMappingWork(w)=>{if m.review.as_ref().is_some_and(|r|r.works.contains(w)){m.work=Some(w.clone());m.material=None;m.stock=None;m.evidence.clear();m.saved.clear();}},
+            Message::CadMappingMaterial(v)=>{if m.review.as_ref().zip(m.work.as_ref()).is_some_and(|(r,w)|r.materials.contains(&(w.clone(),v.clone()))){m.material=Some(v.clone());m.stock=None;m.evidence.clear();}},
+            Message::CadMappingStock(v)=>{if m.choices.contains(v){m.stock=Some(v.clone());}},
+            Message::CadMappingEvidence(v)=>{m.evidence=v.chars().take(1024).collect();},
+            Message::SaveCadMapping=>{
+                if let (Some(r),Some(w),Some(v),Some(s))=(&m.review,&m.work,&m.material,&m.stock){
+                    match database::save_cad_stock_mapping(&db,&account,&r.bytes,w,v,s.item,&m.evidence){Ok(())=>{m.stock=None;m.evidence.clear();a.message="Correspondance technique enregistrée.".into();},Err(e)=>m.error=e}
+                }
+            },
+            _=>{}
+        }
+        if let (Some(r),Some(w),Some(v))=(&m.review,&m.work,&m.material){match database::cad_mapping_labels(&db,&account,&r.digest,w,v){Ok(rows)=>m.saved=rows,Err(e)=>{m.saved.clear();m.error=e;}}}else{m.saved.clear();}
+        return Task::none();
+    }
     if matches!(&msg,Message::CancelCadLaunch){a.cad_launch_pending=None;return Task::none();}
     if matches!(&msg,Message::RequestCadLaunch(_)|Message::ConfirmCadLaunch){
         if a.page!=Page::Settings||a.cad_discovery_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.dentaldb_review_job.is_some()||a.update_busy{return Task::none();}

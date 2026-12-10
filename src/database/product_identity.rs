@@ -84,6 +84,51 @@ pub(super) fn migrate(c:&Connection) -> rusqlite::Result<()> {
         confirmed INTEGER NOT NULL DEFAULT 0 CHECK(confirmed IN (0,1))
     );")
 }
+pub(super) fn migrate_cad_mapping(c:&Connection)->rusqlite::Result<()>{
+    c.execute_batch("CREATE TABLE cad_stock_mappings(
+        id INTEGER PRIMARY KEY,
+        catalogue_sha256 TEXT NOT NULL CHECK(length(catalogue_sha256)=64),
+        work_code TEXT NOT NULL, material_code TEXT NOT NULL,
+        stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+        variant_id INTEGER NOT NULL REFERENCES product_variants(id),
+        reviewed_by INTEGER NOT NULL REFERENCES accounts(id),
+        evidence TEXT NOT NULL,
+        reviewed_at TEXT NOT NULL DEFAULT(datetime('now')),
+        UNIQUE(catalogue_sha256,work_code,material_code,stock_item_id)
+    );")
+}
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct CadStockChoice{pub item:i64,pub label:String}
+impl std::fmt::Display for CadStockChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
+pub(crate) fn cad_stock_choices(path:&Path,actor:&Account)->Result<Vec<CadStockChoice>,String>{
+    let c=super::open(path).map_err(|e|e.to_string())?;admin(&c,actor)?;
+    let mut q=c.prepare("SELECT i.id,i.name,i.unit FROM stock_items i JOIN product_variants v ON v.id=i.variant_id WHERE v.active=1 ORDER BY i.name,i.id").map_err(|e|e.to_string())?;
+    let rows=q.query_map([],|r|Ok(CadStockChoice{item:r.get(0)?,label:format!("{} · {} (# {})",r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(0)?)})).map_err(|e|e.to_string())?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())
+}
+pub(crate) fn save_cad_stock_mapping(path:&Path,actor:&Account,bytes:&[u8],work:&str,material:&str,item:i64,evidence:&str)->Result<(),String>{
+    use crate::integrations::catalogue::inventory_mapping as m;
+    let snapshot=m::imported_snapshot(bytes)?;
+    let key=m::TechnicalKey{provenance:snapshot.provenance().clone(),work:work.into(),material:material.into(),shade:None};
+    let digest=snapshot.catalogue().revision.bytes().iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("");
+    let err=|e:rusqlite::Error|e.to_string();
+    let mut c=super::open(path).map_err(err)?;let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
+    admin(&tx,actor)?;
+    let (variant,unit)=tx.query_row("SELECT v.id,v.family,v.manufacturer,v.manufacturer_ref,i.unit FROM stock_items i JOIN product_variants v ON v.id=i.variant_id WHERE i.id=?1 AND v.active=1",[item],|r|Ok((m::ProductCandidate{variant_id:r.get(0)?,active:true,family:r.get(1)?,manufacturer:r.get(2)?,reference:r.get(3)?,shade:None},r.get::<_,String>(4)?))).map_err(err)?;
+    if !family(&variant.family).is_some_and(|f|f.units.contains(&unit.as_str())){return Err("Unité de stock incompatible.".into());}
+    m::record_review(key,&snapshot,&variant,m::Review{actor_id:actor.id,evidence:evidence.trim().into()}).map_err(|e|format!("Correspondance refusée : {e:?}."))?;
+    let changed=tx.execute("INSERT OR IGNORE INTO cad_stock_mappings(catalogue_sha256,work_code,material_code,stock_item_id,variant_id,reviewed_by,evidence) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![digest,work,material,item,variant.variant_id,actor.id,evidence.trim()]).map_err(err)?;
+    if changed==0{return Err("Correspondance déjà enregistrée pour cette révision.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Correspondance CAO / stock',?2)",params![actor.username,format!("{work}/{material} → article #{item}, SHA-256 {digest}")]).map_err(err)?;
+    tx.commit().map_err(err)
+}
+pub(crate) fn cad_mapping_labels(path:&Path,actor:&Account,digest:&str,work:&str,material:&str)->Result<Vec<String>,String>{
+    let err=|e:rusqlite::Error|e.to_string();
+    let c=super::open(path).map_err(err)?;admin(&c,actor)?;
+    let mut q=c.prepare("SELECT i.name,i.id,CASE WHEN v.active=1 AND i.variant_id=m.variant_id THEN 'à sélectionner manuellement' ELSE 'à revoir' END FROM cad_stock_mappings m JOIN stock_items i ON i.id=m.stock_item_id JOIN product_variants v ON v.id=m.variant_id WHERE m.catalogue_sha256=?1 AND m.work_code=?2 AND m.material_code=?3 ORDER BY i.name,i.id").map_err(err)?;
+    let rows=q.query_map(params![digest,work,material],|r|Ok(format!("{} (# {}) · {}",r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?))).map_err(err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
+}
 fn admin(c:&Connection, actor:&Account) -> Result<(),String> {
     if actor.role != Role::Admin || !c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? { return Err("Accès refusé.".into()); }
     Ok(())
@@ -191,7 +236,7 @@ mod tests {
         let mut c=Connection::open_in_memory().unwrap();
         super::super::initialize_connection(&mut c).unwrap();
         // Reconstruct schema 44, including removal of the later digital registry (schema 52).
-        c.execute_batch("DROP TABLE digital_asset_links; DROP TABLE digital_assets; DROP TABLE actual_overhead_allocations; DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates; DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id; DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources; DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans; DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
+        c.execute_batch("DROP TABLE cad_stock_mappings; DROP TABLE digital_asset_revisions; DROP TABLE digital_asset_links; DROP TABLE digital_assets; DROP TABLE actual_overhead_allocations; DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates; DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id; DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources; DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans; DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
             DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;
             UPDATE schema_version SET version=44;
             INSERT INTO stock_items(id,name,unit,threshold) VALUES(81,'Legacy','g',1000);

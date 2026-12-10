@@ -44,7 +44,7 @@ L'installation par utilisateur utilise normalement `%LOCALAPPDATA%/Programs/Nova
 ## Architecture
 
 - **Rust et Iced** : interface native, sans WebView2.
-- **SQLite et rusqlite** : persistance locale ; schéma source 55.
+- **SQLite et rusqlite** : persistance locale ; schéma source 56.
 - **wgpu et tiny-skia** : rendu graphique.
 - **SVG et resvg** : illustrations et identité visuelle Workflow Matrix.
 - **Argon2id** : hachage des mots de passe locaux.
@@ -95,3 +95,5 @@ This product uses publicly available data from the National Library of Medicine 
 AccessGUDID terms: https://accessgudid.nlm.nih.gov/terms. No DUNS or GMDN ingestion; no bulk extraction. AccessGUDID candidates are session-only. Only operator-confirmed identity and provenance enter stock records.
 
 Les nouvelles révisions numériques conservent une relation immuable avec leur association parente (schéma 55). Les fichiers antérieurs sont conservés ; aucune filiation historique n’est déduite automatiquement des journaux.
+
+Le schéma 56 ajoute les correspondances CAO/stock revues par un administrateur, liées au SHA-256 exact du catalogue XML. Elles n'entraînent ni mouvement de stock ni modification tarifaire.

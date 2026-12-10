@@ -220,6 +220,24 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     }
     if !a.dentaldb_review_error.is_empty(){dentaldb=dentaldb.push(text(&a.dentaldb_review_error).size(theme::CAPTION));}
     body=body.push(setting_card("exocad — DentalDB","Examen local en lecture seule. Aucun nom de patient affiché ni aucune modification de la base source.",dentaldb));
+    let m=&a.cad_mapping;
+    let mut mapping=column![controls::action_kind("Examiner un catalogue XML…","folder",a.dark,ActionKind::Secondary).on_press_maybe(available.then_some(Message::ReviewCadCatalogue))].spacing(theme::SPACE);
+    if let Some(r)=&m.review{
+        mapping=mapping.push(text(format!("{} · {} couples techniques déclarés",r.name,r.materials.len()))).push(text(format!("SHA-256 : {}",r.digest)).size(theme::CAPTION))
+            .push(iced::widget::pick_list(r.works.clone(),m.work.clone(),Message::CadMappingWork).placeholder("Type de travail CAO").style(theme::dropdown));
+        let materials=r.materials.iter().filter(|(w,_)|Some(w)==m.work.as_ref()).map(|(_,v)|v.clone()).collect::<Vec<_>>();
+        mapping=mapping.push(iced::widget::pick_list(materials,m.material.clone(),Message::CadMappingMaterial).placeholder("Matériau technique").style(theme::dropdown));
+        if m.material.is_some(){
+            mapping=mapping.push(iced::widget::pick_list(m.choices.clone(),m.stock.clone(),Message::CadMappingStock).placeholder("Article de stock existant").style(theme::dropdown))
+                .push(iced::widget::text_input("Justification de la correspondance",&m.evidence).on_input(Message::CadMappingEvidence))
+                .push(controls::action_kind("Enregistrer la correspondance","save",a.dark,ActionKind::Primary).on_press_maybe((available&&m.stock.is_some()&&!m.evidence.trim().is_empty()).then_some(Message::SaveCadMapping)));
+            if m.choices.is_empty(){mapping=mapping.push(text("Créez ou associez d’abord un produit structuré dans le stock.").size(theme::CAPTION));}
+            for label in &m.saved{mapping=mapping.push(text(label).size(theme::CAPTION));}
+        }
+        mapping=mapping.push(controls::action_kind("Fermer la revue","close",a.dark,ActionKind::Quiet).on_press_maybe(available.then_some(Message::ClearCadMapping)));
+    }
+    if !m.error.is_empty(){mapping=mapping.push(text(&m.error).size(theme::CAPTION));}
+    body=body.push(setting_card("Catalogue CAO / stock","Correspondances explicites, sans création d’article, modification des tarifs ni mouvement de stock. Une nouvelle révision du catalogue exige une nouvelle revue.",mapping));
     body=body.push(text("Préférences du laboratoire").size(theme::HEADING))
         .push(setting_card("Affichage monétaire","Les factures et la saisie restent en DA.",column![
             iced::widget::pick_list(vec![MoneyDisplay::Dinar,MoneyDisplay::Centime,MoneyDisplay::Both],Some(mode),|v|Message::MoneyMode(v.key().into())).style(theme::dropdown),
