@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=51;
+pub const SCHEMA_VERSION:i64=52;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -641,6 +641,7 @@ UPDATE schema_version SET version=22;")?;}
     }
     if version<=49 {super::production_plan::migrate(&tx)?;tx.execute("UPDATE schema_version SET version=50",[])?;}
     if version<=50 {super::production_plan::migrate_actual_overhead(&tx)?;tx.execute("UPDATE schema_version SET version=51",[])?;}
+    if version<=51 {super::digital_assets::migrate(&tx)?;tx.execute("UPDATE schema_version SET version=52",[])?;}
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -697,6 +698,7 @@ mod migration_integrity_tests{
     // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
     fn synthetic_legacy(c:&Connection,target:i64){
         for (v,sql) in [
+            (52,"DROP TABLE digital_asset_links; DROP TABLE digital_assets;"),
             (51,"DROP TABLE actual_overhead_allocations;"),
             (50,"DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates;"),
             (49,"DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id;"),
@@ -708,7 +710,7 @@ mod migration_integrity_tests{
         c.execute("UPDATE schema_version SET version=?1",[target]).unwrap();
     }
     #[test]fn recent_versions_preserve_finances_and_integrity(){
-        for old in 44..=51{
+        for old in 44..=52{
             let mut c=Connection::open_in_memory().unwrap();
             initialize_connection(&mut c).unwrap();
             let expected_schema=schema(&c);

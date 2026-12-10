@@ -221,7 +221,7 @@ fn copy_bundle_file(src:&Path,dst:&Path,expected:&BundleEntry)->Result<(),String
 }
 fn inventory(root:&Path)->Result<(Vec<BundleEntry>,Vec<String>),String>{
     let mut files=vec![];let mut dirs=vec![];
-    for folder in ["cases","exports"]{
+    for folder in ["cases","exports","digital"]{
         match std::fs::symlink_metadata(root.join(folder)){
             Ok(_)=>scan_bundle(root,Path::new(folder),&mut files,&mut dirs,0)?,
             Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
@@ -241,7 +241,7 @@ pub fn create_complete_at(db:&Path,destination:&Path)->Result<PathBuf,String>{
     if !safe_bundle_meta(destination)?.is_dir(){return Err("Choisissez un dossier de destination existant.".into());}
     let dir=std::fs::canonicalize(destination).map_err(|e|e.to_string())?;
     let canonical_root=std::fs::canonicalize(root).map_err(|e|e.to_string())?;
-    if dir==canonical_root||["cases","exports","data"].iter().any(|name|dir.starts_with(canonical_root.join(name))){
+    if dir==canonical_root||["cases","exports","digital","data"].iter().any(|name|dir.starts_with(canonical_root.join(name))){
         return Err("Choisissez un dossier distinct des données actives.".into());
     }
     // Never nest snapshots inside an earlier bundle or unfinished export.

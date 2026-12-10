@@ -1,0 +1,94 @@
+//! Central metadata registry. Physical storage/import UI will be added in subsequent 1.2 stages.
+use rusqlite::{Connection,params};
+use std::path::Path;
+pub(super) fn migrate(c:&Connection)->rusqlite::Result<()>{
+    c.execute_batch("CREATE TABLE digital_assets(
+        id INTEGER PRIMARY KEY,
+        storage_key TEXT NOT NULL UNIQUE CHECK(length(storage_key)=64 AND storage_key NOT GLOB '*[^0-9a-f]*'),
+        original_name TEXT NOT NULL CHECK(length(original_name) BETWEEN 1 AND 255),
+        bytes INTEGER NOT NULL CHECK(bytes>=0),
+        sha256 TEXT NOT NULL CHECK(length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+        category TEXT NOT NULL DEFAULT 'unclassified' CHECK(category IN ('unclassified','prescription','scan','cad','cam','photo','document','archive','quality','delivery','certificate','other')),
+        imported_by INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+        imported_at TEXT NOT NULL DEFAULT(datetime('now')),
+        state TEXT NOT NULL DEFAULT 'staged' CHECK(state IN ('staged','ready','failed'))
+    );
+    CREATE INDEX digital_assets_hash ON digital_assets(sha256,bytes);
+    CREATE INDEX digital_assets_state ON digital_assets(state,id);
+    CREATE TABLE digital_asset_links(
+        id INTEGER PRIMARY KEY,
+        asset_id INTEGER NOT NULL REFERENCES digital_assets(id) ON DELETE RESTRICT,
+        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
+        prosthesis_id INTEGER REFERENCES prostheses(id) ON DELETE RESTRICT,
+        linked_by INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+        linked_at TEXT NOT NULL DEFAULT(datetime('now'))
+    );
+    CREATE UNIQUE INDEX digital_asset_order_link ON digital_asset_links(asset_id,order_id) WHERE prosthesis_id IS NULL;
+    CREATE UNIQUE INDEX digital_asset_prosthesis_link ON digital_asset_links(asset_id,prosthesis_id) WHERE prosthesis_id IS NOT NULL;
+    CREATE INDEX digital_asset_links_order ON digital_asset_links(order_id,asset_id);
+    CREATE TRIGGER digital_asset_link_insert BEFORE INSERT ON digital_asset_links
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM digital_assets WHERE id=NEW.asset_id AND state='ready') THEN RAISE(ABORT,'Asset not ready') END;
+      SELECT CASE WHEN NEW.prosthesis_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM prostheses WHERE id=NEW.prosthesis_id AND order_id=NEW.order_id) THEN RAISE(ABORT,'Prosthesis belongs to another order') END;
+    END;
+    CREATE TRIGGER digital_asset_link_update BEFORE UPDATE ON digital_asset_links
+    BEGIN SELECT RAISE(ABORT,'Asset associations are immutable'); END;")
+}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum AssetCategory{Unclassified,Prescription,Scan,Cad,Cam,Photo,Document,Archive,Quality,Delivery,Certificate,Other}
+impl AssetCategory{
+    pub fn key(self)->&'static str{match self{
+        Self::Unclassified=>"unclassified",Self::Prescription=>"prescription",Self::Scan=>"scan",Self::Cad=>"cad",Self::Cam=>"cam",Self::Photo=>"photo",Self::Document=>"document",Self::Archive=>"archive",Self::Quality=>"quality",Self::Delivery=>"delivery",Self::Certificate=>"certificate",Self::Other=>"other"}}
+    /// Suggestions only; STL/OBJ/PLY do not imply scan versus fabrication.
+    pub fn suggested(name:&str)->Self{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
+        "pdf"|"txt"|"doc"|"docx"=>Self::Document,
+        "png"|"jpg"|"jpeg"|"heic"=>Self::Photo,
+        "zip"|"7z"|"rar"=>Self::Archive,
+        _=>Self::Unclassified}}
+}
+#[derive(Debug,Clone)]
+pub struct DigitalAsset{pub id:i64,pub storage_key:String,pub original_name:String,pub bytes:i64,pub sha256:String,pub category:String,pub state:String,pub imported_at:String}
+fn error(e:rusqlite::Error)->String{e.to_string()}
+fn digest(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))}
+fn authorize(c:&Connection,actor:&crate::auth::Account)->Result<(),String>{
+    let active:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND session_version=?2 AND role=?3)",params![actor.id,actor.session_version,actor.role.key()],|r|r.get(0)).map_err(error)?;
+    if active{Ok(())}else{Err("Session indisponible.".into())}
+}
+/// Reserve metadata before copying. The caller must publish bytes and verify them
+/// before transitioning to ready; staged records never appear in the inbox.
+pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&str,bytes:u64,hash:&str,category:AssetCategory)->Result<i64,String>{
+    if !digest(key)||!digest(hash)||name.is_empty()||name.chars().count()>255||name.chars().any(|c|c.is_control()||matches!(c,'/'|'\\'|':'))||matches!(name,"."|"..")||bytes>i64::MAX as u64{return Err("Métadonnées de fichier invalides.".into());}
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    tx.execute("INSERT INTO digital_assets(storage_key,original_name,bytes,sha256,category,imported_by) VALUES(?1,?2,?3,?4,?5,?6)",params![key,name,bytes as i64,hash,category.key(),actor.id]).map_err(error)?;
+    let id=tx.last_insert_rowid();tx.commit().map_err(error)?;Ok(id)
+}
+/// Read-only registry query. File import, visibility rules and confirmation UI
+/// are not exposed yet; admin-only listing until role scoping is implemented.
+pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<DigitalAsset>,String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
+    let mut q=c.prepare("SELECT id,storage_key,original_name,bytes,sha256,category,state,imported_at FROM digital_assets a WHERE state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) ORDER BY id DESC LIMIT 500").map_err(error)?;
+    let rows=q.query_map([],|r|Ok(DigitalAsset{id:r.get(0)?,storage_key:r.get(1)?,original_name:r.get(2)?,bytes:r.get(3)?,sha256:r.get(4)?,category:r.get(5)?,state:r.get(6)?,imported_at:r.get(7)?})).map_err(error)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn registry_constraints_and_explicit_links(){
+        let mut c=Connection::open_in_memory().unwrap();super::super::initialize_connection(&mut c).unwrap();
+        c.execute_batch("INSERT INTO accounts(id,username,password_hash,role) VALUES(1,'test','fixture','admin');
+        INSERT INTO dentists(id,name) VALUES(1,'Fixture');
+        INSERT INTO orders(id,reference,dentist_id,received_on) VALUES(1,'A',1,'2026-01-01'),(2,'B',1,'2026-01-01');
+        INSERT INTO prostheses(id,order_id,kind) VALUES(1,1,'Couronne');").unwrap();
+        let key="a".repeat(64);let hash="b".repeat(64);
+        c.execute("INSERT INTO digital_assets(id,storage_key,original_name,bytes,sha256,imported_by) VALUES(1,?1,'model.stl',10,?2,1)",params![key,hash]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).is_err());
+        c.execute("UPDATE digital_assets SET state='ready' WHERE id=1",[]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,2,1,1)",[]).is_err());
+        c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).is_err());
+        assert_eq!(AssetCategory::suggested("model.STL"),AssetCategory::Unclassified);
+        assert_eq!(AssetCategory::suggested("invoice.PDF"),AssetCategory::Document);
+    }
+}

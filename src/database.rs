@@ -1,5 +1,7 @@
 //! SQLite repository facade; public API preserved during modularization.
 mod connection;
+mod digital_assets;
+pub use digital_assets::*;
 pub use connection::*;
 mod agenda;
 pub use agenda::*;
