@@ -2,7 +2,7 @@
 use crate::{Message,database::Prosthesis,dental_catalogue as dc};
 use iced::{Element,Length,widget::{column,row,container,text,image}};
 use super::theme;
-const ARCHES:[[u8;16];2]=[[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]];
+use dc::FDI_ARCHES as ARCHES;
 fn bridge_role(role:&str)->bool{matches!(role,"Pilier de bridge"|"Intermédiaire (pontic)"|"Pilier implantaire")}
 fn connects(kind:&str,a:Option<&dc::ToothUnit>,b:Option<&dc::ToothUnit>)->bool{
     matches!(kind,"Bridge"|"Bridge sur implants")&&a.is_some_and(|u|bridge_role(&u.role))&&b.is_some_and(|u|bridge_role(&u.role))
@@ -88,7 +88,7 @@ pub(crate) fn preview(p:&Prosthesis)->Element<'_,Message>{
     if matches!(p.kind.as_str(),"Bridge"|"Bridge sur implants")&&!has_roles{
         chart=chart.push(text("Rôles non renseignés : liaisons non représentées.").size(11));
     }
-    for n in &selected{
+    for n in ARCHES.iter().flatten().filter(|n|selected.contains(n)){
         if let Some(u)=p.details.units.get(n){
             if u.role!="Non précisé"||!u.shade.is_empty()||!u.notes.is_empty(){
                 chart=chart.push(text(format!("{n} — {}{}{}",u.role,if u.shade.is_empty(){String::new()}else{format!(" · {}",u.shade)},if u.notes.is_empty(){String::new()}else{format!(" · {}",u.notes)})).size(theme::CAPTION));

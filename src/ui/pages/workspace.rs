@@ -691,7 +691,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let mut visible:Vec<_>=a.orders.iter().filter(|o|{
         let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
-        delivery_matches(o,items,a.filter)&&matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])
+        delivery_matches(o,items,a.filter)&&(Some(o.id)==a.inspected_order||matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||items.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth])))
     }).collect();
     visible.sort_by_key(|o|(o.status=="delivered",!o.overdue,!o.today));
     let ready=a.orders.iter().filter(|o|o.status!="cancelled"&&a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|p.stage=="prete"))).count();

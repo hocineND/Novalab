@@ -206,13 +206,11 @@ impl Ticket{
 }
 // The same anatomical order as the prescription odontogram: patient's right
 // on the left of the ticket. Shade groups contain only their selected teeth.
-const FDI_ARCHES:[[u8;16];2]=[
-    [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],
-    [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]
-];
+use crate::dental_catalogue::FDI_ARCHES;
 fn shade_groups(teeth:&str,shade:&str,units:&std::collections::BTreeMap<u8,crate::dental_catalogue::ToothUnit>)->Vec<(String,std::collections::BTreeSet<u8>)>{
     let mut groups=Vec::<(String,std::collections::BTreeSet<u8>)>::new();
-    for n in FDI_ARCHES.iter().flatten().copied().filter(|n|crate::dental_catalogue::selected_teeth(teeth).contains(n)){
+    let selected=crate::dental_catalogue::selected_teeth(teeth);
+    for n in FDI_ARCHES.iter().flatten().copied().filter(|n|selected.contains(n)){
         let value=units.get(&n).map(|u|u.shade.trim()).filter(|s|!s.is_empty()).unwrap_or(shade.trim());
         let label=if value.is_empty(){"—"}else{value};
         if let Some((_,set))=groups.iter_mut().find(|(s,_)|s==label){set.insert(n);}

@@ -18,7 +18,12 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
                 .push(row![crate::restoration_icons::icon(&item.kind,a.dark,40),text(format!("{} · {} · FDI {}",item.kind,item.material,crate::dental_catalogue::format_fdi(&item.teeth))).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
                 .push(text(format!("Teinte : {} {} · Technicien : {}",item.details.shade_system,item.shade,item.technician)))
                 .push(text(format!("Prix : {}",item.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))))
-                .push(text(format!("Fabrication : {} · Instructions : {}",item.details.method,item.details.instructions)));
+                .push(text(format!("Marque / fabricant : {} {}",item.details.brand,item.details.manufacturer)))
+                .push(text(format!("Fabrication : {} / {}",item.details.method,item.details.translucency)))
+                .push(text(format!("Instructions : {}",item.details.instructions)));
+            for n in dc::FDI_ARCHES.iter().flatten().filter(|n|dc::selected_teeth(&item.teeth).contains(n)){
+                if let Some(unit)=item.details.units.get(n){summary=summary.push(text(format!("{} : {} | {} | {}",n,unit.role,if unit.shade.is_empty(){item.shade.as_str()}else{unit.shade.as_str()},unit.notes)).size(theme::CAPTION));}
+            }
         }
         if !a.rx.editor.is_new_order()||current_prescription_started(a){
             summary=summary.push(iced::widget::horizontal_rule(1))
@@ -30,7 +35,7 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
                 .push(text(format!("Prix : {}",if a.rx.agreed_price.trim().is_empty(){"Selon le tarif / prix existant".to_owned()}else{a.rx.agreed_price.clone()+" DA"})))
                 .push(text(unit_summary(a)));
         }
-        summary=summary.push(text("Aucune prescription n’a encore été enregistrée.").size(theme::CAPTION))
+        summary=summary.push(text("Ces données ne seront enregistrées qu’après confirmation.").size(theme::CAPTION))
             .push(controls::review_actions(a.dark,Some(Message::BackPrescription),"Confirmer et enregistrer",crate::app::prescription::prescription_review_ready(a).then_some(Message::SavePrescription)));
         return container(summary).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill).into();
     }
@@ -146,7 +151,7 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
 
 fn unit_summary(a:&App)->String{
     let mut lines=vec![];
-    for n in dc::selected_teeth(&a.rx.teeth){if let Some(unit)=a.rx.prescription.units.get(&n){lines.push(format!("{} : {} | {} | {}",n,unit.role,if unit.shade.is_empty(){a.rx.shade.as_str()}else{unit.shade.as_str()},unit.notes));}}
+    for n in dc::FDI_ARCHES.iter().flatten().filter(|n|dc::selected_teeth(&a.rx.teeth).contains(n)){if let Some(unit)=a.rx.prescription.units.get(n){lines.push(format!("{} : {} | {} | {}",n,unit.role,if unit.shade.is_empty(){a.rx.shade.as_str()}else{unit.shade.as_str()},unit.notes));}}
     if lines.is_empty(){"Détails par dent : non précisés".into()}else{lines.join("\n")}
 }
 fn unit_panel(a:&App)->Element<'_,Message>{

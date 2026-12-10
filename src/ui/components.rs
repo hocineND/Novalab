@@ -5,10 +5,10 @@ use iced::{Element,Length};
 use iced::widget::{button,column,container,row,pick_list,text};
 
 pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
-    let selected: std::collections::BTreeSet<u8>=a.rx.teeth.split_whitespace().filter_map(|s|s.parse().ok()).collect();
+    let selected=crate::dental_catalogue::selected_teeth(&a.rx.teeth);
     let mut chart=column![row![text("Odontogramme FDI").size(theme::HEADING).width(Length::Fill),text("Dentition permanente").size(theme::CAPTION)]].spacing(theme::SPACE);
     let mut teeth_chart=column![row![text("Droite du patient").size(theme::CAPTION).width(Length::Fill),text("Gauche du patient").size(theme::CAPTION)]].spacing(theme::SPACE).width(630);
-    for (label,arch) in [("Maxillaire",[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28]),("Mandibule",[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38])] {
+    for (label,arch) in ["Maxillaire","Mandibule"].into_iter().zip(crate::dental_catalogue::FDI_ARCHES) {
         let mut line=row![].spacing(3);
         for (i,n) in arch.into_iter().enumerate() {
             if i==8{line=line.push(iced::widget::Space::with_width(8));}
