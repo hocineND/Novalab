@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/brand/novalab.svg" width="100" alt="Novalab Workflow Matrix"></p>
 
 <h1 align="center">Novalab</h1>
-<p align="center"><strong>Le flux de travail du laboratoire dentaire, de la réception à la livraison.</strong></p>
+<p align="center"><strong>Le logiciel s’adapte à votre métier. Pas l’inverse.</strong></p>
 <p align="center">Windows 10/11 x64 · Rust · Iced · SQLite · Version source 1.0.0</p>
 
 > Version 1.0 en préparation. Validation Windows et essais métier requis avant publication et utilisation professionnelle. Données fictives uniquement.
@@ -9,6 +9,8 @@
 ## Présentation
 
 Novalab est une application native de gestion de laboratoire de prothèses dentaires. Elle centralise les commandes, les prescriptions, les étapes de fabrication, les matériaux et la gestion financière dans un environnement local, sans serveur web ni dépendance à WampServer.
+
+[Notre philosophie produit](docs/product-philosophy.md)
 
 ## Fonctionnalités
 
