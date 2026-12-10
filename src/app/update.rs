@@ -18,7 +18,26 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
         }
     }
 }
-pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
+    if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{a.message.clear();}return Task::none();}
+    let before=a.message.clone();
+    let task=update_inner(a,msg);
+    if a.message!=before{
+        a.feedback_token=crate::pdf_viewer::next_token();
+        if transient_feedback(&a.message){
+            let token=a.feedback_token;
+            let (tx,rx)=futures_channel::oneshot::channel();
+            std::thread::spawn(move||{std::thread::sleep(std::time::Duration::from_secs(5));let _=tx.send(());});
+            return Task::batch([task,Task::perform(async move{let _=rx.await;},move |_|Message::DismissFeedback(token))]);
+        }
+    }
+    task
+}
+fn transient_feedback(message:&str)->bool{
+    // Conservative allowlist: unknown/errors/mixed outcomes stay until dismissed.
+    matches!(message.trim(),"Commande créée."|"Commande modifiée."|"Prescription enregistrée."|"Photo enregistrée."|"Fichier associé."|"Classement enregistré."|"Commande retrouvée."|"Saisie annulée."|"Impression annulée."|"Coordonnées enregistrées."|"Préférence enregistrée.")
+}
+fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::LinkedRevisionRegistered(token,order,result)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;a.revision_source=None;a.revision_comparison=None;
@@ -760,8 +779,9 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             if !pdf_session_valid(a)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some(){return Task::none();}
             let action=match format{crate::pdf_viewer::PrintFormat::Ticket=>Message::ExportThermal(order,prosthesis),crate::pdf_viewer::PrintFormat::A4=>Message::ExportNavette(order,prosthesis),crate::pdf_viewer::PrintFormat::Barcode=>Message::ExportLabel(order)};
             if !allowed(a.account.as_ref().unwrap().role,&action)||!super::permissions::workspace_allowed(a.page,&action){return Task::none();}
+            a.documents.pdf=None;
             update_state(a,action);
-            if let Some(v)=a.documents.pdf.as_mut(){v.actual_size=true;}
+            if let Some(v)=a.documents.pdf.as_mut(){v.actual_size=a.path.as_ref().map(|db|crate::pdf_viewer::saved_actual(db,&v.path)).unwrap_or(true);}
             return schedule_pdf(a);
         },
         Message::PrintThermal(order,prosthesis)=>{
@@ -784,6 +804,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             if !pdf_session_valid(a)||a.documents.pdf_io_job.is_some(){return Task::none();}
             let Some(v)=&a.documents.pdf else{return Task::none();};
             let path=v.path.clone();let actual=v.actual_size;let token=crate::pdf_viewer::next_token();
+            if matches!(&msg,Message::PdfPrint){if let Some(db)=a.path.as_ref(){if let Err(e)=crate::pdf_viewer::save_actual(db,&path,actual){a.message=format!("Préférence d’impression non enregistrée : {e}");}}}
             let (tx,rx)=futures_channel::oneshot::channel();
             let worker=std::thread::Builder::new().name("novalab-pdf-action".into()).spawn(move||{
                 let result=match msg{Message::PdfPrint=>crate::pdf_viewer::print(&path,actual),Message::PdfSave=>crate::pdf_viewer::save_copy(&path,false),Message::PdfShare=>crate::pdf_viewer::save_copy(&path,true),_=>crate::pdf_viewer::open(&path)};
@@ -869,6 +890,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     };
     if target.is_some_and(|id|!a.production.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
+        Message::DismissFeedback(_)|Message::OpenPrintChooser(..)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>{},
         Message::PdfClose=>a.documents.pdf=None,
         Message::PdfExpand=>{if let Some(v)=&mut a.documents.pdf{v.expanded=!v.expanded;}},
         Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.20,0.80));}},
@@ -1013,15 +1035,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Err(rusqlite::Error::QueryReturnedNoRows)=>a.message="Aucune commande ne correspond à cette référence.".into(),
                 Err(e)=>a.message=e.to_string()
             }
-        },
-        Message::ExportWorkOrder(order)=>{
-            let result=(||->Result<std::path::PathBuf,String>{
-                let o=database::load_orders(p).map_err(|e|e.to_string())?.into_iter().find(|o|o.id==order).ok_or("Commande introuvable")?;
-                let items=database::load_prostheses(p,order).map_err(|e|e.to_string())?;
-                let root=crate::case_files::ensure(p,order,&o.reference)?;
-                crate::invoice_pdf::export_work_order(&root.join("01_Prescription"),&o,&items).map_err(|e|e.to_string())
-            })();
-            a.message=match result{Ok(path)=>{let status=format!("Bon de travail créé : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
         Message::ToggleRegistry(id)=>{
             let valid=match a.page{Page::Dentists=>a.dentists.iter().any(|d|d.id==id&&(role==Role::Admin||d.active)),Page::Personnel=>a.personnel.iter().any(|p|p.id==id),Page::Accounts=>a.accounts.iter().any(|u|u.id==id),Page::Catalogue=>a.catalog.catalogue.iter().any(|c|c.id==id),_=>false};

@@ -14,8 +14,8 @@ fn stream(reference:&str)->Result<String,String>{
     let modules:usize=symbols.iter().map(|&i|PATTERNS[i].bytes().map(|b|(b-b'0') as usize).sum::<usize>()).sum();
     let width=226.77;let height=99.21;let module=((width-12.0)/(modules+20) as f64).min(1.42);
     if module<0.70866{return Err("Référence trop longue pour une étiquette 80 × 35 mm.".into());}
-    let x0=36.0;let y0=700.0;let mut s=String::new();
-    writeln!(s,"0 G 0.3 w {x0} {y0} {width} {height} re S").unwrap();
+    let x0=0.0;let y0=0.0;let mut s=String::new();
+    let _=height; // no edge border: preserve hardware margins
     let mut x=x0+(width-(modules+20) as f64*module)/2.0+10.0*module;
     s.push_str("0 g\n");
     for i in symbols{for (j,b) in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(s,"{x:.4} {:.4} {w:.4} 41 re f",y0+27.0).unwrap();}x+=w;}}
@@ -28,7 +28,7 @@ pub fn pdf(reference:&str)->Result<Vec<u8>,String>{
     let objects=vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 226.77 99.21] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".into(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
         format!("<< /Length {} >>\nstream\n{}endstream",content.len(),content)
     ];
@@ -111,11 +111,13 @@ fn navette_card(out:&mut String,o:&crate::database::Order,p:Option<&crate::datab
     Ok(())
 }
 pub fn navette_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis])->Result<Vec<u8>,String>{
-    let count=items.len().max(1);let mut pages=Vec::new();
-    for index in 0..count{
-        if index%6==0{pages.push(String::new());}
-        let pos=index%6;
-        navette_card(pages.last_mut().unwrap(),o,items.get(index),23+(pos%2) as i32*280,842-26-CARD_H-(pos/2) as i32*(CARD_H+10))?;
+    let mut pages=Vec::new();
+    for index in 0..items.len().max(1){
+        let (w,h,stream)=thermal_page(o,items.get(index),80)?;
+        // Reuse the complete ticket content at its physical size on A4. Split
+        // exceptionally long prescriptions into non-clipped sections instead.
+        if h>780{return Err("Prescription trop longue pour une fiche A4 unique ; utilisez la fiche rouleau ou le dossier numérique.".into());}
+        pages.push(format!("q 1 0 0 1 {} {} cm\n{}Q\n",(595-w)/2,812-h,stream));
     }
     crate::invoice_pdf::encode_pages(pages).map_err(|e|e.to_string())
 }
@@ -283,6 +285,7 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
             for (shade,teeth) in &groups{t.fdi_grid(shade,teeth,width==80)?;}
         }
         if !p.details.shade_system.is_empty()&&(!p.shade.is_empty()||p.details.units.values().any(|u|!u.shade.is_empty())){t.line(&p.details.shade_system,8,false)?;}
+        for (label,value) in [("Fabricant",&p.details.manufacturer),("Marque",&p.details.brand),("Translucidité",&p.details.translucency),("Méthode",&p.details.method)]{if !value.is_empty(){t.line(&format!("{label} : {value}"),9,false)?;}}
         if !p.details.instructions.is_empty(){t.line(&format!("Rem. : {}",p.details.instructions),9,false)?;}
         for (n,u) in &p.details.units{
             if !u.shade.is_empty()||!u.notes.is_empty()||(!u.role.is_empty()&&u.role!="Non précisé"){t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),9,false)?;}
@@ -300,7 +303,7 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
         for i in symbols{for(j,b)in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(t.stream,"{x:.4} {} {w:.4} 24 re f",t.y).unwrap();}x+=w;}}
     }else{t.center("Code-barres indisponible",8,false)?;}
     let height=-t.y+12;
-    if height>2800{return Err("Ticket trop long pour le rouleau ; utilisez le bon de travail PDF.".into());}
+    if height>2800{return Err("Ticket trop long : consultez les instructions complètes dans la prescription enregistrée.".into());}
     Ok((page_w,height,format!("q 1 0 0 1 0 {height} cm\n{}Q\n",t.stream)))
 }
 pub fn thermal_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis],width:u16)->Result<Vec<u8>,String>{

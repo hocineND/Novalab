@@ -390,7 +390,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
         if admin{menu.push(ProductionAction{label:if a.production.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"},message:if a.production.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}});}
         if admin&&p.stage=="reception"{menu.push(ProductionAction{label:"Supprimer la prescription…",message:Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))});}
-        actions=actions.push(controls::icon_action("Impression","print",a.dark,(!editing&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,Some(p.id)))));
+        actions=actions.push(iced::widget::Space::with_width(Length::Fill)).push(controls::icon_action("Impression","print",a.dark,(!editing&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,Some(p.id)))));
         let more=iced::widget::pick_list(menu,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
         if !editing{actions=actions.push(more);}
         actions=actions.push(controls::action_kind(if expanded{"Masquer les détails"}else{"Détails"},"eye",a.dark,ActionKind::Quiet).on_press(Message::ToggleProductionDetails(p.id)));

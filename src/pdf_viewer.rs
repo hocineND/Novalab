@@ -9,6 +9,7 @@ pub(crate) struct Rendered{pub page:u32,pub count:u32,pub width:f32,pub height:f
 pub(crate) enum PrintFormat{Ticket,A4,Barcode}
 impl PrintFormat{
     pub(crate) const ALL:[Self;3]=[Self::Ticket,Self::A4,Self::Barcode];
+    pub(crate) fn key(self)->&'static str{match self{Self::Ticket=>"ticket",Self::A4=>"a4",Self::Barcode=>"barcode"}}
     pub(crate) fn label(self)->&'static str{match self{Self::Ticket=>"Fiche navette individuelle (rouleau)",Self::A4=>"Fiche navette — A4",Self::Barcode=>"Étiquette code-barres"}}
 }
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
@@ -20,8 +21,12 @@ pub(crate) struct Viewer{
     pub pending:bool,pub token:u64,pub status:String,pub io_status:String,pub error:bool,
 }
 pub(crate) fn next_token()->u64{static NEXT:AtomicU64=AtomicU64::new(1);NEXT.fetch_add(1,Ordering::Relaxed)}
+pub(crate) fn document_format(path:&Path)->&'static str{
+    let name=path.file_name().and_then(|v|v.to_str()).unwrap_or("").to_lowercase();
+    if name.starts_with("etiquette-"){"barcode"}else if name.starts_with("ticket-"){"ticket"}else if name.starts_with("fiche-navette-"){"a4"}else{"document"}
+}
 pub(crate) fn is_label(path:&Path)->bool{
-    path.file_name().and_then(|v|v.to_str()).is_some_and(|n|n.to_lowercase().starts_with("etiquette-"))
+    matches!(document_format(path),"barcode"|"ticket"|"a4")
 }
 impl Viewer{
     pub fn new(path:PathBuf)->Self{
@@ -173,6 +178,16 @@ mod native{
         result?;
         Ok(format!("{count} page(s) transmise(s) au spouleur Windows. Vérifiez la file pour le résultat final."))
     }
+}
+fn preference_file(db:&Path)->Option<PathBuf>{Some(db.parent()?.parent()?.join("print-preferences.json"))}
+pub(crate) fn saved_actual(db:&Path,path:&Path)->bool{
+    preference_file(db).and_then(|p|std::fs::read_to_string(p).ok()).and_then(|s|serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v|v[document_format(path)].as_bool()).unwrap_or_else(||is_label(path))
+}
+pub(crate) fn save_actual(db:&Path,path:&Path,actual:bool)->Result<(),String>{
+    let file=preference_file(db).ok_or("Dossier local indisponible.")?;
+    let mut v=std::fs::read_to_string(&file).ok().and_then(|s|serde_json::from_str::<serde_json::Value>(&s).ok()).filter(|v|v.is_object()).unwrap_or_else(||serde_json::json!({}));
+    v[document_format(path)]=serde_json::Value::Bool(actual);
+    std::fs::write(file,v.to_string()).map_err(|e|e.to_string())
 }
 pub(crate) fn render(path:&Path,page:u32)->Result<Rendered,String>{
     #[cfg(windows)]{native::render(path,page)}

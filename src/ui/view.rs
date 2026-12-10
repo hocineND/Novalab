@@ -114,7 +114,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
         }
         if !a.message.is_empty()&&!matches!(a.message.as_str(),"Connecté."|"Base locale prête."){
-            content=content.push(iced::widget::horizontal_rule(1)).push(container(text(&a.message).size(theme::CAPTION)).padding([6,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
+            content=content.push(row![container(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).width(Length::Fill),controls::icon_action("Fermer le message","close",a.dark,Some(Message::DismissFeedback(a.feedback_token)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding([4,theme::PAGE_PADDING]));
         }
     }
     content

@@ -35,7 +35,7 @@ pub(crate) enum Message {
     InspectOrder(i64),InspectOrderStep(i64,i64,String),CloseOrderInspection,ShowCancelledOrders,
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,
     EditOrderMetadata(i64),SaveOrderMetadata,CancelOrderMetadata,
-    Received(String),PatientRef(String),AgreedPrice(String),ExportWorkOrder(i64),
+    Received(String),PatientRef(String),AgreedPrice(String),DismissFeedback(u64),
     ConfirmCancelPrescription,KeepEditingPrescription,
     ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,

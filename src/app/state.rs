@@ -84,7 +84,7 @@ pub(crate) struct App {
     pub(crate) remembered_accounts:Vec<crate::login_memory::Identity>, pub(crate) selected_login:Option<i64>, pub(crate) remember_login:bool,
     pub(crate) account:Option<auth::Account>, pub(crate) setup:bool, pub(crate) login_name:String, pub(crate) password:String, pub(crate) confirm:String, pub(crate) new_first:String,pub(crate) new_last:String,pub(crate) new_function:String,pub(crate) new_function_custom:bool,pub(crate) new_personnel:Option<i64>,pub(crate) new_password_confirm:String,pub(crate) new_name:String, pub(crate) new_password:String, pub(crate) new_role:Option<Role>, pub(crate) accounts:Vec<auth::Account>, pub(crate) failed_until:Option<std::time::Instant>,
     pub(crate) path: Option<PathBuf>, pub(crate) dentists: Vec<Dentist>, pub(crate) orders: Vec<Order>,
-     pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
+     pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,pub(crate) feedback_token:u64,
     pub(crate) name: String,   
      
     

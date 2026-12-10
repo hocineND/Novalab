@@ -21,7 +21,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::ToggleRegistry(_)=>role==Role::Secretary,
         Message::ToggleScan|Message::BarcodeInput(_)|Message::ScanOrder|Message::ExportLabel(_)|Message::ExportNavette(_,_)|Message::ExportThermal(_,_)|Message::PrintThermal(_,_)=>true,
         Message::InspectOrder(_)|Message::InspectOrderStep(_,_,_)|Message::CloseOrderInspection|Message::ShowCancelledOrders=>role==Role::Secretary,
-        Message::EditOrderMetadata(_)|Message::SaveOrderMetadata|Message::CancelOrderMetadata|Message::Received(_)|Message::PatientRef(_)|Message::AgreedPrice(_)|Message::ExportWorkOrder(_)=>role==Role::Secretary,
+        Message::EditOrderMetadata(_)|Message::SaveOrderMetadata|Message::CancelOrderMetadata|Message::Received(_)|Message::PatientRef(_)|Message::AgreedPrice(_)=>role==Role::Secretary,
         Message::RxPersonnel(_)=>matches!(role,Role::Secretary|Role::Technician),
         Message::ConfirmCancelPrescription|Message::KeepEditingPrescription=>true,
         Message::OpenPrescription(true)=>role==Role::Secretary,
