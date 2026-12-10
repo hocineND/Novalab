@@ -635,6 +635,14 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
 
+    if matches!(&msg,Message::CustomKind|Message::CustomMaterial){
+        let kind=matches!(&msg,Message::CustomKind);
+        update_state(a,msg);
+        if a.rx.editor.is_open()&&!a.rx.cancel_confirm&&if kind{a.rx.rx_custom_kind}else{a.rx.rx_custom_material}{
+            return iced::widget::text_input::focus(iced::widget::text_input::Id::new(if kind{"rx-custom-kind"}else{"rx-custom-material"}));
+        }
+        return Task::none();
+    }
     if matches!(&msg,Message::OpenConsumption(_)){
         update_state(a,msg);
         return if a.production.consumption.is_some(){iced::widget::text_input::focus(iced::widget::text_input::Id::new("production-material-scanner"))}else{Task::none()};
@@ -806,7 +814,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     // account against SQLite on every actual operation, including save.
     if matches!(&msg,Message::ToothDragEnd){a.rx.tooth_drag=None;return;}
     if matches!(&msg,Message::ToothDragEnter(_))&&a.rx.tooth_drag.is_none(){return;}
-    let draft_only=a.rx.editor.is_open()&&matches!(&msg,Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::Shade(_)|Message::Teeth(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Technician(_)|Message::CustomKind|Message::CustomMaterial|Message::ToggleRxAdvanced|Message::ToggleRxUnits|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::ClientQuery(_)|Message::Dentist(_)|Message::ShiftCalendar(_)|Message::CalendarDay(_));
+    let draft_only=a.rx.editor.is_open()&&matches!(&msg,Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::Shade(_)|Message::Teeth(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Technician(_)|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::ToggleRxAdvanced|Message::ToggleRxUnits|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::ClientQuery(_)|Message::Dentist(_)|Message::ShiftCalendar(_)|Message::CalendarDay(_));
     let account=if draft_only{a.account.as_ref().unwrap().clone()}else{match auth::current(p,id){Ok(u)=>u,Err(_)=>{*a=start();a.message="Session fermée.".into();return;}}};
     if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version||u.role!=account.role){*a=start();a.message="Session expirée.".into();return;}
     let role=account.role;
@@ -935,7 +943,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 match result{Ok(())=>{a.order_metadata_edit=None;a.rx.received.clear();a.rx.due.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.calendar=None;a.message="Commande modifiée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Modification impossible (commande livrée, facturée ou données invalides) : {e}")}
             }
         },
-        action @ (Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
+        action @ (Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},

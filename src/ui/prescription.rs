@@ -3,6 +3,15 @@ use crate::{App,Message,dental_catalogue as dc};
 use super::{theme,controls::{self,ActionKind}};
 use iced::{Element,Length,Color,widget::{button,column,row,text,pick_list,container}};
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
+// A custom value is separate from the dropdown's sentinel. Selecting a
+// predefined option closes the input; typing never changes the dropdown.
+fn custom_choice<'a>(mut values:Vec<String>,value:&'a str,custom:bool,placeholder:&'static str,custom_placeholder:&'static str,id:&'static str,choose:fn(String)->Message,write:fn(String)->Message,other:Message)->Element<'a,Message>{
+    values.retain(|v|v!="Autre");values.push("Autre".into());
+    let selected=if custom{Some("Autre".to_owned())}else if value.is_empty(){None}else{Some(value.to_owned())};
+    let mut field=column![pick_list(values,selected,move|v|if v=="Autre"{other.clone()}else{choose(v)}).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).placeholder(placeholder).width(Length::Fill)].spacing(theme::SPACE);
+    if custom{field=field.push(controls::field(custom_placeholder,value).id(iced::widget::text_input::Id::new(id)).on_input(write));}
+    field.into()
+}
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind("Annuler","close",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);
     if a.rx.cancel_confirm{
@@ -15,11 +24,9 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let makers=crate::database::merge_reference(&a.catalog.dental_references,"Fabricant",&[]);
     let mut body=column![text(if a.rx.editor.is_new_order(){"Prothèse en cours de saisie"}else{"Prescription technique"}).size(theme::HEADING),
         text("Type de restauration").size(14),
-        row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),pick_list(kinds,(!a.rx.kind.is_empty()).then(||a.rx.kind.clone()),Message::Kind).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Choisir un type").width(Length::Fill),button("Autre…").style(crate::ui::theme::quiet).on_press(Message::CustomKind)].spacing(5),
-        if a.rx.rx_custom_kind{iced::Element::from(crate::ui::controls::field("Type personnalisé",&a.rx.kind).on_input(Message::Kind))}else{iced::Element::from(iced::widget::Space::with_height(0))},
+        row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),custom_choice(kinds,&a.rx.kind,a.rx.rx_custom_kind,"Choisir un type","Précisez le type de restauration…","rx-custom-kind",Message::Kind,Message::CustomKindText,Message::CustomKind)].spacing(5),
         text("Matériau — suggestions, à confirmer selon le cas").size(14),
-        row![pick_list(materials,(!a.rx.material.is_empty()).then(||a.rx.material.clone()),Message::Material).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Choisir un matériau").width(Length::Fill),button("Autre…").style(crate::ui::theme::quiet).on_press(Message::CustomMaterial)].spacing(5),
-        if a.rx.rx_custom_material{iced::Element::from(crate::ui::controls::field("Matériau personnalisé",&a.rx.material).on_input(Message::Material))}else{iced::Element::from(iced::widget::Space::with_height(0))},
+        custom_choice(materials,&a.rx.material,a.rx.rx_custom_material,"Choisir un matériau","Précisez le matériau…","rx-custom-material",Message::Material,Message::CustomMaterialText,Message::CustomMaterial),
         controls::labelled("Technicien responsable",responsible_field(a)),
         super::components::odontogram(a)].spacing(9);
     if let Some(source)=&a.rx.external_reference{

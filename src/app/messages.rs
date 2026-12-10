@@ -39,7 +39,7 @@ pub(crate) enum Message {
     ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,
     ToothRole(u8,String),ToothShade(u8,String),ToothNotes(u8,String),
-    OpenPrescription(bool),EditPrescription(i64),ClosePrescription,ToggleRxAdvanced,SavePrescription,CustomKind,CustomMaterial,
+    OpenPrescription(bool),EditPrescription(i64),ClosePrescription,ToggleRxAdvanced,SavePrescription,CustomKind, CustomKindText(String),CustomMaterial, CustomMaterialText(String),
     ReferenceCategory(String),ReferenceLabel(String),EditReference(i64),CancelReference,SaveReference,ReferenceActive(i64,bool),
     ToggleScan,BarcodeInput(String),ScanOrder,ExportLabel(i64),ExportNavette(i64,Option<i64>),ExportThermal(i64,Option<i64>),PrintThermal(i64,Option<i64>),ThermalWidth(u16),ThermalPrinter(String),SaveThermal,
     ToggleCalendar(crate::calendar::Target),ShiftCalendar(i32),CalendarDay(u32),CalendarToday,

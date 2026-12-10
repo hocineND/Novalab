@@ -29,7 +29,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::EditPrescription(_)=>role==Role::Technician,
         Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::ToothDragEnd|Message::SelectArch(_)=>true,
         Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)=>true,
-        Message::ToggleRxUnits|Message::ClosePrescription|Message::ToggleRxAdvanced|Message::SavePrescription|Message::CustomKind|Message::CustomMaterial=>true,
+        Message::ToggleRxUnits|Message::ClosePrescription|Message::ToggleRxAdvanced|Message::SavePrescription|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)=>true,
         Message::OpenConsumption(_)|Message::CloseConsumption|Message::ConsumptionCode(_)|Message::LookupConsumption|Message::ConsumptionLot(_)|Message::ConsumptionQuantity(_)|Message::ConfirmConsumption=>role==Role::Technician,
         Message::OpenProductionStep(_,_,_)|Message::Order(_)|Message::CloseProductionOrder|Message::CloseTraceEditor|Message::ToggleProductionDetails(_)|Message::InspectProductionStep(_,_)|Message::CloseProductionHistory=>role==Role::Technician,
         Message::ToggleCalendar(target)=>match target{crate::calendar::Target::Order|crate::calendar::Target::Reception|crate::calendar::Target::Agenda=>role==Role::Secretary,crate::calendar::Target::Revision=>false},
