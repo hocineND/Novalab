@@ -803,8 +803,14 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             let mut item=column![row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),column![text(&f.name).size(theme::BODY),text(format!("{category} · {target} · {:.1} Mio",f.bytes as f64/1048576.0)).size(theme::CAPTION)].spacing(3).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
                 row![controls::action_kind("Aperçu","open",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id))),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE)].spacing(theme::SPACE);
             if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician))&&crate::integrations::blender::format(&f.name).is_some(){
-                if a.blender_returns.iter().any(|s|s.order==order&&s.asset==f.id&&a.account.as_ref().is_some_and(|u|s.actor==u.id&&s.session_version==u.session_version)){
-                    item=item.push(row![controls::action_kind("Examiner le retour Blender","refresh",a.dark,ActionKind::Primary).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::ReviewBlenderReturn(order,f.id))),controls::action_kind("Fermer le transfert","close",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CloseBlenderReturn(order,f.id)))].spacing(theme::SPACE));
+                if let Some(session)=a.blender_returns.iter().find(|s|s.order==order&&s.asset==f.id&&a.account.as_ref().is_some_and(|u|s.actor==u.id&&s.session_version==u.session_version)){
+                    item=item.push(text("Examiner le retour Blender — choisissez le format envoyé").size(theme::CAPTION));
+                    let mut choices=iced::widget::row![].spacing(theme::SPACE);
+                    for kind in crate::integrations::blender::Format::ALL{
+                        let label=kind.extension().to_ascii_uppercase();
+                        choices=choices.push(controls::action_kind(label,"refresh",a.dark,if kind==session.kind{ActionKind::Primary}else{ActionKind::Secondary}).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::ReviewBlenderReturn(order,f.id,kind))));
+                    }
+                    item=item.push(choices).push(controls::action_kind("Fermer le transfert","close",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CloseBlenderReturn(order,f.id))));
                 }else{item=item.push(controls::action_kind("Ouvrir une copie dans Blender…","open",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::OpenLinkedInBlender(order,f.id))));}
                 item=item
                     .push(text("Choisissez une installation de confiance et un dossier protégé. L’original reste intact. Dans Blender, utilisez Envoyer à Novalab, puis Examinez le retour ici. Les dépendances externes ne sont pas transférées.").size(theme::CAPTION));
@@ -836,9 +842,12 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                         DifferentKind=>"Types différents : fichier et dossier non comparables.",
                     }).size(theme::CAPTION));
                     if status==Changed{
-                        if let Some((o,i,_,_,children))=&a.revision_source{
+                        if let Some((o,i,source,_,children))=&a.revision_source{
                             if *o==order&&*i==f.id{
                                 let parallel=!children.is_empty();
+                                 let from=crate::integrations::blender::format(&f.name);
+                                 let to=source.file_name().and_then(|n|n.to_str()).and_then(crate::integrations::blender::format);
+                                 if let (Some(from),Some(to))=(from,to){if from!=to{item=item.push(text(format!("Format différent : {} → {}. Vérifiez la géométrie, les unités et les dépendances ; la comparaison ne prouve pas l’équivalence.",from.extension().to_ascii_uppercase(),to.extension().to_ascii_uppercase())).size(theme::BODY));}}
                                 if parallel{item=item.push(text(format!("Cette version possède déjà {} révision(s). Comparez une version plus récente ou conservez explicitement cette branche parallèle ; aucune version ne sera remplacée.",children.len())).size(theme::BODY));}
                                 item=item.push(controls::action_kind(if parallel{"Conserver comme révision parallèle"}else{"Enregistrer comme nouvelle révision"},"save",a.dark,ActionKind::Primary).on_press_maybe(a.digital_job.is_none().then_some(Message::RegisterLinkedRevision(order,f.id,parallel))));
                             }

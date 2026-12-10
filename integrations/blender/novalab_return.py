@@ -81,16 +81,17 @@ class NOVALAB_OT_return(bpy.types.Operator):
 class NOVALAB_OT_send(bpy.types.Operator):
     bl_idname = "novalab.send_revision"
     bl_label = "Envoyer à Novalab"
-    bl_description = "Préparer un retour dans le format d’origine, sans remplacer le fichier source"
+    bl_description = "Préparer un retour dans le format choisi, sans remplacer le fichier source"
+    kind: bpy.props.EnumProperty(items=[("stl", "STL", ""), ("ply", "PLY", ""), ("obj", "OBJ", ""), ("blend", "BLEND", "")])
 
     def execute(self, context):
-        folder, kind = NOVALAB_FOLDER, NOVALAB_KIND
+        folder, kind = NOVALAB_FOLDER, self.kind
         if folder is None or kind not in {"stl", "ply", "obj", "blend"}:
             self.report({"ERROR"}, "Session Novalab indisponible.")
             return {"CANCELLED"}
         destination = folder / ("return." + kind)
         if destination.exists():
-            self.report({"ERROR"}, "Retour déjà préparé. Examinez-le dans Novalab avant un nouveau transfert.")
+            self.report({"ERROR"}, "Retour déjà préparé pour ce format. Examinez-le dans Novalab avant un nouveau transfert.")
             return {"CANCELLED"}
         try:
             # Write to a private temporary directory and publish only a completed file.
@@ -122,7 +123,10 @@ class NOVALAB_PT_return(bpy.types.Panel):
         layout.label(text="Retour vers Novalab")
         layout.label(text="Sélectionnez les maillages.")
         if NOVALAB_KIND is not None:
-            layout.operator("novalab.send_revision")
+            layout.operator("novalab.send_revision", text="Envoyer au format d’origine").kind = NOVALAB_KIND
+            for kind in ("stl", "ply", "obj", "blend"):
+                if kind != NOVALAB_KIND:
+                    layout.operator("novalab.send_revision", text="Envoyer en " + kind.upper()).kind = kind
             layout.separator()
             layout.label(text="Autres exports manuels")
         for kind in ("stl", "ply", "obj", "blend"):

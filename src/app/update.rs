@@ -58,17 +58,17 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         }
         return Task::none();
     }
-    if let Message::ReviewBlenderReturn(order,id)=&msg{
+    if let Message::ReviewBlenderReturn(order,id,kind)=&msg{
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||a.update_busy||a.documents.case_job.is_some()||!preview_visible(a,Some(*order),*id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         let Some(session)=a.blender_returns.iter().find(|s|s.order==*order&&s.asset==*id&&s.actor==account.id&&s.session_version==account.session_version).cloned()else{return Task::none();};
         if !matches!(account.role,Role::Admin|Role::Technician){return Task::none();}
-        let (order,id)=(*order,*id);let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let (order,id,kind)=(*order,*id,*kind);let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
         a.revision_source=None;a.revision_comparison=None;
         let worker=std::thread::Builder::new().name("novalab-blender-return".into()).spawn(move||{
             let result=(||->Result<Option<_>,String>{
                 if database::linked_payload(&db,&account,order,id)?!=session.original{return Err("Association d’origine modifiée.".into());}
-                let source=session.result_file()?;
+                let source=session.result_file(kind)?;
                 let (status,fingerprint)=crate::digital_storage::compare_linked_revision(&db,&account,order,id,&source)?;
                 let children=if fingerprint.is_some(){database::reviewed_revision_children(&db,&account,order,id)?}else{vec![]};
                 Ok(Some((source,status,fingerprint,children)))

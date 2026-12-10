@@ -20,6 +20,7 @@ fn script(format:Format)->Option<&'static str>{
     }
 }
 impl Format{
+    pub const ALL:[Self;4]=[Self::Blend,Self::Stl,Self::Ply,Self::Obj];
     pub fn extension(self)->&'static str{match self{Self::Blend=>"blend",Self::Stl=>"stl",Self::Ply=>"ply",Self::Obj=>"obj"}}
 }
 #[derive(Debug,Clone)]
@@ -28,8 +29,8 @@ pub struct ReturnSession{
     pub folder:PathBuf,pub kind:Format,pub original:(String,String,u64,String),
 }
 impl ReturnSession{
-    pub fn result_file(&self)->Result<PathBuf,String>{
-        let path=self.folder.join(format!("return.{}",self.kind.extension()));
+    pub fn result_file(&self,kind:Format)->Result<PathBuf,String>{
+        let path=self.folder.join(format!("return.{}",kind.extension()));
         if !discovery::safe_ancestors(&path)||!discovery::safe_metadata(&path).is_some_and(|m|m.is_file()&&m.len()>0){return Err("Aucun retour disponible. Dans Blender, utilisez Envoyer à Novalab.".into());}
         Ok(path)
     }
@@ -84,6 +85,18 @@ pub fn launch_copy(_: &super::DetectedApplication,_:&Path,_:Format)->Result<(),S
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn cross_format_returns_are_fixed_names(){
+        let folder=std::env::temp_dir().join(format!("novalab-return-test-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&folder).unwrap();
+        let folder=folder.canonicalize().unwrap();
+        let session=ReturnSession{order:1,asset:2,actor:3,session_version:1,folder:folder.clone(),kind:Format::Stl,original:("key".into(),"original.stl".into(),10,"hash".into())};
+        std::fs::write(folder.join("return.blend"),b"synthetic").unwrap();
+        assert_eq!(session.result_file(Format::Blend).unwrap(),folder.join("return.blend"));
+        assert!(session.result_file(Format::Stl).is_err());
+        std::fs::write(folder.join("return.stl"),b"").unwrap();
+        assert!(session.result_file(Format::Stl).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
     #[test]fn allowlist_and_fixed_scripts(){
         assert_eq!(format("Model.STL"),Some(Format::Stl));
         assert_eq!(format("case.blend"),Some(Format::Blend));

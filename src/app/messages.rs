@@ -48,7 +48,7 @@ pub(crate) enum Message {
     GenerateReference,
     RegisterLinkedRevision(i64,i64,bool), LinkedRevisionRegistered(u64,i64,Result<i64,String>),
     CompareLinkedRevision(i64,i64,bool), LinkedRevisionCompared(u64,i64,i64,Result<Option<(std::path::PathBuf,crate::digital_storage::RevisionComparison,Option<crate::digital_storage::RevisionFingerprint>,Vec<i64>)>,String>),
-    OpenLinkedInBlender(i64,i64), ReviewBlenderReturn(i64,i64), CloseBlenderReturn(i64,i64), BlenderHandoffFinished(u64,Result<Option<(crate::integrations::blender::ReturnSession,bool)>,String>),
+    OpenLinkedInBlender(i64,i64), ReviewBlenderReturn(i64,i64,crate::integrations::blender::Format), CloseBlenderReturn(i64,i64), BlenderHandoffFinished(u64,Result<Option<(crate::integrations::blender::ReturnSession,bool)>,String>),
     ShowLinkedAssets(i64), CloseLinkedAssets, ExportLinkedAsset(i64,i64), LinkedExportFinished(u64,Result<Option<std::path::PathBuf>,String>),
     PreviewDigitalAsset(i64), PreviewLinkedAsset(i64,i64), DigitalPreviewFinished(u64,Option<i64>,i64,Result<crate::digital_storage::AssetPreview,String>), CloseDigitalPreview,
     SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
