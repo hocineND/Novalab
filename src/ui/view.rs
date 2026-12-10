@@ -18,8 +18,10 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let mut files=column![].spacing(theme::SPACE);
         for (i,entry) in a.digital_drop.iter().enumerate(){
             let name=entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy().into_owned();
-            files=files.push(column![row![text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
-                iced::widget::pick_list(crate::database::AssetCategory::ALL.to_vec(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE));
+            let mut item=column![row![text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
+                iced::widget::pick_list(crate::database::AssetCategory::ALL.to_vec(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE);
+            if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox("Importer une copie distincte",entry.allow_duplicate).on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
+            files=files.push(item);
         }
         let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text("Destination : boîte numérique · aucune commande associée"),scrollable(files).height(Length::Fill),text("Vérifiez les catégories proposées. Les dossiers sont copiés avec leur structure interne, sans exécuter leur contenu.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
         if !a.digital_error.is_empty(){panel=panel.push(scrollable(text(&a.digital_error).size(theme::CAPTION)).height(100));}

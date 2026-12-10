@@ -57,11 +57,12 @@ fn authorize(c:&Connection,actor:&crate::auth::Account)->Result<(),String>{
 }
 /// Reserve metadata before copying. The caller must publish bytes and verify them
 /// before transitioning to ready; staged records never appear in the inbox.
-pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&str,bytes:u64,hash:&str,category:AssetCategory)->Result<i64,String>{
+pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&str,bytes:u64,hash:&str,category:AssetCategory,allow_duplicate:bool)->Result<i64,String>{
     if !digest(key)||!digest(hash)||name.is_empty()||name.chars().count()>255||name.chars().any(|c|c.is_control()||matches!(c,'/'|'\\'|':'))||matches!(name,"."|"..")||bytes>i64::MAX as u64{return Err("Métadonnées de fichier invalides.".into());}
     let mut c=super::open(db).map_err(error)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
     authorize(&tx,actor)?;
+    if !allow_duplicate && visible_duplicate(&tx,actor,bytes,hash)?{return Err(DUPLICATE_MESSAGE.into());}
     tx.execute("INSERT INTO digital_assets(storage_key,original_name,bytes,sha256,category,imported_by) VALUES(?1,?2,?3,?4,?5,?6)",params![key,name,bytes as i64,hash,category.key(),actor.id]).map_err(error)?;
     let id=tx.last_insert_rowid();tx.commit().map_err(error)?;Ok(id)
 }
@@ -173,4 +174,13 @@ fn require_order_access(c:&Connection,actor:&crate::auth::Account,order:i64)->Re
     // scoped. Preserve that policy; technicians cannot retrieve cancelled cases.
     let permitted:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND (cancelled=0 OR ?2))",params![order,actor.role!=crate::auth::Role::Technician],|r|r.get(0)).map_err(error)?;
     if permitted{Ok(())}else{Err("Commande indisponible.".into())}
+}
+
+pub(crate) const DUPLICATE_MESSAGE:&str="Contenu identique déjà présent dans votre boîte numérique. Retirez cet élément ou autorisez explicitement une copie distincte.";
+fn visible_duplicate(c:&Connection,actor:&crate::auth::Account,bytes:u64,hash:&str)->Result<bool,String>{
+    c.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets a WHERE a.sha256=?1 AND a.bytes=?2 AND a.state='ready' AND (?3 OR a.imported_by=?4) AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id))",params![hash,bytes as i64,actor.role==crate::auth::Role::Admin,actor.id],|r|r.get(0)).map_err(error)
+}
+pub(crate) fn check_duplicate(db:&Path,actor:&crate::auth::Account,bytes:u64,hash:&str)->Result<(),String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    if visible_duplicate(&c,actor,bytes,hash)?{Err(DUPLICATE_MESSAGE.into())}else{Ok(())}
 }

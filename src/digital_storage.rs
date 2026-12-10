@@ -27,6 +27,9 @@ pub(crate) fn import_file(db:&Path,actor:&crate::auth::Account,source:&Path)->Re
     import_classified(db,actor,source,crate::database::AssetCategory::Unclassified)
 }
 pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory)->Result<i64,String>{
+    import_reviewed(db,actor,source,category,false)
+}
+fn import_reviewed(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool)->Result<i64,String>{
     let current=crate::auth::current(db,actor.id)?;
     if current.session_version!=actor.session_version||current.role!=actor.role{return Err("Session indisponible.".into());}
     let m=meta(source)?;
@@ -34,9 +37,10 @@ pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Pat
     let canonical_base=base.canonicalize().map_err(|e|e.to_string())?;
     let canonical_source=source.canonicalize().map_err(|e|e.to_string())?;
     if canonical_source.starts_with(&canonical_base)||canonical_base.starts_with(&canonical_source){return Err("Choisissez une source extérieure aux données actives.".into());}
-    if m.is_dir(){return import_project(db,actor,source,category);}
+    if m.is_dir(){return import_project(db,actor,source,category,allow_duplicate);}
     if !m.is_file()||m.len()>MAX_BYTES{return Err("Fichier ordinaire de 8 Gio maximum requis.".into());}
     let name=source.file_name().and_then(|n|n.to_str()).ok_or("Nom de fichier invalide.")?;
+    if !allow_duplicate{let (bytes,digest)=hash(source)?;crate::database::check_duplicate(db,actor,bytes,&digest)?;}
     let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("digital");
     dir(&root)?;
     let mut random=[0u8;32];OsRng.try_fill_bytes(&mut random).map_err(|e|e.to_string())?;
@@ -52,7 +56,7 @@ pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Pat
     output.sync_all().map_err(|e|e.to_string())?;drop(output);
     let digest=format!("{:x}",digest.finalize());
     if size!=m.len()||hash(source)?!=(size,digest.clone())||hash(&payload)?!=(size,digest.clone()){return Err("Fichier modifié pendant la copie.".into());}
-    let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,category)?;
+    let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,category,allow_duplicate)?;
     // Once metadata exists, preserve the payload if the final transaction fails.
     // Reconciliation will handle interrupted staged rows/orphan directories.
     guard.0=None;
@@ -69,7 +73,9 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
         let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
         let source=root.join("test.stl");std::fs::write(&source,b"fixture").unwrap();
-        let a=import_file(&db,&actor,&source).unwrap();let b=import_file(&db,&actor,&source).unwrap();assert_ne!(a,b);
+        let a=import_file(&db,&actor,&source).unwrap();assert_eq!(import_file(&db,&actor,&source).unwrap_err(),crate::database::DUPLICATE_MESSAGE);
+        assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
+        let b=import_reviewed(&db,&actor,&source,crate::database::AssetCategory::Unclassified,true).unwrap();assert_ne!(a,b);
         let assets=crate::database::digital_inbox(&db,&actor).unwrap();assert_eq!(assets.len(),2);assert_eq!(assets[0].sha256,assets[1].sha256);
         for asset in assets{assert_eq!(std::fs::read(root.join("lab/digital").join(asset.storage_key).join("payload")).unwrap(),b"fixture");}
         assert_eq!(std::fs::read(&source).unwrap(),b"fixture");assert!(import_file(&db,&actor,&root).is_err());
@@ -78,17 +84,17 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
 }
 
 #[derive(Debug,Clone)]
-pub(crate) struct ImportEntry{pub path:PathBuf,pub category:crate::database::AssetCategory}
+pub(crate) struct ImportEntry{pub path:PathBuf,pub category:crate::database::AssetCategory,pub allow_duplicate:bool,pub duplicate_detected:bool}
 impl ImportEntry{
     pub fn new(path:PathBuf)->Self{
-        let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category}
+        let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category,allow_duplicate:false,duplicate_detected:false}
     }
 }
 /// Each file is independently committed; failures remain visible and retryable.
 pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
     let mut count=0;let mut failures=Vec::new();
-    for entry in entries{
-        match import_classified(db,actor,&entry.path,entry.category){Ok(_)=>count+=1,Err(e)=>failures.push((entry,e))}
+    for mut entry in entries{
+        match import_reviewed(db,actor,&entry.path,entry.category,entry.allow_duplicate){Ok(_)=>count+=1,Err(e)=>{entry.duplicate_detected=e==crate::database::DUPLICATE_MESSAGE;entry.allow_duplicate=false;failures.push((entry,e));}}
     }
     (count,failures)
 }
@@ -190,9 +196,10 @@ fn copy_tree(source:&Path,target:&Path,entries:&[TreeEntry])->Result<(),String>{
     }
     Ok(())
 }
-fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory)->Result<i64,String>{
+fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool)->Result<i64,String>{
     let name=source.file_name().and_then(|n|n.to_str()).filter(|n|safe_component(n)).ok_or("Nom du projet invalide.")?;
     let manifest=tree_manifest(source)?;let (bytes,digest)=manifest_identity(&manifest);
+    if !allow_duplicate{crate::database::check_duplicate(db,actor,bytes,&digest)?;}
     let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("digital");dir(&root)?;
     let mut random=[0u8;32];OsRng.try_fill_bytes(&mut random).map_err(|e|e.to_string())?;
     let key=random.iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("");
@@ -201,7 +208,7 @@ fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:cra
     std::fs::create_dir(&payload).map_err(|e|e.to_string())?;
     copy_tree(source,&payload,&manifest)?;
     if tree_manifest(source)?!=manifest||tree_manifest(&payload)?!=manifest{return Err("Projet modifié pendant la copie.".into());}
-    let id=crate::database::stage_asset(db,actor,&key,name,bytes,&digest,category)?;
+    let id=crate::database::stage_asset(db,actor,&key,name,bytes,&digest,category,allow_duplicate)?;
     guard.0=None;crate::database::finish_asset(db,actor,id,&key)?;Ok(id)
 }
 #[cfg(test)]mod project_tests{
@@ -216,6 +223,7 @@ fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:cra
         crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
         let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
         import_classified(&db,&actor,&source,crate::database::AssetCategory::Cad).unwrap();
+        assert_eq!(import_classified(&db,&actor,&source,crate::database::AssetCategory::Cad).unwrap_err(),crate::database::DUPLICATE_MESSAGE);
         let asset=crate::database::digital_inbox(&db,&actor).unwrap().remove(0);
         let target=export_payload(&db,&asset.storage_key,&asset.original_name,asset.bytes as u64,&asset.sha256,&out).unwrap();
         assert_eq!(tree_manifest(&source).unwrap(),tree_manifest(&target).unwrap());assert!(target.join("textures/empty").is_dir());
