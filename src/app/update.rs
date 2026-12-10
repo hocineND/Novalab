@@ -12,7 +12,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DigitalImportFinished(token,count,failures)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
-        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==Role::Admin));
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role));
         if !authorized{*a=start();return Task::none();}
         a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
         a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
@@ -23,7 +23,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::LinkedExportFinished(token,result)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
-        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==Role::Admin));
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role));
         if !authorized{*a=start();return Task::none();}
         a.message=match result{Ok(Some(path))=>format!("Copie vérifiée : {}",path.display()),Ok(None)=>"Export annulé.".into(),Err(e)=>format!("Export impossible : {e}")};return Task::none();
     }
@@ -98,9 +98,10 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     if a.backup_job.is_some(){return Task::none();}
     if let Message::ExportLinkedAsset(order,asset)=&msg{
         let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+        if !a.account.as_ref().is_some_and(|user|super::permissions::page_allowed(user.role,a.page)){return Task::none();}
         if selected!=Some(*order)||a.digital_order!=Some(*order)||!a.digital_linked.iter().any(|f|f.id==*asset)||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
-        if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==Role::Admin){return Task::none();}
+        if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
         let (order,asset)=(*order,*asset);let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
         let worker=std::thread::Builder::new().name("novalab-digital-export".into()).spawn(move||{
             let result=(||->Result<Option<PathBuf>,String>{
@@ -130,7 +131,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::ConfirmDigitalImport=>{
             if a.digital_drop.is_empty()||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
-            if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==Role::Admin){a.digital_error="Import réservé à l’administrateur.".into();return Task::none();}
+            if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){a.digital_error="Session indisponible.".into();return Task::none();}
             let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
             let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let _=tx.send(crate::digital_storage::import_batch(&db,&account,entries));});
             if let Err(e)=worker{a.digital_error=e.to_string();return Task::none();}

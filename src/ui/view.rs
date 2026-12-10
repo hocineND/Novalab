@@ -23,9 +23,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         }
         let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text("Destination : boîte numérique · aucune commande associée"),scrollable(files).height(Length::Fill),text("Vérifiez les catégories proposées. Les dossiers sont copiés avec leur structure interne, sans exécuter leur contenu.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
         if !a.digital_error.is_empty(){panel=panel.push(scrollable(text(&a.digital_error).size(theme::CAPTION)).height(100));}
-        let admin=user.role==crate::auth::Role::Admin;
-        if !admin{panel=panel.push(text("Import réservé à l’administrateur pour cette version de développement.").size(theme::CAPTION));}
-        let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind("Importer","upload",a.dark,controls::ActionKind::Primary).on_press_maybe(admin.then_some(Message::ConfirmDigitalImport))].spacing(theme::SPACE));
+        let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind("Importer","upload",a.dark,controls::ActionKind::Primary).on_press(Message::ConfirmDigitalImport)].spacing(theme::SPACE));
         return container(container(panel).max_width(600).height(Length::Fill).style(theme::panel)).padding(theme::PAGE_PADDING).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     if a.page==Page::Payments&&a.billing.receipt_discard{
@@ -169,7 +167,7 @@ impl std::fmt::Display for InboxFilter{
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{
     use crate::database::AssetCategory;
     let mut filters=vec![InboxFilter(None)];filters.extend(AssetCategory::ALL.into_iter().map(|c|InboxFilter(Some(c))));
-    body=body.push(text("Fichiers importés en attente d’association à une commande.").size(theme::BODY))
+    body=body.push(text(if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){"Tous les fichiers importés en attente d’association."}else{"Vos fichiers importés en attente d’association."}).size(theme::BODY))
         .push(controls::field("Rechercher par nom de fichier",&a.digital_query).on_input(Message::DigitalInboxSearch))
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));

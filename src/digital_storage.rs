@@ -27,7 +27,8 @@ pub(crate) fn import_file(db:&Path,actor:&crate::auth::Account,source:&Path)->Re
     import_classified(db,actor,source,crate::database::AssetCategory::Unclassified)
 }
 pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory)->Result<i64,String>{
-    if actor.role!=crate::auth::Role::Admin{return Err("Import numérique réservé à l’administrateur pendant cette étape.".into());}
+    let current=crate::auth::current(db,actor.id)?;
+    if current.session_version!=actor.session_version||current.role!=actor.role{return Err("Session indisponible.".into());}
     let m=meta(source)?;
     let base=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?;
     let canonical_base=base.canonicalize().map_err(|e|e.to_string())?;

@@ -65,19 +65,18 @@ pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&st
     tx.execute("INSERT INTO digital_assets(storage_key,original_name,bytes,sha256,category,imported_by) VALUES(?1,?2,?3,?4,?5,?6)",params![key,name,bytes as i64,hash,category.key(),actor.id]).map_err(error)?;
     let id=tx.last_insert_rowid();tx.commit().map_err(error)?;Ok(id)
 }
-/// Read-only registry query. File import, visibility rules and confirmation UI
-/// are not exposed yet; admin-only listing until role scoping is implemented.
+/// Administrators see the shared inbox; other accounts see only their own unassociated imports.
 pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<DigitalAsset>,String>{
     digital_inbox_page(db,actor,"",None,0,500).map(|(rows,_)|rows)
 }
 pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&str,category:Option<AssetCategory>,offset:usize,limit:usize)->Result<(Vec<DigitalAsset>,usize),String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
     let pattern=search.trim().to_lowercase();let category=category.map(|c|c.key());
-    let condition=" FROM digital_assets a WHERE state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND instr(lower(original_name),?1)>0 AND (?2 IS NULL OR category=?2)";
-    let total:i64=c.query_row(&format!("SELECT COUNT(*){condition}"),params![pattern,category],|r|r.get(0)).map_err(error)?;
-    let mut q=c.prepare(&format!("SELECT id,storage_key,original_name,bytes,sha256,category,state,imported_at{condition} ORDER BY id DESC LIMIT ?3 OFFSET ?4")).map_err(error)?;
-    let rows=q.query_map(params![pattern,category,limit.clamp(1,500) as i64,offset.min(i64::MAX as usize) as i64],|r|Ok(DigitalAsset{id:r.get(0)?,storage_key:r.get(1)?,original_name:r.get(2)?,bytes:r.get(3)?,sha256:r.get(4)?,category:r.get(5)?,state:r.get(6)?,imported_at:r.get(7)?})).map_err(error)?;
+    let condition=" FROM digital_assets a WHERE state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND instr(lower(original_name),?1)>0 AND (?2 IS NULL OR category=?2) AND (?3 OR imported_by=?4)";
+    let admin=actor.role==crate::auth::Role::Admin;
+    let total:i64=c.query_row(&format!("SELECT COUNT(*){condition}"),params![pattern,category,admin,actor.id],|r|r.get(0)).map_err(error)?;
+    let mut q=c.prepare(&format!("SELECT id,storage_key,original_name,bytes,sha256,category,state,imported_at{condition} ORDER BY id DESC LIMIT ?5 OFFSET ?6")).map_err(error)?;
+    let rows=q.query_map(params![pattern,category,admin,actor.id,limit.clamp(1,500) as i64,offset.min(i64::MAX as usize) as i64],|r|Ok(DigitalAsset{id:r.get(0)?,storage_key:r.get(1)?,original_name:r.get(2)?,bytes:r.get(3)?,sha256:r.get(4)?,category:r.get(5)?,state:r.get(6)?,imported_at:r.get(7)?})).map_err(error)?;
     Ok((rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?,total as usize))
 }
 #[cfg(test)]mod tests{
@@ -120,8 +119,7 @@ pub(crate) fn classify_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64,c
     let mut c=super::open(db).map_err(error)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
     authorize(&tx,actor)?;
-    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
-    if tx.execute("UPDATE digital_assets SET category=?2 WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1)",params![id,category.key()]).map_err(error)?!=1{return Err("Fichier indisponible.".into());}
+    if tx.execute("UPDATE digital_assets SET category=?2 WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?3 OR imported_by=?4)",params![id,category.key(),actor.role==crate::auth::Role::Admin,actor.id]).map_err(error)?!=1{return Err("Fichier indisponible.".into());}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Classement numérique',?2)",params![actor.username,format!("fichier #{id} : {}",category.key())]).map_err(error)?;
     tx.commit().map_err(error)
 }
@@ -131,7 +129,6 @@ pub struct AssetTarget{pub order:i64,pub prosthesis:Option<i64>,pub label:String
 impl std::fmt::Display for AssetTarget{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
 pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Result<Vec<AssetTarget>,String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
     let mut q=c.prepare("SELECT o.id,o.reference,d.name FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.cancelled=0 AND (instr(lower(o.reference),?1)>0 OR instr(lower(d.name),?1)>0) ORDER BY o.id DESC LIMIT 50").map_err(error)?;
     let rows=q.query_map([query.trim().to_lowercase()],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
     let mut result=Vec::new();
@@ -149,9 +146,8 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     let mut c=super::open(db).map_err(error)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
     authorize(&tx,actor)?;
-    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
     if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0)",[target.order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande indisponible.".into());}
-    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets WHERE id=?1 AND state='ready')",[asset],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Fichier indisponible.".into());}
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?2 OR imported_by=?3))",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Fichier indisponible.".into());}
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)
@@ -160,7 +156,7 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
 pub struct LinkedAsset{pub id:i64,pub name:String,pub category:String,pub prosthesis:Option<i64>,pub bytes:i64}
 pub(crate) fn linked_assets(db:&Path,actor:&crate::auth::Account,order:i64)->Result<Vec<LinkedAsset>,String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
+    require_order_access(&c,actor,order)?;
     let mut q=c.prepare("SELECT a.id,a.original_name,a.category,l.prosthesis_id,a.bytes FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' ORDER BY l.id DESC").map_err(error)?;
     let rows=q.query_map([order],|r|Ok(LinkedAsset{id:r.get(0)?,name:r.get(1)?,category:r.get(2)?,prosthesis:r.get(3)?,bytes:r.get(4)?})).map_err(error)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)
@@ -168,6 +164,13 @@ pub(crate) fn linked_assets(db:&Path,actor:&crate::auth::Account,order:i64)->Res
 
 pub(crate) fn linked_payload(db:&Path,actor:&crate::auth::Account,order:i64,asset:i64)->Result<(String,String,u64,String),String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
+    require_order_access(&c,actor,order)?;
     c.query_row("SELECT a.storage_key,a.original_name,a.bytes,a.sha256 FROM digital_assets a WHERE a.id=?1 AND a.state='ready' AND EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id AND l.order_id=?2)",params![asset,order],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)? as u64,r.get::<_,String>(3)?))).map_err(error)
+}
+
+fn require_order_access(c:&Connection,actor:&crate::auth::Account,order:i64)->Result<(),String>{
+    // Existing Orders/Production access is laboratory-wide, not personnel-assignment
+    // scoped. Preserve that policy; technicians cannot retrieve cancelled cases.
+    let permitted:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND (cancelled=0 OR ?2))",params![order,actor.role!=crate::auth::Role::Technician],|r|r.get(0)).map_err(error)?;
+    if permitted{Ok(())}else{Err("Commande indisponible.".into())}
 }
