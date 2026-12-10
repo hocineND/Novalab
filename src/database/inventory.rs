@@ -352,7 +352,6 @@ mod barcode_tests{
 /// alert state prevents repeated notifications after dismissal or restart.
 /// Recovery closes the episode; escalation opens a new notification.
 pub fn sync_stock_alerts(path:&Path,actor:&crate::auth::Account)->SqlResult<()>{
-    use rusqlite::OptionalExtension;
     if !matches!(actor.role,crate::auth::Role::Admin|crate::auth::Role::Technician){return Ok(());}
     let mut c=open(path)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -377,21 +376,24 @@ pub fn sync_stock_alerts(path:&Path,actor:&crate::auth::Account)->SqlResult<()>{
     }
     let active:std::collections::BTreeSet<_>=alerts.iter().map(|a|a.key.as_str()).collect();
     let existing={
-        let mut q=tx.prepare("SELECT alert_key,notification_id FROM stock_alert_state WHERE account_id=?1")?;
-        let rows=q.query_map([actor.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?;
-        rows.collect::<SqlResult<Vec<_>>>()?
+        let mut q=tx.prepare("SELECT s.alert_key,s.severity,s.notification_id,n.title,n.body FROM stock_alert_state s JOIN notifications n ON n.id=s.notification_id WHERE s.account_id=?1")?;
+        let rows=q.query_map([actor.id],|r|Ok((r.get::<_,String>(0)?,(r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))))?;
+        rows.collect::<SqlResult<std::collections::BTreeMap<_,_>>>()?
     };
-    for (key,notice) in existing{if !active.contains(key.as_str()){
-        tx.execute("UPDATE notifications SET read_at=COALESCE(read_at,datetime('now')) WHERE id=?1 AND account_id=?2",params![notice,actor.id])?;
+    for (key,(_,notice,_,_)) in &existing{if !active.contains(key.as_str()){
+        tx.execute("UPDATE notifications SET read_at=COALESCE(read_at,datetime('now')) WHERE id=?1 AND account_id=?2 AND read_at IS NULL",params![notice,actor.id])?;
         tx.execute("DELETE FROM stock_alert_state WHERE account_id=?1 AND alert_key=?2",params![actor.id,key])?;
     }}
     for a in &alerts{
-        let previous:Option<(i64,i64)>=tx.query_row("SELECT severity,notification_id FROM stock_alert_state WHERE account_id=?1 AND alert_key=?2",params![actor.id,a.key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
-        if let Some((severity,notice))=previous{
-            if severity>=a.severity{
-                // Keep the existing episode and its read status; update the current text.
-                tx.execute("UPDATE notifications SET title=?1,body=?2 WHERE id=?3 AND account_id=?4",params![a.title,a.body,notice,actor.id])?;
-                tx.execute("UPDATE stock_alert_state SET severity=?1 WHERE account_id=?2 AND alert_key=?3",params![a.severity,actor.id,a.key])?;
+        if let Some((severity,notice,title,body))=existing.get(&a.key){
+            if *severity>=a.severity{
+                // Preserve the episode and read state; do not write identical records.
+                if title!=a.title||body!=&a.body{
+                    tx.execute("UPDATE notifications SET title=?1,body=?2 WHERE id=?3 AND account_id=?4",params![a.title,a.body,notice,actor.id])?;
+                }
+                if *severity!=a.severity{
+                    tx.execute("UPDATE stock_alert_state SET severity=?1 WHERE account_id=?2 AND alert_key=?3",params![a.severity,actor.id,a.key])?;
+                }
                 continue;
             }
             tx.execute("UPDATE notifications SET read_at=COALESCE(read_at,datetime('now')) WHERE id=?1 AND account_id=?2",params![notice,actor.id])?;
@@ -500,5 +502,40 @@ mod reverse_trace_tests{
         {let c=open(&path).unwrap();c.execute("UPDATE orders SET cancelled=1 WHERE id=?1",[order]).unwrap();}
         assert!(lot_uses(&path,lot).unwrap()[0].cancelled);
         let _=std::fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod alert_refresh_performance_tests{
+    use super::*;
+    #[test]fn unchanged_500_item_alert_refresh_has_no_row_writes(){
+        let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path=std::env::temp_dir().join(format!("novalab-alert-perf-{}-{nonce}.db",std::process::id()));
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup{fn drop(&mut self){let _=std::fs::remove_file(&self.0);}}
+        let _cleanup=Cleanup(path.clone());
+        super::super::initialize(&path).unwrap();
+        crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let actor=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        let c=open(&path).unwrap();
+        c.execute_batch("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500)
+            INSERT INTO stock_items(name,unit,threshold) SELECT 'Fixture '||i,'g',1000 FROM n;").unwrap();
+        sync_stock_alerts(&path,&actor).unwrap();
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM stock_alert_state WHERE account_id=?1",[actor.id],|r|r.get::<_,i64>(0)).unwrap(),500);
+        c.execute_batch("CREATE TABLE test_alert_writes(n INTEGER); 
+            CREATE TRIGGER test_notice_update AFTER UPDATE ON notifications BEGIN INSERT INTO test_alert_writes VALUES(1); END;
+            CREATE TRIGGER test_notice_insert AFTER INSERT ON notifications BEGIN INSERT INTO test_alert_writes VALUES(1); END;
+            CREATE TRIGGER test_state_update AFTER UPDATE ON stock_alert_state BEGIN INSERT INTO test_alert_writes VALUES(1); END;
+            CREATE TRIGGER test_state_insert AFTER INSERT ON stock_alert_state BEGIN INSERT INTO test_alert_writes VALUES(1); END;
+            CREATE TRIGGER test_state_delete AFTER DELETE ON stock_alert_state BEGIN INSERT INTO test_alert_writes VALUES(1); END;").unwrap();
+        sync_stock_alerts(&path,&actor).unwrap();
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM test_alert_writes",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        // A genuine balance change must still update the notification and severity.
+        let item:i64=c.query_row("SELECT MIN(id) FROM stock_items",[],|r|r.get(0)).unwrap();
+        c.execute("INSERT INTO stock_lots(item_id,batch,balance) VALUES(?1,'TEST',500)",[item]).unwrap();
+        sync_stock_alerts(&path,&actor).unwrap();
+        assert_eq!(c.query_row("SELECT severity FROM stock_alert_state WHERE account_id=?1 AND alert_key=?2",params![actor.id,format!("stock:{item}")],|r|r.get::<_,i64>(0)).unwrap(),1);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM test_alert_writes",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        drop(c);
     }
 }
