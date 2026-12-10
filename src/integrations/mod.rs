@@ -20,6 +20,7 @@ pub mod catalogue;
 pub mod project_exchange;
 pub mod project_schema;
 pub mod project_inbound;
+pub mod project_prescription;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
