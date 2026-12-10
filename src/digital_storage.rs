@@ -14,8 +14,8 @@ fn dir(path:&Path)->Result<(),String>{
     match std::fs::create_dir(path){Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.to_string())}
     if !meta(path)?.is_dir(){return Err("Dossier de stockage invalide.".into());}Ok(())
 }
-struct Pending(PathBuf);
-impl Drop for Pending{fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
+struct Pending(Option<PathBuf>);
+impl Drop for Pending{fn drop(&mut self){if let Some(path)=&self.0{let _=std::fs::remove_dir_all(path);}}}
 fn hash(path:&Path)->Result<(u64,String),String>{
     if !meta(path)?.is_file(){return Err("Fichier ordinaire requis.".into());}
     let mut f=std::fs::File::open(path).map_err(|e|e.to_string())?;
@@ -28,7 +28,13 @@ pub(crate) fn import_file(db:&Path,actor:&crate::auth::Account,source:&Path)->Re
 }
 pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory)->Result<i64,String>{
     if actor.role!=crate::auth::Role::Admin{return Err("Import numérique réservé à l’administrateur pendant cette étape.".into());}
-    let m=meta(source)?;if !m.is_file()||m.len()>MAX_BYTES{return Err("Fichier ordinaire de 8 Gio maximum requis.".into());}
+    let m=meta(source)?;
+    let base=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?;
+    let canonical_base=base.canonicalize().map_err(|e|e.to_string())?;
+    let canonical_source=source.canonicalize().map_err(|e|e.to_string())?;
+    if canonical_source.starts_with(&canonical_base)||canonical_base.starts_with(&canonical_source){return Err("Choisissez une source extérieure aux données actives.".into());}
+    if m.is_dir(){return import_project(db,actor,source,category);}
+    if !m.is_file()||m.len()>MAX_BYTES{return Err("Fichier ordinaire de 8 Gio maximum requis.".into());}
     let name=source.file_name().and_then(|n|n.to_str()).ok_or("Nom de fichier invalide.")?;
     let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("digital");
     dir(&root)?;
@@ -36,7 +42,7 @@ pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Pat
     let key=random.iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("");
     // Exclusive per-asset directory; no rename over an existing payload.
     let target=root.join(&key);std::fs::create_dir(&target).map_err(|e|e.to_string())?;
-    let guard=Pending(target.clone());
+    let mut guard=Pending(Some(target.clone()));
     let payload=target.join("payload");
     let mut input=std::fs::File::open(source).map_err(|e|e.to_string())?;
     let mut output=std::fs::OpenOptions::new().create_new(true).write(true).open(&payload).map_err(|e|e.to_string())?;
@@ -48,7 +54,7 @@ pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Pat
     let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,category)?;
     // Once metadata exists, preserve the payload if the final transaction fails.
     // Reconciliation will handle interrupted staged rows/orphan directories.
-    let _preserved=std::mem::ManuallyDrop::new(guard);
+    guard.0=None;
     crate::database::finish_asset(db,actor,id,&key)?;
     Ok(id)
 }
@@ -57,14 +63,14 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
     use super::*;
     #[test]fn imports_preserve_sources_and_distinct_identity(){
         let root=std::env::temp_dir().join(format!("novalab-digital-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        std::fs::create_dir_all(root.join("data")).unwrap();
-        let db=root.join("data/novalab.db");crate::database::initialize(&db).unwrap();
+        std::fs::create_dir_all(root.join("lab/data")).unwrap();
+        let db=root.join("lab/data/novalab.db");crate::database::initialize(&db).unwrap();
         crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
         let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
         let source=root.join("test.stl");std::fs::write(&source,b"fixture").unwrap();
         let a=import_file(&db,&actor,&source).unwrap();let b=import_file(&db,&actor,&source).unwrap();assert_ne!(a,b);
         let assets=crate::database::digital_inbox(&db,&actor).unwrap();assert_eq!(assets.len(),2);assert_eq!(assets[0].sha256,assets[1].sha256);
-        for asset in assets{assert_eq!(std::fs::read(root.join("digital").join(asset.storage_key).join("payload")).unwrap(),b"fixture");}
+        for asset in assets{assert_eq!(std::fs::read(root.join("lab/digital").join(asset.storage_key).join("payload")).unwrap(),b"fixture");}
         assert_eq!(std::fs::read(&source).unwrap(),b"fixture");assert!(import_file(&db,&actor,&root).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -97,6 +103,16 @@ pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str
     let dest=folder.canonicalize().map_err(|e|e.to_string())?;
     if dest.starts_with(root.canonicalize().map_err(|e|e.to_string())?){return Err("Choisissez un dossier extérieur aux données actives.".into());}
     let source=entry.join("payload");
+    if meta(&source)?.is_dir(){
+        let manifest=tree_manifest(&source)?;
+        if manifest_identity(&manifest)!=(bytes,expected.to_owned()){return Err("Intégrité du projet non confirmée.".into());}
+        let target=dest.join(name);
+        std::fs::create_dir(&target).map_err(|e|e.to_string())?;
+        let mut guard=Pending(Some(target.clone()));
+        copy_tree(&source,&target,&manifest)?;
+        if tree_manifest(&target)?!=manifest||tree_manifest(&source)?!=manifest{return Err("Projet modifié pendant la copie.".into());}
+        guard.0=None;return Ok(target);
+    }
     if hash(&source)?!=(bytes,expected.to_owned()){return Err("Intégrité du fichier non confirmée.".into());}
     let target=dest.join(name);
     let mut input=std::fs::File::open(&source).map_err(|e|e.to_string())?;
@@ -105,4 +121,106 @@ pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str
     drop(output);
     if result.is_err()||hash(&target).ok()!=Some((bytes,expected.to_owned())){let _=std::fs::remove_file(&target);return Err("Copie non vérifiée.".into());}
     Ok(target)
+}
+
+const MAX_TREE_ENTRIES:usize=20000;
+const MAX_TREE_DEPTH:usize=64;
+const MAX_TREE_BYTES:u64=64*1024*1024*1024;
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct TreeEntry{relative:PathBuf,directory:bool,bytes:u64,hash:String}
+fn safe_component(name:&str)->bool{
+    if name.is_empty()||matches!(name,"."|"..")||name.ends_with(['.',' '])||name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c)){return false;}
+    let stem=name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    !matches!(stem.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"CONIN$"|"CONOUT$")&&!((stem.starts_with("COM")||stem.starts_with("LPT"))&&stem.chars().count()==4&&stem.chars().last().is_some_and(|c|c.is_ascii_digit()||matches!(c,'¹'|'²'|'³')))
+}
+fn tree_manifest(root:&Path)->Result<Vec<TreeEntry>,String>{
+    fn walk(root:&Path,relative:&Path,depth:usize,entries:&mut Vec<TreeEntry>,total:&mut u64)->Result<(),String>{
+        if depth>MAX_TREE_DEPTH{return Err("Projet trop profond.".into());}
+        let current=root.join(relative);
+        if !meta(&current)?.is_dir(){return Err("Dossier non valide.".into());}
+        for item in std::fs::read_dir(&current).map_err(|e|e.to_string())?{
+            let item=item.map_err(|e|e.to_string())?;
+            if entries.len()>=MAX_TREE_ENTRIES{return Err("Projet : limite de 20 000 éléments.".into());}
+            let name=item.file_name();let name=name.to_str().filter(|n|safe_component(n)).ok_or("Nom de fichier non compatible avec Windows.")?;
+            let path=relative.join(name);let full=root.join(&path);let m=meta(&full)?;
+            if m.is_dir(){
+                entries.push(TreeEntry{relative:path.clone(),directory:true,bytes:0,hash:String::new()});
+                walk(root,&path,depth+1,entries,total)?;
+            }else if m.is_file(){
+                let (bytes,hash)=hash(&full)?;*total=total.checked_add(bytes).ok_or("Projet trop volumineux.")?;
+                if *total>MAX_TREE_BYTES{return Err("Projet : limite de 64 Gio.".into());}
+                entries.push(TreeEntry{relative:path,directory:false,bytes,hash});
+            }else{return Err("Type de fichier non pris en charge.".into());}
+        }
+        Ok(())
+    }
+    let mut entries=Vec::new();let mut total=0;walk(root,Path::new(""),0,&mut entries,&mut total)?;
+    entries.sort_by(|a,b|a.relative.cmp(&b.relative));
+    // Reject case-insensitive collisions before copying onto Windows.
+    let mut names=std::collections::BTreeSet::new();
+    for entry in &entries{if !names.insert(entry.relative.to_string_lossy().to_lowercase()){return Err("Noms de fichiers en conflit.".into());}}
+    Ok(entries)
+}
+fn manifest_identity(entries:&[TreeEntry])->(u64,String){
+    let mut digest=Sha256::new();digest.update(b"Novalab-project-tree-v1\\0");
+    let mut bytes=0;
+    for entry in entries{
+        let name=entry.relative.components().map(|c|c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        digest.update((name.len() as u64).to_le_bytes());digest.update(name.as_bytes());digest.update([entry.directory as u8]);
+        digest.update(entry.bytes.to_le_bytes());digest.update(entry.hash.as_bytes());bytes+=entry.bytes;
+    }
+    (bytes,format!("{:x}",digest.finalize()))
+}
+fn copy_tree(source:&Path,target:&Path,entries:&[TreeEntry])->Result<(),String>{
+    for entry in entries{
+        let from=source.join(&entry.relative);let to=target.join(&entry.relative);
+        if entry.directory{
+            if !meta(&from)?.is_dir(){return Err("Structure du projet modifiée.".into());}
+            std::fs::create_dir(&to).map_err(|e|e.to_string())?;
+        }else{
+            if !meta(&from)?.is_file(){return Err("Fichier non valide.".into());}
+            let mut input=std::fs::File::open(&from).map_err(|e|e.to_string())?;
+            let mut output=std::fs::OpenOptions::new().create_new(true).write(true).open(&to).map_err(|e|e.to_string())?;
+            // Bound copying even if an external program grows the source.
+            let copied=std::io::copy(&mut Read::by_ref(&mut input).take(entry.bytes+1),&mut output).map_err(|e|e.to_string())?;
+            output.sync_all().map_err(|e|e.to_string())?;
+            if copied!=entry.bytes{return Err("Taille du fichier modifiée.".into());}
+        }
+    }
+    Ok(())
+}
+fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory)->Result<i64,String>{
+    let name=source.file_name().and_then(|n|n.to_str()).filter(|n|safe_component(n)).ok_or("Nom du projet invalide.")?;
+    let manifest=tree_manifest(source)?;let (bytes,digest)=manifest_identity(&manifest);
+    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("digital");dir(&root)?;
+    let mut random=[0u8;32];OsRng.try_fill_bytes(&mut random).map_err(|e|e.to_string())?;
+    let key=random.iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("");
+    let target=root.join(&key);std::fs::create_dir(&target).map_err(|e|e.to_string())?;
+    let mut guard=Pending(Some(target.clone()));let payload=target.join("payload");
+    std::fs::create_dir(&payload).map_err(|e|e.to_string())?;
+    copy_tree(source,&payload,&manifest)?;
+    if tree_manifest(source)?!=manifest||tree_manifest(&payload)?!=manifest{return Err("Projet modifié pendant la copie.".into());}
+    let id=crate::database::stage_asset(db,actor,&key,name,bytes,&digest,category)?;
+    guard.0=None;crate::database::finish_asset(db,actor,id,&key)?;Ok(id)
+}
+#[cfg(test)]mod project_tests{
+    use super::*;
+    #[test]fn hierarchy_integrity_and_export(){
+        let root=std::env::temp_dir().join(format!("novalab-project-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _cleanup=Pending(Some(root.clone()));
+        let source=root.join("source/Project");let lab=root.join("lab");let out=root.join("out");
+        std::fs::create_dir_all(source.join("textures/empty")).unwrap();std::fs::create_dir_all(lab.join("data")).unwrap();std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(source.join("design.blend"),b"fictional project").unwrap();std::fs::write(source.join("textures/model.stl"),b"mesh").unwrap();
+        let db=lab.join("data/novalab.db");crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
+        import_classified(&db,&actor,&source,crate::database::AssetCategory::Cad).unwrap();
+        let asset=crate::database::digital_inbox(&db,&actor).unwrap().remove(0);
+        let target=export_payload(&db,&asset.storage_key,&asset.original_name,asset.bytes as u64,&asset.sha256,&out).unwrap();
+        assert_eq!(tree_manifest(&source).unwrap(),tree_manifest(&target).unwrap());assert!(target.join("textures/empty").is_dir());
+        assert!(export_payload(&db,&asset.storage_key,&asset.original_name,asset.bytes as u64,&asset.sha256,&out).is_err());
+        let payload=lab.join("digital").join(&asset.storage_key).join("payload");std::fs::write(payload.join("design.blend"),b"altered").unwrap();
+        assert!(export_payload(&db,&asset.storage_key,"Other",asset.bytes as u64,&asset.sha256,&out).is_err());
+        assert!(!out.join("Other").exists());
+    }
 }

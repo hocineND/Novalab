@@ -6,7 +6,7 @@ use super::{pages,theme,controls};
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
     theme::set_art_accent(&a.accent);
     if a.digital_job.is_some(){
-        return container(container(column![text("Import numérique en cours…").size(theme::TITLE),text("Copie et vérification des fichiers. Les originaux sont conservés.")].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+        return container(container(column![text("Opération numérique en cours…").size(theme::TITLE),text("Copie et vérification des fichiers. Les originaux sont conservés.")].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     if a.backup_job.is_some(){
         return container(container(column![text("Sauvegarde en cours…").size(theme::TITLE),text("Copie et vérification des données. Les autres opérations reprendront après la sauvegarde.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
@@ -21,7 +21,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             files=files.push(column![row![text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
                 iced::widget::pick_list(crate::database::AssetCategory::ALL.to_vec(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE));
         }
-        let mut panel=column![text("Importer des fichiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text("Destination : boîte numérique · aucune commande associée"),scrollable(files).height(Length::Fill),text("Vérifiez les catégories proposées. Les dossiers complets seront pris en charge dans une prochaine étape.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text("Destination : boîte numérique · aucune commande associée"),scrollable(files).height(Length::Fill),text("Vérifiez les catégories proposées. Les dossiers sont copiés avec leur structure interne, sans exécuter leur contenu.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
         if !a.digital_error.is_empty(){panel=panel.push(scrollable(text(&a.digital_error).size(theme::CAPTION)).height(100));}
         let admin=user.role==crate::auth::Role::Admin;
         if !admin{panel=panel.push(text("Import réservé à l’administrateur pour cette version de développement.").size(theme::CAPTION));}

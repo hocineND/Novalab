@@ -16,7 +16,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if !authorized{*a=start();return Task::none();}
         a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
         a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
-        a.message=format!("{count} fichier(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());
+        a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());
         if a.page==Page::DigitalInbox{if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
         return Task::none();
     }
