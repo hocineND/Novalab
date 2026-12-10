@@ -23,6 +23,7 @@ pub mod project_inbound;
 pub mod project_prescription;
 pub mod file_recognition;
 pub mod file_art;
+pub mod file_presentation;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
