@@ -9,6 +9,10 @@ pub enum Schema { V3Candidate }
 /// Store raw identity bytes, not a guessed UUID byte order. No Debug or display.
 #[derive(Clone,Copy,PartialEq,Eq,Hash)]
 pub struct DatabaseIdentity([u8;16]);
+impl DatabaseIdentity {
+    pub fn from_bytes(bytes:[u8;16])->Option<Self>{if bytes==[0;16]{None}else{Some(Self(bytes))}}
+    pub fn bytes(self)->[u8;16]{self.0}
+}
 pub struct Snapshot { conn:Connection, identity:DatabaseIdentity }
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub struct Summary {

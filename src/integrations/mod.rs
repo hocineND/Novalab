@@ -15,6 +15,7 @@ pub mod protected_backup;
 pub mod transaction;
 pub mod elevation;
 pub mod dentaldb;
+pub mod external_identity;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
