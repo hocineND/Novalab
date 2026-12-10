@@ -47,7 +47,7 @@ pub(crate) fn position(p:&Prosthesis)->Element<'_,Message>{
         let mut cells=row![].spacing(1);
         for n in teeth{
             let active=selected.contains(n);
-            let tile=column![text(n.to_string()).size(10),image(crate::raster_icons::tooth(*n,active,arch==1)).width(19).height(23)].spacing(1).align_x(iced::Alignment::Center);
+            let tile=column![image(crate::raster_icons::tooth(*n,active,arch==1)).width(19).height(23),text(n.to_string()).size(10)].spacing(1).align_x(iced::Alignment::Center);
             cells=cells.push(container(tile).center_x(25).padding([2,0]).style(move|t|if active{theme::status_surface(t,theme::Tone::Success)}else{iced::widget::container::Style::default()}));
         }
         chart=chart.push(cells);
@@ -63,7 +63,7 @@ pub(crate) fn preview(p:&Prosthesis)->Element<'_,Message>{
         let mut cells=row![].spacing(1);
         for n in teeth{
             let active=selected.contains(n);
-            let tile=column![text(n.to_string()).size(10),image(crate::raster_icons::tooth(*n,active,arch==1)).width(19).height(23)].spacing(1).align_x(iced::Alignment::Center);
+            let tile=column![image(crate::raster_icons::tooth(*n,active,arch==1)).width(19).height(23),text(n.to_string()).size(10)].spacing(1).align_x(iced::Alignment::Center);
             cells=cells.push(container(tile).center_x(25).padding([2,0]).style(move|t|if active{theme::status_surface(t,theme::Tone::Success)}else{iced::widget::container::Style::default()}));
         }
         chart=chart.push(cells);

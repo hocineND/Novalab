@@ -362,7 +362,7 @@ fn candidate(c:&rusqlite::Connection,order:i64)->SqlResult<InvoiceCandidate>{
         let (quantity,unit_price)=if agreed.is_none(){super::pricing::agreed_units(c,dentist,&k,&m,&t,None)?}else{(quantity,unit_price)};
         let amount=if agreed.is_some(){agreed}else{super::pricing::estimate_db(c,dentist,&k,&m,&t,None)?.sale};
         total=total.zip(amount).and_then(|(a,b)|a.checked_add(b));delivered&=stage=="livree";
-        lines.push(InvoiceCandidateLine{prosthesis:pid,description:format!("{k} / {m} / Dents : {t}"),amount,provisional:agreed.is_none(),quantity,unit_price});
+        lines.push(InvoiceCandidateLine{prosthesis:pid,description:format!("{k} / {m} / Dents : {}",crate::dental_catalogue::format_fdi(&t)),amount,provisional:agreed.is_none(),quantity,unit_price});
     }
     let blocker=if cancelled{Some("Commande annulée")}else if invoiced{Some("Commande déjà facturée")}else if legacy{Some("Commande historique importée : rapprochement requis")}else if lines.is_empty(){Some("Aucune prothèse")}else if !delivered{Some("Livraison incomplète")}else if lines.iter().any(|l|l.amount.is_none()){Some("Tarif manquant : configurer la prestation dans Catalogue")}else if total.is_none(){Some("Total hors limites")}else{None}.map(str::to_owned);
     Ok(InvoiceCandidate{order,dentist,reference,client,lines,total,blocker})

@@ -72,3 +72,34 @@ impl ToothConfiguration{
         assert!(tooth_configuration("11 11").is_none());
     }
 }
+
+/// Human-readable FDI notation, in patient-right to patient-left anatomical order.
+/// Never infer ranges or bridge connections; retain unrecognized legacy text.
+pub(crate) const FDI_ARCHES:[[u8;16];2]=[[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28],[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]];
+pub(crate) fn format_fdi(raw:&str)->String{
+    let selected=selected_teeth(raw);
+    if raw.trim().is_empty(){return "—".into();}
+    if raw.split_whitespace().any(|s|s.parse::<u8>().ok().is_none_or(|n|!selected.contains(&n))){return raw.to_owned();}
+    let upper=FDI_ARCHES[0].iter().all(|n|selected.contains(n));
+    let lower=FDI_ARCHES[1].iter().all(|n|selected.contains(n));
+    if upper&&lower{return "Dentition complète (32 dents)".into();}
+    let mut groups=Vec::new();
+    for (i,arch) in FDI_ARCHES.iter().enumerate(){
+        if (i==0&&upper)||(i==1&&lower){groups.push(if i==0{"Maxillaire complet (16 dents)".into()}else{"Mandibule complète (16 dents)".into()});}
+        else{let list=arch.iter().filter(|n|selected.contains(n)).map(u8::to_string).collect::<Vec<_>>().join(", ");if !list.is_empty(){groups.push(list);}}
+    }
+    groups.join(if upper||lower{"; "}else{", "})
+}
+#[cfg(test)]mod fdi_display_tests{
+    use super::*;
+    #[test]fn anatomical_lists_and_complete_arches(){
+        assert_eq!(format_fdi("11 21 36"),"11, 21, 36");
+        assert_eq!(format_fdi("14 15 16"),"16, 15, 14");
+        assert_eq!(format_fdi("11 12 13 21 22 23"),"13, 12, 11, 21, 22, 23");
+        let arch=|i:usize|FDI_ARCHES[i].iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
+        assert_eq!(format_fdi(&arch(0)),"Maxillaire complet (16 dents)");
+        assert_eq!(format_fdi(&arch(1)),"Mandibule complète (16 dents)");
+        assert_eq!(format_fdi(&format!("{} {}",arch(0),arch(1))),"Dentition complète (32 dents)");
+        assert_eq!(format_fdi("11 99"),"11 99");
+    }
+}

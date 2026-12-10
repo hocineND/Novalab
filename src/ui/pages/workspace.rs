@@ -222,7 +222,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             }}
             let mut prescription=column![
                 row![crate::restoration_icons::icon(&p.kind,a.dark,40),text(format!("{} · {}",p.kind,p.material)).size(16).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
-                text(format!("FDI : {}   ·   Teinte : {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
+                text(format!("FDI : {}   ·   Teinte : {} {}",crate::dental_catalogue::format_fdi(&p.teeth),p.details.shade_system,p.shade)).size(theme::BODY),
                 super::super::prosthesis_preview::position(p),
                 text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))).size(theme::BODY)
             ].spacing(6);
@@ -263,13 +263,13 @@ fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'
     let mut identity=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     if kinds.len()==1{identity=identity.push(crate::restoration_icons::icon(items[0].kind.as_str(),a.dark,48));}else{identity=identity.push(crate::restoration_icons::icon("",a.dark,48));}
     let mut labels=column![text(summary).size(theme::HEADING),text(&o.dentist).size(theme::BODY),text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::CAPTION)].spacing(3).width(Length::Fill);
-    if items.len()==1{labels=labels.push(text(format!("{} · FDI {}",items[0].material,items[0].teeth)).size(theme::CAPTION));}
+    if items.len()==1{labels=labels.push(text(format!("{} · FDI {}",items[0].material,crate::dental_catalogue::format_fdi(&items[0].teeth))).size(theme::CAPTION));}
     identity=identity.push(labels).push(column![text("Livraison").size(theme::CAPTION),text(crate::order_tools::display_date(&o.due)).size(theme::BODY),order_status(o)].spacing(3));
     let msg=if interactive{if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)}}else if expanded{Message::CloseProductionOrder}else{Message::Order(o.id)};
     let mut card=registry_header(identity,expanded,a.dark,a.documents.case_job.is_none().then_some(msg));
     if items.len()>1&&!expanded{card=card.push(text(format!("{} prothèses · {} livrée(s) · ouvrir pour les circuits individuels",items.len(),o.delivered)).size(theme::CAPTION));}
     if (interactive&&(items.len()==1||expanded))||(!interactive&&!expanded&&items.len()==1){for p in items{
-        if items.len()>1{card=card.push(row![crate::restoration_icons::icon(&p.kind,a.dark,32),text(format!("{} · {} · FDI {}",p.kind,p.material,p.teeth)).size(theme::BODY)].align_y(iced::Alignment::Center).spacing(theme::SPACE));}
+        if items.len()>1{card=card.push(row![crate::restoration_icons::icon(&p.kind,a.dark,32),text(format!("{} · {} · FDI {}",p.kind,p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::BODY)].align_y(iced::Alignment::Center).spacing(theme::SPACE));}
         let target=|step:&str|if a.documents.case_job.is_some(){None}else if interactive{Some(Message::InspectOrderStep(o.id,p.id,step.to_owned()))}else{Some(Message::OpenProductionStep(o.id,p.id,step.to_owned()))};
         if expanded{card=card.push(workflow_stepper(a,&p.workflow,&p.stage,a.inspected_step.as_ref().filter(|(id,_)|*id==p.id).map(|(_,s)|s.as_str()),target));}
         else{card=card.push(workflow_progress(a,&p.workflow,&p.stage,target));}
@@ -409,7 +409,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         let tone=if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else if !can_start{theme::Tone::Warning}else{theme::Tone::Neutral};
         let mut panel=column![
             row![crate::restoration_icons::icon(&p.kind,a.dark,48),text(format!("{} · {}",p.kind,p.material)).size(theme::HEADING).width(Length::Fill),management_status(database::stage_label(&p.stage),tone)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
-            text(format!("FDI : {} · {} {}",p.teeth,p.details.shade_system,p.shade)).size(theme::BODY),
+            text(format!("FDI : {} · {} {}",crate::dental_catalogue::format_fdi(&p.teeth),p.details.shade_system,p.shade)).size(theme::BODY),
             text(progress_text).size(theme::CAPTION),
             workflow_stepper(a,&p.workflow,&p.stage,if a.production.history_id==Some(p.id){a.production.history_step.as_deref()}else{None},|step|(!editing).then(||Message::InspectProductionStep(p.id,step.to_owned()))),
             responsible,
@@ -715,7 +715,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         if expanded{
             for p in items{
                 let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
-                    column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",p.teeth)).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+                    column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
                     crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26),
                     management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
                 ].spacing(theme::SPACE).align_y(iced::Alignment::Center);

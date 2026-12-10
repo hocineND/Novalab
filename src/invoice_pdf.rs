@@ -192,7 +192,7 @@ pub fn export_work_order(dir:&Path,o:&crate::database::Order,items:&[crate::data
         format!("Observations : {}",o.notes),String::new()];
     let mut total=Some(0i64);
     for (i,p) in items.iter().enumerate(){
-        rows.push(format!("{}. {} / {} / Dents : {}",i+1,p.kind,p.material,p.teeth));
+        rows.push(format!("{}. {} / {} / Dents : {}",i+1,p.kind,p.material,crate::dental_catalogue::format_fdi(&p.teeth)));
         rows.push(format!("Teinte : {} {} | {}",p.details.shade_system,p.shade,p.details.method));
         rows.push(format!("Instructions : {}",p.details.instructions));
         rows.push(format!("Prix convenu : {}",p.agreed_price.map(|v|money(v,"dzd")).unwrap_or_else(||"Non renseigné".into())));

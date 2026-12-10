@@ -99,7 +99,7 @@ fn navette_card(out:&mut String,o:&crate::database::Order,p:Option<&crate::datab
         field(out,x+8,&mut cursor,"",&format!("{} / {}",p.kind,p.material),28,2,true)?;
         let config=crate::dental_catalogue::tooth_configuration(&p.teeth);
         let arch=config.map(|c|c.arch()).unwrap_or("Arcade non précisée");
-        field(out,x+8,&mut cursor,"",&format!("{arch} | FDI {} | {}",p.teeth,p.shade),28,2,false)?;
+        field(out,x+8,&mut cursor,"",&format!("{arch} | FDI {} | {}",crate::dental_catalogue::format_fdi(&p.teeth),p.shade),28,2,false)?;
         field(out,x+8,&mut cursor,"Rem. : ",&p.details.instructions,28,2,false)?;
     }else{
         field(out,x+8,&mut cursor,"","Prescription à compléter",28,1,true)?;
@@ -279,7 +279,7 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
         t.line(&format!("{} · {arch}",p.material),9,false)?;
         let groups=shade_groups(&p.teeth,&p.shade,&p.details.units);
         if groups.is_empty(){
-            if !p.teeth.trim().is_empty(){t.line(&format!("FDI : {}",p.teeth),10,true)?;}
+            if !p.teeth.trim().is_empty(){t.line(&format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth)),10,true)?;}
             if !p.shade.is_empty(){t.line(&format!("Teinte : {}",p.shade),12,true)?;}
         }else{
             for (shade,teeth) in &groups{t.fdi_grid(shade,teeth,width==80)?;}

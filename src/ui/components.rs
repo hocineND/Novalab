@@ -25,7 +25,7 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
         }
         chart=chart.push(line);if label=="Maxillaire"{chart=chart.push(iced::widget::horizontal_rule(1));}
     }
-    let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))};
+    let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),crate::dental_catalogue::format_fdi(&a.rx.teeth))};
     container(chart.push(row![button("Maxillaire").style(crate::ui::theme::quiet).on_press(Message::SelectArch(false)),button("Mandibule").style(crate::ui::theme::quiet).on_press(Message::SelectArch(true))].spacing(6)).push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(crate::ui::theme::quiet).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
 

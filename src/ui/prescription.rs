@@ -16,14 +16,14 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         }
         for item in &a.rx.rx_queue{
             summary=summary.push(iced::widget::horizontal_rule(1))
-                .push(row![crate::restoration_icons::icon(&item.kind,a.dark,40),text(format!("{} · {} · FDI {}",item.kind,item.material,item.teeth)).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
+                .push(row![crate::restoration_icons::icon(&item.kind,a.dark,40),text(format!("{} · {} · FDI {}",item.kind,item.material,crate::dental_catalogue::format_fdi(&item.teeth))).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
                 .push(text(format!("Teinte : {} {} · Technicien : {}",item.details.shade_system,item.shade,item.technician)))
                 .push(text(format!("Prix : {}",item.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))))
                 .push(text(format!("Fabrication : {} · Instructions : {}",item.details.method,item.details.instructions)));
         }
         if !a.rx.editor.is_new_order()||current_prescription_started(a){
             summary=summary.push(iced::widget::horizontal_rule(1))
-                .push(row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),text(format!("{} · {} · FDI {}",a.rx.kind,a.rx.material,a.rx.teeth)).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
+                .push(row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),text(format!("{} · {} · FDI {}",a.rx.kind,a.rx.material,crate::dental_catalogue::format_fdi(&a.rx.teeth))).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
                 .push(text(format!("Teinte : {} {} · Technicien : {}",a.rx.prescription.shade_system,a.rx.shade,a.rx.technician)))
                 .push(text(format!("Marque / fabricant : {} {}",a.rx.prescription.brand,a.rx.prescription.manufacturer)))
                 .push(text(format!("Fabrication : {} / {}",a.rx.prescription.method,a.rx.prescription.translucency)))
@@ -105,7 +105,7 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         for (i,p) in a.rx.rx_queue.iter().enumerate(){
             left=left.push(row![crate::restoration_icons::icon(&p.kind,a.dark,40),text(format!("{}. {} · {}",i+1,p.kind,p.material)).size(15)].align_y(iced::Alignment::Center).spacing(8))
                 .push(text(format!("Technicien : {}",if p.technician.is_empty(){"Non affecté"}else{&p.technician})).size(12))
-                .push(text(format!("FDI : {} | Teinte : {} | Prix : {}",p.teeth,p.shade,p.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))).size(12))
+                .push(text(format!("FDI : {} | Teinte : {} | Prix : {}",crate::dental_catalogue::format_fdi(&p.teeth),p.shade,p.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))).size(12))
                 .push(row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press_maybe((!started).then_some(Message::EditQueuedPrescription(i))),button("Retirer").style(crate::ui::theme::quiet).on_press(Message::RemoveQueuedPrescription(i))].spacing(5));
         }
         let estimate=|kind:&str,material:&str,teeth:&str,explicit:Option<i64>|crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,a.rx.dentist,kind,material,teeth,explicit);

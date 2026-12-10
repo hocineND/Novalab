@@ -303,7 +303,7 @@ fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
             text("Consommations enregistrées pour ce lot, y compris les dossiers livrés ou annulés. Les sorties sans prothèse associée ne sont pas incluses.").size(theme::CAPTION)].spacing(theme::SPACE);
         if uses.is_empty(){trace=trace.push(text("Aucune consommation liée à une prothèse.").size(theme::CAPTION));}
         for u in uses{
-            let mut labels=column![text(format!("{} · FDI {}",u.kind,u.teeth)).size(theme::BODY),
+            let mut labels=column![text(format!("{} · FDI {}",u.kind,crate::dental_catalogue::format_fdi(&u.teeth))).size(theme::BODY),
                 text(format!("{} · {}",u.reference,u.dentist)).size(theme::CAPTION),
                 text(format!("{} {} · {} mouvement(s)",quantity_label(u.quantity),u.unit,u.movements)).size(theme::BODY),
                 text(if u.first_used==u.last_used{u.first_used.clone()}else{format!("{} → {}",u.first_used,u.last_used)}).size(theme::CAPTION),
