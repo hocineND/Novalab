@@ -375,7 +375,11 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if !authorized{*a=start();return Task::none();}
         a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
         a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
-        a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());
+        if let Some((order,_))=a.digital_drop_order.clone(){
+            if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
+            a.message=format!("{count} élément(s) associé(s) à la commande. {} échec(s).",failures.len());
+        }else{a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());}
+        if failures.is_empty(){a.digital_drop_order=None;}
         if a.page==Page::DigitalInbox{if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
         return Task::none();
     }
@@ -513,17 +517,23 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         a.digital_job=Some(token);
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Export interrompu.".into()))},move|result|Message::LinkedExportFinished(token,result));
     }
-    // Queue global drops for explicit review; never copy directly into a selected order.
+    // Capture the active order at first drop; never infer a destination at confirmation.
     match &msg{
         Message::DroppedCaseFile(path)=>{
             if a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
             if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+            if a.rx.editor.is_open()||a.production.editor.is_open(){a.message="Terminez la saisie avant d’importer des fichiers.".into();return Task::none();}
+            if a.digital_drop.is_empty(){
+                let order=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+                a.digital_drop_order=match order{Some(id)=>match database::order_reference(db,id){Ok(reference)=>Some((id,reference)),Err(_)=>{a.message="Commande indisponible.".into();return Task::none();}},None=>None};
+                a.digital_error.clear();
+            }
             if !a.digital_drop.iter().any(|entry|&entry.path==path){if a.digital_drop.len()<crate::digital_storage::max_items(){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path.clone()));}else{a.message="Limite de 500 éléments atteinte.".into();}}
             return Task::none();
         },
-        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_error.clear();return Task::none();},
-        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}return Task::none();},
+        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_drop_order=None;a.digital_error.clear();return Task::none();},
+        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}if a.digital_drop.is_empty(){a.digital_drop_order=None;a.digital_error.clear();}return Task::none();},
         Message::DigitalAllowDuplicate(i,allow)=>{if let Some(entry)=a.digital_drop.get_mut(*i){if entry.duplicate_detected{entry.allow_duplicate=*allow;}}return Task::none();},
         Message::DigitalCategory(i,category)=>{if let Some(entry)=a.digital_drop.get_mut(*i){entry.category=*category;}return Task::none();},
         Message::ConfirmDigitalImport=>{
@@ -531,7 +541,9 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
             if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){a.digital_error="Session indisponible.".into();return Task::none();}
             let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let _=tx.send(crate::digital_storage::import_batch(&db,&account,entries));});
+            let context=a.digital_drop_order.clone();
+            if context.as_ref().is_some_and(|(order,_)|!case_order_selected(a,*order)){a.digital_error="Commande non sélectionnée.".into();return Task::none();}
+            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match context{Some((order,reference))=>crate::digital_storage::import_order_batch(&db,&account,order,&reference,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
             if let Err(e)=worker{a.digital_error=e.to_string();return Task::none();}
             a.digital_job=Some(token);a.digital_error.clear();
             let retry=a.digital_drop.clone();
@@ -694,6 +706,18 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,old)|auth::current(db,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role)){return Task::none();}
             if case_order_selected(a,order){if let Some((db,actor))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,actor,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
             a.message=match result{Ok(true)=>"Copie enregistrée dans le dossier numérique ; original conservé.".into(),Ok(false)=>"Ce contenu est déjà enregistré dans la commande.".into(),Err(e)=>e};
+            return Task::none();
+        },
+        Message::CaseFilesPicked(token,order,reference,paths)=>{
+            if a.documents.case_job!=Some(token){return Task::none();}
+            a.documents.case_job=None;
+            if !case_order_selected(a,order)||a.rx.editor.is_open()||a.production.editor.is_open()||!a.digital_drop.is_empty(){return Task::none();}
+            let Some((db,account))=a.path.as_ref().zip(a.account.as_ref())else{return Task::none();};
+            if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role)||database::order_reference(db,order).ok().as_deref()!=Some(reference.as_str()){return Task::none();}
+            if paths.is_empty(){return Task::none();}
+            if paths.len()>crate::digital_storage::max_items(){a.message="Limite de 500 éléments par import.".into();return Task::none();}
+            a.digital_drop_order=Some((order,reference));a.digital_error.clear();
+            for path in paths{if !a.digital_drop.iter().any(|e|e.path==path){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path));}}
             return Task::none();
         },
         Message::PickCaseFiles=>return start_case_job(a,None),

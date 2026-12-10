@@ -25,40 +25,20 @@ pub(super) fn case_order_selected(a:&App,order:i64)->bool{
     }
 }
 pub(super) fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{
-    use std::sync::atomic::{AtomicU64,Ordering};
-    static NEXT:AtomicU64=AtomicU64::new(1);
-    if a.documents.case_job.is_some(){a.message="Un import est déjà en cours.".into();return Task::none();}
-    let Some((db,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
-    let account_id=account.id;let session_version=account.session_version;
-    let Some(order)=a.digital_order else{a.message="Ouvrez le dossier numérique de la commande.".into();return Task::none();};
-    let folder=crate::case_files::Folder::Root;
-    if !case_order_selected(a,order)||a.rx.editor.is_open()||a.production.editor.is_open()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy{return Task::none();}
-    let Ok(current)=auth::current(&db,account_id) else{*a=start();return Task::none();};
-    if current.session_version!=session_version||!allowed(current.role,&Message::ImportCaseFile){*a=start();return Task::none();}
-    let Ok(reference)=database::order_reference(&db,order) else{a.message="Commande introuvable.".into();return Task::none();};
-    let token=NEXT.fetch_add(1,Ordering::Relaxed);
-    a.documents.case_job=Some(token);a.message="Sélection ou copie des fichiers en cours…".into();
-    let (sender,receiver)=futures_channel::oneshot::channel();
-    let spawned=std::thread::Builder::new().name("novalab-case-import".into()).spawn(move||{
-        let selected=paths.unwrap_or_else(||rfd::FileDialog::new().set_title("Importer des fichiers dans Novalab").pick_files().unwrap_or_default());
-        let mut count=0;let mut errors=Vec::new();
-        if selected.len()>crate::digital_storage::max_items(){let _=sender.send((0,vec!["Limite de 500 éléments par import.".into()]));return;}
-        for path in selected{
-            let authorized=auth::current(&db,account_id).is_ok_and(|new|new.session_version==session_version&&allowed(new.role,&Message::ImportCaseFile));
-            if !authorized{errors.push("Session expirée : import interrompu.".into());break;}
-            if database::order_reference(&db,order).ok().as_deref()!=Some(reference.as_str()){errors.push("Commande modifiée : import interrompu.".into());break;}
-            let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());
-            match crate::digital_storage::import_for_order(&db,&current,order,&reference,&path,category){
-                Ok(_)=>{count+=1;},
-                Err(e)=>errors.push(format!("{} : {e}",path.file_name().unwrap_or_default().to_string_lossy()))
-            }
-        }
-        let _=sender.send((count,errors));
+    if a.documents.case_job.is_some()||a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||!a.digital_drop.is_empty()||a.rx.editor.is_open()||a.production.editor.is_open(){return Task::none();}
+    let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+    let Some(order)=a.digital_order.filter(|id|case_order_selected(a,*id))else{a.message="Ouvrez le dossier numérique de la commande.".into();return Task::none();};
+    if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role&&allowed(new.role,&Message::ImportCaseFile)){return Task::none();}
+    let Ok(reference)=database::order_reference(&db,order)else{return Task::none();};
+    let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+    let worker=std::thread::Builder::new().name("novalab-order-file-picker".into()).spawn(move||{
+        let selected=paths.unwrap_or_else(||rfd::FileDialog::new().set_title("Ajouter des fichiers").pick_files().unwrap_or_default());
+        let _=tx.send(selected);
     });
-    if let Err(e)=spawned{a.documents.case_job=None;a.message=e.to_string();return Task::none();}
-    Task::perform(async move{receiver.await.map_err(|_|"Le travailleur d’import a été interrompu.".to_string())},move|result|Message::CaseJobFinished(token,order,folder,result))
+    if let Err(e)=worker{a.message=e.to_string();return Task::none();}
+    a.documents.case_job=Some(token);
+    Task::perform(async move{rx.await.unwrap_or_default()},move|paths|Message::CaseFilesPicked(token,order,reference.clone(),paths))
 }
-
 
 pub(super) fn migrate_legacy(a:&mut App,name:String)->Task<Message>{
     if a.documents.case_job.is_some()||a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||a.rx.editor.is_open()||a.production.editor.is_open(){return Task::none();}

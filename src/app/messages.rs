@@ -53,7 +53,7 @@ pub(crate) enum Message {
     PreviewDigitalAsset(i64), PreviewLinkedAsset(i64,i64), DigitalPreviewFinished(u64,Option<i64>,i64,Result<crate::digital_storage::AssetPreview,String>), CloseDigitalPreview,
     SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
     DigitalInboxSearch(String), DigitalInboxFilter(Option<crate::database::AssetCategory>), DigitalInboxPage(bool), ClassifyInboxAsset(i64,crate::database::AssetCategory),
-    PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CancelDigitalDrop, RemoveDigitalDrop(usize), DigitalAllowDuplicate(usize,bool),
+    PickCaseFiles, CaseFilesPicked(u64,i64,String,Vec<std::path::PathBuf>), DroppedCaseFile(std::path::PathBuf), CancelDigitalDrop, RemoveDigitalDrop(usize), DigitalAllowDuplicate(usize,bool),
     DigitalCategory(usize,crate::database::AssetCategory), ConfirmDigitalImport, DigitalImportFinished(u64,usize,Vec<(crate::digital_storage::ImportEntry,String)>), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
     OpenCaseFolder(i64,crate::case_files::Folder),
     MigrateLegacy(String), LegacyMigrated(u64,i64,Result<bool,String>),

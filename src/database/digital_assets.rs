@@ -173,11 +173,15 @@ pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Re
     let rows=q.query_map([query.trim().to_lowercase()],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
     let mut result=Vec::new();
     for (order,reference,dentist) in rows{
-        result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · Commande entière")});
         let mut ps=c.prepare("SELECT id,kind,tooth_numbers FROM prostheses WHERE order_id=?1 ORDER BY id").map_err(error)?;
-        for row in ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?{
-            let (id,kind,teeth)=row.map_err(error)?;
-            result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {dentist} · {kind} · {} · #{id}",crate::dental_catalogue::format_fdi(&teeth))});
+        let items=ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+        match items.as_slice(){
+            [(_,kind,teeth)]=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · {kind} · {}",crate::dental_catalogue::format_fdi(teeth))}),
+            []=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist}")}),
+            _=>{
+                result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · Fichier commun (ancien dossier)")});
+                for (id,kind,teeth) in items{result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {kind} · {}",crate::dental_catalogue::format_fdi(&teeth))});}
+            }
         }
     }
     Ok(result)

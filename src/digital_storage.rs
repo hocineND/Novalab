@@ -132,6 +132,14 @@ impl ImportEntry{
         let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category,allow_duplicate:false,duplicate_detected:false}
     }
 }
+/// Destination is captured at selection time and revalidated by import_for_order.
+pub(crate) fn import_order_batch(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
+    let mut count=0;let mut failures=Vec::new();
+    for mut entry in entries{
+        match import_for_order(db,actor,order,reference,&entry.path,entry.category){Ok(())=>count+=1,Err(e)=>{entry.allow_duplicate=false;entry.duplicate_detected=false;failures.push((entry,e));}}
+    }
+    (count,failures)
+}
 /// Each file is independently committed; failures remain visible and retryable.
 pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
     let mut count=0;let mut failures=Vec::new();
