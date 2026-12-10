@@ -56,10 +56,6 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         if a.rx.rx_custom_material{iced::Element::from(crate::ui::controls::field("Matériau personnalisé",&a.rx.material).on_input(Message::Material))}else{iced::Element::from(iced::widget::Space::with_height(0))},
         controls::labelled("Technicien responsable",responsible_field(a)),
         super::components::odontogram(a)].spacing(9);
-    // Configuration is informational; historical tariff semantics are not assumed.
-    if let Some(config)=dc::tooth_configuration(&a.rx.teeth){
-        body=body.push(text(config.summary()).size(theme::CAPTION));
-    }
     body=body.push(text("Système de teinte").size(16));
     let mut systems=row![].spacing(6);
     for system in ["VITA Classical","VITA 3D-Master","Autre"]{systems=systems.push(button(system).style(if a.rx.prescription.shade_system==system{crate::ui::theme::primary}else{crate::ui::theme::secondary}).width(Length::Fill).on_press(Message::ShadeSystem(system.into())));}
