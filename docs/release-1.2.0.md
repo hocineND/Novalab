@@ -16,4 +16,4 @@ Effectuer une sauvegarde complète de la base et des fichiers. La version introd
 Les connecteurs exocad, smart optics et Blender, la synchronisation bilatérale et la visionneuse 3D native sont prévus dans les versions suivantes ; ils ne sont pas inclus dans cette version.
 
 ## État
-Notes préparées pour la version 1.2.0. Validation Windows, tests de régression et acceptation pilote restent nécessaires avant publication stable.
+Compilation et tests automatisés réussis sur la branche 1.2 (workflow Windows #150, commit 73ae73d). Le paquet Windows et les tests du commit de publication restent à vérifier. Version pilote : acceptation métier et essai d’installation en environnement isolé encore nécessaires.
