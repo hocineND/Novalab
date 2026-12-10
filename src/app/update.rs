@@ -8,25 +8,46 @@ use super::documents::*;
 use super::navigation::*;
 use super::prescription::*;
 
+fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
+    if !a.account.as_ref().is_some_and(|u|super::permissions::page_allowed(u.role,a.page)){return false;}
+    match order{
+        None=>a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==id),
+        Some(order)=>{
+            let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+            selected==Some(order)&&a.digital_order==Some(order)&&a.digital_linked.iter().any(|f|f.id==id)
+        }
+    }
+}
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
-    if let Message::DigitalPreviewFinished(token,id,result)=&msg{
-        if a.digital_preview_job!=Some((*token,*id)){return Task::none();}
+    if let Message::DigitalPreviewFinished(token,order,id,result)=&msg{
+        if a.digital_preview_job!=Some((*token,*order,*id)){return Task::none();}
         a.digital_preview_job=None;
-        if a.page!=Page::DigitalInbox||!a.digital_assets.iter().any(|f|f.id==*id){return Task::none();}
-        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|database::inbox_payload(p,u,*id).is_ok()){return Task::none();}
-        match result{Ok(p)=>a.digital_preview=Some((*id,p.clone())),Err(e)=>a.message=e.clone()}
+        if !preview_visible(a,*order,*id){return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|match order{
+            Some(order)=>database::linked_payload(p,u,*order,*id).is_ok(),
+            None=>database::inbox_payload(p,u,*id).is_ok(),
+        }){return Task::none();}
+        match result{Ok(p)=>a.digital_preview=Some((*order,*id,p.clone())),Err(e)=>a.message=e.clone()}
         return Task::none();
     }
-    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;return Task::none();}
-    if let Message::PreviewDigitalAsset(id)=&msg{
-        if a.page!=Page::DigitalInbox||a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!a.digital_assets.iter().any(|f|f.id==*id){return Task::none();}
+    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;return Task::none();}
+    let preview_request=match &msg{
+        Message::PreviewDigitalAsset(id)=>Some((None,*id)),
+        Message::PreviewLinkedAsset(order,id)=>Some((Some(*order),*id)),
+        _=>None,
+    };
+    if let Some((order,id))=preview_request{
+        if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
-        let id=*id;let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
         a.digital_preview=None;
-        let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{let _=tx.send(crate::digital_storage::preview_inbox(&db,&account,id));});
+        let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{
+            let result=match order{Some(order)=>crate::digital_storage::preview_linked(&db,&account,order,id),None=>crate::digital_storage::preview_inbox(&db,&account,id)};
+            let _=tx.send(result);
+        });
         if worker.is_err(){a.message="Aperçu indisponible.".into();return Task::none();}
-        a.digital_preview_job=Some((token,id));
-        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Aperçu interrompu.".into()))},move|result|Message::DigitalPreviewFinished(token,id,result));
+        a.digital_preview_job=Some((token,order,id));
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Aperçu interrompu.".into()))},move|result|Message::DigitalPreviewFinished(token,order,id,result));
     }
     if let Message::DigitalRecoveryFinished(token,result)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
@@ -817,10 +838,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
         Message::ShowLinkedAssets(order)=>{
+            a.digital_preview=None;a.digital_preview_job=None;
             let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
             if selected==Some(order){if let Some(account)=a.account.as_ref(){match database::linked_assets(p,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(e)=>{a.digital_order=None;a.digital_linked.clear();a.message=e;}}}}
         },
-        Message::CloseLinkedAssets=>{a.digital_order=None;a.digital_linked.clear();},
+        Message::CloseLinkedAssets=>{a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;a.digital_linked.clear();},
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::DigitalTargetSearch(query)=>{if a.digital_selected.is_some(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::ChooseDigitalTarget(target)=>{if a.digital_selected.is_some()&&a.digital_targets.contains(&target){a.digital_target=Some(target);}},

@@ -108,15 +108,25 @@ pub(crate) struct AssetPreview{
     pub image:Option<iced::widget::image::Handle>,
 }
 pub(crate) fn preview_inbox(db:&Path,actor:&crate::auth::Account,id:i64)->Result<AssetPreview,String>{
+    preview_asset(db,actor,None,id)
+}
+pub(crate) fn preview_linked(db:&Path,actor:&crate::auth::Account,order:i64,id:i64)->Result<AssetPreview,String>{
+    preview_asset(db,actor,Some(order),id)
+}
+fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<AssetPreview,String>{
     use crate::integrations::{file_preview as preview,file_recognition::{Confidence,FileGlyph},file_art};
     let _lock=storage_lock(db)?;
-    let (key,name,size,expected)=crate::database::inbox_payload(db,actor,id)?;
+    let resolve=||match order{
+        Some(order)=>crate::database::linked_payload(db,actor,order,id),
+        None=>crate::database::inbox_payload(db,actor,id),
+    };
+    let (key,name,size,expected)=resolve()?;
     if !valid_key(&key)||!valid_key(&expected){return Err("Identité du fichier invalide.".into());}
     let root=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?.join("digital");
     let entry=root.join(&key);let path=entry.join("payload");
     if !meta(&root)?.is_dir()||!meta(&entry)?.is_dir(){return Err("Stockage indisponible.".into());}
     let m=meta(&path)?;
-    if m.is_dir(){return Ok(AssetPreview{glyph:FileGlyph::Project,detail:"Dossier de projet conservé. Aucun fichier exécuté.".into(),image:None});}
+    if m.is_dir(){if resolve()? != (key,name,size,expected){return Err("Fichier indisponible.".into());}return Ok(AssetPreview{glyph:FileGlyph::Project,detail:"Dossier de projet conservé. Aucun fichier exécuté.".into(),image:None});}
     if !m.is_file()||m.len()!=size{return Err("Taille du fichier non confirmée.".into());}
     let ext=Path::new(&name).extension().and_then(|e|e.to_str()).unwrap_or("");
     let mut file=std::fs::File::open(&path).map_err(|_|"Lecture impossible.")?;
@@ -140,7 +150,7 @@ pub(crate) fn preview_inbox(db:&Path,actor:&crate::auth::Account,id:i64)->Result
     if matches!(p.recognition.confidence,Confidence::Conflict|Confidence::BlockedExecutable){detail.push_str(" · Format incohérent ou exécutable. Ne pas ouvrir.");}
     if p.state==preview::PreviewState::NativeCodecPending{detail.push_str(" · HEIC/HEIF : aperçu natif non disponible.");}
     if let Some(n)=p.xml_elements{detail.push_str(&format!(" · XML : {n} éléments. Prescription non vérifiée."));}
-    if crate::database::inbox_payload(db,actor,id)?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
+    if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
     Ok(AssetPreview{glyph:p.recognition.glyph,detail,image})
 }
 pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{

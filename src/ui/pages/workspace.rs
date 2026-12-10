@@ -790,10 +790,21 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
     let mut content=column![row![text("Fichiers numériques associés").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
     if open{
         if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier associé. Utilisez la boîte numérique pour associer un fichier.").size(theme::CAPTION));}
-        for f in &a.digital_linked{
+        let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
+        if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}
+        // Show clinical images first; retain the explicit file-to-prosthesis association.
+        for f in a.digital_linked.iter().filter(|f|f.category=="photo").chain(a.digital_linked.iter().filter(|f|f.category!="photo")){
             let target=match f.prosthesis{None=>"Commande entière".into(),Some(id)=>prostheses.iter().find(|p|p.id==id).map(|p|format!("{} · {}",p.kind,crate::dental_catalogue::format_fdi(&p.teeth))).unwrap_or_else(||format!("Prothèse #{id}"))};
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
-            content=content.push(column![text(&f.name).size(theme::BODY),text(format!("{category} · {target} · {:.1} Mio",f.bytes as f64/1048576.0)).size(theme::CAPTION),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE));
+            let mut item=column![row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),column![text(&f.name).size(theme::BODY),text(format!("{category} · {target} · {:.1} Mio",f.bytes as f64/1048576.0)).size(theme::CAPTION)].spacing(3).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
+                row![controls::action_kind("Aperçu","open",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id))),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE)].spacing(theme::SPACE);
+            if let Some((Some(owner),id,p))=&a.digital_preview{
+                if *owner==order&&*id==f.id{
+                    item=item.push(row![text(&p.detail).size(theme::CAPTION).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center));
+                    if let Some(image)=&p.image{item=item.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
+                }
+            }
+            content=content.push(item);
         }
         content=content.push(text("Export local uniquement : choisissez un dossier protégé. Le fichier stocké reste inchangé.").size(theme::CAPTION));
     }

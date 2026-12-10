@@ -168,12 +168,12 @@ struct InboxFilter(Option<crate::database::AssetCategory>);
 impl std::fmt::Display for InboxFilter{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self.0{Some(c)=>write!(f,"{c}"),None=>f.write_str("Toutes les catégories")}}
 }
-fn file_icon<'a>(glyph:crate::integrations::file_recognition::FileGlyph,dark:bool)->Element<'a,Message>{
+pub(super) fn file_icon<'a>(glyph:crate::integrations::file_recognition::FileGlyph,dark:bool)->Element<'a,Message>{
     let hex=theme::art_color(dark);let n=u32::from_str_radix(hex.trim_start_matches('#'),16).unwrap_or(0x808080);
     let svg=crate::integrations::file_art::svg(glyph,[(n>>16) as u8,(n>>8) as u8,n as u8]);
     iced::widget::image(crate::raster_icons::handle(&svg,80,80)).width(40).height(40).into()
 }
-fn name_glyph(name:&str)->crate::integrations::file_recognition::FileGlyph{
+pub(super) fn name_glyph(name:&str)->crate::integrations::file_recognition::FileGlyph{
     let ext=std::path::Path::new(name).extension().and_then(|e|e.to_str()).unwrap_or("");
     use crate::integrations::file_recognition as r;
     r::inspect(ext,&[],0).map(|p|p.glyph).unwrap_or(r::FileGlyph::Generic)
@@ -192,7 +192,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
     if a.digital_assets.is_empty(){
         body=body.push(container(column![text("Aucun fichier à afficher").size(theme::HEADING),text("Déposez des fichiers dans Novalab ou modifiez les filtres.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
-    if let Some((id,p))=&a.digital_preview{
+    if let Some((None,id,p))=&a.digital_preview{
         if let Some(asset)=a.digital_assets.iter().find(|f|f.id==*id){
             let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
             if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
