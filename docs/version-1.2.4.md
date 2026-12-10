@@ -1,0 +1,2 @@
+# 1.2.4 — Digital inbox workspace
+Admin-only navigation and persistent ready/unassociated asset listing, literal filename substring search (SQLite lower is ASCII-oriented), category filter, 50-entry SQL pagination, category edits with session authorization and audit record. Refresh after imports when inbox is active. No automatic navigation away from unsaved work. No preview/open/delete or order assignment yet. Folder import, interrupted-import reconciliation and backup migration compatibility pending. No new schema migration. No CI triggered; feature/1.2 only.

@@ -58,7 +58,7 @@ fn glyph(key:&str)->&'static str{
         "error"=>"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8 8l8 8M16 8l-8 8",
         "check"=>"M4 12l5 5L20 6",
         "close"=>"M5 5l14 14M19 5L5 19",
-        "open"=>"M3 5h7l2 3h9v12H3zM3 11h18",
+        "folder" | "open"=>"M3 5h7l2 3h9v12H3zM3 11h18",
         "back"=>"M20 12H4M10 6l-6 6 6 6",
         "search"=>"M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14M15 15l6 6",
         "upload"=>"M12 16V4M7 9l5-5 5 5M4 16v5h16v-5",

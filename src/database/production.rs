@@ -85,6 +85,8 @@ pub fn add_prescription(path:&Path,order_id:i64,kind:&str,material:&str,teeth:&s
 pub fn add_assigned_prescription(path:&Path,order_id:i64,item:&PrescriptionDraft)->SqlResult<()>{
     if !item.valid(){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let open:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?1 AND stage='livree') AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?1))",[order_id],|r|r.get(0))?;
+    if !open{return Err(rusqlite::Error::InvalidQuery);}
     insert_prescription(&tx,order_id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
     let id:i64=tx.query_row("SELECT MAX(id) FROM prostheses WHERE order_id=?1",[order_id],|r|r.get(0))?;
     super::personnel::assign_new(&tx,id,item.personnel_id)?;
@@ -108,7 +110,7 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
     Ok(())
 }
-#[derive(Debug,Clone,Default)]
+#[derive(Debug,Clone,Default,serde::Serialize,serde::Deserialize)]
 pub struct PrescriptionDraft {
     pub kind:String,pub material:String,pub teeth:String,pub shade:String,pub technician:String,
     pub details:crate::dental_catalogue::Details,pub agreed_price:Option<i64>,pub personnel_id:Option<i64>,

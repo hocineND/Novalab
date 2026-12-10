@@ -25,7 +25,7 @@ fn glyph(stage:&str)->&'static str{match stage{
 }}
 pub(crate) fn icon(stage:&str,dark:bool,active:bool,size:u16)->Element<'static,Message>{
     let path=glyph(stage);
-    let color=match (dark,active){(true,true)=>"#54D6B5",(false,true)=>"#187A69",(true,false)=>"#ADB3BE",(false,false)=>"#5A636F"};
+    let color=if active{crate::ui::theme::art_color(dark)}else{if dark{"#ADB3BE"}else{"#5A636F"}.to_owned()};
     let svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><path d='{path}' fill='{color}' fill-opacity='0.07' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
     image(crate::raster_icons::handle(&svg,192,192)).width(size).height(size).into()
 }

@@ -3,9 +3,9 @@
 <h1 align="center">Novalab</h1>
 <p align="center"><strong>Le logiciel s’adapte à votre métier. Pas l’inverse.</strong></p>
 <p align="center">Conçu autour de votre travail, pensé pour simplifier votre quotidien.</p>
-<p align="center">Windows 10/11 x64 · Rust · Iced · SQLite · Version source 1.0.0</p>
+<p align="center">Windows 10/11 x64 · Rust · Iced · SQLite · Version source 1.2.0</p>
 
-> Version 1.0 en préparation. Validation Windows et essais métier requis avant publication et utilisation professionnelle. Données fictives uniquement.
+> Version 1.2.0 : validation automatisée de la branche fonctionnelle réussie ; empaquetage et acceptation pilote à vérifier. Données fictives uniquement jusqu’à acceptation.
 
 ## Présentation
 
@@ -32,7 +32,7 @@ Les références historiques de coût ne constituent pas une tarification automa
 
 ## Installation
 
-Les installateurs et exécutables portables validés sont disponibles dans les [publications GitHub](https://github.com/hocineND/Novalab/releases). La disponibilité de la version 1.0 dépend de la validation de sa compilation et de ses essais.
+Les installateurs et exécutables portables validés sont disponibles dans les [publications GitHub](https://github.com/hocineND/Novalab/releases). La publication 1.2.0 dépend de la validation du paquet Windows et du contrôle du brouillon.
 
 1. Télécharger l'installateur Windows x64 de la version souhaitée.
 2. Vérifier sa somme SHA-256 à l'aide du fichier SHA256SUMS.txt associé.
@@ -44,7 +44,7 @@ L'installation par utilisateur utilise normalement `%LOCALAPPDATA%/Programs/Nova
 ## Architecture
 
 - **Rust et Iced** : interface native, sans WebView2.
-- **SQLite et rusqlite** : persistance locale ; schéma source 45.
+- **SQLite et rusqlite** : persistance locale ; schéma source 54.
 - **wgpu et tiny-skia** : rendu graphique.
 - **SVG et resvg** : illustrations et identité visuelle Workflow Matrix.
 - **Argon2id** : hachage des mots de passe locaux.
@@ -54,7 +54,7 @@ L'installation par utilisateur utilise normalement `%LOCALAPPDATA%/Programs/Nova
 
 La base se trouve dans `%LOCALAPPDATA%/Novalab/data/novalab.db`. Les dossiers numériques sont dans `%LOCALAPPDATA%/Novalab/cases`.
 
-Les sauvegardes SQLite ne comprennent pas les dossiers numériques ni les PDF exportés. Sauvegarder ces fichiers séparément. La base et les fichiers ne sont pas chiffrés par l'application ; protéger le compte Windows, le stockage et les sauvegardes.
+Utiliser la sauvegarde complète pour conserver la base et les fichiers numériques gérés. Les PDF exportés et fichiers externes non gérés doivent être sauvegardés séparément. La base et les fichiers ne sont pas chiffrés par l'application ; protéger le compte Windows, le stockage et les sauvegardes.
 
 Ne pas publier de données de patients, de clients ou de sauvegardes dans le dépôt. La conformité clinique, fiscale et réglementaire n'est pas certifiée. Les installateurs ne sont pas signés Authenticode.
 
@@ -72,13 +72,14 @@ Le [workflow Windows](https://github.com/hocineND/Novalab/actions/workflows/wind
 
 ## Documentation
 
+- [Notes de version 1.2.0](docs/release-1.2.0.md)
 - [Notes de version 1.0.0](docs/release-1.0.0.md)
 - [Plan de stabilisation](docs/stabilization-v0.11.0.md)
 - [Historique du développement](docs/development-history.md)
 
 ## Perspectives
 
-Approfondissement de l'estimation des coûts, intégration des flux CAD/CAM et consultation légère sur navigateur mobile en réseau local. Ces perspectives ne sont pas des fonctionnalités promises pour la version 1.0.
+Approfondissement de l'estimation des coûts, intégration des flux CAD/CAM et consultation légère sur navigateur mobile en réseau local. Ces perspectives ne sont pas des fonctionnalités promises pour la version 1.2.
 
 La fiche navette compacte (PDF A4, jusqu’à six par page) reprend les dates de réception et de livraison prévue, la référence, l’identifiant prothétique, le dentiste, le code patient et les données techniques. Le code-barres ouvre la commande ; les textes longs sont signalés par « voir bon ». Les étiquettes Code 128 restent disponibles.
 

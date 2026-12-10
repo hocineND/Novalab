@@ -163,3 +163,30 @@ pub fn danger(theme:&Theme,status:button::Status)->button::Style{
         }}
     }
 }
+
+pub const ACCENTS:[(&str,&str);5]=[("teal","Turquoise Novalab"),("blue","Bleu"),("purple","Violet"),("green","Vert"),("slate","Ardoise")];
+thread_local!{static ART_ACCENT:std::cell::Cell<&'static str>=const{std::cell::Cell::new("teal")};}
+/// Scope the accent to the synchronous view construction thread. All generated
+/// SVG strings include the resolved color, so existing raster cache keys remain valid.
+pub(crate) fn set_art_accent(accent:&str){ART_ACCENT.with(|a|a.set(ACCENTS.iter().find(|(key,_)|*key==accent).map(|(key,_)|*key).unwrap_or("teal")));}
+pub(crate) fn art_color(dark:bool)->String{
+    ART_ACCENT.with(|a|color_hex(focus_color(&palette(dark,a.get()))))
+}
+pub(crate) fn color_hex(c:Color)->String{format!("#{:02x}{:02x}{:02x}",(c.r*255.).round() as u8,(c.g*255.).round() as u8,(c.b*255.).round() as u8)}
+pub(crate) fn swatch(theme:&Theme,status:button::Status,color:Color,selected:bool)->button::Style{
+    let mut s=secondary(theme,status);
+    s.border=Border{color:if selected{focus_color(theme)}else{outline(theme)},width:if selected{2.0}else{1.0},radius:22.0.into()};
+    s.background=Some(surface(theme).into());
+    let _=color;s
+}
+#[cfg(test)]mod art_tests{
+    use super::*;
+    #[test]fn artwork_tracks_accent_and_contrast(){
+        for dark in [false,true]{
+            let mut colors=std::collections::BTreeSet::new();
+            for (key,_) in ACCENTS{set_art_accent(key);let c=focus_color(&palette(dark,key));assert!(contrast(c,surface(&palette(dark,key)))>=3.0);assert_eq!(art_color(dark),color_hex(c));colors.insert(art_color(dark));}
+            assert_eq!(colors.len(),5);
+        }
+        set_art_accent("teal");
+    }
+}

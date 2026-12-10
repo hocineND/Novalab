@@ -27,10 +27,14 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
         teeth_chart=teeth_chart.push(line);if label=="Maxillaire"{teeth_chart=teeth_chart.push(iced::widget::horizontal_rule(1));}
     }
     chart=chart.push(super::controls::horizontal(teeth_chart));
-    let summary=if selected.is_empty(){"Aucune dent sélectionnée".to_string()}else{format!("{} dent(s) : {}",selected.len(),crate::dental_catalogue::format_fdi(&a.rx.teeth))};
-    let choices:Vec<String>=crate::dental_catalogue::FDI_ARCHES.iter().flatten().map(|n|format!("{} · {}",n,if selected.contains(n){"Retirer"}else{"Ajouter"})).collect();
-    chart=chart.push(super::controls::labelled("Sélection par numéro (clavier)",pick_list(choices,None::<String>,|value:String|Message::ToggleTooth(value.split_whitespace().next().and_then(|n|n.parse().ok()).unwrap_or(0))).placeholder("Choisir une dent FDI").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).width(Length::Fill)));
-    container(chart.push(row![button("Maxillaire").style(crate::ui::theme::quiet).on_press(Message::SelectArch(false)),button("Mandibule").style(crate::ui::theme::quiet).on_press(Message::SelectArch(true))].spacing(6)).push(row![text(summary).size(13).width(Length::Fill),button("Effacer").style(crate::ui::theme::quiet).on_press(Message::ClearTeeth)].align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
+    // The highlighted teeth and their FDI labels are the selection display.
+    // Keep only useful bulk actions; no duplicate list or keyboard-mode picker.
+    container(chart.push(row![
+        button("Maxillaire").style(crate::ui::theme::quiet).on_press(Message::SelectArch(false)),
+        button("Mandibule").style(crate::ui::theme::quiet).on_press(Message::SelectArch(true)),
+        iced::widget::Space::with_width(Length::Fill),
+        button("Effacer").style(crate::ui::theme::quiet).on_press_maybe((!selected.is_empty()).then_some(Message::ClearTeeth))
+    ].spacing(6).align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
 
 pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {

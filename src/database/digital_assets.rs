@@ -1,0 +1,186 @@
+//! Central metadata registry. Physical storage/import UI will be added in subsequent 1.2 stages.
+use rusqlite::{Connection,params};
+use std::path::Path;
+pub(super) fn migrate(c:&Connection)->rusqlite::Result<()>{
+    c.execute_batch("CREATE TABLE digital_assets(
+        id INTEGER PRIMARY KEY,
+        storage_key TEXT NOT NULL UNIQUE CHECK(length(storage_key)=64 AND storage_key NOT GLOB '*[^0-9a-f]*'),
+        original_name TEXT NOT NULL CHECK(length(original_name) BETWEEN 1 AND 255),
+        bytes INTEGER NOT NULL CHECK(bytes>=0),
+        sha256 TEXT NOT NULL CHECK(length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+        category TEXT NOT NULL DEFAULT 'unclassified' CHECK(category IN ('unclassified','prescription','scan','cad','cam','photo','document','archive','quality','delivery','certificate','other')),
+        imported_by INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+        imported_at TEXT NOT NULL DEFAULT(datetime('now')),
+        state TEXT NOT NULL DEFAULT 'staged' CHECK(state IN ('staged','ready','failed'))
+    );
+    CREATE INDEX digital_assets_hash ON digital_assets(sha256,bytes);
+    CREATE INDEX digital_assets_state ON digital_assets(state,id);
+    CREATE TABLE digital_asset_links(
+        id INTEGER PRIMARY KEY,
+        asset_id INTEGER NOT NULL REFERENCES digital_assets(id) ON DELETE RESTRICT,
+        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
+        prosthesis_id INTEGER REFERENCES prostheses(id) ON DELETE RESTRICT,
+        linked_by INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+        linked_at TEXT NOT NULL DEFAULT(datetime('now'))
+    );
+    CREATE UNIQUE INDEX digital_asset_order_link ON digital_asset_links(asset_id,order_id) WHERE prosthesis_id IS NULL;
+    CREATE UNIQUE INDEX digital_asset_prosthesis_link ON digital_asset_links(asset_id,prosthesis_id) WHERE prosthesis_id IS NOT NULL;
+    CREATE INDEX digital_asset_links_order ON digital_asset_links(order_id,asset_id);
+    CREATE TRIGGER digital_asset_link_insert BEFORE INSERT ON digital_asset_links
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM digital_assets WHERE id=NEW.asset_id AND state='ready') THEN RAISE(ABORT,'Asset not ready') END;
+      SELECT CASE WHEN NEW.prosthesis_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM prostheses WHERE id=NEW.prosthesis_id AND order_id=NEW.order_id) THEN RAISE(ABORT,'Prosthesis belongs to another order') END;
+    END;
+    CREATE TRIGGER digital_asset_link_update BEFORE UPDATE ON digital_asset_links
+    BEGIN SELECT RAISE(ABORT,'Asset associations are immutable'); END;")
+}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum AssetCategory{Unclassified,Prescription,Scan,Cad,Cam,Photo,Document,Archive,Quality,Delivery,Certificate,Other}
+impl AssetCategory{
+    pub fn key(self)->&'static str{match self{
+        Self::Unclassified=>"unclassified",Self::Prescription=>"prescription",Self::Scan=>"scan",Self::Cad=>"cad",Self::Cam=>"cam",Self::Photo=>"photo",Self::Document=>"document",Self::Archive=>"archive",Self::Quality=>"quality",Self::Delivery=>"delivery",Self::Certificate=>"certificate",Self::Other=>"other"}}
+    pub const ALL:[Self;12]=[Self::Unclassified,Self::Prescription,Self::Scan,Self::Cad,Self::Cam,Self::Photo,Self::Document,Self::Archive,Self::Quality,Self::Delivery,Self::Certificate,Self::Other];
+    /// Suggestions only; STL/OBJ/PLY do not imply scan versus fabrication.
+    pub fn suggested(name:&str)->Self{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
+        "pdf"|"txt"|"doc"|"docx"=>Self::Document,
+        "png"|"jpg"|"jpeg"|"heic"=>Self::Photo,
+        "zip"|"7z"|"rar"=>Self::Archive,
+        _=>Self::Unclassified}}
+}
+#[derive(Debug,Clone)]
+pub struct DigitalAsset{pub id:i64,pub storage_key:String,pub original_name:String,pub bytes:i64,pub sha256:String,pub category:String,pub state:String,pub imported_at:String}
+fn error(e:rusqlite::Error)->String{e.to_string()}
+fn digest(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))}
+fn authorize(c:&Connection,actor:&crate::auth::Account)->Result<(),String>{
+    let active:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND session_version=?2 AND role=?3)",params![actor.id,actor.session_version,actor.role.key()],|r|r.get(0)).map_err(error)?;
+    if active{Ok(())}else{Err("Session indisponible.".into())}
+}
+/// Reserve metadata before copying. The caller must publish bytes and verify them
+/// before transitioning to ready; staged records never appear in the inbox.
+pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&str,bytes:u64,hash:&str,category:AssetCategory,allow_duplicate:bool)->Result<i64,String>{
+    if !digest(key)||!digest(hash)||name.is_empty()||name.chars().count()>255||name.chars().any(|c|c.is_control()||matches!(c,'/'|'\\'|':'))||matches!(name,"."|"..")||bytes>i64::MAX as u64{return Err("Métadonnées de fichier invalides.".into());}
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    if !allow_duplicate && visible_duplicate(&tx,actor,bytes,hash)?{return Err(DUPLICATE_MESSAGE.into());}
+    tx.execute("INSERT INTO digital_assets(storage_key,original_name,bytes,sha256,category,imported_by) VALUES(?1,?2,?3,?4,?5,?6)",params![key,name,bytes as i64,hash,category.key(),actor.id]).map_err(error)?;
+    let id=tx.last_insert_rowid();tx.commit().map_err(error)?;Ok(id)
+}
+/// Administrators see the shared inbox; other accounts see only their own unassociated imports.
+pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<DigitalAsset>,String>{
+    digital_inbox_page(db,actor,"",None,0,500).map(|(rows,_)|rows)
+}
+pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&str,category:Option<AssetCategory>,offset:usize,limit:usize)->Result<(Vec<DigitalAsset>,usize),String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    let pattern=search.trim().to_lowercase();let category=category.map(|c|c.key());
+    let condition=" FROM digital_assets a WHERE state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND instr(lower(original_name),?1)>0 AND (?2 IS NULL OR category=?2) AND (?3 OR imported_by=?4)";
+    let admin=actor.role==crate::auth::Role::Admin;
+    let total:i64=c.query_row(&format!("SELECT COUNT(*){condition}"),params![pattern,category,admin,actor.id],|r|r.get(0)).map_err(error)?;
+    let mut q=c.prepare(&format!("SELECT id,storage_key,original_name,bytes,sha256,category,state,imported_at{condition} ORDER BY id DESC LIMIT ?5 OFFSET ?6")).map_err(error)?;
+    let rows=q.query_map(params![pattern,category,admin,actor.id,limit.clamp(1,500) as i64,offset.min(i64::MAX as usize) as i64],|r|Ok(DigitalAsset{id:r.get(0)?,storage_key:r.get(1)?,original_name:r.get(2)?,bytes:r.get(3)?,sha256:r.get(4)?,category:r.get(5)?,state:r.get(6)?,imported_at:r.get(7)?})).map_err(error)?;
+    Ok((rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?,total as usize))
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn registry_constraints_and_explicit_links(){
+        let mut c=Connection::open_in_memory().unwrap();super::super::initialize_connection(&mut c).unwrap();
+        c.execute_batch("INSERT INTO accounts(id,username,password_hash,role) VALUES(1,'test','fixture','admin');
+        INSERT INTO dentists(id,name) VALUES(1,'Fixture');
+        INSERT INTO orders(id,reference,dentist_id,received_on) VALUES(1,'A',1,'2026-01-01'),(2,'B',1,'2026-01-01');
+        INSERT INTO prostheses(id,order_id,kind) VALUES(1,1,'Couronne');").unwrap();
+        let key="a".repeat(64);let hash="b".repeat(64);
+        c.execute("INSERT INTO digital_assets(id,storage_key,original_name,bytes,sha256,imported_by) VALUES(1,?1,'model.stl',10,?2,1)",params![key,hash]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).is_err());
+        c.execute("UPDATE digital_assets SET state='ready' WHERE id=1",[]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,2,1,1)",[]).is_err());
+        c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).is_err());
+        assert_eq!(AssetCategory::suggested("model.STL"),AssetCategory::Unclassified);
+        assert_eq!(AssetCategory::suggested("invoice.PDF"),AssetCategory::Document);
+    }
+}
+
+pub(crate) fn finish_asset(db:&Path,actor:&crate::auth::Account,id:i64,key:&str)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    if tx.execute("UPDATE digital_assets SET state='ready' WHERE id=?1 AND storage_key=?2 AND imported_by=?3 AND state='staged'",params![id,key,actor.id]).map_err(error)?!=1{return Err("Import non disponible.".into());}
+    tx.commit().map_err(error)
+}
+
+impl std::fmt::Display for AssetCategory{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{
+        Self::Unclassified=>"À classer",Self::Prescription=>"Prescription",Self::Scan=>"Scan",Self::Cad=>"Conception CAD",Self::Cam=>"Fabrication CAM",Self::Photo=>"Photo",Self::Document=>"Document",Self::Archive=>"Archive",Self::Quality=>"Contrôle qualité",Self::Delivery=>"Livraison",Self::Certificate=>"Certificat",Self::Other=>"Autre"})}
+}
+
+impl AssetCategory{
+    pub fn from_key(key:&str)->Option<Self>{Self::ALL.into_iter().find(|c|c.key()==key)}
+}
+pub(crate) fn classify_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64,category:AssetCategory)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    if tx.execute("UPDATE digital_assets SET category=?2 WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?3 OR imported_by=?4)",params![id,category.key(),actor.role==crate::auth::Role::Admin,actor.id]).map_err(error)?!=1{return Err("Fichier indisponible.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Classement numérique',?2)",params![actor.username,format!("fichier #{id} : {}",category.key())]).map_err(error)?;
+    tx.commit().map_err(error)
+}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct AssetTarget{pub order:i64,pub prosthesis:Option<i64>,pub label:String}
+impl std::fmt::Display for AssetTarget{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
+pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Result<Vec<AssetTarget>,String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    let mut q=c.prepare("SELECT o.id,o.reference,d.name FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.cancelled=0 AND (instr(lower(o.reference),?1)>0 OR instr(lower(d.name),?1)>0) ORDER BY o.id DESC LIMIT 50").map_err(error)?;
+    let rows=q.query_map([query.trim().to_lowercase()],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+    let mut result=Vec::new();
+    for (order,reference,dentist) in rows{
+        result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · Commande entière")});
+        let mut ps=c.prepare("SELECT id,kind,tooth_numbers FROM prostheses WHERE order_id=?1 ORDER BY id").map_err(error)?;
+        for row in ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?{
+            let (id,kind,teeth)=row.map_err(error)?;
+            result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {dentist} · {kind} · {} · #{id}",crate::dental_catalogue::format_fdi(&teeth))});
+        }
+    }
+    Ok(result)
+}
+pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,target:&AssetTarget)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0)",[target.order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande indisponible.".into());}
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?2 OR imported_by=?3))",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Fichier indisponible.".into());}
+    tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
+    tx.commit().map_err(error)
+}
+#[derive(Debug,Clone)]
+pub struct LinkedAsset{pub id:i64,pub name:String,pub category:String,pub prosthesis:Option<i64>,pub bytes:i64}
+pub(crate) fn linked_assets(db:&Path,actor:&crate::auth::Account,order:i64)->Result<Vec<LinkedAsset>,String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    require_order_access(&c,actor,order)?;
+    let mut q=c.prepare("SELECT a.id,a.original_name,a.category,l.prosthesis_id,a.bytes FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' ORDER BY l.id DESC").map_err(error)?;
+    let rows=q.query_map([order],|r|Ok(LinkedAsset{id:r.get(0)?,name:r.get(1)?,category:r.get(2)?,prosthesis:r.get(3)?,bytes:r.get(4)?})).map_err(error)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)
+}
+
+pub(crate) fn linked_payload(db:&Path,actor:&crate::auth::Account,order:i64,asset:i64)->Result<(String,String,u64,String),String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    require_order_access(&c,actor,order)?;
+    c.query_row("SELECT a.storage_key,a.original_name,a.bytes,a.sha256 FROM digital_assets a WHERE a.id=?1 AND a.state='ready' AND EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id AND l.order_id=?2)",params![asset,order],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)? as u64,r.get::<_,String>(3)?))).map_err(error)
+}
+
+fn require_order_access(c:&Connection,actor:&crate::auth::Account,order:i64)->Result<(),String>{
+    // Existing Orders/Production access is laboratory-wide, not personnel-assignment
+    // scoped. Preserve that policy; technicians cannot retrieve cancelled cases.
+    let permitted:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND (cancelled=0 OR ?2))",params![order,actor.role!=crate::auth::Role::Technician],|r|r.get(0)).map_err(error)?;
+    if permitted{Ok(())}else{Err("Commande indisponible.".into())}
+}
+
+pub(crate) const DUPLICATE_MESSAGE:&str="Contenu identique déjà présent dans votre boîte numérique. Retirez cet élément ou autorisez explicitement une copie distincte.";
+fn visible_duplicate(c:&Connection,actor:&crate::auth::Account,bytes:u64,hash:&str)->Result<bool,String>{
+    c.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets a WHERE a.sha256=?1 AND a.bytes=?2 AND a.state='ready' AND (?3 OR a.imported_by=?4) AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id))",params![hash,bytes as i64,actor.role==crate::auth::Role::Admin,actor.id],|r|r.get(0)).map_err(error)
+}
+pub(crate) fn check_duplicate(db:&Path,actor:&crate::auth::Account,bytes:u64,hash:&str)->Result<(),String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    if visible_duplicate(&c,actor,bytes,hash)?{Err(DUPLICATE_MESSAGE.into())}else{Ok(())}
+}

@@ -110,6 +110,7 @@ pub fn daily(db:&Path)->Result<Option<PathBuf>,String>{
     Ok(Some(p))
 }
 pub fn restore(db:&Path,source:&Path,dir:&Path)->Result<PathBuf,String>{
+    let _lock=crate::digital_storage::storage_lock(db)?;
     if std::fs::canonicalize(db).map_err(|e|e.to_string())?==std::fs::canonicalize(source).map_err(|e|e.to_string())?{return Err("La source est la base active.".into());}
     let src=Connection::open_with_flags(source,OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;
     // Stage on disk so large databases do not require a second full copy in RAM.
@@ -121,6 +122,13 @@ pub fn restore(db:&Path,source:&Path,dir:&Path)->Result<PathBuf,String>{
     // SQLite's backup API commits the destination only on completion.
     crate::database::initialize_connection(&mut staged).map_err(|e|format!("Migration de la sauvegarde impossible : {e}"))?;
     check_current(&staged)?;
+    // A DB-only rollback must not detach or replace the digital registry.
+    let live=crate::database::open(db).map_err(|e|e.to_string())?;
+    for c in [&live,&staged]{
+        let has_assets:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets)",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if has_assets{return Err("Restauration SQLite seule indisponible avec des fichiers numériques. Utilisez une sauvegarde complète.".into());}
+    }
+    drop(live);
     let safety=create(db,dir)?;
     let mut dst=crate::database::open(db).map_err(|e|e.to_string())?;
     copy(&staged,&mut dst).map_err(|e|format!("Restauration interrompue : {e}. Copie de sécurité : {}",safety.display()))?;
@@ -197,7 +205,7 @@ fn hash_file(path:&Path)->Result<(u64,String),String>{
     Ok((size,format!("{:x}",h.finalize())))
 }
 fn scan_bundle(root:&Path,rel:&Path,entries:&mut Vec<BundleEntry>,dirs:&mut Vec<String>,depth:usize)->Result<(),String>{
-    if depth>64{return Err("Arborescence trop profonde.".into());}
+    if depth>68{return Err("Arborescence trop profonde.".into());}
     let path=root.join(rel);let m=safe_bundle_meta(&path)?;
     if m.is_dir(){
         if !rel.as_os_str().is_empty(){dirs.push(bundle_name(rel)?);}
@@ -221,7 +229,7 @@ fn copy_bundle_file(src:&Path,dst:&Path,expected:&BundleEntry)->Result<(),String
 }
 fn inventory(root:&Path)->Result<(Vec<BundleEntry>,Vec<String>),String>{
     let mut files=vec![];let mut dirs=vec![];
-    for folder in ["cases","exports"]{
+    for folder in ["cases","exports","digital"]{
         match std::fs::symlink_metadata(root.join(folder)){
             Ok(_)=>scan_bundle(root,Path::new(folder),&mut files,&mut dirs,0)?,
             Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
@@ -237,11 +245,12 @@ pub fn create_complete(db:&Path)->Result<PathBuf,String>{
 /// Explicit, existing destination only. Never fall back to the local drive
 /// when an external disk is disconnected.
 pub fn create_complete_at(db:&Path,destination:&Path)->Result<PathBuf,String>{
+    let _lock=crate::digital_storage::storage_lock(db)?;
     let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab introuvable.")?;
     if !safe_bundle_meta(destination)?.is_dir(){return Err("Choisissez un dossier de destination existant.".into());}
     let dir=std::fs::canonicalize(destination).map_err(|e|e.to_string())?;
     let canonical_root=std::fs::canonicalize(root).map_err(|e|e.to_string())?;
-    if dir==canonical_root||["cases","exports","data"].iter().any(|name|dir.starts_with(canonical_root.join(name))){
+    if dir==canonical_root||["cases","exports","digital","data"].iter().any(|name|dir.starts_with(canonical_root.join(name))){
         return Err("Choisissez un dossier distinct des données actives.".into());
     }
     // Never nest snapshots inside an earlier bundle or unfinished export.
@@ -285,7 +294,22 @@ pub fn verify_complete(path:&Path)->Result<(),String>{
     entries.push(BundleEntry{path:"database.sqlite".into(),bytes,sha256});
     if entries!=manifest.entries||dirs!=manifest.directories{return Err("Contenu de sauvegarde incomplet ou modifié.".into());}
     let c=Connection::open_with_flags(path.join("database.sqlite"),OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;
-    check_current(&c)
+    check(&c)?;
+    let version:i64=c.query_row("SELECT version FROM schema_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if version==crate::database::SCHEMA_VERSION{
+        check_current(&c)?;
+        crate::digital_storage::verify_ready_assets(&c,path)?;
+    }else{
+        // Migrate on disk to avoid loading a large legacy database into RAM.
+        // Temporary snapshot is removed by PendingFile; source remains read-only.
+        let scratch=pending(&std::env::temp_dir(),"Novalab-legacy-check")?;
+        let mut migrated=Connection::open(&scratch.0).map_err(|e|e.to_string())?;
+        copy(&c,&mut migrated)?;
+        crate::database::initialize_connection(&mut migrated).map_err(|e|e.to_string())?;
+        check_current(&migrated)?;
+        crate::digital_storage::verify_ready_assets(&migrated,path)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]mod bundle_tests{
@@ -348,9 +372,68 @@ pub fn recover_complete(source:&Path,destination:&Path)->Result<PathBuf,String>{
     let (bytes,sha256)=hash_file(&db)?;
     extracted.push(BundleEntry{path:"database.sqlite".into(),bytes,sha256});
     if extracted!=manifest.entries||extracted_dirs!=manifest.directories{return Err("Récupération incomplète.".into());}
-    {let c=Connection::open_with_flags(&db,OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;check_current(&c)?;}
+    {let mut c=Connection::open(&db).map_err(|e|e.to_string())?;crate::database::initialize_connection(&mut c).map_err(|e|e.to_string())?;check_current(&c)?;crate::digital_storage::verify_ready_assets(&c,&staged)?;c.pragma_update(None,"journal_mode","DELETE").map_err(|e|e.to_string())?;c.close().map_err(|(_,e)|e.to_string())?;}
     let published=staged.with_extension("recovered");
     if published.exists(){return Err("Destination déjà existante.".into());}
     std::fs::rename(&staged,&published).map_err(|e|e.to_string())?;
     drop(guard);Ok(published)
+}
+
+#[cfg(test)]
+mod digital_bundle_regression{
+    use super::*;
+    fn fixture()->(PendingBundle,PathBuf){
+        let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root=std::env::temp_dir().join(format!("novalab-digital-bundle-{}-{n}",std::process::id()));
+        std::fs::create_dir_all(root.join("lab/data")).unwrap();
+        let db=root.join("lab/data/novalab.db");
+        crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        (PendingBundle(root),db)
+    }
+    fn rewrite_manifest(bundle:&Path){
+        let (mut entries,directories)=inventory(bundle).unwrap();
+        let (bytes,sha256)=hash_file(&bundle.join("database.sqlite")).unwrap();
+        entries.push(BundleEntry{path:"database.sqlite".into(),bytes,sha256});
+        std::fs::write(bundle.join("manifest.json"),serde_json::to_vec_pretty(&BundleManifest{format:1,entries,directories}).unwrap()).unwrap();
+    }
+    #[test]fn schema51_bundle_migrates_without_changing_source(){
+        let (root,db)=fixture();
+        crate::database::add_dentist(&db,"Legacy fixture").unwrap();
+        let bundle=create_complete_at(&db,&root.0).unwrap();
+        {
+            let c=Connection::open(bundle.join("database.sqlite")).unwrap();
+            c.execute_batch("DROP TABLE digital_asset_links; DROP TABLE digital_assets; UPDATE schema_version SET version=51;").unwrap();
+        }
+        rewrite_manifest(&bundle);
+        let before=hash_file(&bundle.join("database.sqlite")).unwrap();
+        verify_complete(&bundle).unwrap();
+        let restored=recover_complete(&bundle,&root.0).unwrap();
+        assert_eq!(hash_file(&bundle.join("database.sqlite")).unwrap(),before);
+        let c=Connection::open(restored.join("data/novalab.db")).unwrap();
+        assert_eq!(c.query_row("SELECT version FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),crate::database::SCHEMA_VERSION);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM digital_assets",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        assert_eq!(crate::database::load_dentists(&restored.join("data/novalab.db")).unwrap().len(),1);
+    }
+    #[test]fn complete_project_roundtrip_and_registry_mismatch(){
+        let (root,db)=fixture();
+        let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
+        let source=root.0.join("Project");
+        std::fs::create_dir_all(source.join("textures/empty")).unwrap();
+        std::fs::write(source.join("design.blend"),b"fictional design").unwrap();
+        let prior=create(&db,&root.0).unwrap();
+        crate::digital_storage::import_classified(&db,&actor,&source,crate::database::AssetCategory::Cad).unwrap();
+        let asset=crate::database::digital_inbox(&db,&actor).unwrap().remove(0);
+        assert!(restore(&db,&prior,&root.0).is_err());
+        let bundle=create_complete_at(&db,&root.0).unwrap();
+        let restored=recover_complete(&bundle,&root.0).unwrap();
+        let rel=PathBuf::from("digital").join(&asset.storage_key).join("payload");
+        assert!(restored.join(&rel).join("textures/empty").is_dir());
+        assert_eq!(std::fs::read(restored.join(&rel).join("design.blend")).unwrap(),b"fictional design");
+        std::fs::write(bundle.join(&rel).join("design.blend"),b"tampered").unwrap();
+        rewrite_manifest(&bundle); // valid bundle hashes, invalid registry identity
+        assert!(verify_complete(&bundle).is_err());
+        assert!(recover_complete(&bundle,&root.0).is_err());
+        assert_eq!(std::fs::read(source.join("design.blend")).unwrap(),b"fictional design");
+    }
 }

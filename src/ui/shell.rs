@@ -36,6 +36,7 @@ pub(super) const MAIN:&[Group]=&[
     Group{label:"Commandes",icon:"list",pages:&[(Page::Orders,"list","Commandes")]},
     Group{label:"Production",icon:"tooth",pages:&[(Page::Production,"tooth","Production")]},
     Group{label:"Livraisons",icon:"truck",pages:&[(Page::Deliveries,"truck","Livraisons")]},
+    Group{label:"Boîte numérique",icon:"folder",pages:&[(Page::DigitalInbox,"folder","Boîte numérique")]},
     BILLING,MANAGEMENT,
 ];
 pub(super) fn section(page:Page)->Option<Group>{
@@ -53,7 +54,7 @@ pub(super) fn section_tabs(group:Group,role:Role,current:Page,dark:bool)->Elemen
 }
 pub(super) fn page_title(page:Page)->&'static str{
     match page{
-        Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",
+        Page::DigitalInbox=>"Boîte numérique",Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",
         Page::Production=>"Production",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",
         Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Général et données",
         Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",

@@ -12,7 +12,7 @@ fn glyph(name:&str)->&'static str{
     else{GENERIC}
 }
 pub(crate) fn icon(name:&str,dark:bool,size:u16)->Element<'static,Message>{
-    let path=glyph(name);let color=if dark{"#54D6B5"}else{"#187A69"};
+    let path=glyph(name);let color=crate::ui::theme::art_color(dark);
     let svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><path d='{path}' fill='{color}' fill-opacity='0.07' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
     image(crate::raster_icons::handle(&svg,192,192)).width(size).height(size).into()
 }

@@ -1,0 +1,7 @@
+# 1.2.5f — Interrupted import reconciliation
+
+At process startup after database initialization, a dedicated worker verifies staged file and directory assets against the existing SHA-256 and length (directory tree identity includes relative paths and empty directories). A matching staged row is published to ready and audited atomically. Missing, damaged, inaccessible, or ambiguous payloads stay staged; unknown directories are counted, never followed, linked or deleted. No original source is modified. Ready assets are not rehashed at startup. No schema change.
+
+Exclusive per-data-directory import/reconciliation lock: Windows exclusive file handle; other platforms standard library file locking (Rust 1.89+ for non-Windows tests). OS releases lock after process termination; lock file persists. Initial UI uses existing digital-job guard until worker completes; no hashing on UI thread. Startup login feedback is generic to avoid revealing another user's file metadata. Staged and orphan details remain on disk; administrator recovery inspection UI is not included. Other simultaneous application instances and hostile filesystem mutation are not fully isolated; do not run old clients concurrently. Backup/restore cross-process coordination and schema-51 bundle compatibility remain to validate before merge. Tests for verified file/tree, damaged and missing payload, orphan preservation, idempotency, audit and lock contention added, not run. No dependencies or CI triggered.
+
+Next: backup and recovery compatibility, followed by consolidated validation.

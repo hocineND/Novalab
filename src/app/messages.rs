@@ -1,7 +1,7 @@
 use crate::auth::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) enum Page { #[default] Home, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Notifications, Agenda, About, Appearance }
+pub(crate) enum Page { #[default] Home, DigitalInbox, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Notifications, Agenda, About, Appearance }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
@@ -11,6 +11,7 @@ impl std::fmt::Display for StockFilter{
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
+    DigitalRecoveryFinished(u64,Result<crate::digital_storage::RecoveryReport,String>),
     FocusTab(bool),
     ToggleRegistry(i64),
     HomeNewOrder,HomeOpenOrder(i64,Option<i64>,Page),HomeStock(i64),HomeInvoice(i64),
@@ -23,20 +24,24 @@ pub(crate) enum Message {
     OpenProductionStep(i64,i64,String),OpenDelivery(i64),ConfirmDelivery(i64,i64),CloseProductionOrder,CloseTraceEditor,ToggleProductionDetails(i64),InspectProductionStep(i64,String),CloseProductionHistory,
     InspectOrder(i64),InspectOrderStep(i64,i64,String),CloseOrderInspection,ShowCancelledOrders,
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,
-    EditOrderMetadata(i64),SaveOrderMetadata,CancelOrderMetadata,DuplicateOrder(i64),
+    EditOrderMetadata(i64),SaveOrderMetadata,CancelOrderMetadata,
     Received(String),PatientRef(String),AgreedPrice(String),ExportWorkOrder(i64),
-    QueuePrescription,RemoveQueuedPrescription(usize),EditQueuedPrescription(usize),
+    ConfirmCancelPrescription,KeepEditingPrescription,
     ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,
     ToothRole(u8,String),ToothShade(u8,String),ToothNotes(u8,String),
-    OpenPrescription(bool),EditPrescription(i64),ClosePrescription,ToggleRxAdvanced,ReviewPrescription,BackPrescription,SavePrescription,CustomKind,CustomMaterial,
+    OpenPrescription(bool),EditPrescription(i64),ClosePrescription,ToggleRxAdvanced,SavePrescription,CustomKind,CustomMaterial,
     ReferenceCategory(String),ReferenceLabel(String),EditReference(i64),CancelReference,SaveReference,ReferenceActive(i64,bool),
     ToggleScan,BarcodeInput(String),ScanOrder,ExportLabel(i64),ExportNavette(i64,Option<i64>),ExportThermal(i64,Option<i64>),PrintThermal(i64,Option<i64>),ThermalWidth(u16),ThermalPrinter(String),SaveThermal,
     ToggleCalendar(crate::calendar::Target),ShiftCalendar(i32),CalendarDay(u32),CalendarToday,
     ShadeSystem(String),MaterialBrand(String),Manufacturer(String),Translucency(String),ManufacturingMethod(String),PrescriptionInstructions(String),
     DentistTitle(String),FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
     GenerateReference,
-    PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
+    ShowLinkedAssets(i64), CloseLinkedAssets, ExportLinkedAsset(i64,i64), LinkedExportFinished(u64,Result<Option<std::path::PathBuf>,String>),
+    SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
+    DigitalInboxSearch(String), DigitalInboxFilter(Option<crate::database::AssetCategory>), DigitalInboxPage(bool), ClassifyInboxAsset(i64,crate::database::AssetCategory),
+    PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CancelDigitalDrop, RemoveDigitalDrop(usize), DigitalAllowDuplicate(usize,bool),
+    DigitalCategory(usize,crate::database::AssetCategory), ConfirmDigitalImport, DigitalImportFinished(u64,usize,Vec<(crate::digital_storage::ImportEntry,String)>), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
     OpenCaseFolder(i64,crate::case_files::Folder),
     BrowseCase(i64,crate::case_files::Folder), CaseSource(String), ImportCaseFile, RevealCaseFile(String), CloseCase, RefreshCase,
     ToggleNavigation, ClientQuery(String), CatalogueQuery(String),
@@ -49,7 +54,7 @@ pub(crate) enum Message {
     CatalogueTab(u8), NewTariff, TariffReason(String), ShowTariffHistory(i64,Option<i64>), CloseTariffHistory, OpenClientTariffs(i64),
     BackupNow, BackupExternal, VerifyBackup, RecoverComplete, RecoveryFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupVerified(u64,Result<Option<std::path::PathBuf>,String>), BackupFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
-    Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
+    Notes(String), Dentist(i64),  Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), RxPersonnel(Option<i64>), Advance(i64,String),
     EditTrace(i64), OpenQuality(i64), OpenRework(i64), QualityCheck(i64,Option<bool>), QualityAll, RetouchCheck(i64,bool), ReworkTarget(String), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     StockFilter(StockFilter),ToggleStockCreate,OpenStockNotice(i64),CloseStockLot,OpenLotCase(i64),

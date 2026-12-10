@@ -2,7 +2,7 @@
 #[cfg(test)]
 use super::{PrescriptionEditor,PrescriptionTask};
 use super::App;
-use super::prescription::{stash_order_draft,clear_rx};
+use super::prescription::clear_rx;
 use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
@@ -11,7 +11,7 @@ pub(super) fn can_leave_editor(a:&mut App)->bool{
     if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût avant de quitter.".into();return false;}
     if a.resource_editor.open&&a.resource_editor.dirty{a.message="Enregistrez ou annulez les modifications de la ressource.".into();return false;}
     if a.inventory.recipe.open&&a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation avant de quitter.".into();return false;}
-    if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||(a.rx.editor.is_open()&&!a.rx.editor.is_new_order())||a.production.editor.is_open()||a.production.consumption.is_some(){
+    if a.documents.case_job.is_some()||a.order_metadata_edit.is_some()||a.rx.editor.is_open()||a.production.editor.is_open()||a.production.consumption.is_some(){
         a.message="Terminez ou annulez la modification en cours avant de changer de dossier.".into();return false;
     }
     true
@@ -21,7 +21,10 @@ pub(super) fn clear_case_selection(a:&mut App){
 }
 pub(super) fn leave_workspace(a:&mut App){
     a.expanded_registry=None;
-    stash_order_draft(a);clear_rx(a);a.documents.pdf=None;a.calendar=None;a.record_action=None;
+    a.digital_order=None;a.digital_linked.clear();
+    a.digital_selected=None;a.digital_target_query.clear();a.digital_targets.clear();a.digital_target=None;
+    a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_total=0;
+    clear_rx(a);a.documents.pdf=None;a.calendar=None;a.record_action=None;
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.registry_prostheses.clear();
     a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();
     a.production.close_editor();a.production.consumption=None;a.production.revised_due.clear();
@@ -49,12 +52,11 @@ pub(super) fn clear_account_draft(a:&mut App){
 #[cfg(test)]
 mod navigation_tests{
     use super::*;
-    use crate::app::prescription::restore_order_draft;
     #[test]fn preserves_new_order_and_clears_old_context(){
         let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.kind="Bridge".into();a.rx.patient_ref="TEST".into();a.rx.rx_personnel_id=Some(2);a.production.order=Some(10);a.billing.invoice_id=Some(5);
-        assert!(can_leave_editor(&mut a));leave_workspace(&mut a);
-        assert!(a.rx.saved_order_draft.is_some());assert!(a.production.order.is_none());assert!(a.billing.invoice_id.is_none());assert!(!a.rx.editor.is_open());
-        restore_order_draft(&mut a);assert_eq!(a.rx.kind,"Bridge");assert_eq!(a.rx.patient_ref,"TEST");assert_eq!(a.rx.rx_personnel_id,Some(2));assert!(a.rx.editor.is_open());
+        assert!(!can_leave_editor(&mut a));assert_eq!(a.rx.kind,"Bridge");assert_eq!(a.rx.patient_ref,"TEST");
+        clear_rx(&mut a);assert!(can_leave_editor(&mut a));leave_workspace(&mut a);
+        assert!(a.production.order.is_none());assert!(a.billing.invoice_id.is_none());
         a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::AddProsthesis);assert!(!can_leave_editor(&mut a));
     }
 }

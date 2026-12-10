@@ -19,12 +19,12 @@ pub const TRANSLUCENCY:&[&str]=&["Non précisée","Opaque","Faible","Moyenne","�
 pub fn shades(system:&str)->&'static [&'static str]{match system{"VITA Classical"=>CLASSICAL,"VITA 3D-Master"=>MASTER,_=>&[]}}
 pub fn shade_valid(system:&str,shade:&str)->bool{shade.trim().is_empty()||shades(system).is_empty()||shades(system).contains(&shade.trim())}
 pub fn color(code:&str)->[u8;3]{match code{"A1"=>[238,226,201],"A2"=>[228,211,174],"A3"=>[217,195,155],"A3.5"=>[205,182,140],"A4"=>[188,162,123],"B1"=>[240,229,206],"B2"=>[230,217,182],"B3"=>[214,196,156],"B4"=>[203,182,139],"C1"=>[224,216,198],"C2"=>[212,203,180],"C3"=>[191,180,158],"C4"=>[175,164,142],"D2"=>[222,211,189],"D3"=>[205,189,168],"D4"=>[196,180,152],_=>[225,216,196]}}
-#[derive(Debug,Clone,Default)]
+#[derive(Debug,Clone,Default,serde::Serialize,serde::Deserialize)]
 pub struct Details{pub units:std::collections::BTreeMap<u8,ToothUnit>,pub shade_system:String,pub brand:String,pub manufacturer:String,pub translucency:String,pub method:String,pub instructions:String}
 impl Details{pub fn valid(&self,shade:&str)->bool{shade_valid(&self.shade_system,shade)&&[&self.shade_system,&self.brand,&self.manufacturer,&self.translucency,&self.method].iter().all(|s|s.chars().count()<=250&&!s.chars().any(char::is_control))&&self.instructions.chars().count()<=4000}}
 #[cfg(test)]mod tests{#[test]fn shade_systems(){assert!(super::shade_valid("VITA Classical","A2"));assert!(!super::shade_valid("VITA Classical","2M2"));assert!(super::shade_valid("VITA 3D-Master","2M2"));assert!(super::shade_valid("Autre","Custom"));}}
 
-#[derive(Debug,Clone,Default)]
+#[derive(Debug,Clone,Default,serde::Serialize,serde::Deserialize)]
 pub struct ToothUnit{pub role:String,pub shade:String,pub notes:String}
 pub const UNIT_ROLES:&[&str]=&["Non précisé","Couronne","Pilier de bridge","Intermédiaire (pontic)","Pilier implantaire","Facette","Inlay / Onlay","Autre"];
 pub fn selected_teeth(teeth:&str)->std::collections::BTreeSet<u8>{teeth.split_whitespace().filter_map(|s|s.parse::<u8>().ok()).filter(|n|(1..=4).contains(&(n/10))&&(1..=8).contains(&(n%10))).collect()}
