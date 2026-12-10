@@ -308,8 +308,49 @@ pub fn verify_complete(path:&Path)->Result<(),String>{
         assert_eq!(bundle.parent().unwrap().canonicalize().unwrap(),target.canonicalize().unwrap());
         verify_complete(&bundle).unwrap();
         assert!(bundle.join("exports/invoice.pdf").is_file());
+        let recovered=recover_complete(&bundle,&target).unwrap();
+        assert_eq!(std::fs::read(recovered.join("cases/case/Scans/model.stl")).unwrap(),b"scan");
+        assert_eq!(std::fs::read(recovered.join("exports/invoice.pdf")).unwrap(),b"example");
+        assert!(crate::auth::login(&recovered.join("data/novalab.db"),"testadmin","Test-only-password-123").is_ok());
+        assert!(recover_complete(&bundle,&bundle).is_err());
         std::fs::write(bundle.join("cases/case/Scans/model.stl"),b"changed").unwrap();
         assert!(verify_complete(&bundle).is_err());
+        assert!(recover_complete(&bundle,&target).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+pub fn recover_complete(source:&Path,destination:&Path)->Result<PathBuf,String>{
+    verify_complete(source)?;
+    let source=std::fs::canonicalize(source).map_err(|e|e.to_string())?;
+    if !safe_bundle_meta(destination)?.is_dir(){return Err("Dossier de récupération requis.".into());}
+    let destination=std::fs::canonicalize(destination).map_err(|e|e.to_string())?;
+    if destination.starts_with(&source)||destination.ancestors().any(|p|p.extension().is_some_and(|e|e=="novalab-backup"||e=="partial")){
+        return Err("Choisissez un dossier extérieur à la sauvegarde.".into());
+    }
+    let (files,dirs)=inventory(&source)?;
+    let (bytes,sha256)=hash_file(&source.join("database.sqlite"))?;
+    let db_entry=BundleEntry{path:"database.sqlite".into(),bytes,sha256};
+    let n=SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
+    let staged=destination.join(format!("Novalab-recovery-{n}.partial"));
+    std::fs::create_dir(&staged).map_err(|e|e.to_string())?;
+    let guard=PendingBundle(staged.clone());
+    std::fs::create_dir(staged.join("data")).map_err(|e|e.to_string())?;
+    let db=staged.join("data/novalab.db");
+    copy_bundle_file(&source.join("database.sqlite"),&db,&db_entry)?;
+    for name in &dirs{std::fs::create_dir_all(staged.join(name)).map_err(|e|e.to_string())?;}
+    for entry in &files{copy_bundle_file(&source.join(&entry.path),&staged.join(&entry.path),entry)?;}
+    verify_complete(&source)?;
+    // Compare the extracted tree against the verified manifest, not just
+    // a second reading of the source. Never trust a manifest path for writes.
+    let manifest:BundleManifest=serde_json::from_slice(&std::fs::read(source.join("manifest.json")).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    let (mut extracted,extracted_dirs)=inventory(&staged)?;
+    let (bytes,sha256)=hash_file(&db)?;
+    extracted.push(BundleEntry{path:"database.sqlite".into(),bytes,sha256});
+    if extracted!=manifest.entries||extracted_dirs!=manifest.directories{return Err("Récupération incomplète.".into());}
+    {let c=Connection::open_with_flags(&db,OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;check_current(&c)?;}
+    let published=staged.with_extension("recovered");
+    if published.exists(){return Err("Destination déjà existante.".into());}
+    std::fs::rename(&staged,&published).map_err(|e|e.to_string())?;
+    drop(guard);Ok(published)
 }

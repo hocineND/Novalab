@@ -47,7 +47,7 @@ pub(crate) enum Message {
     ProfileEmail(String),ProfilePhone(String),SaveProfileContact,CancelProfileContact,
     OldPassword(String), ChangePassword(String), ChangeConfirm(String), SavePassword, DailyBackup(bool),
     CatalogueTab(u8), NewTariff, TariffReason(String), ShowTariffHistory(i64,Option<i64>), CloseTariffHistory, OpenClientTariffs(i64),
-    BackupNow, BackupExternal, VerifyBackup, BackupVerified(u64,Result<Option<std::path::PathBuf>,String>), BackupFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
+    BackupNow, BackupExternal, VerifyBackup, RecoverComplete, RecoveryFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupVerified(u64,Result<Option<std::path::PathBuf>,String>), BackupFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
     Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), RxPersonnel(Option<i64>), Advance(i64,String),

@@ -177,7 +177,8 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         controls::action_kind("Sauvegarder vers un autre dossier…","external",a.dark,ActionKind::Secondary).on_press(Message::BackupExternal),
         controls::action_kind("Vérifier une sauvegarde complète…","check",a.dark,ActionKind::Secondary).on_press(Message::VerifyBackup),
         text("Choisissez un disque externe protégé ou un dossier local. N’utilisez pas de dossier synchronisé dans le cloud pour des données patient non chiffrées.").size(theme::CAPTION),
-        text("La restauration complète des fichiers sera disponible après validation du mécanisme de récupération. Les sauvegardes locales ne sont pas chiffrées.").size(theme::CAPTION)]));
+        controls::action_kind("Préparer une récupération complète…","open",a.dark,ActionKind::Secondary).on_press(Message::RecoverComplete),
+        text("La récupération prépare un dossier séparé et vérifié. Elle ne remplace pas les données actives. Les sauvegardes locales ne sont pas chiffrées.").size(theme::CAPTION)]));
     body=body.push(management_panel(column![text("Cloud — expérimental").size(theme::HEADING),super::super::components::management_status("Non disponible · désactivé",theme::Tone::Warning),text("Sauvegarde cloud et synchronisation : prévues, non activées. Aucun transfert automatique. Chiffrement et récupération vérifiée requis avant utilisation avec des données patient.").size(theme::BODY)]));
     let ready=!a.backup_source.trim().is_empty()&&a.backup_confirmation=="RESTAURER"&&!a.backup_password.is_empty();
     body.push(management_panel(column![text("Restaurer une sauvegarde").size(theme::HEADING),

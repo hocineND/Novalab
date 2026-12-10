@@ -11,6 +11,14 @@ use super::prescription::*;
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
     // Backup owns an exclusive UI operation until its worker returns.
     // In particular, restore, logout and installer launch cannot race it.
+    if let Message::RecoveryFinished(token,result)=&msg{
+        if a.backup_job!=Some(*token){return Task::none();}
+        a.backup_job=None;
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==Role::Admin));
+        if !authorized{*a=start();return Task::none();}
+        match result{Ok(Some(path))=>a.message=format!("Dossier de récupération vérifié : {}. Les données actives sont inchangées.",path.display()),Ok(None)=>{},Err(e)=>a.message=format!("Récupération impossible : {e}")}
+        return Task::none();
+    }
     if let Message::UpdatePrepared(token,result)=&msg{
         if a.backup_job!=Some(*token){return Task::none();}
         a.backup_job=None;a.update_busy=false;
@@ -100,7 +108,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         }
         return Task::none();
     }
-    if a.profile_photo_job.is_some() && matches!(&msg,Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::Logout|Message::RestoreBackup|Message::SavePassword|Message::BackupNow|Message::BackupExternal|Message::VerifyBackup|Message::InstallUpdate){
+    if a.profile_photo_job.is_some() && matches!(&msg,Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::Logout|Message::RestoreBackup|Message::SavePassword|Message::BackupNow|Message::BackupExternal|Message::VerifyBackup|Message::RecoverComplete|Message::InstallUpdate){
         a.message="Fermez la sélection de photo avant cette opération.".into();return Task::none();
     }
     if matches!(&msg,Message::ChooseProfilePhoto){
@@ -119,11 +127,27 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         a.message="Sélection de la photo en cours…".into();
         return Task::perform(async move{receiver.await.unwrap_or_else(|_|Err("Sélection interrompue.".into()))},move|result|Message::ProfilePhotoChosen(token,result));
     }
-    if matches!(&msg,Message::BackupNow|Message::BackupExternal|Message::VerifyBackup){
+    if matches!(&msg,Message::BackupNow|Message::BackupExternal|Message::VerifyBackup|Message::RecoverComplete){
         let Some((p,account))=a.path.clone().zip(a.account.as_ref()) else{return Task::none();};
         if a.page!=Page::Settings||!auth::current(&p,account.id).is_ok_and(|new|new.role==Role::Admin&&new.session_version==account.session_version){return Task::none();}
         if a.documents.case_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some()||a.update_busy{
             a.message="Terminez les opérations en cours avant la sauvegarde.".into();return Task::none();
+        }
+        if matches!(&msg,Message::RecoverComplete){
+            let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+            let worker=std::thread::Builder::new().name("novalab-recovery".into()).spawn(move||{
+                let result=(||->Result<Option<PathBuf>,String>{
+                    let Some(source)=rfd::FileDialog::new().set_title("Choisir une sauvegarde complète de confiance").pick_folder() else{return Ok(None);};
+                    let Some(destination)=rfd::FileDialog::new().set_title("Choisir le dossier de récupération distinct").pick_folder() else{return Ok(None);};
+                    let root=p.parent().and_then(std::path::Path::parent).ok_or("Dossier Novalab indisponible.")?.canonicalize().map_err(|e|e.to_string())?;
+                    let target=destination.canonicalize().map_err(|e|e.to_string())?;
+                    if target.starts_with(&root){return Err("Choisissez un dossier extérieur à Novalab.".into());}
+                    backup::recover_complete(&source,&destination).map(Some)
+                })();let _=tx.send(result);
+            });
+            if let Err(e)=worker{a.message=format!("Récupération impossible : {e}");return Task::none();}
+            a.backup_job=Some(token);
+            return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Récupération interrompue.".into()))},move|result|Message::RecoveryFinished(token,result));
         }
         if matches!(&msg,Message::BackupExternal|Message::VerifyBackup){
             let verify=matches!(&msg,Message::VerifyBackup);
@@ -656,7 +680,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::BackupSource(s)=>a.backup_source=s,
         Message::BackupConfirmation(s)=>a.backup_confirmation=s,
         Message::BackupPassword(s)=>a.backup_password=s,
-        Message::BackupNow|Message::BackupExternal|Message::VerifyBackup|Message::BackupVerified(_,_)|Message::BackupFinished(_,_)=>{},
+        Message::BackupNow|Message::BackupExternal|Message::VerifyBackup|Message::RecoverComplete|Message::RecoveryFinished(_,_)|Message::UpdatePrepared(_,_)|Message::BackupVerified(_,_)|Message::BackupFinished(_,_)=>{},
         Message::RestoreBackup=>{
             if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.update_busy||a.documents.pdf_io_job.is_some(){
                 a.message="Terminez les brouillons et les opérations en cours avant la restauration.".into();return;
