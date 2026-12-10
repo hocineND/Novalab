@@ -1,5 +1,5 @@
 use crate::{App,Message,pdf_viewer::{Viewer,Fit}};
-use iced::{Element,Length,ContentFit,widget::{column,container,row,scrollable,text,image,checkbox}};
+use iced::{Element,Length,ContentFit,widget::{column,container,row,text,image,checkbox}};
 use super::{controls,theme};
 
 pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
@@ -34,7 +34,7 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
     let document:Element<'a,Message>=if let Some(bitmap)=&p.bitmap{
         match p.fit{
             Fit::Page=>container(image(bitmap.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Contain)).padding(8).width(Length::Fill).height(Length::Fill).into(),
-            Fit::Width=>scrollable(container(image(bitmap.clone()).width(Length::Fill).height(Length::Shrink).content_fit(ContentFit::Contain)).padding(8).width(Length::Fill)).width(Length::Fill).height(Length::Fill).into(),
+            Fit::Width=>crate::ui::controls::vertical(container(image(bitmap.clone()).width(Length::Fill).height(Length::Shrink).content_fit(ContentFit::Contain)).padding(8).width(Length::Fill)).width(Length::Fill).height(Length::Fill).into(),
             Fit::Zoom=>{
                 let scale=p.zoom as f32/100.0;
                 controls::document_scroll(container(image(bitmap.clone()).width((p.width*scale).max(1.0)).height((p.height*scale).max(1.0))).padding(8)).into()

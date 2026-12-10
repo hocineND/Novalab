@@ -1,5 +1,5 @@
 use crate::{App,Message,case_files::Folder};
-use iced::{Element,Length,widget::{button,column,container,row,scrollable,text,text_input}};
+use iced::{Element,Length,widget::{button,column,container,row,text,text_input}};
 pub(crate) fn panel(a:&App,order:i64)->Element<'_,Message>{
     let mut panel=column![].spacing(8);
     for pair in Folder::ALL.chunks(3){
@@ -19,7 +19,7 @@ pub(crate) fn panel(a:&App,order:i64)->Element<'_,Message>{
                 list=list.push(row![text(&entry.name).size(14).width(Length::Fill),text(size).size(12),crate::ui::controls::icon_action(if !entry.directory&&entry.name.to_lowercase().ends_with(".pdf"){"Aperçu PDF"}else{"Afficher dans l’Explorateur"},if !entry.directory&&entry.name.to_lowercase().ends_with(".pdf"){"eye"}else{"open"},a.dark,Some(Message::RevealCaseFile(entry.name.clone())))].spacing(6));
             }
             if a.documents.case_entries.is_empty(){list=list.push(text("Aucun fichier").size(14));}
-            panel=panel.push(scrollable(list).height(160)).push(text_input("Chemin du fichier à copier",&a.documents.case_source).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CaseSource)).push(row![crate::ui::controls::action("Parcourir…","open",a.dark,false).on_press_maybe(a.documents.case_job.is_none().then_some(Message::PickCaseFiles)),crate::ui::controls::action("Importer une copie","upload",a.dark,false).on_press_maybe((a.documents.case_job.is_none()&&!a.documents.case_source.trim().is_empty()).then_some(Message::ImportCaseFile))].spacing(8)).push(text(if a.documents.case_job.is_some(){"Import en cours…"}else{"Glissez un fichier depuis l’Explorateur dans la fenêtre (catégorie sélectionnée)."}).size(12)).push(text("Le fichier original est conservé. Pour les projets CAD complets, utilisez l’Explorateur.").size(12));
+            panel=panel.push(crate::ui::controls::vertical(list).height(160)).push(text_input("Chemin du fichier à copier",&a.documents.case_source).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CaseSource)).push(row![crate::ui::controls::action("Parcourir…","open",a.dark,false).on_press_maybe(a.documents.case_job.is_none().then_some(Message::PickCaseFiles)),crate::ui::controls::action("Importer une copie","upload",a.dark,false).on_press_maybe((a.documents.case_job.is_none()&&!a.documents.case_source.trim().is_empty()).then_some(Message::ImportCaseFile))].spacing(8)).push(text(if a.documents.case_job.is_some(){"Import en cours…"}else{"Glissez un fichier depuis l’Explorateur dans la fenêtre (catégorie sélectionnée)."}).size(12)).push(text("Le fichier original est conservé. Pour les projets CAD complets, utilisez l’Explorateur.").size(12));
         }
     }
     container(panel).style(super::theme::panel).padding(10).width(Length::Fill).into()
