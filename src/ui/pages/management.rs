@@ -242,6 +242,12 @@ fn recipe_panel(a:&App)->iced::Element<'_,Message>{
                 form=form.push(row![text(format!("{} · {}",i.name,i.unit)).width(Length::Fill),controls::action("Ajouter","add",a.dark,false).on_press_maybe((!r.rows.iter().any(|x|x.item==i.id&&!x.per_element)).then_some(Message::RecipeAdd(i.id)))].spacing(theme::SPACE));
             }
         }
+        form=form.push(text("Correspondances CAO enregistrées").size(theme::HEADING))
+            .push(text("Références historiques du catalogue : vérifiez la révision, le matériau, la teinte et le procédé. Le choix reste manuel ; aucune quantité n’est déduite du code CAO.").size(theme::CAPTION))
+            .push(row![controls::field("Code CAO ou nom du produit",&r.cad_query).on_input(Message::RecipeCadQuery),controls::action("Rechercher","search",a.dark,false).on_press_maybe((!r.cad_query.trim().is_empty()).then_some(Message::RecipeCadSearch))].spacing(theme::SPACE));
+        for candidate in &r.cad_candidates{
+            form=form.push(row![text(&candidate.label).width(Length::Fill).size(theme::CAPTION),controls::action("Ajouter","add",a.dark,false).on_press_maybe((!r.rows.iter().any(|x|x.item==candidate.item&&!x.per_element)).then_some(Message::RecipeCadAdd(candidate.mapping_id)))].spacing(theme::SPACE));
+        }
         form=form.push(iced::widget::horizontal_rule(1)).push(text("Simulation du coût matière").size(theme::HEADING))
             .push(controls::labelled("Nombre d’éléments FDI",controls::field("1–32",&r.elements).on_input(Message::RecipeElements)))
             .push(controls::action("Calculer l’aperçu","check",a.dark,false).on_press_maybe((!r.rows.is_empty()).then_some(Message::PreviewRecipe)));

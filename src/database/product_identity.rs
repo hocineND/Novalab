@@ -129,6 +129,27 @@ pub(crate) fn cad_mapping_labels(path:&Path,actor:&Account,digest:&str,work:&str
     let rows=q.query_map(params![digest,work,material],|r|Ok(format!("{} (# {}) · {}",r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?))).map_err(err)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
 }
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct CadRecipeCandidate{pub mapping_id:i64,pub item:i64,pub label:String}
+pub(crate) fn cad_recipe_candidates(path:&Path,actor:&Account,query:&str)->Result<Vec<CadRecipeCandidate>,String>{
+    let c=super::open(path).map_err(|e|e.to_string())?;admin(&c,actor)?;
+    if query.trim().is_empty(){return Ok(vec![]);}
+    let mut q=c.prepare("SELECT m.id,i.id,i.name,i.unit,m.work_code,m.material_code,m.catalogue_sha256,v.family FROM cad_stock_mappings m JOIN stock_items i ON i.id=m.stock_item_id JOIN product_variants v ON v.id=m.variant_id AND v.id=i.variant_id WHERE v.active=1 AND instr(lower(i.name||' '||m.work_code||' '||m.material_code),lower(?1))>0 ORDER BY m.id DESC LIMIT 50").map_err(|e|e.to_string())?;
+    let rows=q.query_map([query.trim()],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?))).map_err(|e|e.to_string())?;
+    let mut result=Vec::new();
+    for row in rows{
+        let (mapping_id,item,name,unit,work,material,digest,key)=row.map_err(|e|e.to_string())?;
+        if family(&key).is_some_and(|f|f.units.contains(&unit.as_str())){
+            result.push(CadRecipeCandidate{mapping_id,item,label:format!("{name} · {unit} · {work} / {material} · SHA-256 {}",digest.get(..12).unwrap_or(&digest))});
+        }
+    }
+    Ok(result)
+}
+pub(crate) fn cad_recipe_candidate_valid(path:&Path,actor:&Account,mapping_id:i64,item:i64)->Result<bool,String>{
+    let c=super::open(path).map_err(|e|e.to_string())?;admin(&c,actor)?;
+    let value=c.query_row("SELECT v.family,i.unit FROM cad_stock_mappings m JOIN stock_items i ON i.id=m.stock_item_id JOIN product_variants v ON v.id=m.variant_id AND v.id=i.variant_id WHERE m.id=?1 AND i.id=?2 AND v.active=1",params![mapping_id,item],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional().map_err(|e|e.to_string())?;
+    Ok(value.is_some_and(|(key,unit)|family(&key).is_some_and(|f|f.units.contains(&unit.as_str()))))
+}
 fn admin(c:&Connection, actor:&Account) -> Result<(),String> {
     if actor.role != Role::Admin || !c.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? { return Err("Accès refusé.".into()); }
     Ok(())

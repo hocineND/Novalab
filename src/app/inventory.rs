@@ -39,6 +39,23 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 Err(e)=>a.message=e.to_string(),
             }
         },
+        Message::RecipeCadQuery(v)=>{let r=&mut a.inventory.recipe;if role==Role::Admin&&r.loaded{r.cad_query=v.chars().take(256).collect();r.cad_candidates.clear();}},
+        Message::RecipeCadSearch=>{
+            let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.loaded{return;}
+            match database::cad_recipe_candidates(p,a.account.as_ref().unwrap(),&r.cad_query){Ok(rows)=>r.cad_candidates=rows,Err(e)=>{r.cad_candidates.clear();a.message=e;}}
+        },
+        Message::RecipeCadAdd(mapping)=>{
+            let r=&mut a.inventory.recipe;if role!=Role::Admin||!r.loaded||r.rows.len()>=100{return;}
+            let Some(candidate)=r.cad_candidates.iter().find(|c|c.mapping_id==mapping)else{return;};
+            let item=candidate.item;
+            match database::cad_recipe_candidate_valid(p,a.account.as_ref().unwrap(),mapping,item){
+                Ok(true)=>{if a.inventory.stock.iter().any(|i|i.id==item)&&!r.rows.iter().any(|x|x.item==item&&!x.per_element){
+                    r.rows.push(super::state::RecipeRow{item,quantity:String::new(),waste:"0".into(),per_element:false});r.invalidate();
+                }},
+                Ok(false)=>{r.cad_candidates.clear();a.message="Correspondance indisponible : relancez la recherche.".into();},
+                Err(e)=>a.message=e,
+            }
+        },
         Message::RecipeQuery(v)=>{let r=&mut a.inventory.recipe;if r.loaded{r.query=v;}},
         Message::RecipeAdd(item)=>{let r=&mut a.inventory.recipe;if r.loaded&&r.rows.len()<100&&a.inventory.stock.iter().any(|i|i.id==item)&&!r.rows.iter().any(|x|x.item==item&&!x.per_element){r.rows.push(super::state::RecipeRow{item,quantity:String::new(),waste:"0".into(),per_element:false});r.query.clear();r.invalidate();}},
         Message::RecipeRemove(index)=>{let r=&mut a.inventory.recipe;if r.loaded&&index<r.rows.len(){r.rows.remove(index);r.invalidate();}},
