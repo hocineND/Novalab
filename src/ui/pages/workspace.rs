@@ -804,7 +804,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 row![controls::action_kind("Aperçu","open",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id))),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE)].spacing(theme::SPACE);
             if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician))&&crate::integrations::blender::format(&f.name).is_some(){
                 item=item.push(controls::action_kind("Ouvrir une copie dans Blender…","open",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::OpenLinkedInBlender(order,f.id))))
-                    .push(text("Choisissez une installation de confiance et un dossier protégé. L’original reste intact ; réimportez le résultat comme révision. Les dépendances externes ne sont pas transférées.").size(theme::CAPTION));
+                    .push(text("Choisissez une installation de confiance et un dossier protégé. L’original reste intact. Dans Blender, utilisez le panneau Novalab pour exporter une révision, puis comparez-la ici. Les dépendances externes ne sont pas transférées.").size(theme::CAPTION));
             }
             if let Some(parent)=f.parent_asset{
                 let label=a.digital_linked.iter().find(|old|old.id==parent&&old.prosthesis==f.prosthesis).map(|old|old.name.as_str()).unwrap_or("Fichier associé");

@@ -1,0 +1,105 @@
+"""Optional Novalab session panel. No network, database access or persistent handlers."""
+bl_info = {"name": "Novalab Return", "author": "Novalab", "version": (0, 1, 0),
+           "blender": (3, 5, 0), "location": "3D View > Sidebar > Novalab",
+           "category": "Import-Export"}
+
+import bpy
+import os
+import tempfile
+from pathlib import Path
+
+
+def available(operator):
+    try:
+        operator.get_rna_type()
+        return True
+    except (RuntimeError, KeyError, AttributeError):
+        return False
+
+
+def export_selected(context, kind, path):
+    if kind == "blend":
+        return bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True)
+    if context.mode != "OBJECT":
+        raise ValueError("Passez en mode Objet.")
+    if not context.selected_objects or any(o.type != "MESH" for o in context.selected_objects):
+        raise ValueError("Sélectionnez uniquement les maillages à exporter.")
+    if kind == "stl":
+        if available(bpy.ops.wm.stl_export):
+            return bpy.ops.wm.stl_export(filepath=str(path), export_selected_objects=True,
+                                         global_scale=1.0, use_scene_unit=False)
+        return bpy.ops.export_mesh.stl(filepath=str(path), use_selection=True,
+                                       global_scale=1.0, use_scene_unit=False)
+    if kind == "ply":
+        if available(bpy.ops.wm.ply_export):
+            return bpy.ops.wm.ply_export(filepath=str(path), export_selected_objects=True,
+                                         global_scale=1.0)
+        return bpy.ops.export_mesh.ply(filepath=str(path), use_selection=True, global_scale=1.0)
+    if kind == "obj":
+        return bpy.ops.wm.obj_export(filepath=str(path), export_selected_objects=True,
+                                     export_materials=False, global_scale=1.0)
+    raise ValueError("Format non pris en charge.")
+
+
+class NOVALAB_OT_return(bpy.types.Operator):
+    bl_idname = "novalab.export_revision"
+    bl_label = "Préparer une révision"
+    directory: bpy.props.StringProperty(subtype="DIR_PATH")
+    kind: bpy.props.EnumProperty(items=[
+        ("stl", "STL", "Maillages sélectionnés"),
+        ("ply", "PLY", "Maillages sélectionnés"),
+        ("obj", "OBJ", "Géométrie sans matériaux"),
+        ("blend", "BLEND", "Copie de la scène complète")])
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        folder = Path(self.directory)
+        if not folder.is_absolute() or not folder.is_dir():
+            self.report({"ERROR"}, "Choisissez un dossier local protégé existant.")
+            return {"CANCELLED"}
+        # Unique directory, no overwrite of an existing project or revision.
+        try:
+            target = Path(tempfile.mkdtemp(prefix="novalab-revision-", dir=str(folder)))
+            path = target / ("revision." + self.kind)
+            result = export_selected(context, self.kind, path)
+            if "FINISHED" not in result or not path.is_file() or path.stat().st_size == 0:
+                raise RuntimeError("Export incomplet.")
+        except Exception as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Révision exportée : " + str(path))
+        return {"FINISHED"}
+
+
+class NOVALAB_PT_return(bpy.types.Panel):
+    bl_label = "Novalab"
+    bl_idname = "NOVALAB_PT_return"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Novalab"
+
+    def draw(self, context):
+        layout = self.layout
+        layout.label(text="Retour vers Novalab")
+        layout.label(text="Sélectionnez les maillages.")
+        for kind in ("stl", "ply", "obj", "blend"):
+            layout.operator("novalab.export_revision", text="Exporter " + kind.upper()).kind = kind
+        layout.label(text="Vérifiez unités et géométrie.")
+        layout.label(text="Comparez le fichier dans Novalab.")
+        layout.label(text="Aucune association automatique.")
+
+
+CLASSES = (NOVALAB_OT_return, NOVALAB_PT_return)
+
+
+def register():
+    for cls in CLASSES:
+        bpy.utils.register_class(cls)
+
+
+def unregister():
+    for cls in reversed(CLASSES):
+        bpy.utils.unregister_class(cls)

@@ -35,8 +35,17 @@ pub fn launch_copy(app:&super::DetectedApplication,copy:&Path,kind:Format)->Resu
     let mut cmd=std::process::Command::new(&now.candidate.executable);
     cmd.current_dir(now.candidate.executable.parent().ok_or("Installation indisponible.")?);
     cmd.arg("--factory-startup").arg("--disable-autoexec");
-    if let Some(code)=script(kind){cmd.arg("--python-exit-code").arg("1").arg("--python-expr").arg(code).arg("--").arg(copy);}
-    else{cmd.arg(copy);}
+    // Register the bundled panel only in this Blender session, after loading/importing.
+    // No installation, preference modification or automatic execution of project scripts.
+    const PANEL:&str=include_str!("../../integrations/blender/novalab_return.py");
+    let panel=format!("{}\nregister()",PANEL);
+    cmd.arg("--python-exit-code").arg("1");
+    if let Some(code)=script(kind){
+        let expression=format!("{code}\n{panel}");
+        cmd.arg("--python-expr").arg(expression).arg("--").arg(copy);
+    }else{
+        cmd.arg(copy).arg("--python-expr").arg(panel);
+    }
     cmd.spawn().map_err(|_|"Impossible de démarrer Blender.".to_owned())?;
     Ok(())
 }
