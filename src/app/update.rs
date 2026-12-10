@@ -19,6 +19,28 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
     }
 }
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if matches!(&msg,Message::CancelCadLaunch){a.cad_launch_pending=None;return Task::none();}
+    if matches!(&msg,Message::RequestCadLaunch(_)|Message::ConfirmCadLaunch){
+        if a.page!=Page::Settings||a.cad_discovery_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.dentaldb_review_job.is_some()||a.update_busy{return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){a.cad_launch_pending=None;return Task::none();}
+        match &msg{
+            Message::RequestCadLaunch(index)=>{
+                a.cad_launch_pending=a.cad_apps.get(*index).filter(|app|app.candidate.product!=crate::integrations::discovery::Product::DentalCad).cloned();
+                a.cad_discovery_error.clear();
+            },
+            Message::ConfirmCadLaunch=>{
+                if let Some(app)=a.cad_launch_pending.take(){
+                    if !a.cad_apps.iter().any(|current|current.candidate==app.candidate&&current.version==app.version){return Task::none();}
+                    match crate::integrations::launcher::launch(&app){
+                        Ok(())=>a.message=format!("Démarrage demandé : {}. Aucun dossier transmis.",app.candidate.product.label()),
+                        Err(e)=>a.cad_discovery_error=e,
+                    }
+                }
+            },
+            _=>{},
+        }
+        return Task::none();
+    }
     if let Message::CadConfigurationInspected(token,result)=&msg{
         if a.cad_discovery_job!=Some(*token){return Task::none();}
         a.cad_discovery_job=None;
@@ -56,7 +78,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
     if matches!(&msg,Message::ClearCadApps){
-        a.cad_configuration=None;a.cad_apps.clear();a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();a.cad_discovery_job=None;return Task::none();
+        a.cad_launch_pending=None;a.cad_configuration=None;a.cad_apps.clear();a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();a.cad_discovery_job=None;return Task::none();
     }
     if matches!(&msg,Message::DiscoverCadApps|Message::ChooseCadExecutable){
         if a.page!=Page::Settings||a.cad_discovery_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.dentaldb_review_job.is_some()||a.update_busy{return Task::none();}
@@ -64,15 +86,15 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
         let manual=matches!(&msg,Message::ChooseCadExecutable);
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        a.cad_configuration=None;a.cad_discovery_error.clear();
+        a.cad_launch_pending=None;a.cad_configuration=None;a.cad_discovery_error.clear();
         let worker=std::thread::Builder::new().name("novalab-cad-discovery".into()).spawn(move||{
             use crate::integrations as cad;
             let result=(||->Result<(bool,Vec<cad::DetectedApplication>,bool,usize),String>{
                 if manual{
                     let Some(path)=rfd::FileDialog::new().set_title("Choisir un exécutable CAO ou scanner").add_filter("Exécutable Windows",&["exe"]).pick_file()else{return Ok((true,vec![],false,0));};
                     let candidate=cad::discovery::inspect_executable(&path).ok_or("Exécutable non reconnu ou chemin indisponible.")?;
-                    let report=cad::discovery::Report{candidates:vec![candidate],..Default::default()};
-                    Ok((true,cad::describe_candidates(&report),false,0))
+                    let app=cad::diagnostics::select_executable(candidate.product,&candidate.executable).map_err(|e|e.message().to_owned())?;
+                    Ok((true,vec![app],false,0))
                 }else{
                     let report=cad::discover_installed();
                     Ok((false,cad::describe_candidates(&report),report.truncated,report.inaccessible))

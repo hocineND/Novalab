@@ -169,7 +169,21 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             text(format!("Version : {} · {}",app.version.map(|v|v.to_string()).unwrap_or_else(||"Non déterminée".into()),app.profile.label())).size(theme::CAPTION),
             text(app.candidate.executable.display().to_string()).size(theme::CAPTION)
         ].spacing(3));
+        if app.candidate.product==crate::integrations::discovery::Product::DentalCad{
+            cad=cad.push(text("Ouvrir DentalCAD depuis DentalDB avec un projet compatible.").size(theme::CAPTION));
+        }else{
+            cad=cad.push(controls::action_kind("Ouvrir le logiciel","forward",a.dark,ActionKind::Secondary).on_press_maybe((available&&a.cad_launch_pending.is_none()).then_some(Message::RequestCadLaunch(index))));
+        }
         if matches!(app.candidate.product,crate::integrations::discovery::Product::DentalDb|crate::integrations::discovery::Product::DentalCad){cad=cad.push(controls::action_kind("Examiner la configuration","settings",a.dark,ActionKind::Secondary).on_press_maybe(available.then_some(Message::InspectCadConfiguration(index))));}
+    }
+    if let Some(app)=&a.cad_launch_pending{
+        cad=cad.push(iced::widget::container(column![
+            text(format!("Ouvrir {} ?",app.candidate.product.label())).size(theme::HEADING),
+            text(app.candidate.executable.display().to_string()).size(theme::CAPTION),
+            text("Vérifiez que ce logiciel provient de votre installation de confiance. Aucun dossier patient ni argument de projet ne sera transmis.").size(theme::BODY),
+            row![controls::action_kind("Annuler","close",a.dark,ActionKind::Secondary).on_press(Message::CancelCadLaunch),
+                 controls::action_kind("Ouvrir","forward",a.dark,ActionKind::Primary).on_press_maybe(available.then_some(Message::ConfirmCadLaunch))].spacing(theme::SPACE)
+        ].spacing(theme::SPACE)).padding(theme::PAGE_PADDING).width(iced::Length::Fill).style(theme::panel));
     }
     if let Some(report)=&a.cad_configuration{
         let mut detail=column![text(format!("Configuration — {}",report.application)).size(theme::HEADING)].spacing(theme::SPACE);
@@ -183,7 +197,7 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if a.cad_discovery_partial||a.cad_discovery_unavailable>0{cad=cad.push(text("Certains emplacements n’ont pas été examinés ; la détection n’est pas exhaustive.").size(theme::CAPTION));}
     if !a.cad_discovery_error.is_empty(){cad=cad.push(text(&a.cad_discovery_error).size(theme::CAPTION));}
     if a.cad_discovery_done||!a.cad_apps.is_empty(){cad=cad.push(controls::action_kind("Effacer les résultats","close",a.dark,ActionKind::Quiet).on_press(Message::ClearCadApps));}
-    body=body.push(setting_card("Logiciels CAO / scanners","Détection locale à la demande : exocad, smart optics et Blender. Une détection ne confirme pas la compatibilité. Aucun logiciel lancé ni configuration modifiée.",cad));
+    body=body.push(setting_card("Logiciels CAO / scanners","Détection locale à la demande : exocad, smart optics et Blender. Une détection ne confirme pas la compatibilité. Lancement autonome sur confirmation, sans modification de configuration.",cad));
     let mut dentaldb=column![controls::action_kind(if a.dentaldb_review_job.is_some(){"Analyse en cours…"}else{"Examiner une base DentalDB"},"folder",a.dark,ActionKind::Secondary).on_press_maybe(a.dentaldb_review_job.is_none().then_some(Message::ReviewDentalDb))].spacing(theme::SPACE);
     if let Some(s)=&a.dentaldb_review{
         dentaldb=dentaldb.push(text(format!("{} dossiers · {} cabinets · {} patients · {} lignes techniques",s.projects,s.clients,s.patients,s.tooth_work_rows)))

@@ -35,6 +35,7 @@ pub mod clinical_gallery;
 pub mod outbound_capability;
 pub mod technical_export;
 pub mod configuration_report;
+pub mod launcher;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
