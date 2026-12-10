@@ -33,6 +33,9 @@ fn import_reviewed(db:&Path,actor:&crate::auth::Account,source:&Path,category:cr
     import_with_fingerprint(db,actor,source,category,allow_duplicate,None)
 }
 fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>)->Result<i64,String>{
+    import_with_origin(db,actor,source,category,allow_duplicate,approved,None)
+}
+fn import_with_origin(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>,legacy:Option<(i64,&str,crate::case_files::Folder,&str)>)->Result<i64,String>{
     let _lock=storage_lock(db)?;
     let current=crate::auth::current(db,actor.id)?;
     if current.session_version!=actor.session_version||current.role!=actor.role{return Err("Session indisponible.".into());}
@@ -40,7 +43,16 @@ fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,cat
     let base=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?;
     let canonical_base=base.canonicalize().map_err(|e|e.to_string())?;
     let canonical_source=source.canonicalize().map_err(|e|e.to_string())?;
-    if canonical_source.starts_with(&canonical_base)||canonical_base.starts_with(&canonical_source){return Err("Choisissez une source extérieure aux données actives.".into());}
+    if let Some((order,reference,folder,name))=legacy{
+        if crate::database::order_reference(db,order).ok().as_deref()!=Some(reference){return Err("Commande modifiée.".into());}
+        let exact=crate::case_files::migration_source(db,order,reference,folder,name)?;
+        if exact!=source||exact.canonicalize().map_err(|e|e.to_string())?!=canonical_source||!canonical_source.starts_with(canonical_base.join("cases")){
+            return Err("Source historique non autorisée.".into());
+        }
+        let expected=crate::integrations::import_policy::folder_category(folder).ok_or("Catégorie historique invalide.")?;
+        if expected!=category{return Err("Catégorie historique invalide.".into());}
+        if m.is_file(){crate::integrations::import_policy::validate_folder_file(source,name,folder)?;}
+    }else if canonical_source.starts_with(&canonical_base)||canonical_base.starts_with(&canonical_source){return Err("Choisissez une source extérieure aux données actives.".into());}
     if approved.is_some_and(|f| f.0!=m.is_dir()){return Err(REVISION_CHANGED.into());}
     if m.is_dir(){return import_project(db,actor,source,category,allow_duplicate,approved);}
     if !m.is_file()||m.len()>MAX_BYTES{return Err("Fichier ordinaire de 8 Gio maximum requis.".into());}
@@ -77,6 +89,16 @@ pub(crate) fn import_for_order(db:&Path,actor:&crate::auth::Account,order:i64,re
     if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{return Err("Ce contenu est déjà associé à la commande.".into());}
     let id=import_with_fingerprint(db,actor,source,category,false,Some(&approved))?;
     crate::database::link_order_import(db,actor,id,order,reference).map_err(|e|format!("{e} Copie vérifiée #{id} conservée dans la boîte numérique ; association à vérifier."))
+}
+/// Migrate one explicitly selected old case member without moving/deleting it.
+pub(crate) fn migrate_case_member(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,folder:crate::case_files::Folder,name:&str)->Result<bool,String>{
+    let source=crate::case_files::migration_source(db,order,reference,folder,name)?;
+    let category=crate::integrations::import_policy::folder_category(folder).ok_or("Catégorie historique invalide.")?;
+    let approved=revision_identity(&source)?;
+    if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{return Ok(false);}
+    let id=import_with_origin(db,actor,&source,category,false,Some(&approved),Some((order,reference,folder,name)))?;
+    crate::database::link_order_import(db,actor,id,order,reference).map_err(|e|format!("{e} Copie vérifiée #{id} conservée dans la boîte numérique."))?;
+    Ok(true)
 }
 pub(crate) fn max_items()->usize{MAX_ITEMS}
 #[cfg(test)]mod tests{

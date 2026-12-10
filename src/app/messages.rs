@@ -56,6 +56,7 @@ pub(crate) enum Message {
     PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CancelDigitalDrop, RemoveDigitalDrop(usize), DigitalAllowDuplicate(usize,bool),
     DigitalCategory(usize,crate::database::AssetCategory), ConfirmDigitalImport, DigitalImportFinished(u64,usize,Vec<(crate::digital_storage::ImportEntry,String)>), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
     OpenCaseFolder(i64,crate::case_files::Folder),
+    MigrateLegacy(String), LegacyMigrated(u64,i64,Result<bool,String>),
     BrowseCase(i64,crate::case_files::Folder), CaseSource(String), ImportCaseFile, RevealCaseFile(String), CloseCase, RefreshCase,
     ToggleNavigation, ClientQuery(String), CatalogueQuery(String),
     OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,

@@ -59,3 +59,20 @@ pub(super) fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Messag
     Task::perform(async move{receiver.await.map_err(|_|"Le travailleur d’import a été interrompu.".to_string())},move|result|Message::CaseJobFinished(token,order,folder,result))
 }
 
+
+pub(super) fn migrate_legacy(a:&mut App,name:String)->Task<Message>{
+    if a.documents.case_job.is_some()||a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||a.rx.editor.is_open()||a.production.editor.is_open(){return Task::none();}
+    let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+    let Some((order,folder))=a.documents.case_order.zip(a.documents.case_folder)else{return Task::none();};
+    if a.digital_order!=Some(order)||!case_order_selected(a,order)||!a.documents.case_entries.iter().any(|e|e.name==name){return Task::none();}
+    if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role&&allowed(new.role,&Message::ImportCaseFile)){return Task::none();}
+    let Ok(reference)=database::order_reference(&db,order)else{return Task::none();};
+    let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+    let worker=std::thread::Builder::new().name("novalab-legacy-migration".into()).spawn(move||{
+        let result=crate::digital_storage::migrate_case_member(&db,&account,order,&reference,folder,&name);
+        let _=tx.send(result);
+    });
+    if let Err(e)=worker{a.message=e.to_string();return Task::none();}
+    a.documents.case_job=Some(token);a.message="Enregistrement d’une copie vérifiée…".into();
+    Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Migration interrompue ; vérifiez le dossier et la boîte numérique.".into()))},move|result|Message::LegacyMigrated(token,order,result))
+}

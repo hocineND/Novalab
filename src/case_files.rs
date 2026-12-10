@@ -68,6 +68,14 @@ fn valid_name(name:&str)->bool{
     !name.is_empty()&&name!="."&&name!=".."&&!name.ends_with(['.',' '])&&!name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c))&&
     std::path::Path::new(name).components().count()==1
 }
+/// Resolve only an explicitly named member of the exact legacy order category.
+pub(crate) fn migration_source(db:&Path,id:i64,reference:&str,folder:Folder,name:&str)->Result<PathBuf,String>{
+    if !valid_name(name){return Err("Nom de fichier invalide.".into());}
+    let path=category(db,id,reference,folder)?.join(name);
+    let m=safe_meta(&path)?;
+    if !m.is_file()&&!m.is_dir(){return Err("Type non pris en charge.".into());}
+    Ok(path)
+}
 pub fn import_file(db:&Path,id:i64,reference:&str,folder:Folder,source:&Path)->Result<String,String>{
     let dir=category(db,id,reference,folder)?;
     let meta=safe_meta(source)?;
