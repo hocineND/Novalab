@@ -11,7 +11,8 @@ impl RecordedCost{
     pub fn total(&self)->Option<i64>{self.material.checked_add(self.labour)?.checked_add(self.machine)?.checked_add(self.other)?.checked_add(self.overhead.as_ref().map(|o|o.amount).unwrap_or(0))}
     pub fn full_actual(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0&&self.overhead.is_some(){self.total()}else{None}}
     pub fn full_variance(&self)->Option<i64>{self.full_actual()?.checked_sub(self.production_estimate.as_ref()?.total()?)}
-    pub fn complete(&self)->Option<i64>{if self.reviewed&&self.unknown_material==0{self.total()}else{None}}
+    pub fn complete(&self)->Option<i64>{self.full_actual()}
+    pub fn can_review(&self)->bool{self.unknown_material==0&&self.overhead.is_some()&&self.total().is_some()}
 }
 // Round half up using a wide integer, rejecting overflow and invalid values.
 pub fn proportional_cost(rate:i64,quantity:i64,divisor:i64)->Option<i64>{
@@ -29,7 +30,7 @@ pub fn recorded_cost(path:&Path,id:i64)->SqlResult<RecordedCost>{recorded_cost_o
 pub(crate) fn recorded_cost_on(c:&Connection,id:i64)->SqlResult<RecordedCost>{
     let (material,unknown_material):(i64,i64)=c.query_row("SELECT COALESCE(SUM(consumption_cost_minor),0),COUNT(*)-COUNT(consumption_cost_minor) FROM stock_movements WHERE prosthesis_id=?1 AND delta<0",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let (labour,other):(i64,i64)=c.query_row("SELECT COALESCE(SUM(CASE WHEN category='labour' THEN amount_minor ELSE 0 END),0),COALESCE(SUM(CASE WHEN category='other' THEN amount_minor ELSE 0 END),0) FROM production_cost_entries WHERE prosthesis_id=?1 AND voided=0",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    let reviewed=c.query_row("SELECT EXISTS(SELECT 1 FROM production_cost_review WHERE prosthesis_id=?1)",[id],|r|r.get(0))?;
+    let reviewed=c.query_row("SELECT EXISTS(SELECT 1 FROM production_cost_review r JOIN prostheses p ON p.id=r.prosthesis_id JOIN orders o ON o.id=p.order_id WHERE r.prosthesis_id=?1 AND p.stage='livree' AND o.cancelled=0)",[id],|r|r.get(0))?;
     let mut s=c.prepare("SELECT id,category,description,minutes,amount_minor FROM production_cost_entries WHERE prosthesis_id=?1 AND voided=0 ORDER BY id DESC")?;
     let entries=s.query_map([id],|r|Ok(CostEntry{id:r.get(0)?,category:r.get(1)?,description:r.get(2)?,minutes:r.get(3)?,amount:r.get(4)?}))?.collect::<SqlResult<Vec<_>>>()?;
     let mut q=c.prepare("SELECT m.id,i.name,i.unit,l.batch,-m.delta,m.consumption_cost_minor,datetime(m.changed_at,'localtime') FROM stock_movements m JOIN stock_lots l ON l.id=m.lot_id JOIN stock_items i ON i.id=l.item_id WHERE m.prosthesis_id=?1 AND m.delta<0 ORDER BY m.id DESC")?;
@@ -66,7 +67,7 @@ pub fn review_recorded_cost(path:&Path,id:i64,actor:&str)->SqlResult<()>{
     active(&tx,id)?;
     let stage:String=tx.query_row("SELECT stage FROM prostheses WHERE id=?1",[id],|r|r.get(0))?;
     let cost=recorded_cost_on(&tx,id)?;
-    if stage!="livree"||cost.unknown_material!=0||cost.total().is_none()||(cost.production_estimate.is_some()&&cost.overhead.is_none()){return Err(rusqlite::Error::InvalidQuery);}
+    if stage!="livree"||!cost.can_review(){return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO production_cost_review(prosthesis_id,actor) VALUES(?1,?2) ON CONFLICT(prosthesis_id) DO UPDATE SET actor=excluded.actor,reviewed_at=datetime('now')",params![id,actor])?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Coût de production vérifié',?2)",params![actor,id.to_string()])?;
     tx.commit()
@@ -205,5 +206,18 @@ fn material_variance_on(c:&Connection,id:i64,plan:&super::PrescriptionMaterialPl
         l.actual_amount=Some(130);l.planned_amount=None;assert_eq!(l.cost_delta(),None);
         l.planned_quantity=None;assert_eq!(l.cost_delta(),Some(130));assert_eq!(l.quantity_delta(),Some(2500));
         l.actual_unit="mL".into();assert_eq!(l.quantity_delta(),None);assert_eq!(l.cost_delta(),None);
+    }
+}
+
+#[cfg(test)]mod full_cost_tests{
+    use super::*;
+    #[test]fn legacy_review_is_not_complete_without_overhead(){
+        let mut c=RecordedCost{reviewed:true,material:100,labour:200,machine:300,other:50,..Default::default()};
+        assert_eq!(c.total(),Some(650));assert_eq!(c.complete(),None);assert!(!c.can_review());
+        c.overhead=Some(super::super::ActualOverhead{id:1,rate:None,minutes:0,hourly:None,amount:0,reason:"Sans charges".into()});
+        assert_eq!(c.complete(),Some(650));assert!(c.can_review());
+        c.unknown_material=1;assert_eq!(c.complete(),None);assert!(!c.can_review());
+        c.unknown_material=0;c.reviewed=false;assert_eq!(c.complete(),None);assert!(c.can_review());
+        c.material=i64::MAX;assert!(!c.can_review());
     }
 }

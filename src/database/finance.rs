@@ -628,11 +628,14 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let pending=invoice_candidates(path)?;
     let blocked_orders=pending.iter().filter(|v|v.blocker.is_some()).count();
     let pending_billing=pending.iter().filter(|v|v.blocker.is_none()).try_fold(0i64,|sum,v|sum.checked_add(v.total.unwrap_or(0))).ok_or(rusqlite::Error::InvalidQuery)?;
-    // Compare matched estimated costs and billed revenue only, never infer missing cost as zero.
-    let (known_cost,matched_sales,costed_lines,uncosted_lines):(i64,i64,i64,i64)=c.query_row("SELECT COALESCE(SUM(p.estimated_cost_minor),0),COALESCE(SUM(CASE WHEN p.estimated_cost_minor IS NOT NULL THEN l.amount_minor ELSE 0 END),0),COUNT(p.estimated_cost_minor),COUNT(*)-COUNT(p.estimated_cost_minor) FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id JOIN prostheses p ON p.id=l.prosthesis_id WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    // All public cost summaries use the same comprehensive matched cohorts.
     let profitability=profit_lines(&c,month)?;
     let mut comparison=ProfitGroup::default();
     for line in &profitability{comparison.add(line).ok_or(rusqlite::Error::InvalidQuery)?;}
+    let known_cost=comparison.planned_cost;
+    let matched_sales=comparison.planned_sale;
+    let costed_lines=i64::try_from(comparison.planned).map_err(|_|rusqlite::Error::InvalidQuery)?;
+    let uncosted_lines=i64::try_from(comparison.lines.checked_sub(comparison.planned).ok_or(rusqlite::Error::InvalidQuery)?).map_err(|_|rusqlite::Error::InvalidQuery)?;
     let reviewed_actual_cost=comparison.verified_cost;
     let reviewed_actual_sales=comparison.verified_sale;
     let reviewed_actual_lines=i64::try_from(comparison.verified).map_err(|_|rusqlite::Error::InvalidQuery)?;

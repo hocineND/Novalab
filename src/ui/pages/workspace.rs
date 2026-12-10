@@ -429,8 +429,8 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     text(format!("Matière : {} · Main-d’œuvre : {} · Machines : {} · Autres : {} · Charges indirectes : {}",fmt(Some(c.material)),fmt(Some(c.labour)),fmt(Some(c.machine)),fmt(Some(c.other)),fmt(c.overhead.as_ref().map(|o|o.amount)))),
                     text(format!("Total enregistré : {}",fmt(c.total()))).size(20),
                     text(format!("{} consommation(s) sans coût · {}",c.unknown_material,if c.reviewed{"Vérifié"}else{"Non vérifié"})).size(12),
-                    text(format!("Marge sur coût vérifié : {}",fmt(p.agreed_price.zip(c.complete()).and_then(|(s,c)|s.checked_sub(c))))),
-                    text(format!("Écart réel / estimation (après vérification) : {}",fmt(c.complete().zip(p.estimated_cost).and_then(|(actual,estimate)|actual.checked_sub(estimate))))),
+                    text(format!("Marge au prix convenu (avant remise de facture) : {}",fmt(p.agreed_price.zip(c.complete()).and_then(|(s,c)|s.checked_sub(c))))),
+                    text(format!("Écart complet réel / prévision (après vérification) : {}",fmt(c.full_variance()))),
                     text("Imputez le temps réellement utilisé pour cette prothèse.").size(theme::CAPTION)].spacing(8);
                 costs=costs.push(resource_usage_panel(a));
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Charges indirectes imputées").size(theme::HEADING));
@@ -542,7 +542,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                 costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Main-d’œuvre et frais imputés").size(theme::HEADING));
                 for e in &c.entries{costs=costs.push(row![text(format!("{} · {}{} · {}",if e.category=="labour"{"Main-d’œuvre"}else{"Autres frais"},e.description,e.minutes.map(|m|format!(" ({m} min)")).unwrap_or_default(),fmt(Some(e.amount)))).width(Length::Fill),button("Annuler l’entrée").style(crate::ui::theme::quiet).on_press(Message::VoidRecordedCost(e.id))].spacing(8));}
                 costs=costs.push(text("Vérifiez que toutes les consommations et heures sont enregistrées avant de confirmer.").size(12))
-                    .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.unknown_material==0&&c.total().is_some()&&!c.reviewed&&!a.production.cost_draft_pending()&&(c.production_estimate.is_none()||c.overhead.is_some())).then_some(Message::ReviewRecordedCost)));
+                    .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.can_review()&&!c.reviewed&&!a.production.cost_draft_pending()).then_some(Message::ReviewRecordedCost)));
                 panel=panel.push(container(costs).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
             }
         }
