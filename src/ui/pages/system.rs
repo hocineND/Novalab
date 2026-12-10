@@ -202,7 +202,7 @@ pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'
             requests=requests.push(iced::widget::horizontal_rule(1)).push(text(format!("{} · #{}",r.username,r.id)).size(theme::BODY)).push(text(&r.created).size(theme::CAPTION));
             if let Some(name)=&r.new_name{requests=requests.push(text(format!("Nom : {} → {name}",r.old_name)));}
             if let Some(function)=&r.new_function{requests=requests.push(text(format!("Fonction : {} → {function}",r.old_function)));}
-            if own{requests=requests.push(text("Ancienne demande administrative : corrigez votre identité directement dans Mon compte.").size(theme::CAPTION)).push(controls::action("Mon compte","user",a.dark,false).on_press(Message::Navigate(Page::MyAccount)));}
+            if own{requests=requests.push(text("Ancienne demande administrative : corrigez votre identité directement dans Mon compte.").size(theme::CAPTION)).push(controls::action("Mon compte","user",a.dark,false).on_press(Message::Navigate(crate::Page::MyAccount)));}
             else if a.review_request==Some(r.id){
                 requests=requests.push(controls::labelled("Motif prédéfini",iced::widget::pick_list(crate::profiles::REVIEW_REASONS.to_vec(),crate::profiles::REVIEW_REASONS.iter().copied().find(|s|*s==a.review_note.as_str()),|s:&str|Message::ReviewNote(s.to_owned())).placeholder("Choisir un motif…").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)))
                     .push(controls::labelled("Motif modifiable (obligatoire en cas de refus)",controls::field("Précisez la décision",&a.review_note).on_input(Message::ReviewNote)))
