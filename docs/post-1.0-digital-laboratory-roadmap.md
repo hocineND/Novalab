@@ -23,3 +23,5 @@ Superseded release scheduling: stable-channel 1.1 pilot, then versions 1.2–1.6
 Bilateral data exchange details: [exocad exchange specification](exocad-bilateral-exchange-1.3.md). The revised 1.3 sequence supersedes earlier connector-only scheduling.
 
 Compatibility priorities: DentalCAD 3.0 Galway and 3.2 Elefsina (original and FR), smart optics Activity 880/legacy Activity and dental Scan, Blender 3.5. See [compatibility matrix](exocad-compatibility-targets.md). Keep external viewer optional, native preview 1.4, and exocam/exoprint manufacturing exchange 1.6.
+
+Expanded D6 scope: configuration-driven ecosystem discovery, dynamic technical catalogues, status evidence and reviewed stock/cost recipe mapping. D5 includes semantic object rendering independent of clinical shade; D7 includes verified printer/nesting workflows and actual consumption. See [ecosystem roadmap](dental-ecosystem-roadmap.md) for updated sequence and evidence boundaries.

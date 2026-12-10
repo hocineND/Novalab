@@ -3,10 +3,10 @@
 1.1.0: stable-channel pilot, maintenance only on release/1.1; actual laboratory acceptance pending. main remains baseline/integration; publish/1.1 is the explicit hosted packaging and stable-channel publication trigger. No experimental feature merges into release/1.1. Future branches initially share the 1.1 baseline; integrate prerequisite changes in order before implementing dependent features, not independent incompatible forks.
 
 - feature/1.2: digital inbox, asset registry, global drag-and-drop, contextual classification and association (D1–D3).
-- feature/1.3: self-configuring digital integrations (software discovery, safe configuration/rollback, DentalDB/DentalCAD, smart optics dental Scan, Blender, bilateral project and metadata exchange, initial data migration and identity mapping), digital file management, revisions, permissions and traceability (D4,D6). See [integration specification](digital-integrations-1.3.md).
-- feature/1.4: native 3D scan/restoration preview, STL/PLY/OBJ first; CAM project inspection where supported (D5).
-- feature/1.5: advanced backup/recovery, experimental opt-in cloud backup and synchronization; DriveCraft/rclone reference, encryption and recovery before actual patient uploads, no active SQLite sync.
-- feature/1.6: exocam/CAM exchange, multi-order manufacturing jobs, explicit cost allocation, watched folders, secure local iPhone access (D7–D9). Scope subject to pilot feedback, no commitment to all features at once.
+- feature/1.3: intelligent dental ecosystem: dynamic discovery, safe configuration, external identities, technical catalogue, supported bilateral project exchange, scanner/CAD/Blender adapters, status synchronization, inventory and estimated cost mapping; digital file provenance and permissions (D4,D6). See [integration specification](digital-integrations-1.3.md) and [ecosystem roadmap](dental-ecosystem-roadmap.md).
+- feature/1.4: native STL/PLY/OBJ scan/restoration preview, semantic object visualization and assemblies, comparison where coordinate registration is verified, optional external viewer; no clinical shade inference from rendering colors (D5).
+- feature/1.5: advanced backup/recovery and integration configuration portability with redacted or protected settings; experimental opt-in cloud backup, encryption and verified recovery before patient uploads, no active SQLite sync.
+- feature/1.6: verified CAM/exocam/exoprint and printer/nesting exchange, multi-order manufacturing jobs, actual material consumption and explicit cost allocation, watched folders, secure local iPhone access (D7–D9). Scope subject to pilot feedback.
 
 See post-1.0-digital-laboratory-roadmap.md and post-1.0-cloud-roadmap.md. Branches are planning baselines, not completed features. Stable-channel release is a pilot, not completed user acceptance. S7 validation 48511069289 passed before version bump. Hosted package workflow rechecks all targets and tests before release.
 
@@ -23,13 +23,16 @@ Integrate and publish one feature version at a time: 1.2 → 1.3 → 1.4 → 1.5
 1.2.5f interrupted imports and 1.2.5g bundle compatibility implemented; not compiled. Next: consolidated regression/migration and Windows UI tests, resolve failures, verify full recovery with a schema-51 fixture and current CAD folders, then integrate and validate main. Only then integrate 1.3 components into the application.
 
 ## Approved 1.3 implementation sequence
-- 1.3.1: automatic Windows software discovery, version/capability detection and manual fallback.
-- 1.3.2: version-specific configuration profiles, safe XML patching, backup, rollback, scoped Windows UAC and diagnostics.
-- 1.3.3: initial DentalDB data import, external identity registry, dentist/patient-reference/technician/material mapping and duplicate review.
-- 1.3.4: bilateral DentalDB/DentalCAD project exchange, supported Send to Novalab button, .dentalProject and .constructionInfo metadata parsing, explicit FDI mapping, prescription prefill and revision provenance.
-- 1.3.5: smart optics Activity 880 legacy software, dental Scan and Model Creator workflow integration where supported.
-- 1.3.6: Blender connector and controlled model/revision exchange.
-- 1.3.7: idempotent synchronization, conflict resolution, permissions, diagnostics and consolidated integration testing.
+- 1.3.1: extensible on-demand Windows ecosystem discovery (registry, shortcuts, vendor paths, DentalDB launch definitions, manual fallback); distinguish configured, unresolved, executable found, verified compatible and licensed/unknown.
+- 1.3.2: version-specific configuration profiles, safe XML patching, durable backup, atomic replacement, rollback, scoped UAC and diagnostics.
+- 1.3.3: read-only initial DentalDB import, external identity registry, dentist/patient-reference/technician/project mapping, duplicate review.
+- 1.3.4: dynamic technical catalogue ingestion: material/work type/parameter IDs, shade options, compatibility, provenance, catalogue revisions and reviewed French labels; no physical stock creation by inference.
+- 1.3.5: bilateral project and metadata exchange through supported interfaces; DentalDB handoff, project and construction metadata, FDI mapping, prescription prefill, revision provenance.
+- 1.3.6: scanner and CAD module adapters: legacy Activity, dental Scan, Model Creator and other discovered candidates only after individual verification.
+- 1.3.7: Blender connector and controlled model/revision exchange.
+- 1.3.8: status mapping, evidence-based progress suggestions, idempotency, three-way conflict review, explicit acknowledgements and retries.
+- 1.3.9: reviewed links from technical catalogue to Novalab materials, stock SKUs and cost recipes; estimates from local prices and labor, no automatic stock deduction or price changes.
+- 1.3.10: permissions, diagnostics, migration/regression and installed-software acceptance testing; finish all release gates before 1.4.
 No code editing by the laboratory operator. No unattended third-party configuration changes. Native Windows, on-demand discovery and no mandatory background service. 1.2 integration gate remains unchanged.
 
 Approved synchronization architecture: [bilateral exocad exchange specification](exocad-bilateral-exchange-1.3.md). No direct SQL writes into DentalDB; exact supported interfaces and release compatibility are acceptance gates.
@@ -38,3 +41,5 @@ Approved synchronization architecture: [bilateral exocad exchange specification]
 
 ## Approved compatibility targets and research findings
 Primary laboratory target: exocad DentalCAD/DentalDB 3.2 Elefsina, including original release and 2024 Feature Release as separate build profiles where needed. Additional first-class target: 3.0 Galway. No assumed compatibility for 3.1 or later versions. Separate legacy smart optics Activity and modern dental Scan profiles; Activity 880 hardware reported, Activity 2.8 requested historically, installed software version pending. Blender 3.5 initial target, installed build pending. See [compatibility and research matrix](exocad-compatibility-targets.md). Prioritize configuration overrides, configured project/database location discovery, material catalogue mapping, database/project identity, distinct prescription/design/denture colour metadata, external scene preview and documented handoff methods. Investigate protocol-based launch for Elefsina FR only after verification. Model Creator outputs in 1.3; native preview 1.4; exocam/exoprint and production exchange 1.6. Source PDFs are not distributed. All supported claims require version-specific fixtures and practical tests.
+
+The expanded 1.3.1–1.3.10 sequence supersedes older milestone numbering in historical implementation notes. Current isolated foundations are committed but not compiled or wired; no release or compatibility claim. See [ecosystem roadmap](dental-ecosystem-roadmap.md).

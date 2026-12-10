@@ -7,12 +7,12 @@ Status: approved design targets, not certification. Target exact installed build
 | Detection and build/version identification | Target | Target; distinguish FR | 1.3.1 |
 | Effective configuration and reversible override | Verify exact installed configuration | Verify exact installed configuration | 1.3.2 |
 | Configured project and database path discovery | Target | Target | 1.3.2–3 |
-| Customer/patient-reference/project import and material catalogue mapping | Target, read-only or supported export | Target, read-only or supported export | 1.3.3 |
-| Originating database and project identity | Validate metadata and persistence | Validate metadata and persistence | 1.3.3–4 |
-| External project action / supported launch | Target, test parameter handling | Target, test parameter handling | 1.3.4 |
-| Project and construction metadata | Build-specific parser | Build-specific parser | 1.3.4 |
-| Optional protocol launch | Not assumed | FR investigation only; not verified | 1.3.4 |
-| Model Creator and scanner exchange | Licensed modules and documented outputs only | Same | 1.3.5 |
+| Customer/patient-reference/project import and material catalogue mapping | Target, read-only or supported export | Target, read-only or supported export | 1.3.3–4 |
+| Originating database and project identity | Validate metadata and persistence | Validate metadata and persistence | 1.3.3–5 |
+| External project action / supported launch | Target, test parameter handling | Target, test parameter handling | 1.3.5 |
+| Project and construction metadata | Build-specific parser | Build-specific parser | 1.3.5 |
+| Optional protocol launch | Not assumed | FR investigation only; not verified | 1.3.5 |
+| Model Creator and scanner exchange | Licensed modules and documented outputs only | Same | 1.3.6 |
 | Optional external scene viewer | Verify invocation | Verify invocation | 1.3–1.4 |
 | Native STL/PLY/OBJ preview | Independent of CAD version | Independent of CAD version | 1.4 |
 | Manufacturing queue, exoprint/exocam, material blanks | Investigate supported exchange | Investigate supported exchange | 1.6 |
