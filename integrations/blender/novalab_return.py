@@ -6,7 +6,11 @@ bl_info = {"name": "Novalab Return", "author": "Novalab", "version": (0, 1, 0),
 import bpy
 import os
 import tempfile
+import sys
 from pathlib import Path
+
+NOVALAB_KIND = None
+NOVALAB_FOLDER = None
 
 
 def available(operator):
@@ -74,6 +78,38 @@ class NOVALAB_OT_return(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class NOVALAB_OT_send(bpy.types.Operator):
+    bl_idname = "novalab.send_revision"
+    bl_label = "Envoyer à Novalab"
+    bl_description = "Préparer un retour dans le format d’origine, sans remplacer le fichier source"
+
+    def execute(self, context):
+        folder, kind = NOVALAB_FOLDER, NOVALAB_KIND
+        if folder is None or kind not in {"stl", "ply", "obj", "blend"}:
+            self.report({"ERROR"}, "Session Novalab indisponible.")
+            return {"CANCELLED"}
+        destination = folder / ("return." + kind)
+        if destination.exists():
+            self.report({"ERROR"}, "Retour déjà préparé. Examinez-le dans Novalab avant un nouveau transfert.")
+            return {"CANCELLED"}
+        try:
+            # Write to a private temporary directory and publish only a completed file.
+            with tempfile.TemporaryDirectory(prefix="return-", dir=str(folder)) as temp:
+                path = Path(temp) / ("revision." + kind)
+                result = export_selected(context, kind, path)
+                if "FINISHED" not in result or not path.is_file() or path.stat().st_size == 0:
+                    raise RuntimeError("Export incomplet.")
+                # Windows rename refuses an existing destination.
+                if destination.exists():
+                    raise RuntimeError("Retour déjà préparé.")
+                os.rename(path, destination)
+        except Exception as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Retour prêt. Cliquez sur Examiner le retour Blender dans Novalab.")
+        return {"FINISHED"}
+
+
 class NOVALAB_PT_return(bpy.types.Panel):
     bl_label = "Novalab"
     bl_idname = "NOVALAB_PT_return"
@@ -85,6 +121,10 @@ class NOVALAB_PT_return(bpy.types.Panel):
         layout = self.layout
         layout.label(text="Retour vers Novalab")
         layout.label(text="Sélectionnez les maillages.")
+        if NOVALAB_KIND is not None:
+            layout.operator("novalab.send_revision")
+            layout.separator()
+            layout.label(text="Autres exports manuels")
         for kind in ("stl", "ply", "obj", "blend"):
             layout.operator("novalab.export_revision", text="Exporter " + kind.upper()).kind = kind
         layout.label(text="Vérifiez unités et géométrie.")
@@ -92,7 +132,7 @@ class NOVALAB_PT_return(bpy.types.Panel):
         layout.label(text="Aucune association automatique.")
 
 
-CLASSES = (NOVALAB_OT_return, NOVALAB_PT_return)
+CLASSES = (NOVALAB_OT_return, NOVALAB_OT_send, NOVALAB_PT_return)
 
 
 def register():

@@ -1,5 +1,5 @@
 //! Explicit local Blender handoff; no embedded runtime or vendor configuration writes.
-use std::path::Path;
+use std::path::{Path,PathBuf};
 use super::{diagnostics,discovery::{self,Product},version::FileVersion};
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
@@ -18,6 +18,34 @@ fn script(format:Format)->Option<&'static str>{
         Format::Ply=>Some("import bpy,sys\np=sys.argv[sys.argv.index('--')+1]\nbpy.ops.wm.read_factory_settings(use_empty=True)\ntry:\n    bpy.ops.wm.ply_import.get_rna_type()\nexcept (RuntimeError,KeyError,AttributeError):\n    bpy.ops.import_mesh.ply(filepath=p)\nelse:\n    bpy.ops.wm.ply_import(filepath=p)"),
         Format::Obj=>Some("import bpy,sys\np=sys.argv[sys.argv.index('--')+1]\nbpy.ops.wm.read_factory_settings(use_empty=True)\nbpy.ops.wm.obj_import(filepath=p)")
     }
+}
+impl Format{
+    pub fn extension(self)->&'static str{match self{Self::Blend=>"blend",Self::Stl=>"stl",Self::Ply=>"ply",Self::Obj=>"obj"}}
+}
+#[derive(Debug,Clone)]
+pub struct ReturnSession{
+    pub order:i64,pub asset:i64,pub actor:i64,pub session_version:i64,
+    pub folder:PathBuf,pub kind:Format,pub original:(String,String,u64,String),
+}
+impl ReturnSession{
+    pub fn result_file(&self)->Result<PathBuf,String>{
+        let path=self.folder.join(format!("return.{}",self.kind.extension()));
+        if !discovery::safe_ancestors(&path)||!discovery::safe_metadata(&path).is_some_and(|m|m.is_file()&&m.len()>0){return Err("Aucun retour disponible. Dans Blender, utilisez Envoyer à Novalab.".into());}
+        Ok(path)
+    }
+}
+/// Unique working directory outside the active database. No persistent watcher.
+pub fn create_session_folder(parent:&Path,db:&Path)->Result<PathBuf,String>{
+    use rand::{rngs::OsRng,RngCore};
+    if !discovery::safe_ancestors(parent)||!discovery::safe_metadata(parent).is_some_and(|m|m.is_dir()){return Err("Dossier local non autorisé.".into());}
+    let parent=parent.canonicalize().map_err(|_|"Dossier indisponible.")?;
+    let base=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?.canonicalize().map_err(|_|"Stockage indisponible.")?;
+    if parent.starts_with(&base){return Err("Choisissez un dossier extérieur aux données actives.".into());}
+    let mut random=[0u8;16];OsRng.try_fill_bytes(&mut random).map_err(|_|"Identifiant indisponible.")?;
+    let key=random.iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("");
+    let folder=parent.join(format!("novalab-blender-{key}"));
+    std::fs::create_dir(&folder).map_err(|_|"Impossible de créer le dossier de travail.")?;
+    Ok(folder)
 }
 pub fn validate_executable(path:&Path)->Result<super::DetectedApplication,String>{
     let app=diagnostics::select_executable(Product::Blender,path).map_err(|e|e.message().to_owned())?;
@@ -38,13 +66,15 @@ pub fn launch_copy(app:&super::DetectedApplication,copy:&Path,kind:Format)->Resu
     // Register the bundled panel only in this Blender session, after loading/importing.
     // No installation, preference modification or automatic execution of project scripts.
     const PANEL:&str=include_str!("../../integrations/blender/novalab_return.py");
-    let panel=format!("{}\nregister()",PANEL);
+    let panel=format!("{}\nNOVALAB_KIND = sys.argv[sys.argv.index('--')+2]\nNOVALAB_FOLDER = Path(sys.argv[sys.argv.index('--')+1]).parent\nregister()",PANEL);
+    // Keep source and format out of Python source code, including for BLEND.
+    cmd.arg("--python-expr").arg("import sys");
     cmd.arg("--python-exit-code").arg("1");
     if let Some(code)=script(kind){
         let expression=format!("{code}\n{panel}");
-        cmd.arg("--python-expr").arg(expression).arg("--").arg(copy);
+        cmd.arg("--python-expr").arg(expression).arg("--").arg(copy).arg(kind.extension());
     }else{
-        cmd.arg(copy).arg("--python-expr").arg(panel);
+        cmd.arg(copy).arg("--python-expr").arg(panel).arg("--").arg(copy).arg(kind.extension());
     }
     cmd.spawn().map_err(|_|"Impossible de démarrer Blender.".to_owned())?;
     Ok(())
