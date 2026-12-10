@@ -69,7 +69,39 @@ fn identity(c:&Connection)->Result<DatabaseIdentity,Error>{
     if id==[0;16]||rows.next().map_err(|_|Error::Query)?.is_some(){return Err(Error::InvalidIdentity);}
     Ok(DatabaseIdentity(id))
 }
+/// Bounded, read-only technical review; never a local prescription.
+#[derive(Debug,Clone)]
+pub struct TechnicalReview{
+    pub case_id:i64,pub rows:Vec<TechnicalRow>,pub truncated:bool,
+}
+#[derive(Debug,Clone)]
+pub struct TechnicalRow{
+    pub position:String,pub work:String,pub material:String,pub shades:String,pub reference:bool,
+}
 impl Snapshot{
+    pub fn review_case(&self,id:i64)->Result<TechnicalReview,Error>{
+        let exists:bool=self.conn.query_row("SELECT EXISTS(SELECT 1 FROM main.Treatment WHERE treatment_id=?1)",[id],|r|r.get(0)).map_err(|_|Error::Query)?;
+        if !exists{return Err(Error::InvalidRecord);}
+        let page=self.tooth_work(id,None,250)?;
+        let mut rows=Vec::new();let mut truncated=page.next.is_some();
+        for row in page.rows{
+            let position=match row.position{ToothPosition::Missing=>"—".into(),ToothPosition::Integer(n)=>n.to_string(),ToothPosition::Text(s)=>s};
+            let params=self.material_parameters(id,row.source_row,None,50)?;
+            truncated|=params.next.is_some();
+            let mut shades=params.rows.iter().filter_map(|p|p.shade_candidate().map(str::to_owned)).collect::<Vec<_>>();
+            shades.sort();shades.dedup();
+            rows.push(TechnicalRow{position,work:row.work_type.unwrap_or_else(||"—".into()),material:row.material.unwrap_or_else(||"—".into()),shades:shades.join(" / "),reference:row.role!=WorkRole::RequiresCatalogueReview});
+        }
+        Ok(TechnicalReview{case_id:id,rows,truncated})
+    }
+    pub fn case_ids(&self,after:Option<i64>)->Result<(Vec<i64>,Option<i64>),Error>{
+        let mut stmt=self.conn.prepare("SELECT treatment_id FROM main.Treatment WHERE (?1 IS NULL OR treatment_id>?1) ORDER BY treatment_id LIMIT 51").map_err(|_|Error::Query)?;
+        let mut ids=stmt.query_map([after],|r|r.get::<_,i64>(0)).map_err(|_|Error::Query)?.collect::<rusqlite::Result<Vec<_>>>().map_err(|_|Error::InvalidRecord)?;
+        let more=ids.len()>50;ids.truncate(50);
+        let next=if more{ids.last().copied()}else{None};
+        Ok((ids,next))
+    }
+
     /// Explicit local selection, no immutable flag (live WAL must be honored).
     /// A read transaction pins a consistent SQLite snapshot; drop promptly so
     /// rollback-journal writers/WAL checkpointing are not delayed unnecessarily.

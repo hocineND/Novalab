@@ -165,6 +165,18 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             .push(text("Aucune commande créée. Les correspondances cliniques et techniques doivent être validées avant tout transfert.").size(theme::CAPTION))
             .push(controls::action_kind("Effacer le résultat","close",a.dark,ActionKind::Secondary).on_press(Message::ClearDentalDbReview));
     }
+    if !a.dentaldb_cases.is_empty(){
+        dentaldb=dentaldb.push(iced::widget::pick_list(a.dentaldb_cases.clone(),a.dentaldb_case.as_ref().map(|c|c.case_id),Message::DentalDbCase).placeholder("Choisir un dossier technique").style(theme::dropdown));
+        if a.dentaldb_more{dentaldb=dentaldb.push(text("Premiers 50 dossiers uniquement.").size(theme::CAPTION));}
+    }
+    if let Some(case)=&a.dentaldb_case{
+        dentaldb=dentaldb.push(text(format!("Dossier #{} — données source à vérifier",case.case_id)).size(theme::HEADING));
+        for r in &case.rows{
+            dentaldb=dentaldb.push(text(format!("Position {} · {} · {}{}{}",r.position,r.work,r.material,if r.shades.is_empty(){String::new()}else{format!(" · Teinte : {}",r.shades)},if r.reference{" · Référence non productive"}else{" · Correspondance à vérifier"})).size(theme::CAPTION));
+        }
+        if case.truncated{dentaldb=dentaldb.push(text("Résultat partiel : limite de lecture atteinte.").size(theme::CAPTION));}
+        dentaldb=dentaldb.push(text("Numérotation, matériaux et teintes non convertis. Aucun regroupement automatique en prothèses.").size(theme::CAPTION));
+    }
     if !a.dentaldb_review_error.is_empty(){dentaldb=dentaldb.push(text(&a.dentaldb_review_error).size(theme::CAPTION));}
     body=body.push(setting_card("exocad — DentalDB","Examen local en lecture seule. Aucun nom de patient affiché ni aucune modification de la base source.",dentaldb));
     body=body.push(text("Préférences du laboratoire").size(theme::HEADING))

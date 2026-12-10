@@ -23,20 +23,20 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if a.dentaldb_review_job!=Some(*token){return Task::none();}
         a.dentaldb_review_job=None;
         if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
-        match result{Ok(Some(summary))=>a.dentaldb_review=Some(summary.clone()),Ok(None)=>{},Err(e)=>a.dentaldb_review_error=e.clone()}
+        match result{Ok(Some((path,summary,cases,next)))=>{a.dentaldb_source=Some(path.clone());a.dentaldb_review=Some(*summary);a.dentaldb_cases=cases.clone();a.dentaldb_more=next.is_some();},Ok(None)=>{},Err(e)=>a.dentaldb_review_error=e.clone()}
         return Task::none();
     }
     if matches!(&msg,Message::ClearDentalDbReview){
-        a.dentaldb_review=None;a.dentaldb_review_error.clear();return Task::none();
+        a.dentaldb_review=None;a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;a.dentaldb_review_job=None;a.dentaldb_review_error.clear();return Task::none();
     }
     if matches!(&msg,Message::ReviewDentalDb){
         if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy{return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
-        a.dentaldb_review=None;a.dentaldb_review_error.clear();
+        a.dentaldb_review=None;a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;a.dentaldb_review_error.clear();
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
         let worker=std::thread::Builder::new().name("novalab-dentaldb-review".into()).spawn(move||{
-            let result=(||->Result<Option<crate::integrations::dentaldb::Summary>,String>{
+            let result=(||->Result<Option<(PathBuf,crate::integrations::dentaldb::Summary,Vec<i64>,Option<i64>)>,String>{
                 let Some(path)=rfd::FileDialog::new().set_title("Choisir la base DentalDB en lecture seule").add_filter("SQLite",&["sqlite","sqlite3","db"]).pick_file()else{return Ok(None);};
                 if !auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Err("Session indisponible.".into());}
                 let path=path.canonicalize().map_err(|_|"Base inaccessible.")?;
@@ -44,12 +44,35 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
                 if path.starts_with(local){return Err("Sélectionnez une base DentalDB extérieure aux données Novalab.".into());}
                 let snapshot=crate::integrations::dentaldb::Snapshot::open(&path).map_err(|e|format!("Base DentalDB non validée : {e:?}."))?;
                 let summary=snapshot.summary().map_err(|_|"Lecture de la structure DentalDB impossible.")?;
-                Ok(Some(summary))
+                let (cases,next)=snapshot.case_ids(None).map_err(|_|"Liste des dossiers indisponible.")?;
+                Ok(Some((path,summary,cases,next)))
             })();let _=tx.send(result);
         });
         if worker.is_err(){a.dentaldb_review_error="Analyse indisponible.".into();return Task::none();}
         a.dentaldb_review_job=Some(token);
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::DentalDbReviewed(token,result));
+    }
+    if let Message::DentalDbCaseReviewed(token,result)=&msg{
+        if a.dentaldb_review_job!=Some(*token){return Task::none();}
+        a.dentaldb_review_job=None;
+        if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        match result{Ok(case)=>a.dentaldb_case=Some(case.clone()),Err(e)=>a.dentaldb_review_error=e.clone()}
+        return Task::none();
+    }
+    if let Message::DentalDbCase(id)=&msg{
+        if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||!a.dentaldb_cases.contains(id){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
+        let Some(source)=a.dentaldb_source.clone()else{return Task::none();};
+        let id=*id;let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        a.dentaldb_case=None;a.dentaldb_review_error.clear();
+        let worker=std::thread::Builder::new().name("novalab-dentaldb-case".into()).spawn(move||{
+            let result=crate::integrations::dentaldb::Snapshot::open(&source).and_then(|s|s.review_case(id)).map_err(|e|format!("Dossier non disponible : {e:?}."));
+            let _=tx.send(result);
+        });
+        if worker.is_err(){a.dentaldb_review_error="Analyse indisponible.".into();return Task::none();}
+        a.dentaldb_review_job=Some(token);
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::DentalDbCaseReviewed(token,result));
     }
     if let Message::DigitalPreviewFinished(token,order,id,result)=&msg{
         if a.digital_preview_job!=Some((*token,*order,*id)){return Task::none();}
