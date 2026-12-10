@@ -99,7 +99,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             if let Err(e)=refresh(a){a.message=e.to_string();}else{load_receipt_choices(a,p);}
         },
         Message::InvoiceTab(tab)=>{
-            if a.page==Page::Invoices&&tab<=3{a.billing.invoice_tab=tab;a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_number.clear();a.documents.pdf=None;}
+            if a.page==Page::Invoices&&tab<=3{a.billing.invoice_tab=tab;a.list_extra=0;a.billing.invoice_id=None;a.billing.invoice_order=None;a.billing.invoice_selection.clear();a.billing.invoice_discount.clear();a.billing.invoice_number.clear();a.documents.pdf=None;}
         },
         Message::OpenCustomerAccount(id)=>{
             if a.page!=Page::Dentists||!a.billing.customer_balances.iter().any(|b|b.dentist_id==id){return;}

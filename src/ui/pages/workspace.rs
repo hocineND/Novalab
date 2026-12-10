@@ -241,13 +241,15 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         return body.push(controls::empty_state("Aucune commande correspondante","Modifiez la recherche ou les filtres, ou créez une commande."));
     }
     let mut detail=Some(detail);
+    let (visible,total)=crate::ui::controls::record_window(visible,a.list_extra,|item|Some(item.id)==a.inspected_order);
+    let shown=visible.len();
     for o in visible{
         let expanded=a.inspected_order==Some(o.id);
         let mut card=registry_card(a,o,true);
         if expanded{if let Some(content)=detail.take(){card=card.push(content);}}
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
-    body
+    body.push(crate::ui::controls::more_records(shown,total,a.dark))
 }
 
 fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'a,Message>{
@@ -339,12 +341,14 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(text("Atelier : prescriptions, affectations, fabrication et contrôle qualité.").size(theme::CAPTION))
         .push(scan_field(a));
     if visible.is_empty(){return body.push(controls::empty_state("Aucun travail en cours","Les commandes prêtes et livrées sont disponibles dans Livraisons."));}
+    let (visible,total)=crate::ui::controls::record_window(visible,a.list_extra,|item|Some(item.id)==a.production.order);
+    let shown=visible.len();
     for o in visible{
         let mut card=registry_card(a,o,false);
         if a.production.order==Some(o.id){card=card.push(production_detail(a,o,column![].spacing(theme::SECTION)));}
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
-    body
+    body.push(crate::ui::controls::more_records(shown,total,a.dark))
 }
 
 fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Message>)->Column<'a,Message>{
@@ -697,6 +701,8 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(scan_field(a))
         .push(registry_filter(a,true));
     if visible.is_empty(){return body.push(controls::empty_state("Aucune livraison correspondante","Les prothèses apparaissent ici après le contrôle qualité. Consultez l’historique pour les livraisons terminées."));}
+    let (visible,total)=crate::ui::controls::record_window(visible,a.list_extra,|item|Some(item.id)==a.inspected_order);
+    let shown=visible.len();
     for o in visible{
         let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
         let count=items.iter().filter(|p|p.stage=="prete").count();
@@ -721,7 +727,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         }
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
-    body
+    body.push(crate::ui::controls::more_records(shown,total,a.dark))
 }
 
 #[derive(Debug,Clone,Copy,PartialEq)]

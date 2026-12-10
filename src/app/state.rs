@@ -71,7 +71,8 @@ pub(crate) struct App {
     pub(crate) staff_workload:Vec<database::StaffWorkload>,
     
     
-    pub(crate) search: String,    
+    pub(crate) search: String,
+    pub(crate) list_extra:usize,
 }
 
 #[derive(Default)]

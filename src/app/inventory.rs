@@ -65,7 +65,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 Err(e)=>a.message=e,
             }
         },
-        Message::StockFilter(f)=>{if a.page==Page::Stock{a.inventory.filter=f;}},
+        Message::StockFilter(f)=>{if a.page==Page::Stock{a.inventory.filter=f;a.list_extra=0;}},
         Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{let opening=!a.inventory.create_item_open;clear_scan(a);a.inventory.create_item_open=opening;a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold="0".into();}},
         Message::CloseStockLot=>{if a.page==Page::Stock{a.inventory.stock_lot=None;a.inventory.movements.clear();a.inventory.lot_uses.clear();a.inventory.purchases.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
         Message::ToggleStockScan=>{

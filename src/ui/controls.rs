@@ -147,3 +147,28 @@ pub(crate) fn notification_navigation<'a>(dark:bool,selected:bool,compact:bool,c
     let item=button(content).padding(if compact{[7,2]}else{[7,5]}).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(Message::Navigate(crate::Page::Notifications));
     tooltip(item,text(if count>0{format!("{count} notification(s) non lue(s)")}else{"Notifications".into()}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
 }
+
+/// Limit expensive card construction, not search or filtering.
+pub(crate) fn record_window<T>(items:Vec<T>,extra:usize,mut pinned:impl FnMut(&T)->bool)->(Vec<T>,usize){
+    let limit=50usize.saturating_add(extra);
+    let total=items.len();
+    let shown=items.into_iter().enumerate().filter_map(|(i,x)|(i<limit||pinned(&x)).then_some(x)).collect();
+    (shown,total)
+}
+pub(crate) fn more_records<'a>(shown:usize,total:usize,dark:bool)->iced::Element<'a,Message>{
+    use iced::widget::column;
+    let mut footer=column![text(format!("{shown} / {total} résultats affichés")).size(theme::CAPTION)].spacing(theme::SPACE);
+    if shown<total{footer=footer.push(action_kind(format!("Afficher {} de plus",(total-shown).min(50)),"add",dark,ActionKind::Secondary).on_press(Message::ShowMoreRecords));}
+    footer.into()
+}
+#[cfg(test)]mod record_window_tests{
+    use super::*;
+    #[test]fn keeps_pinned_record_without_duplicate_or_reordering(){
+        let (shown,total)=record_window((0..500).collect::<Vec<_>>(),0,|x|*x==499);
+        assert_eq!(total,500);assert_eq!(shown.len(),51);assert_eq!(shown[50],499);
+        let (shown,_)=record_window((0..500).collect::<Vec<_>>(),50,|x|*x==10);
+        assert_eq!(shown,(0..100).collect::<Vec<_>>());
+        let (shown,_)=record_window((0..3).collect::<Vec<_>>(),usize::MAX,|_|false);
+        assert_eq!(shown.len(),3);
+    }
+}

@@ -38,7 +38,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.inventory.lot_uses.clear();a.inventory.stock_item=None;a.inventory.stock_lot=None;a.inventory.filter=Default::default();a.inventory.create_item_open=false;a.inventory.product=Default::default();
     a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold.clear();a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();
     a.scan_open=false;a.barcode_input.clear();
-    a.search.clear();a.client_query.clear();a.catalog.catalogue_query.clear();
+    a.search.clear();a.list_extra=0;a.client_query.clear();a.catalog.catalogue_query.clear();
 }
 
 pub(super) fn clear_account_draft(a:&mut App){

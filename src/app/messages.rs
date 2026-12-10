@@ -75,5 +75,6 @@ pub(crate) enum Message {
     LotCost(String),SaveLotCost,OpenCosting(i64),CloseCosting,CostDescription(String),CostMinutes(String),CostAmount(String),AddRecordedCost,VoidRecordedCost(i64),ReviewRecordedCost,
     EditRules(i64),CloseRules,RuleMin(String),RuleMax(String),RuleSides(String),RuleGroups(String),RulePrice(String),RuleReason(String),AddRule,RemoveRule(usize),SaveRules,
     EditTariff(i64),CancelTariff, TariffUnit(bool),TariffMaterialCost(String),TariffLabourCost(String),TariffFixedCost(String),
+    ShowMoreRecords,
     Search(String), CatKind(String), CatMaterial(String), CatPrice(String), AddCatalogue, SelectCatalogue(i64), ToggleTooth(u8), ClearTeeth,
 }

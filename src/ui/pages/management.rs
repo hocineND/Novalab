@@ -130,6 +130,8 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     }).collect();
     entries.sort_by_key(|i|(i.balance!=0,i.balance>i.threshold,i.expired_lots==0,i.expiring_lots==0));
     if entries.is_empty(){return body.push(controls::empty_state("Aucun matériau correspondant","Modifiez votre recherche ou le filtre."));}
+    let (entries,total)=crate::ui::controls::record_window(entries,a.list_extra,|item|Some(item.id)==a.inventory.stock_item);
+    let shown=entries.len();
     for i in entries{
         let expanded=a.inventory.stock_item==Some(i.id);
         let (status,tone)=if i.balance==0{("Rupture",Tone::Danger)}else if i.balance<=i.threshold{("Stock bas",Tone::Warning)}else{("Disponible",Tone::Success)};
@@ -142,7 +144,7 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         if expanded{card=card.push(stock_detail(a,column![].spacing(theme::SPACE)));}
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
-    body
+    body.push(crate::ui::controls::more_records(shown,total,a.dark))
 }
 
 fn production_plan_panel(a:&App)->iced::Element<'_,Message>{
@@ -710,6 +712,8 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     }
     let visible:Vec<_>=a.billing.invoices.iter().filter(|i|Some(i.id)==a.billing.invoice_id||((a.billing.invoice_tab==1||(a.billing.invoice_tab==2&&i.paid<i.total)||(a.billing.invoice_tab==3&&i.paid>=i.total))&&matches_query(&a.search,&[&i.number,&i.client,&i.reference]))).collect();
     if visible.is_empty(){return body.push(controls::empty_state("Aucune facture","Modifiez la recherche ou le filtre."));}
+    let (visible,total)=crate::ui::controls::record_window(visible,a.list_extra,|item|Some(item.id)==a.billing.invoice_id);
+    let shown=visible.len();
     for i in visible{
         let expanded=a.billing.invoice_id==Some(i.id);
         let mut card=invoice_registry(a,i,expanded);
@@ -726,7 +730,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         }
         body=body.push(registry_panel(card));
     }
-    body
+    body.push(crate::ui::controls::more_records(shown,total,a.dark))
 }
 
 fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
@@ -918,6 +922,8 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     body=body.push(text("Ou régler une facture précise").size(theme::HEADING));
     let visible:Vec<_>=a.billing.invoices.iter().filter(|i|Some(i.id)==a.billing.invoice_id||matches_query(&a.search,&[&i.number,&i.client,&i.reference])).collect();
     if visible.is_empty(){return body.push(controls::empty_state("Aucune facture correspondante","Modifiez votre recherche."));}
+    let (visible,total)=crate::ui::controls::record_window(visible,a.list_extra,|item|Some(item.id)==a.billing.invoice_id);
+    let shown=visible.len();
     for i in visible{
         let expanded=a.billing.invoice_id==Some(i.id);
         let mut card=invoice_registry(a,i,expanded);
@@ -930,7 +936,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         }
         body=body.push(registry_panel(card));
     }
-    body
+    body.push(crate::ui::controls::more_records(shown,total,a.dark))
 }
 
 pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
