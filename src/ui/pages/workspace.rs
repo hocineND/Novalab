@@ -808,7 +808,9 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             }
             if f.child_count>0{
                 item=item.push(text(format!("Version antérieure · {} révision(s) directe(s) conservée(s)",f.child_count)).size(theme::CAPTION));
+                if f.child_count>1{item=item.push(text("Révisions concurrentes : comparez les versions avant utilisation. Aucune version n’est choisie automatiquement.").size(theme::BODY));}
             }
+            if let Some(parent)=f.parent_asset{if a.digital_linked.iter().any(|old|old.id==parent&&old.prosthesis==f.prosthesis&&old.child_count>1){item=item.push(text("Branche parallèle · choix métier requis").size(theme::CAPTION));}}
             if matches!(f.category.as_str(),"cad"|"scan"|"cam"|"prescription"|"unclassified"){
                 item=item.push(row![
                     controls::action_kind("Comparer un fichier…","refresh",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,false))),
@@ -825,7 +827,15 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                         SourceUnstable=>"La source a changé pendant la lecture. Fermez le logiciel externe et réessayez.",
                         DifferentKind=>"Types différents : fichier et dossier non comparables.",
                     }).size(theme::CAPTION));
-                    if status==Changed&&a.revision_source.as_ref().is_some_and(|(o,i,_,_)|*o==order&&*i==f.id){item=item.push(controls::action_kind("Enregistrer comme nouvelle révision","save",a.dark,ActionKind::Primary).on_press_maybe(a.digital_job.is_none().then_some(Message::RegisterLinkedRevision(order,f.id))));}
+                    if status==Changed{
+                        if let Some((o,i,_,_,children))=&a.revision_source{
+                            if *o==order&&*i==f.id{
+                                let parallel=!children.is_empty();
+                                if parallel{item=item.push(text(format!("Cette version possède déjà {} révision(s). Comparez une version plus récente ou conservez explicitement cette branche parallèle ; aucune version ne sera remplacée.",children.len())).size(theme::BODY));}
+                                item=item.push(controls::action_kind(if parallel{"Conserver comme révision parallèle"}else{"Enregistrer comme nouvelle révision"},"save",a.dark,ActionKind::Primary).on_press_maybe(a.digital_job.is_none().then_some(Message::RegisterLinkedRevision(order,f.id,parallel))));
+                            }
+                        }
+                    }
                 }
             }
             if let Some((Some(owner),id,p))=&a.digital_preview{

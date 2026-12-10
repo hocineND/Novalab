@@ -29,14 +29,16 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         a.message=match result{Ok(id)=>format!("Révision #{id} enregistrée ; original conservé."),Err(e)=>e.clone()};
         return Task::none();
     }
-    if let Message::RegisterLinkedRevision(order,id)=&msg{
+    if let Message::RegisterLinkedRevision(order,id,allow_parallel)=&msg{
         if a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||a.documents.case_job.is_some()||!preview_visible(a,Some(*order),*id){return Task::none();}
-        let Some((owner,asset,source,approved))=a.revision_source.clone()else{return Task::none();};
+        let Some((owner,asset,source,approved,children))=a.revision_source.clone()else{return Task::none();};
         if (owner,asset)!=(*order,*id)||a.revision_comparison!=Some((*order,*id,crate::digital_storage::RevisionComparison::Changed)){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if database::linked_payload(&db,&account,*order,*id).is_err(){return Task::none();}
+        if *allow_parallel!=!children.is_empty(){return Task::none();}
+        let allow_parallel=*allow_parallel;
         let order=*order;let id=*id;let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        let worker=std::thread::Builder::new().name("novalab-revision-register".into()).spawn(move||{let _=tx.send(crate::digital_storage::register_revision(&db,&account,order,id,&source,&approved));});
+        let worker=std::thread::Builder::new().name("novalab-revision-register".into()).spawn(move||{let _=tx.send(crate::digital_storage::register_revision(&db,&account,order,id,&source,&approved,&children,allow_parallel));});
         if worker.is_err(){a.message="Enregistrement indisponible.".into();return Task::none();}
         a.digital_job=Some(token);
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Enregistrement interrompu : vérifiez la boîte numérique.".into()))},move|result|Message::LinkedRevisionRegistered(token,order,result));
@@ -45,7 +47,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
         if !preview_visible(a,Some(*order),*id)||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|database::linked_payload(p,u,*order,*id).is_ok()){return Task::none();}
-        match result{Ok(Some((source,status,fingerprint)))=>{a.revision_comparison=Some((*order,*id,*status));if *status==crate::digital_storage::RevisionComparison::Changed{if let Some(approved)=fingerprint{a.revision_source=Some((*order,*id,source.clone(),approved.clone()));}}},Ok(None)=>{},Err(_)=>a.message="Comparaison impossible : source ou stockage indisponible.".into()}
+        match result{Ok(Some((source,status,fingerprint,children)))=>{a.revision_comparison=Some((*order,*id,*status));if *status==crate::digital_storage::RevisionComparison::Changed{if let Some(approved)=fingerprint{a.revision_source=Some((*order,*id,source.clone(),approved.clone(),children.clone()));}}},Ok(None)=>{},Err(_)=>a.message="Comparaison impossible : source ou stockage indisponible.".into()}
         return Task::none();
     }
     if let Message::CompareLinkedRevision(order,id,folder)=&msg{
@@ -57,7 +59,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         let worker=std::thread::Builder::new().name("novalab-revision-review".into()).spawn(move||{
             let dialog=rfd::FileDialog::new().set_title("Choisir la révision externe à comparer");
             let source=if folder{dialog.pick_folder()}else{dialog.pick_file()};
-            let result=match source{Some(source)=>crate::digital_storage::compare_linked_revision(&db,&account,order,id,&source).map(|(status,fingerprint)|Some((source,status,fingerprint))),None=>Ok(None)};
+            let result=match source{Some(source)=>crate::digital_storage::compare_linked_revision(&db,&account,order,id,&source).and_then(|(status,fingerprint)|{let children=if fingerprint.is_some(){database::reviewed_revision_children(&db,&account,order,id)?}else{vec![]};Ok(Some((source,status,fingerprint,children)))}),None=>Ok(None)};
             let _=tx.send(result);
         });
         if worker.is_err(){a.message="Comparaison indisponible.".into();return Task::none();}

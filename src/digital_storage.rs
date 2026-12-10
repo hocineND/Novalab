@@ -220,16 +220,18 @@ pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order
 }
 /// Import a reviewed revision without replacing the original. If linking fails,
 /// the successfully copied asset remains in the normal digital inbox.
-pub(crate) fn register_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,source:&Path,approved:&RevisionFingerprint)->Result<i64,String>{
+pub(crate) fn register_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,source:&Path,approved:&RevisionFingerprint,reviewed_children:&[i64],allow_parallel:bool)->Result<i64,String>{
     let (status,current)=compare_linked_revision(db,actor,order,previous,source)?;
     if status!=RevisionComparison::Changed||current.as_ref()!=Some(approved){return Err(REVISION_CHANGED.into());}
+    let children=crate::database::reviewed_revision_children(db,actor,order,previous)?;
+    if children!=reviewed_children||(!children.is_empty()&&!allow_parallel){return Err(crate::database::REVISION_CONFLICT.into());}
     let links=crate::database::linked_assets(db,actor,order)?;
     let mut matches=links.iter().filter(|a|a.id==previous);
     let original=matches.next().ok_or("Fichier indisponible.")?;
     if matches.next().is_some(){return Err("Association d’origine ambiguë.".into());}
     let category=crate::database::AssetCategory::from_key(&original.category).ok_or("Catégorie indisponible.")?;
     let new=import_with_fingerprint(db,actor,source,category,false,Some(approved))?;
-    crate::database::link_revision(db,actor,order,previous,new).map_err(|e|format!("Copie conservée dans la boîte numérique. {e}"))?;
+    crate::database::link_revision(db,actor,order,previous,new,reviewed_children,allow_parallel).map_err(|e|format!("Copie conservée dans la boîte numérique. {e}"))?;
     Ok(new)
 }
 pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{

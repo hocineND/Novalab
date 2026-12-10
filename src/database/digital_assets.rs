@@ -130,6 +130,7 @@ pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&st
         c.execute("INSERT INTO digital_asset_links(id,asset_id,order_id,prosthesis_id,linked_by) VALUES(2,2,2,NULL,1),(3,2,1,1,1)",[]).unwrap();
         assert!(c.execute("INSERT INTO digital_asset_revisions VALUES(2,1)",[]).is_err());
         c.execute("INSERT INTO digital_asset_revisions VALUES(3,1)",[]).unwrap();
+        assert_eq!(revision_children(&c,1,1).unwrap(),vec![3]);
         assert!(c.execute("INSERT INTO digital_asset_revisions VALUES(1,3)",[]).is_err());
         assert!(c.execute("UPDATE digital_asset_revisions SET parent_link_id=2 WHERE child_link_id=3",[]).is_err());
         assert!(c.execute("DELETE FROM digital_asset_revisions WHERE child_link_id=3",[]).is_err());
@@ -192,8 +193,22 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)
 }
+/// Snapshot the exact direct descendants of an unambiguous association.
+fn revision_children(c:&Connection,order:i64,asset:i64)->Result<Vec<i64>,String>{
+    let mut q=c.prepare("SELECT id FROM digital_asset_links WHERE order_id=?1 AND asset_id=?2 LIMIT 2").map_err(error)?;
+    let parents=q.query_map(params![order,asset],|r|r.get::<_,i64>(0)).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+    let [parent]=parents.as_slice()else{return Err("Association d’origine ambiguë ou indisponible.".into());};
+    let mut q=c.prepare("SELECT child_link_id FROM digital_asset_revisions WHERE parent_link_id=?1 ORDER BY child_link_id").map_err(error)?;
+    let rows=q.query_map([parent],|r|r.get::<_,i64>(0)).map_err(error)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)
+}
+pub(crate) fn reviewed_revision_children(db:&Path,actor:&crate::auth::Account,order:i64,asset:i64)->Result<Vec<i64>,String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;require_order_access(&c,actor,order)?;
+    revision_children(&c,order,asset)
+}
+pub(crate) const REVISION_CONFLICT:&str="Les révisions associées ont changé. Comparez à nouveau avant de poursuivre.";
 /// Register a separately imported, immutable revision with the same explicit association.
-pub(crate) fn link_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,new:i64)->Result<(),String>{
+pub(crate) fn link_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,new:i64,reviewed_children:&[i64],allow_parallel:bool)->Result<(),String>{
     let mut c=super::open(db).map_err(error)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
     authorize(&tx,actor)?;require_order_access(&tx,actor,order)?;
@@ -202,12 +217,14 @@ pub(crate) fn link_revision(db:&Path,actor:&crate::auth::Account,order:i64,previ
     let targets=q.query_map(params![order,previous],|r|Ok((r.get::<_,Option<i64>>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
     drop(q);
     let [(prosthesis,category,parent_link)]=targets.as_slice()else{return Err("Association d’origine ambiguë ou indisponible.".into());};
+    let children=revision_children(&tx,order,previous)?;
+    if children!=reviewed_children||(!children.is_empty()&&!allow_parallel){return Err(REVISION_CONFLICT.into());}
     let (size,digest): (i64,String)=tx.query_row("SELECT bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND imported_by=?2 AND category=?3 AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=a.id)",params![new,actor.id,category],|r|Ok((r.get(0)?,r.get(1)?))).map_err(error)?;
     if tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.prosthesis_id IS ?2 AND a.state='ready' AND a.bytes=?3 AND a.sha256=?4)",params![order,prosthesis,size,digest],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Cette révision est déjà associée. La copie importée reste dans la boîte numérique.".into());}
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![new,order,prosthesis,actor.id]).map_err(error)?;
     let child_link=tx.last_insert_rowid();
     tx.execute("INSERT INTO digital_asset_revisions(child_link_id,parent_link_id) VALUES(?1,?2)",params![child_link,parent_link]).map_err(error)?;
-    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Révision numérique',?2)",params![actor.username,format!("commande #{order}, fichier #{previous} → #{new}")]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,?2,?3)",params![actor.username,if children.is_empty(){"Révision numérique"}else{"Révision numérique parallèle"},format!("commande #{order}, fichier #{previous} → #{new}")]).map_err(error)?;
     tx.commit().map_err(error)
 }
 #[derive(Debug,Clone)]
