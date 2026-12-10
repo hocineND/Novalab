@@ -237,6 +237,18 @@ pub(crate) fn register_revision(db:&Path,actor:&crate::auth::Account,order:i64,p
     crate::database::link_revision(db,actor,order,previous,new,reviewed_children,allow_parallel).map_err(|e|format!("Copie conservée dans la boîte numérique. {e}"))?;
     Ok(new)
 }
+/// Export only a verified single-file Blender working copy, never the active payload.
+pub(crate) fn export_blender_copy(db:&Path,actor:&crate::auth::Account,order:i64,asset:i64,folder:&Path)->Result<(PathBuf,crate::integrations::blender::Format),String>{
+    let _lock=storage_lock(db)?;
+    let (key,name,bytes,digest)=crate::database::linked_payload(db,actor,order,asset)?;
+    let kind=crate::integrations::blender::format(&name).ok_or("Format Blender non pris en charge.")?;
+    if !valid_key(&key){return Err("Identité invalide.".into());}
+    let base=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?;
+    let payload=base.join("digital").join(&key).join("payload");
+    if !meta(&payload)?.is_file(){return Err("Sélectionnez un fichier individuel, pas un dossier de projet.".into());}
+    let copy=export_payload(db,&key,&name,bytes,&digest,folder)?;
+    Ok((copy,kind))
+}
 pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{
     if key.len()!=64||!key.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')){return Err("Identifiant invalide.".into());}
     if name.is_empty()||matches!(name,"."|"..")||name.ends_with(['.',' '])||name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c)){return Err("Nom de fichier invalide.".into());}

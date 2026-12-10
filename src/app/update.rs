@@ -358,6 +358,13 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if !authorized{*a=start();return Task::none();}
         a.message=match result{Ok(Some(path))=>format!("Copie vérifiée : {}",path.display()),Ok(None)=>"Export annulé.".into(),Err(e)=>format!("Export impossible : {e}")};return Task::none();
     }
+    if let Message::BlenderHandoffFinished(token,result)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.active&&new.session_version==old.session_version&&new.role==old.role));
+        if !authorized{*a=start();return Task::none();}
+        a.message=match result{Ok(Some((path,true)))=>format!("Blender : démarrage demandé avec la copie {}. Réimportez les modifications comme nouvelle révision.",path.display()),Ok(Some((path,false)))=>format!("Blender n’a pas démarré ; copie vérifiée conservée : {}",path.display()),Ok(None)=>"Transfert annulé.".into(),Err(e)=>format!("Transfert Blender impossible : {e}")};return Task::none();
+    }
     if a.digital_job.is_some(){return Task::none();}
     // Backup owns an exclusive UI operation until its worker returns.
     // In particular, restore, logout and installer launch cannot race it.
@@ -427,6 +434,29 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
     if a.backup_job.is_some(){return Task::none();}
+    if let Message::OpenLinkedInBlender(order,asset)=&msg{
+        if !preview_visible(a,Some(*order),*asset)||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some()||a.digital_preview_job.is_some(){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if !matches!(account.role,Role::Admin|Role::Technician)||!auth::current(&db,account.id).is_ok_and(|new|new.active&&new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+        let (order,asset)=(*order,*asset);let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let worker=std::thread::Builder::new().name("novalab-blender-handoff".into()).spawn(move||{
+            let result=(||->Result<Option<(PathBuf,bool)>,String>{
+                use crate::integrations::blender;
+                let original=database::linked_payload(&db,&account,order,asset)?;
+                if blender::format(&original.1).is_none(){return Err("Format non pris en charge.".into());}
+                let Some(exe)=rfd::FileDialog::new().set_title("Choisir blender.exe (installation de confiance)").add_filter("Blender",&["exe"]).pick_file()else{return Ok(None);};
+                let app=blender::validate_executable(&exe)?;
+                let Some(folder)=rfd::FileDialog::new().set_title("Choisir un dossier local protégé pour la copie de travail").pick_folder()else{return Ok(None);};
+                if database::linked_payload(&db,&account,order,asset)?!=original{return Err("Association modifiée.".into());}
+                let (copy,kind)=crate::digital_storage::export_blender_copy(&db,&account,order,asset,&folder)?;
+                let launched=database::linked_payload(&db,&account,order,asset).is_ok_and(|v|v==original)&&blender::launch_copy(&app,&copy,kind).is_ok();
+                Ok(Some((copy,launched)))
+            })();let _=tx.send(result);
+        });
+        if worker.is_err(){a.message="Transfert Blender indisponible.".into();return Task::none();}
+        a.digital_job=Some(token);
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Transfert interrompu.".into()))},move|result|Message::BlenderHandoffFinished(token,result));
+    }
     if let Message::ExportLinkedAsset(order,asset)=&msg{
         let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
         if !a.account.as_ref().is_some_and(|user|super::permissions::page_allowed(user.role,a.page)){return Task::none();}
