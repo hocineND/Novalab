@@ -70,6 +70,14 @@ fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,cat
     crate::database::finish_asset(db,actor,id,&key)?;
     Ok(id)
 }
+/// Explicit direct order import. On a late link failure the verified copy
+/// remains in the inbox, and its ID is reported; never silently discard it.
+pub(crate) fn import_for_order(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,source:&Path,category:crate::database::AssetCategory)->Result<(),String>{
+    let approved=revision_identity(source)?;
+    if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{return Err("Ce contenu est déjà associé à la commande.".into());}
+    let id=import_with_fingerprint(db,actor,source,category,false,Some(&approved))?;
+    crate::database::link_order_import(db,actor,id,order,reference).map_err(|e|format!("{e} Copie vérifiée #{id} conservée dans la boîte numérique ; association à vérifier."))
+}
 pub(crate) fn max_items()->usize{MAX_ITEMS}
 #[cfg(test)]mod tests{
     use super::*;

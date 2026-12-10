@@ -192,6 +192,23 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)
 }
+/// Direct import binds a newly verified asset to the exact selected order.
+pub(crate) fn link_order_import(db:&Path,actor:&crate::auth::Account,asset:i64,order:i64,reference:&str)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;require_order_access(&tx,actor,order)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND reference=?2 AND cancelled=0)",params![order,reference],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande modifiée ou indisponible.".into());}
+    let (size,digest):(i64,String)=tx.query_row("SELECT bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND imported_by=?2 AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=a.id)",params![asset,actor.id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(error)?;
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' AND a.bytes=?2 AND a.sha256=?3)",params![order,size,digest],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Ce contenu est déjà associé à la commande.".into());}
+    tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,linked_by) VALUES(?1,?2,?3)",params![asset,order,actor.id]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Import direct commande',?2)",params![actor.username,format!("fichier #{asset}, commande #{order}")]).map_err(error)?;
+    tx.commit().map_err(error)
+}
+pub(crate) fn order_import_duplicate(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,bytes:u64,digest:&str)->Result<bool,String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;require_order_access(&c,actor,order)?;
+    if !c.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND reference=?2 AND cancelled=0)",params![order,reference],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande modifiée ou indisponible.".into());}
+    c.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' AND a.bytes=?2 AND a.sha256=?3)",params![order,bytes as i64,digest],|r|r.get(0)).map_err(error)
+}
 /// Snapshot the exact direct descendants of an unambiguous association.
 fn revision_children(c:&Connection,order:i64,asset:i64)->Result<Vec<i64>,String>{
     let mut q=c.prepare("SELECT id FROM digital_asset_links WHERE order_id=?1 AND asset_id=?2 LIMIT 2").map_err(error)?;

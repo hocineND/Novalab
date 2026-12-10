@@ -688,9 +688,10 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&allowed(new.role,&Message::ImportCaseFile)));
             if !authorized{*a=start();return Task::none();}
             if a.documents.case_order==Some(order)&&a.documents.case_folder==Some(folder){reload_case(a);}
+            if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
             a.message=match result{
                 Ok((0,errors)) if errors.is_empty()=>"Import annulé.".into(),
-                Ok((n,errors))=>format!("{n} fichier(s) copié(s). {}",errors.join(" | ")),
+                Ok((n,errors))=>format!("{n} fichier(s) associé(s) à la commande. {}",errors.join(" | ")),
                 Err(e)=>e
             };
             return Task::none();

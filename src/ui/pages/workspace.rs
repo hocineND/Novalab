@@ -197,7 +197,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
         }
         actions=actions.push(controls::action_kind("Modifier","edit",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
-            .push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::BrowseCase(o.id,crate::case_files::Folder::Scans))));
+            .push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::ShowLinkedAssets(o.id))));
         let mut more=vec![ProductionAction{label:"Bon de travail PDF",message:Message::ExportWorkOrder(o.id)},ProductionAction{label:"Aperçu fiche navette",message:Message::ExportThermal(o.id,None)},ProductionAction{label:"Fiches navettes A4",message:Message::ExportNavette(o.id,None)},ProductionAction{label:"Étiquette Code 128",message:Message::ExportLabel(o.id)}];
         if admin&&(o.status=="cancelled"||editable)&&!busy{
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
@@ -209,7 +209,6 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};
         let finance=column![text("Total convenu").size(theme::CAPTION),text(total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::BODY)].spacing(theme::SPACE);
         detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
-        if a.documents.case_order==Some(o.id){detail=detail.push(super::super::case_panel::panel(a,o.id));}
         detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));
         detail=detail.push(row![text(format!("Prothèses ({})",a.inspected_prostheses.len())).size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
         for p in &a.inspected_prostheses{
@@ -608,7 +607,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         body=body.push(container(panel).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
     if a.production.prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Ajoutez une prescription pour commencer le suivi de production."));}
-    body=body.push(text("Dossier numérique").size(18)).push(row![button("Ouvrir le dossier complet").style(crate::ui::theme::secondary).on_press(Message::OpenCaseFolder(order_id,crate::case_files::Folder::Root)),button("Fiches navettes A4").style(crate::ui::theme::secondary).on_press(Message::ExportNavette(order_id,None)),button("Étiquette Code 128").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE)).push(super::super::case_panel::panel(a,order_id));
+    body=body.push(row![button("Fiches navettes A4").style(crate::ui::theme::secondary).on_press(Message::ExportNavette(order_id,None)),button("Étiquette Code 128").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE));
     if admin{body=body.push(container(column![text("Échéance").size(17),super::super::date_field::field(a,crate::calendar::Target::Revision),crate::ui::controls::action("Modifier l’échéance","calendar",a.dark,false).on_press(Message::SaveDue)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body
 }
@@ -787,13 +786,15 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
     let open=a.digital_order==Some(order);
-    let mut content=column![row![text("Fichiers numériques associés").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
+    let mut content=column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
     if open{
+        content=content.push(row![controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)),controls::action_kind("Anciens dossiers de travail","folder",a.dark,ActionKind::Secondary).on_press(if a.documents.case_order==Some(order){Message::CloseCase}else{Message::BrowseCase(order,crate::case_files::Folder::Scans)})].spacing(theme::SPACE));
+        if a.documents.case_order==Some(order){content=content.push(super::super::case_panel::panel(a,order));}
         if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
             content=content.push(text("Échange CAO — référence technique neutre. L’import direct dans exocad n’est pas encore validé.").size(theme::CAPTION))
                 .push(controls::action_kind("Exporter la référence technique (JSON)…","download",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&!prostheses.is_empty()).then_some(Message::ExportTechnicalReference(order))));
         }
-        if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier associé. Utilisez la boîte numérique pour associer un fichier.").size(theme::CAPTION));}
+        if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier enregistré. Ajoutez des fichiers à cette commande.").size(theme::CAPTION));}
         let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
         if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}
         // Show clinical images first; retain the explicit file-to-prosthesis association.
