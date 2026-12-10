@@ -210,7 +210,9 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let finance=column![text("Total convenu").size(theme::CAPTION),text(total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::BODY)].spacing(theme::SPACE);
         detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
         detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));
-        detail=detail.push(row![text(format!("Prothèses ({})",a.inspected_prostheses.len())).size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+        let mut job_header=row![text(if a.inspected_prostheses.len()>1{format!("Prothèses ({}) — ancien dossier",a.inspected_prostheses.len())}else{"Prothèse".into()}).size(theme::HEADING).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        if a.inspected_prostheses.is_empty(){job_header=job_header.push(controls::action_kind("Compléter la commande","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::OpenPrescription(false))));}
+        detail=detail.push(job_header);
         for p in &a.inspected_prostheses{
             if let Some((id,step))=&a.inspected_step{if *id==p.id{
                 let current=p.workflow.iter().position(|s|s==&p.stage);let selected=p.workflow.iter().position(|s|s==step);
@@ -354,7 +356,9 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     use super::super::{theme,controls::{self,ActionKind}};
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let order_id=o.id;
-    body=body.push(row![text("Travail technique").size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="delivered"&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    let mut job_header=row![text(if a.production.prostheses.len()>1{"Travail technique — ancien dossier"}else{"Travail technique"}).size(theme::HEADING).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    if a.production.prostheses.is_empty(){job_header=job_header.push(controls::action_kind("Compléter la commande","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="cancelled"&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));}
+    body=body.push(job_header);
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     body=body.push(linked_panel(a,o.id,&a.production.prostheses));
     for p in &a.production.prostheses{

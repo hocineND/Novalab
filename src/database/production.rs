@@ -95,6 +95,10 @@ pub fn add_assigned_prescription(path:&Path,order_id:i64,item:&PrescriptionDraft
 }
 fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<()>{
     if !details.valid(shade)||!details.units_valid(teeth)||kind.trim().is_empty()||!fdi_valid(teeth){return Err(rusqlite::Error::InvalidQuery);}
+    // New production jobs have one independently identified restoration.
+    // Existing historical multi-restoration orders are not rewritten.
+    let occupied:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?1)",[order_id],|r|r.get(0))?;
+    if occupied{return Err(rusqlite::Error::InvalidQuery);}
     let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?1)",[order_id],|r|r.get(0))?;
     if invoiced{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim()])?;
@@ -124,7 +128,7 @@ pub fn create_order_with_prescriptions(path:&Path,reference:&str,dentist:i64,due
     register_order(path,reference,dentist,&received,due,"",notes,items)
 }
 pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient:&str,notes:&str,items:&[PrescriptionDraft])->SqlResult<i64>{
-    if reference.trim().is_empty()||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control)||items.len()>100||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
+    if reference.trim().is_empty()||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control)||items.len()!=1||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6)",params![reference.trim(),dentist,received,due,notes.trim(),patient.trim()])?;
     let id=tx.last_insert_rowid();

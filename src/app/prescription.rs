@@ -56,7 +56,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             if new_order&&a.page!=Page::Orders{return;}
             if !new_order{
                 let target=match a.page{Page::Orders if role!=Role::Technician=>a.inspected_order,Page::Production if role!=Role::Secretary=>a.production.order,_=>None};
-                if !target.is_some_and(|id|a.orders.iter().any(|o|o.id==id&&o.status!="cancelled"&&o.status!="delivered"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&id))){return;}
+                if !target.is_some_and(|id|a.orders.iter().any(|o|o.id==id&&o.total==0&&o.status!="cancelled"&&!a.billing.invoiced_order_ids.contains(&id))){a.message="Créez une nouvelle commande pour chaque prothèse indépendante.".into();return;}
             }
             if new_order{
                 // Initialize fresh records at the moment the editor opens, never from a cached date.
