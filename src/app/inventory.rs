@@ -63,6 +63,8 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::RecipeWaste(index,v)=>{let r=&mut a.inventory.recipe;if let Some(x)=r.rows.get_mut(index){x.waste=v;r.invalidate();}},
         Message::RecipePerElement(index,v)=>{let r=&mut a.inventory.recipe;if let Some(x)=r.rows.get_mut(index){x.per_element=v;r.invalidate();}},
         Message::RecipeElements(v)=>{let r=&mut a.inventory.recipe;if r.loaded{r.elements=v;r.preview=None;}},
+        Message::RecipePriceMargin(v)=>{let r=&mut a.inventory.recipe;if role==Role::Admin&&r.loaded&&r.preview.as_ref().is_some_and(|p|p.as_ref().is_ok_and(|(_,e)|e.total().is_some())){r.price_margin=v.chars().take(32).collect();}},
+        Message::RecipePriceIncrement(v)=>{let r=&mut a.inventory.recipe;if role==Role::Admin&&r.loaded&&r.preview.as_ref().is_some_and(|p|p.as_ref().is_ok_and(|(_,e)|e.total().is_some())){r.price_increment=v.chars().take(32).collect();}},
         Message::PreviewRecipe=>{
             let r=&mut a.inventory.recipe;if !r.loaded{return;}
             r.preview=Some((||{let lines=r.lines()?;if lines.is_empty(){return Err("Ajoutez au moins une matière.".into());}let elements=r.elements.trim().parse::<i64>().map_err(|_|"Nombre d’éléments invalide.")?;database::preview_combined_recipe(p,&r.kind,&r.material,&r.method,elements,&lines)})());

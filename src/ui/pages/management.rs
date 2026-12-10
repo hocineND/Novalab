@@ -264,6 +264,22 @@ fn recipe_panel(a:&App)->iced::Element<'_,Message>{
                     for (label,value) in [("Main-d’œuvre",production.labour),("Machines",production.machine),("Charges indirectes",production.overhead)]{form=form.push(text(format!("{label} : {}",fmt(value))));}
                     form=form.push(text(format!("Coût complet : {}",fmt(production.total()))).size(theme::HEADING));
                     if production.total().is_none(){form=form.push(text("Estimation incomplète : vérifiez les matières, ressources et charges dans les modèles de production.").size(theme::CAPTION));}
+                    if let Some(cost)=production.total(){
+                        let target=database::parse_price(&r.price_margin).filter(|v|*v<10000);
+                        let increment=database::parse_price(&r.price_increment).filter(|v|*v>0);
+                        let mut pricing=column![text("Simulation du prix de vente").size(theme::HEADING),
+                            text("Marge sur le prix de vente, et non majoration du coût. Base hors taxes cohérente avec les coûts. Aucun tarif enregistré n’est modifié.").size(theme::CAPTION),
+                            controls::labelled("Marge cible (%)",controls::field("Ex. 35",&r.price_margin).on_input(Message::RecipePriceMargin)),
+                            controls::labelled("Pas d’arrondi supérieur (DA)",controls::field("Ex. 100 ou 0,01",&r.price_increment).on_input(Message::RecipePriceIncrement))].spacing(theme::SPACE);
+                        if let Some(rec)=target.zip(increment).and_then(|(t,i)|database::recommend_price(cost,t,i)){
+                            pricing=pricing.push(text(format!("Prix conseillé : {}",fmt(Some(rec.price)))).size(theme::HEADING))
+                                .push(text(format!("Marge brute estimée : {}",fmt(Some(rec.profit)))))
+                                .push(text(format!("Taux obtenu : {}",database::sale_margin_bps(cost,rec.price).map(|v|format!("{:.2} %",v as f64/100.0)).unwrap_or_else(||"Non défini".into()))).size(theme::CAPTION));
+                        }else if !r.price_margin.is_empty()&&!r.price_increment.is_empty(){
+                            pricing=pricing.push(text("Marge de 0 à 99,99 %, pas positif et résultat dans les limites requis.").size(theme::CAPTION));
+                        }
+                        form=form.push(management_panel(pricing));
+                    }else{form=form.push(text("Prix conseillé indisponible tant que le coût de production est incomplet.").size(theme::CAPTION));}
                     form=form.push(text("Simulation uniquement : les quantités du brouillon et les taux enregistrés ne modifient ni le stock ni les prescriptions existantes.").size(theme::CAPTION));
                 }
             }

@@ -376,6 +376,7 @@ pub(crate) struct RecipeEditor{
     pub(crate) revision:Option<i64>,pub(crate) rows:Vec<RecipeRow>,
     pub(crate) query:String,pub(crate) elements:String,
     pub(crate) cad_query:String,pub(crate) cad_candidates:Vec<database::CadRecipeCandidate>,
+    pub(crate) price_margin:String,pub(crate) price_increment:String,
     pub(crate) preview:Option<Result<(database::MaterialEstimate,database::ProductionEstimate),String>>,
 }
 #[derive(Debug,Clone)]
