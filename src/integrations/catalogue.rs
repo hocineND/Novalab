@@ -4,6 +4,8 @@ use roxmltree::Node;
 use sha2::{Digest,Sha256};
 use std::collections::BTreeSet;
 mod materials;
+mod shades;
+pub use shades::{ShadeGroup,ShadeDefinition,ShadeEvidence};
 pub use materials::{MaterialDefinition,MaterialRole,MaterialIndex,GroupMatch};
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum Error { Xml, Layout, Duplicate, InvalidText, Limit }

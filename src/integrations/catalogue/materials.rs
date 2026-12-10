@@ -7,6 +7,7 @@ use std::collections::{BTreeMap,BTreeSet};
 pub enum MaterialRole { ReferenceOnly, TechnicalCandidate }
 pub struct MaterialDefinition{
     pub code:String,
+    pub shades:Option<super::ShadeDefinition>,
     pub role:MaterialRole,
     pub declared_groups:Vec<String>,
     pub groups_declared:bool,
@@ -28,7 +29,7 @@ impl MaterialIndex{
         if shared.is_empty(){GroupMatch::NoSharedEvidence}else{GroupMatch::SharedDeclaredGroups(shared)}
     }
 }
-fn optional<'a,'i>(node:Node<'a,'i>,name:&str)->Result<Option<Node<'a,'i>>,Error>{
+pub(super) fn optional<'a,'i>(node:Node<'a,'i>,name:&str)->Result<Option<Node<'a,'i>>,Error>{
     let mut entries=node.children().filter(|n|named(*n,name));
     let first=entries.next();
     if entries.next().is_some(){return Err(Error::Duplicate);}
@@ -50,7 +51,8 @@ pub(super) fn extract(root:Node<'_,'_>)->Result<MaterialIndex,Error>{
                 if groups.len()>1024{return Err(Error::Limit);}
             }
         }
-        let definition=MaterialDefinition{code:code.clone(),role,declared_groups:groups,groups_declared:group_node.is_some(),unrecognized_group_elements:unknown};
+        let shades=super::shades::extract(n)?;
+        let definition=MaterialDefinition{code:code.clone(),shades,role,declared_groups:groups,groups_declared:group_node.is_some(),unrecognized_group_elements:unknown};
         if definitions.insert(code.clone(),definition).is_some(){return Err(Error::Duplicate);}
         file_order.push(code);
     }
