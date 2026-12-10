@@ -39,6 +39,7 @@ pub enum AssetCategory{Unclassified,Prescription,Scan,Cad,Cam,Photo,Document,Arc
 impl AssetCategory{
     pub fn key(self)->&'static str{match self{
         Self::Unclassified=>"unclassified",Self::Prescription=>"prescription",Self::Scan=>"scan",Self::Cad=>"cad",Self::Cam=>"cam",Self::Photo=>"photo",Self::Document=>"document",Self::Archive=>"archive",Self::Quality=>"quality",Self::Delivery=>"delivery",Self::Certificate=>"certificate",Self::Other=>"other"}}
+    pub const ALL:[Self;12]=[Self::Unclassified,Self::Prescription,Self::Scan,Self::Cad,Self::Cam,Self::Photo,Self::Document,Self::Archive,Self::Quality,Self::Delivery,Self::Certificate,Self::Other];
     /// Suggestions only; STL/OBJ/PLY do not imply scan versus fabrication.
     pub fn suggested(name:&str)->Self{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
         "pdf"|"txt"|"doc"|"docx"=>Self::Document,
@@ -99,4 +100,9 @@ pub(crate) fn finish_asset(db:&Path,actor:&crate::auth::Account,id:i64,key:&str)
     authorize(&tx,actor)?;
     if tx.execute("UPDATE digital_assets SET state='ready' WHERE id=?1 AND storage_key=?2 AND imported_by=?3 AND state='staged'",params![id,key,actor.id]).map_err(error)?!=1{return Err("Import non disponible.".into());}
     tx.commit().map_err(error)
+}
+
+impl std::fmt::Display for AssetCategory{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{
+        Self::Unclassified=>"À classer",Self::Prescription=>"Prescription",Self::Scan=>"Scan",Self::Cad=>"Conception CAD",Self::Cam=>"Fabrication CAM",Self::Photo=>"Photo",Self::Document=>"Document",Self::Archive=>"Archive",Self::Quality=>"Contrôle qualité",Self::Delivery=>"Livraison",Self::Certificate=>"Certificat",Self::Other=>"Autre"})}
 }

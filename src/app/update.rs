@@ -9,6 +9,17 @@ use super::navigation::*;
 use super::prescription::*;
 
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::DigitalImportFinished(token,count,failures)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==Role::Admin));
+        if !authorized{*a=start();return Task::none();}
+        a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
+        a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
+        a.message=format!("{count} fichier(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());
+        return Task::none();
+    }
+    if a.digital_job.is_some(){return Task::none();}
     // Backup owns an exclusive UI operation until its worker returns.
     // In particular, restore, logout and installer launch cannot race it.
     if let Message::RecoveryFinished(token,result)=&msg{
@@ -83,11 +94,23 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             if a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
             if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
-            if !a.digital_drop.contains(path){if a.digital_drop.len()<crate::digital_storage::max_items(){a.digital_drop.push(path.clone());}else{a.message="Limite de 500 éléments atteinte.".into();}}
+            if !a.digital_drop.iter().any(|entry|&entry.path==path){if a.digital_drop.len()<crate::digital_storage::max_items(){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path.clone()));}else{a.message="Limite de 500 éléments atteinte.".into();}}
             return Task::none();
         },
-        Message::CancelDigitalDrop=>{a.digital_drop.clear();return Task::none();},
+        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_error.clear();return Task::none();},
         Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}return Task::none();},
+        Message::DigitalCategory(i,category)=>{if let Some(entry)=a.digital_drop.get_mut(*i){entry.category=*category;}return Task::none();},
+        Message::ConfirmDigitalImport=>{
+            if a.digital_drop.is_empty()||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
+            let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
+            if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==Role::Admin){a.digital_error="Import réservé à l’administrateur.".into();return Task::none();}
+            let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let _=tx.send(crate::digital_storage::import_batch(&db,&account,entries));});
+            if let Err(e)=worker{a.digital_error=e.to_string();return Task::none();}
+            a.digital_job=Some(token);a.digital_error.clear();
+            let retry=a.digital_drop.clone();
+            return Task::perform(async move{rx.await.unwrap_or_else(|_|(0,retry.into_iter().map(|entry|(entry,"Import interrompu : vérifiez la boîte avant de réessayer.".into())).collect()))},move|(count,failures)|Message::DigitalImportFinished(token,count,failures));
+        },
         _=>{}
     }
     if matches!(&msg,Message::RestoreBackup){a.inventory.online_job=None;a.inventory.online_result=None;a.inventory.online_source=None;}
@@ -232,7 +255,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
-        Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)=>return Task::none(),
+        Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)=>return Task::none(),
         Message::CaseJobFinished(token,order,folder,result)=>{
             if a.documents.case_job!=Some(token){return Task::none();}
             a.documents.case_job=None;

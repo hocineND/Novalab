@@ -24,6 +24,9 @@ fn hash(path:&Path)->Result<(u64,String),String>{
     Ok((size,format!("{:x}",h.finalize())))
 }
 pub(crate) fn import_file(db:&Path,actor:&crate::auth::Account,source:&Path)->Result<i64,String>{
+    import_classified(db,actor,source,crate::database::AssetCategory::Unclassified)
+}
+pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory)->Result<i64,String>{
     if actor.role!=crate::auth::Role::Admin{return Err("Import numérique réservé à l’administrateur pendant cette étape.".into());}
     let m=meta(source)?;if !m.is_file()||m.len()>MAX_BYTES{return Err("Fichier ordinaire de 8 Gio maximum requis.".into());}
     let name=source.file_name().and_then(|n|n.to_str()).ok_or("Nom de fichier invalide.")?;
@@ -42,10 +45,10 @@ pub(crate) fn import_file(db:&Path,actor:&crate::auth::Account,source:&Path)->Re
     output.sync_all().map_err(|e|e.to_string())?;drop(output);
     let digest=format!("{:x}",digest.finalize());
     if size!=m.len()||hash(source)?!=(size,digest.clone())||hash(&payload)?!=(size,digest.clone()){return Err("Fichier modifié pendant la copie.".into());}
-    let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,crate::database::AssetCategory::Unclassified)?;
+    let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,category)?;
     // Once metadata exists, preserve the payload if the final transaction fails.
     // Reconciliation will handle interrupted staged rows/orphan directories.
-    std::mem::forget(guard);
+    let _preserved=std::mem::ManuallyDrop::new(guard);
     crate::database::finish_asset(db,actor,id,&key)?;
     Ok(id)
 }
@@ -65,4 +68,20 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         assert_eq!(std::fs::read(&source).unwrap(),b"fixture");assert!(import_file(&db,&actor,&root).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[derive(Debug,Clone)]
+pub(crate) struct ImportEntry{pub path:PathBuf,pub category:crate::database::AssetCategory}
+impl ImportEntry{
+    pub fn new(path:PathBuf)->Self{
+        let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category}
+    }
+}
+/// Each file is independently committed; failures remain visible and retryable.
+pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
+    let mut count=0;let mut failures=Vec::new();
+    for entry in entries{
+        match import_classified(db,actor,&entry.path,entry.category){Ok(_)=>count+=1,Err(e)=>failures.push((entry,e))}
+    }
+    (count,failures)
 }
