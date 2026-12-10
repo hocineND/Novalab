@@ -31,7 +31,7 @@ Integrate and publish one feature version at a time: 1.2 → 1.3 → 1.4 → 1.5
 - 1.3.2: version-specific configuration profiles, safe XML patching, durable backup, atomic replacement, rollback, scoped UAC and diagnostics.
 - 1.3.3: read-only initial DentalDB import, external identity registry, dentist/patient-reference/technician/project mapping, duplicate review.
 - 1.3.4: dynamic technical catalogue ingestion: material/work type/parameter IDs, shade options, compatibility, provenance, catalogue revisions and reviewed French labels; no physical stock creation by inference.
-- 1.3.5: bilateral project and metadata exchange through supported interfaces; DentalDB handoff, project and construction metadata, FDI mapping, prescription prefill, revision provenance.
+- 1.3.5: bilateral project and metadata exchange through supported interfaces; DentalDB handoff, project and construction metadata, FDI mapping, prescription prefill, revision provenance, and [context-aware file import and SVG presentation](digital-file-presentation-1.3.md).
 - 1.3.6: scanner and CAD module adapters: legacy Activity, dental Scan, Model Creator and other discovered candidates only after individual verification.
 - 1.3.7: Blender connector and controlled model/revision exchange.
 - 1.3.8: status mapping, evidence-based progress suggestions, idempotency, three-way conflict review, explicit acknowledgements and retries.
