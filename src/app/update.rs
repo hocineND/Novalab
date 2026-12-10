@@ -758,6 +758,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
+        Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
+        Message::DigitalTargetSearch(query)=>{if a.digital_selected.is_some(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
+        Message::ChooseDigitalTarget(target)=>{if a.digital_selected.is_some()&&a.digital_targets.contains(&target){a.digital_target=Some(target);}},
+        Message::CancelDigitalLink=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();},
+        Message::ConfirmDigitalLink=>{if let (Some(asset),Some(target),Some(account))=(a.digital_selected,a.digital_target.as_ref(),a.account.as_ref()){if a.digital_assets.iter().any(|f|f.id==asset)&&a.digital_targets.contains(target){match database::link_inbox_asset(p,account,asset,target){Ok(())=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.message="Fichier associé.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}}}},
         Message::DigitalInboxSearch(value)=>{a.digital_query=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::DigitalInboxFilter(value)=>{a.digital_filter=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::DigitalInboxPage(next)=>{if next{if a.digital_offset.saturating_add(50)<a.digital_total{a.digital_offset+=50;}}else{a.digital_offset=a.digital_offset.saturating_sub(50);}if let Err(e)=refresh(a){a.message=e.to_string();}},

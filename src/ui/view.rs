@@ -173,6 +173,10 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         .push(controls::field("Rechercher par nom de fichier",&a.digital_query).on_input(Message::DigitalInboxSearch))
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));
+    if let Some(asset)=a.digital_selected.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
+        let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),controls::field("Référence de commande ou dentiste",&a.digital_target_query).on_input(Message::DigitalTargetSearch),iced::widget::pick_list(a.digital_targets.clone(),a.digital_target.clone(),Message::ChooseDigitalTarget).placeholder("Choisir une commande ou une prothèse").style(theme::dropdown).width(Length::Fill),text("Vérifiez la référence et la prothèse. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
+        body=body.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+    }
     if a.digital_assets.is_empty(){
         body=body.push(container(column![text("Aucun fichier à afficher").size(theme::HEADING),text("Déposez des fichiers dans Novalab ou modifiez les filtres.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
@@ -182,7 +186,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         let category=AssetCategory::from_key(&asset.category).unwrap_or(AssetCategory::Unclassified);
         body=body.push(container(column![text(&asset.original_name).size(theme::BODY),
             text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION),
-            iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c))].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+            iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_total>50{body=body.push(row![
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),

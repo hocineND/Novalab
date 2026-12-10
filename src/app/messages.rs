@@ -36,6 +36,7 @@ pub(crate) enum Message {
     ShadeSystem(String),MaterialBrand(String),Manufacturer(String),Translucency(String),ManufacturingMethod(String),PrescriptionInstructions(String),
     DentistTitle(String),FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
     GenerateReference,
+    SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
     DigitalInboxSearch(String), DigitalInboxFilter(Option<crate::database::AssetCategory>), DigitalInboxPage(bool), ClassifyInboxAsset(i64,crate::database::AssetCategory),
     PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CancelDigitalDrop, RemoveDigitalDrop(usize), DigitalCategory(usize,crate::database::AssetCategory), ConfirmDigitalImport, DigitalImportFinished(u64,usize,Vec<(crate::digital_storage::ImportEntry,String)>), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
     OpenCaseFolder(i64,crate::case_files::Folder),
