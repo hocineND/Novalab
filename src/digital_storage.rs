@@ -126,7 +126,16 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
     let entry=root.join(&key);let path=entry.join("payload");
     if !meta(&root)?.is_dir()||!meta(&entry)?.is_dir(){return Err("Stockage indisponible.".into());}
     let m=meta(&path)?;
-    if m.is_dir(){if resolve()? != (key,name,size,expected){return Err("Fichier indisponible.".into());}return Ok(AssetPreview{glyph:FileGlyph::Project,detail:"Dossier de projet conservé. Aucun fichier exécuté.".into(),image:None});}
+    if m.is_dir(){
+        let manifest=tree_manifest(&path)?;
+        if manifest_identity(&manifest)!=(size,expected.clone()){return Err("Intégrité du projet non confirmée.".into());}
+        let mut evidence=crate::integrations::production_evidence::Evidence::default();
+        for item in manifest.iter().filter(|e|!e.directory){
+            if let Some(name)=item.relative.file_name().and_then(|n|n.to_str()){evidence.observe(name,item.bytes);}
+        }
+        if resolve()? != (key,name,size,expected){return Err("Fichier indisponible.".into());}
+        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None});
+    }
     if !m.is_file()||m.len()!=size{return Err("Taille du fichier non confirmée.".into());}
     let ext=Path::new(&name).extension().and_then(|e|e.to_str()).unwrap_or("");
     let mut file=std::fs::File::open(&path).map_err(|_|"Lecture impossible.")?;
@@ -150,6 +159,11 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
     if matches!(p.recognition.confidence,Confidence::Conflict|Confidence::BlockedExecutable){detail.push_str(" · Format incohérent ou exécutable. Ne pas ouvrir.");}
     if p.state==preview::PreviewState::NativeCodecPending{detail.push_str(" · HEIC/HEIF : aperçu natif non disponible.");}
     if let Some(n)=p.xml_elements{detail.push_str(&format!(" · XML : {n} éléments. Prescription non vérifiée."));}
+    if size<=preview::MAX_IMAGE_BYTES as u64 && !matches!(p.recognition.confidence,Confidence::Conflict|Confidence::BlockedExecutable){
+        let mut evidence=crate::integrations::production_evidence::Evidence::default();
+        evidence.observe(&name,size);
+        if evidence.has_hints(){detail.push_str(" · ");detail.push_str(&evidence.description());}
+    }
     if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
     Ok(AssetPreview{glyph:p.recognition.glyph,detail,image})
 }

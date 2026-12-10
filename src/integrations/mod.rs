@@ -74,3 +74,5 @@ pub fn describe_candidates(report: &discovery::Report) -> Vec<DetectedApplicatio
         DetectedApplication { candidate: candidate.clone(), version, profile }
     }).collect()
 }
+
+pub mod production_evidence;
