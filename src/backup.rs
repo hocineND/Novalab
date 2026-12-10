@@ -300,8 +300,10 @@ pub fn verify_complete(path:&Path)->Result<(),String>{
         check_current(&c)?;
         crate::digital_storage::verify_ready_assets(&c,path)?;
     }else{
-        // Validate legacy schema by migrating a private in-memory copy; never edit the bundle.
-        let mut migrated=Connection::open_in_memory().map_err(|e|e.to_string())?;
+        // Migrate on disk to avoid loading a large legacy database into RAM.
+        // Temporary snapshot is removed by PendingFile; source remains read-only.
+        let scratch=pending(&std::env::temp_dir(),"Novalab-legacy-check")?;
+        let mut migrated=Connection::open(&scratch.0).map_err(|e|e.to_string())?;
         copy(&c,&mut migrated)?;
         crate::database::initialize_connection(&mut migrated).map_err(|e|e.to_string())?;
         check_current(&migrated)?;
@@ -375,4 +377,63 @@ pub fn recover_complete(source:&Path,destination:&Path)->Result<PathBuf,String>{
     if published.exists(){return Err("Destination déjà existante.".into());}
     std::fs::rename(&staged,&published).map_err(|e|e.to_string())?;
     drop(guard);Ok(published)
+}
+
+#[cfg(test)]
+mod digital_bundle_regression{
+    use super::*;
+    fn fixture()->(PendingBundle,PathBuf){
+        let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root=std::env::temp_dir().join(format!("novalab-digital-bundle-{}-{n}",std::process::id()));
+        std::fs::create_dir_all(root.join("lab/data")).unwrap();
+        let db=root.join("lab/data/novalab.db");
+        crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        (PendingBundle(root),db)
+    }
+    fn rewrite_manifest(bundle:&Path){
+        let (mut entries,directories)=inventory(bundle).unwrap();
+        let (bytes,sha256)=hash_file(&bundle.join("database.sqlite")).unwrap();
+        entries.push(BundleEntry{path:"database.sqlite".into(),bytes,sha256});
+        std::fs::write(bundle.join("manifest.json"),serde_json::to_vec_pretty(&BundleManifest{format:1,entries,directories}).unwrap()).unwrap();
+    }
+    #[test]fn schema51_bundle_migrates_without_changing_source(){
+        let (root,db)=fixture();
+        crate::database::add_dentist(&db,"Legacy fixture").unwrap();
+        let bundle=create_complete_at(&db,&root.0).unwrap();
+        {
+            let c=Connection::open(bundle.join("database.sqlite")).unwrap();
+            c.execute_batch("DROP TABLE digital_asset_links; DROP TABLE digital_assets; UPDATE schema_version SET version=51;").unwrap();
+        }
+        rewrite_manifest(&bundle);
+        let before=hash_file(&bundle.join("database.sqlite")).unwrap();
+        verify_complete(&bundle).unwrap();
+        let restored=recover_complete(&bundle,&root.0).unwrap();
+        assert_eq!(hash_file(&bundle.join("database.sqlite")).unwrap(),before);
+        let c=Connection::open(restored.join("data/novalab.db")).unwrap();
+        assert_eq!(c.query_row("SELECT version FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),52);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM digital_assets",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        assert_eq!(crate::database::load_dentists(&restored.join("data/novalab.db")).unwrap().len(),1);
+    }
+    #[test]fn complete_project_roundtrip_and_registry_mismatch(){
+        let (root,db)=fixture();
+        let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
+        let source=root.0.join("Project");
+        std::fs::create_dir_all(source.join("textures/empty")).unwrap();
+        std::fs::write(source.join("design.blend"),b"fictional design").unwrap();
+        let prior=create(&db,&root.0).unwrap();
+        crate::digital_storage::import_classified(&db,&actor,&source,crate::database::AssetCategory::Cad).unwrap();
+        let asset=crate::database::digital_inbox(&db,&actor).unwrap().remove(0);
+        assert!(restore(&db,&prior,&root.0).is_err());
+        let bundle=create_complete_at(&db,&root.0).unwrap();
+        let restored=recover_complete(&bundle,&root.0).unwrap();
+        let rel=PathBuf::from("digital").join(&asset.storage_key).join("payload");
+        assert!(restored.join(&rel).join("textures/empty").is_dir());
+        assert_eq!(std::fs::read(restored.join(&rel).join("design.blend")).unwrap(),b"fictional design");
+        std::fs::write(bundle.join(&rel).join("design.blend"),b"tampered").unwrap();
+        rewrite_manifest(&bundle); // valid bundle hashes, invalid registry identity
+        assert!(verify_complete(&bundle).is_err());
+        assert!(recover_complete(&bundle,&root.0).is_err());
+        assert_eq!(std::fs::read(source.join("design.blend")).unwrap(),b"fictional design");
+    }
 }

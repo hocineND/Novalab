@@ -33,3 +33,5 @@ Develop one feature version at a time: 1.2 → 1.3 → 1.4 → 1.5 → 1.6. Befo
 No code editing by the laboratory operator. No unattended third-party configuration changes. Native Windows, on-demand discovery and no mandatory background service. 1.2 integration gate remains unchanged.
 
 Approved synchronization architecture: [bilateral exocad exchange specification](exocad-bilateral-exchange-1.3.md). No direct SQL writes into DentalDB; exact supported interfaces and release compatibility are acceptance gates.
+
+1.2 validation preparation: schema-51 synthetic bundle and digital project roundtrip/registry mismatch regression fixtures added; legacy verification now uses a temporary disk snapshot instead of RAM. Execute the full validation gate before merge; no pass claimed.
