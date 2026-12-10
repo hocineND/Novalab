@@ -170,3 +170,127 @@ mod tests{
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+/// Versioned local bundle. No cloud transport and no automatic execution.
+#[derive(serde::Serialize,serde::Deserialize,Clone,Debug,PartialEq,Eq)]
+struct BundleEntry{path:String,bytes:u64,sha256:String}
+#[derive(serde::Serialize,serde::Deserialize)]
+struct BundleManifest{format:u32,entries:Vec<BundleEntry>,directories:Vec<String>}
+struct PendingBundle(PathBuf);
+impl Drop for PendingBundle{fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
+fn safe_bundle_meta(path:&Path)->Result<std::fs::Metadata,String>{
+    let m=std::fs::symlink_metadata(path).map_err(|e|e.to_string())?;
+    if m.file_type().is_symlink(){return Err("Lien symbolique refusé dans la sauvegarde.".into());}
+    #[cfg(windows)]{use std::os::windows::fs::MetadataExt;if m.file_attributes()&0x400!=0{return Err("Point de réanalyse Windows refusé dans la sauvegarde.".into());}}
+    Ok(m)
+}
+fn bundle_name(path:&Path)->Result<String,String>{
+    path.components().map(|c|match c{std::path::Component::Normal(n)=>n.to_str().filter(|s|!s.contains('\\')&&!s.contains(':')).map(str::to_owned).ok_or("Nom de fichier non pris en charge.".to_owned()),_=>Err("Chemin de sauvegarde invalide.".into())}).collect::<Result<Vec<_>,_>>().map(|v|v.join("/"))
+}
+fn hash_file(path:&Path)->Result<(u64,String),String>{
+    use std::io::Read;use sha2::{Sha256,Digest};
+    let m=safe_bundle_meta(path)?;if !m.is_file(){return Err("Fichier ordinaire requis.".into());}
+    let mut f=std::fs::File::open(path).map_err(|e|e.to_string())?;
+    let mut h=Sha256::new();let mut size=0u64;let mut buf=[0u8;65536];
+    loop{let n=f.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}h.update(&buf[..n]);size+=n as u64;}
+    if size!=m.len(){return Err("Fichier modifié pendant la lecture.".into());}
+    Ok((size,format!("{:x}",h.finalize())))
+}
+fn scan_bundle(root:&Path,rel:&Path,entries:&mut Vec<BundleEntry>,dirs:&mut Vec<String>,depth:usize)->Result<(),String>{
+    if depth>64{return Err("Arborescence trop profonde.".into());}
+    let path=root.join(rel);let m=safe_bundle_meta(&path)?;
+    if m.is_dir(){
+        if !rel.as_os_str().is_empty(){dirs.push(bundle_name(rel)?);}
+        for item in std::fs::read_dir(&path).map_err(|e|e.to_string())?{
+            let item=item.map_err(|e|e.to_string())?;
+            scan_bundle(root,&rel.join(item.file_name()),entries,dirs,depth+1)?;
+        }
+    }else if m.is_file(){
+        let (bytes,sha256)=hash_file(&path)?;entries.push(BundleEntry{path:bundle_name(rel)?,bytes,sha256});
+    }else{return Err("Type de fichier non pris en charge.".into());}
+    Ok(())
+}
+fn copy_bundle_file(src:&Path,dst:&Path,expected:&BundleEntry)->Result<(),String>{
+    safe_bundle_meta(src)?;
+    let mut input=std::fs::File::open(src).map_err(|e|e.to_string())?;
+    let mut output=std::fs::OpenOptions::new().write(true).create_new(true).open(dst).map_err(|e|e.to_string())?;
+    std::io::copy(&mut input,&mut output).and_then(|_|output.sync_all()).map_err(|e|e.to_string())?;
+    drop(output);
+    if hash_file(dst)?!=(expected.bytes,expected.sha256.clone()){return Err(format!("Fichier modifié pendant la copie : {}",expected.path));}
+    Ok(())
+}
+fn inventory(root:&Path)->Result<(Vec<BundleEntry>,Vec<String>),String>{
+    let mut files=vec![];let mut dirs=vec![];
+    for folder in ["cases","exports"]{
+        match std::fs::symlink_metadata(root.join(folder)){
+            Ok(_)=>scan_bundle(root,Path::new(folder),&mut files,&mut dirs,0)?,
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+            Err(e)=>return Err(e.to_string())
+        }
+    }
+    files.sort_by(|a,b|a.path.cmp(&b.path));dirs.sort();Ok((files,dirs))
+}
+pub fn create_complete(db:&Path)->Result<PathBuf,String>{
+    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab introuvable.")?;
+    let dir=directory(db)?;std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+    let n=SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
+    let staged=dir.join(format!("Novalab-complet-{n}.partial"));
+    std::fs::create_dir(&staged).map_err(|e|e.to_string())?;
+    let guard=PendingBundle(staged.clone());
+    let (files,dirs)=inventory(root)?;
+    let snapshot=create(db,&staged)?;
+    let saved=staged.join("database.sqlite");std::fs::rename(snapshot,&saved).map_err(|e|e.to_string())?;
+    for name in &dirs{std::fs::create_dir_all(staged.join(name)).map_err(|e|e.to_string())?;}
+    for entry in &files{copy_bundle_file(&root.join(&entry.path),&staged.join(&entry.path),entry)?;}
+    // Detect ordinary concurrent edits, new/deleted files, and directory changes.
+    // External CAD tools must still be closed for a consistent multi-file snapshot.
+    if inventory(root)?!=(files.clone(),dirs.clone()){return Err("Les dossiers ont changé pendant la sauvegarde. Fermez les logiciels externes et réessayez.".into());}
+    let (bytes,sha256)=hash_file(&saved)?;
+    let mut entries=files;entries.push(BundleEntry{path:"database.sqlite".into(),bytes,sha256});
+    let manifest=BundleManifest{format:1,entries,directories:dirs};
+    let bytes=serde_json::to_vec_pretty(&manifest).map_err(|e|e.to_string())?;
+    use std::io::Write;
+    let mut output=std::fs::OpenOptions::new().write(true).create_new(true).open(staged.join("manifest.json")).map_err(|e|e.to_string())?;
+    output.write_all(&bytes).and_then(|_|output.sync_all()).map_err(|e|e.to_string())?;drop(output);
+    verify_complete(&staged)?;
+    let published=staged.with_extension("novalab-backup");
+    if published.exists(){return Err("Destination déjà existante.".into());}
+    std::fs::rename(&staged,&published).map_err(|e|e.to_string())?;
+    drop(guard);Ok(published)
+}
+pub fn verify_complete(path:&Path)->Result<(),String>{
+    if !safe_bundle_meta(path)?.is_dir(){return Err("Dossier de sauvegarde requis.".into());}
+    let manifest_path=path.join("manifest.json");
+    let m=safe_bundle_meta(&manifest_path)?;
+    if !m.is_file()||m.len()>64*1024*1024{return Err("Manifeste invalide.".into());}
+    let manifest:BundleManifest=serde_json::from_slice(&std::fs::read(manifest_path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if manifest.format!=1{return Err("Format de sauvegarde incompatible.".into());}
+    let (mut entries,dirs)=inventory(path)?;
+    let (bytes,sha256)=hash_file(&path.join("database.sqlite"))?;
+    entries.push(BundleEntry{path:"database.sqlite".into(),bytes,sha256});
+    if entries!=manifest.entries||dirs!=manifest.directories{return Err("Contenu de sauvegarde incomplet ou modifié.".into());}
+    let c=Connection::open_with_flags(path.join("database.sqlite"),OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())?;
+    check_current(&c)
+}
+
+#[cfg(test)]mod bundle_tests{
+    use super::*;
+    #[test]fn complete_bundle_detects_changed_file(){
+        let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root=std::env::temp_dir().join(format!("novalab-bundle-{n}"));
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::create_dir_all(root.join("cases/case/Scans")).unwrap();
+        std::fs::create_dir_all(root.join("exports")).unwrap();
+        let db=root.join("data/novalab.db");
+        crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        std::fs::write(root.join("cases/case/Scans/model.stl"),b"scan").unwrap();
+        std::fs::write(root.join("exports/invoice.pdf"),b"example").unwrap();
+        let bundle=create_complete(&db).unwrap();
+        verify_complete(&bundle).unwrap();
+        assert!(bundle.join("exports/invoice.pdf").is_file());
+        std::fs::write(bundle.join("cases/case/Scans/model.stl"),b"changed").unwrap();
+        assert!(verify_complete(&bundle).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

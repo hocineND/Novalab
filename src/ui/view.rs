@@ -5,7 +5,7 @@ use super::{pages,theme,controls};
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if a.backup_job.is_some(){
-        return container(container(column![text("Sauvegarde en cours…").size(theme::TITLE),text("Vérification de la base locale. Les autres opérations reprendront après la sauvegarde.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+        return container(container(column![text("Sauvegarde en cours…").size(theme::TITLE),text("Copie et vérification des données. Les autres opérations reprendront après la sauvegarde.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     let Some(user)=&a.account else{
         return login_view(a);

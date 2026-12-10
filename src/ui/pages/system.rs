@@ -171,9 +171,11 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     }
     body=body.push(management_panel(organization.push(controls::action_kind("Enregistrer l’organisation","save",a.dark,ActionKind::Primary).on_press_maybe((!a.organization.automatic||a.personnel.iter().any(|p|p.active&&Some(p.id)==a.organization.default_person)).then_some(Message::SaveOrganization)))));
     body=body.push(management_panel(column![text("Sauvegardes").size(theme::HEADING),
-        text("La sauvegarde SQLite contient les données de gestion, pas les fichiers numériques des dossiers.").size(theme::BODY),
+        text("Sauvegarde manuelle : base SQLite, dossiers numériques et exports. Fermez les logiciels CAD/CAM et les autres instances avant la copie. La sauvegarde quotidienne reste limitée à SQLite.").size(theme::BODY),
         iced::widget::toggler(a.daily_backup).size(20).text_size(theme::BODY).spacing(theme::SPACE).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup),
-        controls::action_kind("Créer une sauvegarde vérifiée","save",a.dark,ActionKind::Primary).on_press(Message::BackupNow)]));
+        controls::action_kind("Créer une sauvegarde complète","save",a.dark,ActionKind::Primary).on_press(Message::BackupNow),
+        text("La restauration complète des fichiers sera disponible après validation du mécanisme de récupération. Les sauvegardes locales ne sont pas chiffrées.").size(theme::CAPTION)]));
+    body=body.push(management_panel(column![text("Cloud — expérimental").size(theme::HEADING),super::super::components::management_status("Non disponible · désactivé",theme::Tone::Warning),text("Sauvegarde cloud et synchronisation : prévues, non activées. Aucun transfert automatique. Chiffrement et récupération vérifiée requis avant utilisation avec des données patient.").size(theme::BODY)]));
     let ready=!a.backup_source.trim().is_empty()&&a.backup_confirmation=="RESTAURER"&&!a.backup_password.is_empty();
     body.push(management_panel(column![text("Restaurer une sauvegarde").size(theme::HEADING),
         super::super::components::management_status("Remplace les données et les comptes",theme::Tone::Danger),

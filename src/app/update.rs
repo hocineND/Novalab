@@ -719,7 +719,7 @@ fn start_backup(a:&mut App,p:PathBuf,daily:bool)->Task<Message>{
     let token=crate::pdf_viewer::next_token();
     let (tx,rx)=futures_channel::oneshot::channel();
     let worker=std::thread::Builder::new().name("novalab-backup".into()).spawn(move||{
-        let result=if daily{backup::daily(&p)}else{backup::directory(&p).and_then(|dir|backup::create(&p,&dir)).map(Some)};
+        let result=if daily{backup::daily(&p)}else{backup::create_complete(&p).map(Some)};
         let _=tx.send(result);
     });
     if let Err(e)=worker{a.message=format!("Sauvegarde impossible : {e}");return Task::none();}
