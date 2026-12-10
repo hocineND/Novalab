@@ -164,6 +164,7 @@ pub(crate) struct BillingState {
 #[derive(Default)]
 pub(crate) struct DocumentState {
     pub(crate) pdf:Option<crate::pdf_viewer::Viewer>,
+    pub(crate) print_choice:Option<(i64,Option<i64>,crate::pdf_viewer::PrintFormat)>,
     pub(crate) pdf_render_job:Option<u64>,
     pub(crate) pdf_io_job:Option<u64>,
     pub(crate) case_job:Option<u64>,

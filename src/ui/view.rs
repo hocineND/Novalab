@@ -30,6 +30,15 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind("Importer","upload",a.dark,controls::ActionKind::Primary).on_press(Message::ConfirmDigitalImport)].spacing(theme::SPACE));
         return container(container(panel).max_width(600).height(Length::Fill).style(theme::panel)).padding(theme::PAGE_PADDING).center_x(Length::Fill).center_y(Length::Fill).into();
     }
+    if let Some((order,_,format))=a.documents.print_choice{
+        let reference=a.orders.iter().find(|o|o.id==order).map(|o|o.reference.as_str()).unwrap_or("Commande");
+        let mut formats=column![].spacing(theme::SPACE);
+        for choice in crate::pdf_viewer::PrintFormat::ALL{
+            formats=formats.push(iced::widget::radio(choice.label(),choice,Some(format),Message::ChoosePrintFormat));
+        }
+        let panel=column![text("Impression").size(theme::TITLE),text(reference).size(theme::HEADING),formats,text("L’aperçu permet de vérifier le format avant l’impression Windows.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::ClosePrintChooser),controls::action_kind("Aperçu","eye",a.dark,controls::ActionKind::Primary).on_press(Message::PreviewPrintChoice)].spacing(theme::SPACE)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        return container(container(panel).max_width(480).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+    }
     if a.page==Page::Payments&&a.billing.receipt_discard{
         return super::controls::confirmation("Abandonner le règlement ?","Le versement en cours n’a pas été enregistré.".into(),"Le montant saisi et la répartition seront effacés. Les factures et les règlements déjà enregistrés restent inchangés.",a.dark,false,Message::PaymentKeep,Message::PaymentDiscard);
     }

@@ -26,6 +26,7 @@ pub(crate) enum Message {
     HomeNewOrder,HomeOpenOrder(i64,Option<i64>,Page),HomeStock(i64),HomeInvoice(i64),
     PdfClose,PdfExpand,PdfResize(iced::widget::pane_grid::Split,f32),PdfPage(i32),PdfZoom(i32),PdfFit(bool),PdfActualSize(bool),
     PdfPrint,PdfSave,PdfShare,PdfOpen,
+    OpenPrintChooser(i64,Option<i64>),ClosePrintChooser,ChoosePrintFormat(crate::pdf_viewer::PrintFormat),PreviewPrintChoice,
     PdfRendered(u64,Result<crate::pdf_viewer::Rendered,String>),PdfIoDone(u64,Result<String,String>),
     ToggleUpdateAdvanced,UpdateToken(String),StoreUpdateToken,ForgetUpdateToken,UpdateChannel(bool),CheckUpdates,UpdatesChecked(Result<Option<crate::updates::Available>,String>),DownloadUpdate,UpdateDownloaded(Result<crate::updates::Downloaded,String>),InstallUpdate, UpdatePrepared(u64,Result<std::path::PathBuf,String>),
     ToothDragStart(u8),ToothDragEnter(u8),ToothDragEnd,SelectArch(bool),

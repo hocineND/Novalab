@@ -6,6 +6,12 @@ use iced::widget::{image,pane_grid};
 #[derive(Debug,Clone)]
 pub(crate) struct Rendered{pub page:u32,pub count:u32,pub width:f32,pub height:f32,pub png:Vec<u8>}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum PrintFormat{Ticket,A4,Barcode}
+impl PrintFormat{
+    pub(crate) const ALL:[Self;3]=[Self::Ticket,Self::A4,Self::Barcode];
+    pub(crate) fn label(self)->&'static str{match self{Self::Ticket=>"Fiche navette individuelle (rouleau)",Self::A4=>"Fiche navette — A4",Self::Barcode=>"Étiquette code-barres"}}
+}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum Fit{Page,Width,Zoom}
 pub(crate) struct Viewer{
     pub path:PathBuf,pub layout:pane_grid::State<bool>,pub expanded:bool,

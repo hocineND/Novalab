@@ -748,6 +748,22 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             a.documents.pdf_io_job=None;
             if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.documents.pdf{v.io_status=status.clone();}a.message=status;}
         },
+        Message::OpenPrintChooser(order,prosthesis)=>{
+            if !pdf_session_valid(a)||!matches!(a.page,Page::Orders|Page::Production)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some()||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.production.editor.is_open(){return Task::none();}
+            a.documents.print_choice=Some((order,prosthesis,crate::pdf_viewer::PrintFormat::A4));
+            return Task::none();
+        },
+        Message::ClosePrintChooser=>{a.documents.print_choice=None;return Task::none();},
+        Message::ChoosePrintFormat(format)=>{if let Some(choice)=a.documents.print_choice.as_mut(){choice.2=format;}return Task::none();},
+        Message::PreviewPrintChoice=>{
+            let Some((order,prosthesis,format))=a.documents.print_choice.take()else{return Task::none();};
+            if !pdf_session_valid(a)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some(){return Task::none();}
+            let action=match format{crate::pdf_viewer::PrintFormat::Ticket=>Message::ExportThermal(order,prosthesis),crate::pdf_viewer::PrintFormat::A4=>Message::ExportNavette(order,prosthesis),crate::pdf_viewer::PrintFormat::Barcode=>Message::ExportLabel(order)};
+            if !allowed(a.account.as_ref().unwrap().role,&action)||!super::permissions::workspace_allowed(a.page,&action){return Task::none();}
+            update_state(a,action);
+            if let Some(v)=a.documents.pdf.as_mut(){v.actual_size=true;}
+            return schedule_pdf(a);
+        },
         Message::PrintThermal(order,prosthesis)=>{
             if !pdf_session_valid(a)||!allowed(a.account.as_ref().unwrap().role,&msg)||!super::permissions::workspace_allowed(a.page,&msg)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some(){return Task::none();}
             let settings=a.thermal_saved.clone();

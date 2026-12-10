@@ -192,17 +192,19 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let editable=o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id);
         detail=detail.push(row![controls::action_kind("Réduire","back",a.dark,ActionKind::Quiet).on_press_maybe(a.documents.case_job.is_none().then_some(Message::CloseOrderInspection)),text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
         let busy=a.documents.case_job.is_some();
-        let mut actions=row![controls::action_kind("Fiche navette","thermal_ticket",a.dark,ActionKind::Primary).on_press_maybe((!busy&&o.status!="cancelled"&&a.documents.pdf_io_job.is_none()).then_some(Message::PrintThermal(o.id,None)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         if admin&&o.status!="cancelled"{
-            actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
+            actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Primary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
         }
-        actions=actions.push(controls::action_kind("Modifier","edit",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
-            .push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::ShowLinkedAssets(o.id))));
-        let mut more=vec![ProductionAction{label:"Bon de travail PDF",message:Message::ExportWorkOrder(o.id)},ProductionAction{label:"Aperçu fiche navette",message:Message::ExportThermal(o.id,None)},ProductionAction{label:"Fiches navettes A4",message:Message::ExportNavette(o.id,None)},ProductionAction{label:"Étiquette Code 128",message:Message::ExportLabel(o.id)}];
+        actions=actions.push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::ShowLinkedAssets(o.id))))
+            .push(iced::widget::Space::with_width(Length::Fill))
+            .push(controls::icon_action("Modifier la commande","edit",a.dark,(editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
+            .push(controls::icon_action("Impression","print",a.dark,(!busy&&o.status!="cancelled"&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,None))));
+        let mut more=Vec::<ProductionAction>::new();
         if admin&&(o.status=="cancelled"||editable)&&!busy{
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
         }
-        if !busy{actions=actions.push(iced::widget::pick_list(more,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
+        if !busy&&!more.is_empty(){actions=actions.push(iced::widget::pick_list(more,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
         detail=detail.push(crate::ui::controls::horizontal(actions));
         if !editable{detail=detail.push(text("Modification administrative indisponible : commande annulée, livrée ou facturée.").size(theme::CAPTION));}
         let info=column![text(&o.dentist).size(18),text(format!("Patient : {}",if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})),text(format!("Réception : {}   ·   Livraison : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))),text(if o.notes.is_empty(){"Aucune observation"}else{&o.notes}).size(theme::BODY)].spacing(theme::SPACE);
@@ -381,14 +383,14 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         // Keep the primary next-stage action visible; secondary operations depend on the stage and role.
         if p.stage=="fabrication"{actions=actions.push(crate::ui::controls::action("Consommer une matière","barcode",a.dark,false).on_press_maybe((!editing).then_some(Message::OpenConsumption(p.id))));}
         if p.stage=="finition"&&current.is_some_and(|i|i>1){actions=actions.push(crate::ui::controls::action("Retouche","back",a.dark,false).on_press_maybe((!editing).then_some(Message::OpenRework(p.id))));}
-        let mut menu=vec![ProductionAction{label:"Aperçu fiche navette",message:Message::ExportThermal(o.id,Some(p.id))},ProductionAction{label:"Fiche navette A4",message:Message::ExportNavette(o.id,Some(p.id))},ProductionAction{label:if a.production.history_id==Some(p.id)&&a.production.history_step.is_none(){"Masquer l’historique"}else{"Historique complet"},message:Message::History(p.id)}];
+        let mut menu=vec![ProductionAction{label:if a.production.history_id==Some(p.id)&&a.production.history_step.is_none(){"Masquer l’historique"}else{"Historique complet"},message:Message::History(p.id)}];
         if !matches!(p.stage.as_str(),"reception"|"prete"|"livree"|"fabrication"){menu.push(ProductionAction{label:"Consommer une matière",message:Message::OpenConsumption(p.id)});}
         if p.stage!="prete"&&p.stage!="livree"{menu.push(ProductionAction{label:"Traçabilité manuelle",message:Message::EditTrace(p.id)});}
         if p.stage!="livree"&&p.stage!="finition"&&current.is_some_and(|i|i>1){menu.push(ProductionAction{label:"Demander une retouche",message:Message::OpenRework(p.id)});}
         if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
         if admin{menu.push(ProductionAction{label:if a.production.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"},message:if a.production.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}});}
         if admin&&p.stage=="reception"{menu.push(ProductionAction{label:"Supprimer la prescription…",message:Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))});}
-        actions=actions.push(controls::action_kind("Fiche navette","thermal_ticket",a.dark,ActionKind::Secondary).on_press_maybe((!editing&&a.documents.pdf_io_job.is_none()).then_some(Message::PrintThermal(o.id,Some(p.id)))));
+        actions=actions.push(controls::icon_action("Impression","print",a.dark,(!editing&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,Some(p.id)))));
         let more=iced::widget::pick_list(menu,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
         if !editing{actions=actions.push(more);}
         actions=actions.push(controls::action_kind(if expanded{"Masquer les détails"}else{"Détails"},"eye",a.dark,ActionKind::Quiet).on_press(Message::ToggleProductionDetails(p.id)));
@@ -611,7 +613,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         body=body.push(container(panel).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
     if a.production.prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Ajoutez une prescription pour commencer le suivi de production."));}
-    body=body.push(row![button("Fiches navettes A4").style(crate::ui::theme::secondary).on_press(Message::ExportNavette(order_id,None)),button("Étiquette Code 128").style(crate::ui::theme::secondary).on_press(Message::ExportLabel(order_id))].spacing(theme::SPACE));
+
     if admin{body=body.push(container(column![text("Échéance").size(17),super::super::date_field::field(a,crate::calendar::Target::Revision),crate::ui::controls::action("Modifier l’échéance","calendar",a.dark,false).on_press(Message::SaveDue)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body
 }
