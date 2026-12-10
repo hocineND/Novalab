@@ -1,46 +1,12 @@
-use crate::app::prescription::{changed_commercial_prescription,current_prescription_valid,current_prescription_started,reception_dates_valid,empty_order_ready};
+use crate::app::prescription::{changed_commercial_prescription,current_prescription_valid,current_prescription_started,reception_dates_valid};
 use crate::{App,Message,dental_catalogue as dc};
 use super::{theme,controls::{self,ActionKind}};
 use iced::{Element,Length,Color,widget::{button,column,row,text,pick_list,container}};
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
-    let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind(if a.rx.editor.is_new_order(){"Enregistrer le brouillon"}else{"Fermer"},"save",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);
+    let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind("Annuler","close",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);
     if a.rx.discard_draft_confirm{
-        return container(column![header,text("Abandonner cette commande ?").size(theme::TITLE),text("Les données non confirmées et le brouillon enregistré seront supprimés."),row![controls::action_kind("Conserver","back",a.dark,ActionKind::Secondary).on_press(Message::CancelDiscardOrderDraft),controls::action_kind("Abandonner le brouillon","trash",a.dark,ActionKind::Secondary).on_press(Message::ConfirmDiscardOrderDraft)].spacing(theme::SPACE)].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).into();
-    }
-    if a.rx.editor.is_reviewing(){
-        let mut summary=column![header,controls::task_stepper(&["Saisie","Vérification","Confirmation"],1,a.dark),text("Vérifiez avant enregistrement").size(theme::TITLE)].spacing(theme::SECTION);
-        if a.rx.editor.is_new_order(){
-            let dentist=a.dentists.iter().find(|d|Some(d.id)==a.rx.dentist).map(|d|d.name.as_str()).unwrap_or("Non renseigné");
-            summary=summary.push(text(format!("{} · {}",a.rx.reference,dentist)).size(theme::HEADING))
-                .push(text(format!("Patient : {} · Réception : {} · Livraison : {}",a.rx.patient_ref,a.rx.received,a.rx.due)))
-                .push(text(format!("Observations : {}",a.rx.notes)));
-        }
-        for item in &a.rx.rx_queue{
-            summary=summary.push(iced::widget::horizontal_rule(1))
-                .push(row![crate::restoration_icons::icon(&item.kind,a.dark,40),text(format!("{} · {} · FDI {}",item.kind,item.material,crate::dental_catalogue::format_fdi(&item.teeth))).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
-                .push(text(format!("Teinte : {} {} · Technicien : {}",item.details.shade_system,item.shade,item.technician)))
-                .push(text(format!("Prix : {}",item.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))))
-                .push(text(format!("Marque / fabricant : {} {}",item.details.brand,item.details.manufacturer)))
-                .push(text(format!("Fabrication : {} / {}",item.details.method,item.details.translucency)))
-                .push(text(format!("Instructions : {}",item.details.instructions)));
-            for n in dc::FDI_ARCHES.iter().flatten().filter(|n|dc::selected_teeth(&item.teeth).contains(n)){
-                if let Some(unit)=item.details.units.get(n){summary=summary.push(text(format!("{} : {} | {} | {}",n,unit.role,if unit.shade.is_empty(){item.shade.as_str()}else{unit.shade.as_str()},unit.notes)).size(theme::CAPTION));}
-            }
-        }
-        if !a.rx.editor.is_new_order()||current_prescription_started(a){
-            summary=summary.push(iced::widget::horizontal_rule(1))
-                .push(row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),text(format!("{} · {} · FDI {}",a.rx.kind,a.rx.material,crate::dental_catalogue::format_fdi(&a.rx.teeth))).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
-                .push(text(format!("Teinte : {} {} · Technicien : {}",a.rx.prescription.shade_system,a.rx.shade,a.rx.technician)))
-                .push(text(format!("Marque / fabricant : {} {}",a.rx.prescription.brand,a.rx.prescription.manufacturer)))
-                .push(text(format!("Fabrication : {} / {}",a.rx.prescription.method,a.rx.prescription.translucency)))
-                .push(text(format!("Instructions : {}",a.rx.prescription.instructions)))
-                .push(text(format!("Prix : {}",if a.rx.agreed_price.trim().is_empty(){"Selon le tarif / prix existant".to_owned()}else{a.rx.agreed_price.clone()+" DA"})))
-                .push(text(unit_summary(a)));
-        }
-        summary=summary.push(text("Ces données ne seront enregistrées qu’après confirmation.").size(theme::CAPTION))
-            .push(controls::review_actions(a.dark,Some(Message::BackPrescription),"Confirmer et enregistrer",crate::app::prescription::prescription_review_ready(a).then_some(Message::SavePrescription)));
-        return container(summary).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill).into();
+        return container(column![header,text("Abandonner cette commande ?").size(theme::TITLE),text(if a.rx.draft_revision.is_some()&&a.rx.saved_order_draft.is_none(){"Cette ancienne saisie sera supprimée."}else{"La saisie en cours sera annulée. Les commandes déjà enregistrées restent inchangées."}),row![controls::action_kind("Conserver","back",a.dark,ActionKind::Secondary).on_press(Message::CancelDiscardOrderDraft),controls::action_kind("Annuler la saisie","trash",a.dark,ActionKind::Secondary).on_press(Message::ConfirmDiscardOrderDraft)].spacing(theme::SPACE)].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).into();
     }
     let kinds=crate::database::merge_reference(&a.catalog.dental_references,"Type de restauration",&[]);
     let mut materials=crate::database::merge_reference(&a.catalog.dental_references,"Matériau",&[]);
@@ -103,28 +69,26 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
                 .push(text("Aide à l’estimation de la prothèse en cours, sans modification du tarif.").size(theme::CAPTION));
         }
     }
-    if a.rx.editor.is_new_order(){
-        let mut queued=column![text(format!("Prothèses de la commande ({})",a.rx.rx_queue.len()+usize::from(started))).size(theme::HEADING)].spacing(theme::SPACE);
+    if a.rx.editor.is_new_order()&&!a.rx.rx_queue.is_empty(){
+        let mut queued=column![text(format!("Prescriptions récupérées ({})",a.rx.rx_queue.len()+usize::from(started))).size(theme::HEADING)].spacing(theme::SPACE);
         for (i,p) in a.rx.rx_queue.iter().enumerate(){
             queued=queued.push(row![crate::restoration_icons::icon(&p.kind,a.dark,40),text(format!("{}. {} · {}",i+1,p.kind,p.material)).size(15)].align_y(iced::Alignment::Center).spacing(8))
                 .push(text(format!("Technicien : {}",if p.technician.is_empty(){"Non affecté"}else{&p.technician})).size(12))
                 .push(text(format!("FDI : {} | Teinte : {} | Prix : {}",crate::dental_catalogue::format_fdi(&p.teeth),p.shade,p.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))).size(12))
                 .push(row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press_maybe((!started||current_valid).then_some(Message::EditQueuedPrescription(i))),button("Retirer").style(crate::ui::theme::quiet).on_press(Message::RemoveQueuedPrescription(i))].spacing(5));
         }
-        if a.rx.rx_queue.is_empty(){queued=queued.push(text("La prothèse en cours sera incluse à l’étape suivante.").size(theme::CAPTION));}
         let estimate=|kind:&str,material:&str,teeth:&str,explicit:Option<i64>|crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,a.rx.dentist,kind,material,teeth,explicit);
         let mut total=Some(0i64);let mut cost=Some(0i64);let mut count=0;
         for item in &a.rx.rx_queue{count+=1;let e=estimate(&item.kind,&item.material,&item.teeth,item.agreed_price);total=total.zip(e.sale).and_then(|(a,b)|a.checked_add(b));cost=cost.zip(e.cost).and_then(|(a,b)|a.checked_add(b));}
         if started{count+=1;let e=if current_valid{estimate(&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price))}else{Default::default()};total=total.zip(e.sale).and_then(|(a,b)|a.checked_add(b));cost=cost.zip(e.cost).and_then(|(a,b)|a.checked_add(b));}
         if count>0&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){left=left.push(text(format!("Coût estimé : {}",cost.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(14)).push(text(format!("Marge brute estimée : {}",total.zip(cost).and_then(|(s,c)|s.checked_sub(c)).map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"—".into()))).size(14));}
         if count>0{left=left.push(iced::widget::horizontal_rule(1)).push(text("Total prévisionnel").size(17)).push(text(total.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(23));}
-        left=left.push(controls::action_kind("Abandonner le brouillon","trash",a.dark,ActionKind::Quiet).on_press(Message::DiscardOrderDraft));
-        body=body.push(controls::labelled("Prix convenu (DA) — facultatif",controls::field("Tarif automatique si vide",&a.rx.agreed_price).on_input(Message::AgreedPrice)));
         body=column![container(queued).style(theme::panel).padding(theme::SECTION).width(Length::Fill),body].spacing(theme::SECTION);
     }
+    if a.rx.editor.edit_id().is_none()&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){body=body.push(controls::labelled("Prix convenu (DA) — facultatif",controls::field("Tarif automatique si vide",&a.rx.agreed_price).on_input(Message::AgreedPrice)));}
     // The shell renders the save bar outside its scrolling body.
     let panes=row![container(left).style(theme::panel).padding(theme::SECTION).width(Length::FillPortion(2)),container(body).style(theme::panel).padding(theme::SECTION).width(Length::FillPortion(5))].spacing(theme::SECTION).align_y(iced::Alignment::Start);
-    column![header,controls::task_stepper(&["Saisie","Vérification","Confirmation"],0,a.dark),panes].spacing(theme::SECTION).width(Length::Fill).into()
+    column![header,panes].spacing(theme::SECTION).width(Length::Fill).into()
 }
 
 pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
@@ -137,26 +101,17 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
         else if new_order&&a.rx.dentist.is_none(){"Sélectionnez le dentiste."}
         else if new_order&&a.rx.reference.trim().is_empty(){"Renseignez la référence."}
         else if new_order&&!reception_dates_valid(a){"Vérifiez les dates de réception et de livraison."}
-        else if !ready&&!started&&a.rx.rx_queue.is_empty(){"Renseignez une prescription ou enregistrez sans prescription."}
+        else if !ready&&!started&&a.rx.rx_queue.is_empty(){"Renseignez la première prothèse."}
         else if !ready{"Complétez le type, le matériau, les dents, la teinte et le prix si renseigné."}
         else{"Prêt à enregistrer."};
-    let empty=empty_order_ready(a);
-    let count=a.rx.rx_queue.len()+usize::from(started);
-    let description=if new_order{format!("{count} prothèse(s) · {reason}")}else{reason.to_owned()};
-    let save=controls::action_kind(if empty{"Enregistrer sans prescription"}else{"Suivant : vérifier"},"check",a.dark,ActionKind::Primary)
-        .on_press_maybe(if empty{Some(Message::AddOrder)}else{ready.then_some(Message::ReviewPrescription)});
-    let mut actions=row![text(description).size(theme::BODY).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    if new_order&&!a.rx.discard_draft_confirm{actions=actions.push(controls::action_kind("Ajouter une autre prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((current_prescription_valid(a)&&a.rx.rx_queue.len()<99).then_some(Message::QueuePrescription)));}
+    let label=if new_order{"Créer la commande"}else if a.rx.editor.edit_id().is_some(){"Enregistrer"}else{"Ajouter la prothèse"};
+    let save=controls::action_kind(label,"check",a.dark,ActionKind::Primary).on_press_maybe(ready.then_some(Message::SavePrescription));
+    let mut actions=row![text(reason).size(theme::BODY).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     if !a.rx.discard_draft_confirm{actions=actions.push(save);}
     container(controls::horizontal(actions))
         .padding([theme::SECTION,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
 }
 
-fn unit_summary(a:&App)->String{
-    let mut lines=vec![];
-    for n in dc::FDI_ARCHES.iter().flatten().filter(|n|dc::selected_teeth(&a.rx.teeth).contains(n)){if let Some(unit)=a.rx.prescription.units.get(n){lines.push(format!("{} : {} | {} | {}",n,unit.role,if unit.shade.is_empty(){a.rx.shade.as_str()}else{unit.shade.as_str()},unit.notes));}}
-    if lines.is_empty(){"Détails par dent : non précisés".into()}else{lines.join("\n")}
-}
 fn unit_panel(a:&App)->Element<'_,Message>{
     let selected=dc::selected_teeth(&a.rx.teeth);
     let mut body=column![text("Détails par dent").size(18),text("Un bridge correspond à une prothèse ; les dents de ce groupe peuvent avoir des rôles et teintes distincts.").size(12)].spacing(8);
@@ -186,12 +141,12 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
             .push(super::date_field::field(a,crate::calendar::Target::Order))
             .push(controls::labelled("Observations administratives",controls::field("Facultatif",&a.rx.notes).on_input(Message::Notes)))
             .push(controls::labelled("Référence de commande",row![controls::field("Référence",&a.rx.reference).on_input(Message::Reference),controls::icon_action("Générer une référence","refresh",a.dark,Some(Message::GenerateReference))].spacing(theme::SPACE)));
-    }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.production.order){
+    }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})){
         left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Référence patient : {}",o.patient_ref))).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }
     if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){
         left=left.push(iced::widget::horizontal_rule(1)).push(text("Tarification prévisionnelle").size(18));
-        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==a.production.order).map(|o|o.dentist_id)};
+        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
         if let Some(item)=a.catalog.catalogue.iter().find(|c|c.kind==a.rx.kind&&c.material==a.rx.material){
             let custom=a.catalog.prices.iter().find(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id);
             let amount=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price)).sale;

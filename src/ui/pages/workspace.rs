@@ -12,7 +12,7 @@ pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
     let production=admin||user.role==Role::Technician;
     let office=admin||user.role==Role::Secretary;
     let mut shortcuts=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    if office{shortcuts=shortcuts.push(controls::action_kind(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,ActionKind::Primary).on_press(Message::HomeNewOrder));}
+    if office{shortcuts=shortcuts.push(controls::action_kind("Nouvelle commande","add",a.dark,ActionKind::Primary).on_press(Message::HomeNewOrder));}
     if production{shortcuts=shortcuts.push(controls::action_kind("Production","tooth",a.dark,if office{ActionKind::Secondary}else{ActionKind::Primary}).on_press(Message::Navigate(crate::Page::Production)));}
     if office{shortcuts=shortcuts.push(controls::action_kind("Livraisons","truck",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Deliveries)));}
     body=body.push(text("Aujourd’hui au laboratoire").size(theme::TITLE)).push(text(crate::order_tools::display_date(&a.home_date)).size(theme::CAPTION))
@@ -185,7 +185,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             controls::save_actions(a.dark,Some(("Annuler",Some(Message::CancelOrderMetadata))),"Enregistrer",Some(Message::SaveOrderMetadata))
         ].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
-    if a.rx.editor.is_open()&&a.rx.editor.is_new_order(){return body.push(super::super::prescription::panel(a));}
+    if a.rx.editor.is_open(){return body.push(super::super::prescription::panel(a));}
     let mut detail=column![].spacing(theme::SECTION);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
@@ -211,7 +211,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
         if a.documents.case_order==Some(o.id){detail=detail.push(super::super::case_panel::panel(a,o.id));}
         detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));
-        detail=detail.push(text(format!("Prescriptions techniques ({})",a.inspected_prostheses.len())).size(theme::HEADING));
+        detail=detail.push(row![text(format!("Prothèses ({})",a.inspected_prostheses.len())).size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
         for p in &a.inspected_prostheses{
             if let Some((id,step))=&a.inspected_step{if *id==p.id{
                 let current=p.workflow.iter().position(|s|s==&p.stage);let selected=p.workflow.iter().position(|s|s==step);
@@ -235,8 +235,8 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     let mut visible:Vec<_>=a.orders.iter().filter(|o|order_matches_registry(o,a.show_cancelled_orders,"",a.filter)&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
     visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
-    body=body.push(row![text(format!("{} commande(s)",visible.len())).size(theme::BODY).width(Length::Fill),controls::action_kind(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,ActionKind::Primary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
-    if let Some(d)=&a.rx.saved_order_draft{body=body.push(container(row![column![text("Brouillon de commande").size(theme::HEADING),text(format!("{} · {} prothèse(s) ajoutée(s)",d.reference,d.queue.len())).size(theme::CAPTION)].spacing(4).width(Length::Fill),controls::action_kind("Reprendre","edit",a.dark,ActionKind::Secondary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
+    body=body.push(row![text(format!("{} commande(s)",visible.len())).size(theme::BODY).width(Length::Fill),controls::action_kind("Nouvelle commande","add",a.dark,ActionKind::Primary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    if let Some(d)=&a.rx.saved_order_draft{body=body.push(container(row![column![text("Ancienne saisie à récupérer").size(theme::HEADING),text(format!("{} · {} prothèse(s) ajoutée(s)",d.reference,d.queue.len())).size(theme::CAPTION)].spacing(4).width(Length::Fill),controls::action_kind("Reprendre","edit",a.dark,ActionKind::Secondary).on_press(Message::ResumeOrderDraft)].spacing(theme::SPACE).align_y(iced::Alignment::Center)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body=body.push(scan_field(a));
     body=body.push(registry_filter(a,false));
     if visible.is_empty(){
@@ -356,7 +356,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     use super::super::{theme,controls::{self,ActionKind}};
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let order_id=o.id;
-    body=body.push(row![text("Travail technique").size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prescription","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="delivered"&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    body=body.push(row![text("Travail technique").size(theme::HEADING).width(Length::Fill),controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="delivered"&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     body=body.push(linked_panel(a,o.id,&a.production.prostheses));
     for p in &a.production.prostheses{
