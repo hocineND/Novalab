@@ -32,6 +32,7 @@ pub mod import_request;
 pub mod import_review;
 pub mod handoff_session;
 pub mod clinical_gallery;
+pub mod outbound_capability;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
