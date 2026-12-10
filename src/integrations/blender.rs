@@ -31,13 +31,13 @@ pub struct ReturnSession{
 impl ReturnSession{
     pub fn result_file(&self,kind:Format)->Result<PathBuf,String>{
         let path=self.folder.join(format!("return.{}",kind.extension()));
-        if !discovery::safe_ancestors(&path)||!discovery::safe_metadata(&path).is_some_and(|m|m.is_file()&&m.len()>0){return Err("Aucun retour disponible. Dans Blender, utilisez Envoyer à Novalab.".into());}
+        if !discovery::safe_ancestors(&path)||!discovery::safe_metadata(&path).is_some_and(|m|m.is_file()&&m.len()>0&&m.len()<=8*1024*1024*1024){return Err("Aucun retour disponible. Dans Blender, utilisez Envoyer à Novalab.".into());}
         Ok(path)
     }
 }
 /// Unique working directory outside the active database. No persistent watcher.
 pub fn create_session_folder(parent:&Path,db:&Path)->Result<PathBuf,String>{
-    use rand::{rngs::OsRng,RngCore};
+    use rand_core::{OsRng,RngCore};
     if !discovery::safe_ancestors(parent)||!discovery::safe_metadata(parent).is_some_and(|m|m.is_dir()){return Err("Dossier local non autorisé.".into());}
     let parent=parent.canonicalize().map_err(|_|"Dossier indisponible.")?;
     let base=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?.canonicalize().map_err(|_|"Stockage indisponible.")?;
@@ -69,7 +69,6 @@ pub fn launch_copy(app:&super::DetectedApplication,copy:&Path,kind:Format)->Resu
     const PANEL:&str=include_str!("../../integrations/blender/novalab_return.py");
     let panel=format!("{}\nNOVALAB_KIND = sys.argv[sys.argv.index('--')+2]\nNOVALAB_FOLDER = Path(sys.argv[sys.argv.index('--')+1]).parent\nregister()",PANEL);
     // Keep source and format out of Python source code, including for BLEND.
-    cmd.arg("--python-expr").arg("import sys");
     cmd.arg("--python-exit-code").arg("1");
     if let Some(code)=script(kind){
         let expression=format!("{code}\n{panel}");

@@ -54,7 +54,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job.is_none()&&a.backup_job.is_none()&&preview_visible(a,Some(*order),*id){
             if let Some(u)=a.account.as_ref(){a.blender_returns.retain(|s|!(s.order==*order&&s.asset==*id&&s.actor==u.id&&s.session_version==u.session_version));}
             a.revision_source=None;a.revision_comparison=None;
-            a.message="Transfert fermé ; fichiers de travail conservés.".into();
+            a.message="Transfert fermé ; fichiers de travail conservés. Supprimez-les manuellement lorsque vous n’en avez plus besoin.".into();
         }
         return Task::none();
     }
@@ -469,6 +469,8 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if !preview_visible(a,Some(*order),*asset)||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some()||a.digital_preview_job.is_some(){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if !matches!(account.role,Role::Admin|Role::Technician)||!auth::current(&db,account.id).is_ok_and(|new|new.active&&new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+        a.blender_returns.retain(|s|s.actor==account.id&&s.session_version==account.session_version);
+        if a.blender_returns.len()>=32{a.message="Fermez un transfert Blender avant d’en ouvrir un autre (limite : 32).".into();return Task::none();}
         if a.blender_returns.iter().any(|s|s.order==*order&&s.asset==*asset&&s.actor==account.id&&s.session_version==account.session_version){a.message="Un transfert est déjà ouvert. Examinez le retour ou utilisez Fermer le transfert.".into();return Task::none();}
         let (order,asset)=(*order,*asset);let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
         let worker=std::thread::Builder::new().name("novalab-blender-handoff".into()).spawn(move||{
@@ -481,7 +483,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
                 let Some(folder)=rfd::FileDialog::new().set_title("Choisir un dossier local protégé pour la copie de travail").pick_folder()else{return Ok(None);};
                 if database::linked_payload(&db,&account,order,asset)?!=original{return Err("Association modifiée.".into());}
                 let folder=blender::create_session_folder(&folder,&db)?;
-                let (copy,kind)=crate::digital_storage::export_blender_copy(&db,&account,order,asset,&folder)?;
+                let (copy,kind)=match crate::digital_storage::export_blender_copy(&db,&account,order,asset,&folder){Ok(v)=>v,Err(e)=>{let _=std::fs::remove_dir(&folder);return Err(e);}};
                 let launched=database::linked_payload(&db,&account,order,asset).is_ok_and(|v|v==original)&&blender::launch_copy(&app,&copy,kind).is_ok();
                 let session=blender::ReturnSession{order,asset,actor:account.id,session_version:account.session_version,folder,kind,original};
                 Ok(Some((session,launched)))

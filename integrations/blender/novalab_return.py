@@ -23,7 +23,7 @@ def available(operator):
 
 def export_selected(context, kind, path):
     if kind == "blend":
-        return bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True)
+        return bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True, relative_remap=False)
     if context.mode != "OBJECT":
         raise ValueError("Passez en mode Objet.")
     if not context.selected_objects or any(o.type != "MESH" for o in context.selected_objects):
@@ -31,9 +31,9 @@ def export_selected(context, kind, path):
     if kind == "stl":
         if available(bpy.ops.wm.stl_export):
             return bpy.ops.wm.stl_export(filepath=str(path), export_selected_objects=True,
-                                         global_scale=1.0, use_scene_unit=False)
+                                         global_scale=1.0, forward_axis="Y", up_axis="Z")
         return bpy.ops.export_mesh.stl(filepath=str(path), use_selection=True,
-                                       global_scale=1.0, use_scene_unit=False)
+                                       global_scale=1.0, use_scene_unit=False, axis_forward="Y", axis_up="Z")
     if kind == "ply":
         if available(bpy.ops.wm.ply_export):
             return bpy.ops.wm.ply_export(filepath=str(path), export_selected_objects=True,
@@ -98,8 +98,8 @@ class NOVALAB_OT_send(bpy.types.Operator):
             with tempfile.TemporaryDirectory(prefix="return-", dir=str(folder)) as temp:
                 path = Path(temp) / ("revision." + kind)
                 result = export_selected(context, kind, path)
-                if "FINISHED" not in result or not path.is_file() or path.stat().st_size == 0:
-                    raise RuntimeError("Export incomplet.")
+                if "FINISHED" not in result or not path.is_file() or not 0 < path.stat().st_size <= 8 * 1024**3:
+                    raise RuntimeError("Export incomplet ou trop volumineux.")
                 # Windows rename refuses an existing destination.
                 if destination.exists():
                     raise RuntimeError("Retour déjà préparé.")

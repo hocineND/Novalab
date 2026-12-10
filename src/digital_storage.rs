@@ -246,7 +246,8 @@ pub(crate) fn export_blender_copy(db:&Path,actor:&crate::auth::Account,order:i64
     let base=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?;
     let payload=base.join("digital").join(&key).join("payload");
     if !meta(&payload)?.is_file(){return Err("Sélectionnez un fichier individuel, pas un dossier de projet.".into());}
-    let copy=export_payload(db,&key,&name,bytes,&digest,folder)?;
+    let working_name=format!("source.{}",kind.extension());
+    let copy=export_payload(db,&key,&working_name,bytes,&digest,folder)?;
     Ok((copy,kind))
 }
 pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{
