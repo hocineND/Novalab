@@ -7,6 +7,7 @@ mod materials;
 mod shades;
 mod work_types;
 mod parameters;
+pub mod labels;
 pub use parameters::{ParameterIndex,ParameterKind,ParameterEntry,ParameterScope,ParameterField,Dependency,DependencyGroup,OptionValue};
 pub use work_types::{WorkIndex,WorkDefinition,MaterialRule,PairEvidence,WorkRole};
 pub use shades::{ShadeGroup,ShadeDefinition,ShadeEvidence};
