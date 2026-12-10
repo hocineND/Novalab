@@ -89,15 +89,6 @@ pub(crate) struct App {
     pub(crate) list_extra:usize,
 }
 
-#[derive(Default,Clone,serde::Serialize,serde::Deserialize)]
-pub(crate) struct OrderDraft{
-    pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
-    pub(crate) queue:Vec<database::PrescriptionDraft>,
-    pub(crate) reference:String,pub(crate) due:String,pub(crate) notes:String,pub(crate) dentist:Option<i64>,pub(crate) client_query:String,
-    pub(crate) kind:String,pub(crate) material:String,pub(crate) teeth:String,pub(crate) shade:String,pub(crate) technician:String,
-    pub(crate) details:crate::dental_catalogue::Details,pub(crate) rx_personnel_id:Option<i64>,pub(crate) custom_kind:bool,pub(crate) custom_material:bool,pub(crate) advanced:bool,pub(crate) units_open:bool,
-}
-
 #[derive(Default)]
 pub(crate) struct BillingState {
     pub(crate) invoices:Vec<database::Invoice>,
@@ -165,10 +156,7 @@ pub(crate) struct ReceptionState {
     pub(crate) received:String,
     pub(crate) patient_ref:String,
     pub(crate) agreed_price:String,
-    pub(crate) rx_queue:Vec<database::PrescriptionDraft>,
-    pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
-    pub(crate) draft_revision:Option<i64>,pub(crate) discard_draft_confirm:bool,
-    pub(crate) draft_unsaved:bool,
+    pub(crate) cancel_confirm:bool,
     pub(crate) tooth_drag:Option<(u8,bool)>,
     pub(crate) rx_units_open:bool,
     pub(crate) editor:PrescriptionEditor,
@@ -317,7 +305,7 @@ mod production_editor_tests{
     }
 }
 
-/// A prescription editor is either closed or editing/reviewing exactly one task.
+/// A prescription editor is either closed or editing exactly one task.
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum PrescriptionTask { NewOrder, AddProsthesis, EditProsthesis(i64) }
 #[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
@@ -325,31 +313,15 @@ pub(crate) enum PrescriptionEditor {
     #[default]
     Closed,
     Editing(PrescriptionTask),
-    Reviewing(PrescriptionTask),
 }
 impl PrescriptionEditor {
     pub(crate) fn task(self)->Option<PrescriptionTask>{
-        match self{Self::Closed=>None,Self::Editing(task)|Self::Reviewing(task)=>Some(task)}
+        match self{Self::Closed=>None,Self::Editing(task)=>Some(task)}
     }
     pub(crate) fn is_open(self)->bool{self.task().is_some()}
     pub(crate) fn is_new_order(self)->bool{self.task()==Some(PrescriptionTask::NewOrder)}
     pub(crate) fn edit_id(self)->Option<i64>{
         match self.task(){Some(PrescriptionTask::EditProsthesis(id))=>Some(id),_=>None}
-    }
-    pub(crate) fn is_reviewing(self)->bool{matches!(self,Self::Reviewing(_))}
-    pub(crate) fn review(&mut self){if let Self::Editing(task)=*self{*self=Self::Reviewing(task);}}
-    pub(crate) fn back(&mut self){if let Self::Reviewing(task)=*self{*self=Self::Editing(task);}}
-}
-#[cfg(test)]
-mod prescription_editor_tests{
-    use super::*;
-    #[test]fn task_survives_review_and_back(){
-        let mut editor=PrescriptionEditor::default();editor.review();assert_eq!(editor,PrescriptionEditor::Closed);
-        for task in [PrescriptionTask::NewOrder,PrescriptionTask::AddProsthesis,PrescriptionTask::EditProsthesis(42)]{
-            editor=PrescriptionEditor::Editing(task);editor.review();assert!(editor.is_reviewing());assert_eq!(editor.task(),Some(task));
-            editor.back();assert_eq!(editor,PrescriptionEditor::Editing(task));
-        }
-        assert_eq!(editor.edit_id(),Some(42));assert!(!editor.is_new_order());
     }
 }
 

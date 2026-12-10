@@ -54,7 +54,7 @@ mod navigation_tests{
     use super::*;
     #[test]fn preserves_new_order_and_clears_old_context(){
         let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.kind="Bridge".into();a.rx.patient_ref="TEST".into();a.rx.rx_personnel_id=Some(2);a.production.order=Some(10);a.billing.invoice_id=Some(5);
-        assert!(!can_leave_editor(&mut a));assert_eq!(a.rx.kind,"Bridge");assert_eq!(a.rx.patient_ref,"TEST");assert!(a.rx.saved_order_draft.is_none());
+        assert!(!can_leave_editor(&mut a));assert_eq!(a.rx.kind,"Bridge");assert_eq!(a.rx.patient_ref,"TEST");
         clear_rx(&mut a);assert!(can_leave_editor(&mut a));leave_workspace(&mut a);
         assert!(a.production.order.is_none());assert!(a.billing.invoice_id.is_none());
         a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::AddProsthesis);assert!(!can_leave_editor(&mut a));

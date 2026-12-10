@@ -1,6 +1,5 @@
 //! SQLite repository facade; public API preserved during modularization.
 mod connection;
-pub(crate) mod order_drafts;
 mod digital_assets;
 pub use digital_assets::*;
 pub use connection::*;

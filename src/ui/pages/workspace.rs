@@ -198,7 +198,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         }
         actions=actions.push(controls::action_kind("Modifier","edit",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
             .push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::BrowseCase(o.id,crate::case_files::Folder::Scans))));
-        let mut more=vec![ProductionAction{label:"Bon de travail PDF",message:Message::ExportWorkOrder(o.id)},ProductionAction{label:"Aperçu fiche navette",message:Message::ExportThermal(o.id,None)},ProductionAction{label:"Fiches navettes A4",message:Message::ExportNavette(o.id,None)},ProductionAction{label:"Étiquette Code 128",message:Message::ExportLabel(o.id)},ProductionAction{label:"Dupliquer la commande",message:Message::DuplicateOrder(o.id)}];
+        let mut more=vec![ProductionAction{label:"Bon de travail PDF",message:Message::ExportWorkOrder(o.id)},ProductionAction{label:"Aperçu fiche navette",message:Message::ExportThermal(o.id,None)},ProductionAction{label:"Fiches navettes A4",message:Message::ExportNavette(o.id,None)},ProductionAction{label:"Étiquette Code 128",message:Message::ExportLabel(o.id)}];
         if admin&&(o.status=="cancelled"||editable)&&!busy{
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
         }
@@ -236,7 +236,6 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
     body=body.push(row![text(format!("{} commande(s)",visible.len())).size(theme::BODY).width(Length::Fill),controls::action_kind("Nouvelle commande","add",a.dark,ActionKind::Primary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
-    if let Some(d)=&a.rx.saved_order_draft{body=body.push(container(row![column![text("Ancienne saisie à récupérer").size(theme::HEADING),text(format!("{} · {} prothèse(s) ajoutée(s)",d.reference,d.queue.len())).size(theme::CAPTION)].spacing(4).width(Length::Fill),controls::action_kind("Reprendre","edit",a.dark,ActionKind::Secondary).on_press(Message::ResumeOrderDraft)].spacing(theme::SPACE).align_y(iced::Alignment::Center)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body=body.push(scan_field(a));
     body=body.push(registry_filter(a,false));
     if visible.is_empty(){

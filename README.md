@@ -41,7 +41,7 @@ L'installation par utilisateur utilise normalement `%LOCALAPPDATA%/Programs/Nova
 ## Architecture
 
 - **Rust et Iced** : interface native, sans WebView2.
-- **SQLite et rusqlite** : persistance locale ; schéma source 52.
+- **SQLite et rusqlite** : persistance locale ; schéma source 54.
 - **wgpu et tiny-skia** : rendu graphique.
 - **SVG et resvg** : illustrations et identité visuelle Workflow Matrix.
 - **Argon2id** : hachage des mots de passe locaux.

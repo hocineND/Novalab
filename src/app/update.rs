@@ -276,7 +276,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
                 Message::CheckUpdates=>{a.update_busy=true;a.update_available=None;a.update_downloaded=None;a.update_status="Recherche des mises à jour…".into();let dev=a.update_dev;let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::check(dev));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},Message::UpdatesChecked);},
                 Message::DownloadUpdate=>{if let Some(release)=a.update_available.clone(){a.update_busy=true;a.update_status="Téléchargement et vérification…".into();let (tx,rx)=futures_channel::oneshot::channel();std::thread::spawn(move||{let _=tx.send(updates::download(&p,release));});return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Téléchargement interrompu.".into()))},Message::UpdateDownloaded);}},
                 Message::InstallUpdate=>{
-                    if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some()||a.production.cost_draft_pending()||a.plan_editor.dirty||a.plan_editor.overhead_dirty||a.resource_editor.dirty||a.inventory.recipe.dirty||super::commercial::receipt_dirty(a){
+                    if a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some()||a.production.cost_draft_pending()||a.plan_editor.dirty||a.plan_editor.overhead_dirty||a.resource_editor.dirty||a.inventory.recipe.dirty||super::commercial::receipt_dirty(a){
                         a.update_status="Terminez les imports et les brouillons avant l’installation.".into();return Task::none();
                     }
                     if let Some(download)=a.update_downloaded.clone(){
@@ -374,7 +374,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{if a.account.is_none()&&a.selected_login.is_none(){a.login_name=s.clone();}return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some()||(a.rx.saved_order_draft.is_some()&&a.rx.draft_unsaved){a.message="Enregistrez ou annulez le brouillon avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez la saisie avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -398,7 +398,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 }
                 a.account=Some(account);a.message="Connecté.".into();
                 if let Err(e)=refresh(a){a.message=e.to_string();}
-                if let Err(e)=super::prescription::load_persistent_draft(a){a.message.push_str(&format!(" | {e}"));}
                 if memory_failed{a.message.push_str(" | Impossible de mémoriser le compte sur cet appareil.");}
             },Err(e)=>{a.message=e;a.failed_until=Some(std::time::Instant::now()+std::time::Duration::from_secs(2));}}
             return;
@@ -527,7 +526,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::EditOrderMetadata(id)=>{
-            if a.page!=Page::Orders||a.rx.editor.is_open()||a.rx.saved_order_draft.is_some(){a.message="Terminez le brouillon en cours.".into();return;}
+            if a.page!=Page::Orders||a.rx.editor.is_open(){a.message="Terminez la saisie en cours.".into();return;}
             if let Some(o)=a.orders.iter().find(|o|o.id==id).cloned(){
                 a.order_metadata_edit=Some(id);a.rx.received=crate::order_tools::display_date(&o.received);a.rx.due=crate::order_tools::display_date(&o.due);a.rx.patient_ref=o.patient_ref;a.rx.notes=o.notes;a.calendar=None;
             }
@@ -540,7 +539,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 match result{Ok(())=>{a.order_metadata_edit=None;a.rx.received.clear();a.rx.due.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.calendar=None;a.message="Commande modifiée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Modification impossible (commande livrée, facturée ou données invalides) : {e}")}
             }
         },
-        action @ (Message::DuplicateOrder(_)|Message::OpenPrescription(_)|Message::ResumeOrderDraft|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmDiscardOrderDraft|Message::CancelDiscardOrderDraft|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::RemoveQueuedPrescription(_)|Message::EditQueuedPrescription(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
+        action @ (Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
@@ -756,7 +755,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::BackupPassword(s)=>a.backup_password=s,
         Message::BackupNow|Message::BackupExternal|Message::VerifyBackup|Message::RecoverComplete|Message::RecoveryFinished(_,_)|Message::UpdatePrepared(_,_)|Message::BackupVerified(_,_)|Message::BackupFinished(_,_)=>{},
         Message::RestoreBackup=>{
-            if a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.update_busy||a.documents.pdf_io_job.is_some(){
+            if a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some()||a.update_busy||a.documents.pdf_io_job.is_some(){
                 a.message="Terminez les brouillons et les opérations en cours avant la restauration.".into();return;
             }
             let result=(||->Result<PathBuf,String>{
