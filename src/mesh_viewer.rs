@@ -2,7 +2,8 @@
 //! No GPU context, parser allocation, or background task until requested.
 use sha2::{Digest,Sha256};
 mod stl;
-pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),_=>Err("Analyse de ce format pas encore disponible.".into())}}
+mod ply;
+pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),_=>Err("Analyse de ce format pas encore disponible.".into())}}
 use std::sync::Arc;
 pub const MAX_SOURCE_BYTES:u64=128*1024*1024;
 pub const MAX_VERTICES:usize=2_000_000;
@@ -48,6 +49,7 @@ pub struct Mesh{
     positions:Vec<[f64;3]>,
     triangles:Vec<[u32;3]>,
     bounds:Bounds,
+    colors:Option<Vec<[u8;3]>>,
 }
 impl Mesh{
     pub fn new(positions:Vec<[f64;3]>,triangles:Vec<[u32;3]>)->Result<Self,String>{
@@ -62,8 +64,10 @@ impl Mesh{
         for t in &triangles{
             if t.iter().any(|&i|i as usize>=positions.len())||t[0]==t[1]||t[1]==t[2]||t[0]==t[2]{return Err("Indice de triangle invalide.".into());}
         }
-        Ok(Self{positions,triangles,bounds})
+        Ok(Self{positions,triangles,bounds,colors:None})
     }
+    pub fn with_colors(mut self,colors:Vec<[u8;3]>)->Result<Self,String>{if colors.len()!=self.positions.len(){return Err("Couleurs de sommet incohérentes.".into());}self.colors=Some(colors);Ok(self)}
+    pub fn colors(&self)->Option<&[[u8;3]]>{self.colors.as_deref()}
     pub fn positions(&self)->&[[f64;3]]{&self.positions}
     pub fn triangles(&self)->&[[u32;3]]{&self.triangles}
     pub fn bounds(&self)->Bounds{self.bounds}
