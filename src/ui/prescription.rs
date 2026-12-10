@@ -5,7 +5,36 @@ use iced::{Element,Length,Color,widget::{button,column,row,text,pick_list,contai
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind("Fermer","close",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);
-    if a.rx.editor.is_reviewing(){let summary=column![header,text("Vérification avant enregistrement").size(22),text(&a.message),text(format!("Technicien : {}",if a.rx.technician.is_empty(){"Non affecté"}else{&a.rx.technician})),row![crate::restoration_icons::icon(&a.rx.kind,a.dark,56),text(format!("Type : {}",a.rx.kind))].align_y(iced::Alignment::Center).spacing(8),text(format!("Matériau : {}",a.rx.material)),text(format!("Dents FDI : {}",a.rx.teeth)),text(format!("Teinte : {} {}",a.rx.prescription.shade_system,a.rx.shade)),text(format!("Marque / fabricant : {} {}",a.rx.prescription.brand,a.rx.prescription.manufacturer)),text(format!("Fabrication : {} / {}",a.rx.prescription.method,a.rx.prescription.translucency)),text(format!("Instructions : {}",a.rx.prescription.instructions)),text(unit_summary(a)),row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press(Message::BackPrescription),crate::ui::controls::action("Confirmer et enregistrer","save",a.dark,true).on_press(Message::SavePrescription)].spacing(10)].spacing(14).padding(24);return container(summary).style(super::theme::panel).width(Length::Fill).into();}
+    if a.rx.editor.is_reviewing(){
+        let mut summary=column![header,controls::task_stepper(&["Saisie","Vérification","Confirmation"],1,a.dark),text("Vérifiez avant enregistrement").size(theme::TITLE)].spacing(theme::SECTION);
+        if !a.message.is_empty(){summary=summary.push(text(&a.message).size(theme::BODY));}
+        if a.rx.editor.is_new_order(){
+            let dentist=a.dentists.iter().find(|d|Some(d.id)==a.rx.dentist).map(|d|d.name.as_str()).unwrap_or("Non renseigné");
+            summary=summary.push(text(format!("{} · {}",a.rx.reference,dentist)).size(theme::HEADING))
+                .push(text(format!("Patient : {} · Réception : {} · Livraison : {}",a.rx.patient_ref,a.rx.received,a.rx.due)))
+                .push(text(format!("Observations : {}",a.rx.notes)));
+        }
+        for item in &a.rx.rx_queue{
+            summary=summary.push(iced::widget::horizontal_rule(1))
+                .push(row![crate::restoration_icons::icon(&item.kind,a.dark,40),text(format!("{} · {} · FDI {}",item.kind,item.material,item.teeth)).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
+                .push(text(format!("Teinte : {} {} · Technicien : {}",item.details.shade_system,item.shade,item.technician)))
+                .push(text(format!("Prix : {}",item.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))))
+                .push(text(format!("Fabrication : {} · Instructions : {}",item.details.method,item.details.instructions)));
+        }
+        if !a.rx.editor.is_new_order()||current_prescription_started(a){
+            summary=summary.push(iced::widget::horizontal_rule(1))
+                .push(row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),text(format!("{} · {} · FDI {}",a.rx.kind,a.rx.material,a.rx.teeth)).size(theme::HEADING)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
+                .push(text(format!("Teinte : {} {} · Technicien : {}",a.rx.prescription.shade_system,a.rx.shade,a.rx.technician)))
+                .push(text(format!("Marque / fabricant : {} {}",a.rx.prescription.brand,a.rx.prescription.manufacturer)))
+                .push(text(format!("Fabrication : {} / {}",a.rx.prescription.method,a.rx.prescription.translucency)))
+                .push(text(format!("Instructions : {}",a.rx.prescription.instructions)))
+                .push(text(format!("Prix : {}",if a.rx.agreed_price.trim().is_empty(){"Selon le tarif / prix existant".to_owned()}else{a.rx.agreed_price.clone()+" DA"})))
+                .push(text(unit_summary(a)));
+        }
+        summary=summary.push(text("Aucune prescription n’a encore été enregistrée.").size(theme::CAPTION))
+            .push(controls::review_actions(a.dark,Some(Message::BackPrescription),"Confirmer et enregistrer",crate::app::prescription::prescription_review_ready(a).then_some(Message::SavePrescription)));
+        return container(summary).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill).into();
+    }
     let kinds=crate::database::merge_reference(&a.catalog.dental_references,"Type de restauration",&[]);
     let mut materials=crate::database::merge_reference(&a.catalog.dental_references,"Matériau",&[]);
     materials.sort_by_key(|m|!dc::suggestions(&a.rx.kind).contains(&m.as_str()));
@@ -91,16 +120,15 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     }
     // The shell renders the save bar outside its scrolling body.
     let panes=row![container(left).style(theme::panel).padding(theme::SECTION).width(Length::FillPortion(2)),container(body).style(theme::panel).padding(theme::SECTION).width(Length::FillPortion(5))].spacing(theme::SECTION).align_y(iced::Alignment::Start);
-    column![header,panes].spacing(theme::SECTION).width(Length::Fill).into()
+    column![header,controls::task_stepper(&["Saisie","Vérification","Confirmation"],0,a.dark),panes].spacing(theme::SECTION).width(Length::Fill).into()
 }
 
 pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
     let new_order=a.rx.editor.is_new_order();
     let started=current_prescription_started(a);
-    let valid=current_prescription_valid(a);
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     let price_confirmed=changed_commercial_prescription(a).is_none()||(admin&&crate::database::parse_price(&a.rx.agreed_price).is_some());
-    let ready=price_confirmed&&if new_order{(valid||(!started&&!a.rx.rx_queue.is_empty()))&&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&reception_dates_valid(a)}else{valid};
+    let ready=crate::app::prescription::prescription_review_ready(a);
     let reason=if !price_confirmed{"Confirmez le prix avec un administrateur."}
         else if new_order&&a.rx.dentist.is_none(){"Sélectionnez le dentiste."}
         else if new_order&&a.rx.reference.trim().is_empty(){"Renseignez la référence."}
@@ -111,8 +139,8 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
     let empty=empty_order_ready(a);
     let count=a.rx.rx_queue.len()+usize::from(started);
     let description=if new_order{format!("{count} prothèse(s) · {reason}")}else{reason.to_owned()};
-    let save=controls::action_kind(if empty{"Enregistrer sans prescription"}else if new_order{"Enregistrer la commande"}else{"Enregistrer la prescription"},"save",a.dark,ActionKind::Primary)
-        .on_press_maybe(if empty{Some(Message::AddOrder)}else{ready.then_some(Message::SavePrescription)});
+    let save=controls::action_kind(if empty{"Enregistrer sans prescription"}else{"Vérifier et continuer"},"check",a.dark,ActionKind::Primary)
+        .on_press_maybe(if empty{Some(Message::AddOrder)}else{ready.then_some(Message::ReviewPrescription)});
     container(row![text(description).size(theme::BODY).width(Length::Fill),save].spacing(theme::SPACE).align_y(iced::Alignment::Center))
         .padding([theme::SECTION,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
 }

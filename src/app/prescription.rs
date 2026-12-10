@@ -50,6 +50,14 @@ pub(crate) fn current_prescription_valid(a:&App)->bool{
 pub(crate) fn reception_dates_valid(a:&App)->bool{
     crate::order_tools::iso_date(&a.rx.received).is_some_and(|r|!r.is_empty()&&crate::order_tools::iso_date(&a.rx.due).is_some_and(|d|d.is_empty()||d>=r))
 }
+pub(crate) fn prescription_review_ready(a:&App)->bool{
+    let admin=a.account.as_ref().is_some_and(|u|u.role==Role::Admin);
+    let price_confirmed=changed_commercial_prescription(a).is_none()||(admin&&database::parse_price(&a.rx.agreed_price).is_some());
+    price_confirmed&&if a.rx.editor.is_new_order(){
+        (current_prescription_valid(a)||(!current_prescription_started(a)&&!a.rx.rx_queue.is_empty()))
+        &&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&reception_dates_valid(a)
+    }else{current_prescription_valid(a)}
+}
 pub(crate) fn empty_order_ready(a:&App)->bool{
     a.rx.editor.is_new_order()&&a.rx.rx_queue.is_empty()&&!current_prescription_started(a)&&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&reception_dates_valid(a)
 }
@@ -110,7 +118,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         Message::ToggleRxAdvanced=>a.rx.rx_advanced=!a.rx.rx_advanced,
         Message::CustomKind=>{a.rx.rx_custom_kind=true;a.rx.kind.clear();a.rx.material.clear();},
         Message::CustomMaterial=>{a.rx.rx_custom_material=true;a.rx.material.clear();},
-        Message::ReviewPrescription=>{if a.rx.editor.is_open()&&!a.rx.kind.trim().is_empty()&&!a.rx.material.trim().is_empty()&&database::fdi_valid(&a.rx.teeth)&&a.rx.prescription.valid(&a.rx.shade)&&a.rx.prescription.units_valid(&a.rx.teeth){a.rx.editor.review();}else{a.message="Vérifiez le type, le matériau, les dents et la teinte.".into();}},
+        Message::ReviewPrescription=>{if a.rx.editor.is_open()&&prescription_review_ready(a){a.rx.editor.review();a.message.clear();}else{a.message="Vérifiez les informations obligatoires avant de continuer.".into();}},
         Message::BackPrescription=>a.rx.editor.back(),
         Message::QueuePrescription=>{
             if a.rx.editor.is_open()&&a.rx.editor.is_new_order()&&role!=Role::Technician&&a.rx.rx_queue.len()<99{
@@ -131,6 +139,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         },
         Message::SavePrescription=>{
             if !a.rx.editor.is_open()||(a.rx.editor.is_new_order()&&a.page!=Page::Orders)||(!a.rx.editor.is_new_order()&&a.page!=Page::Production){return;}
+            if !a.rx.editor.is_reviewing()||!prescription_review_ready(a){a.message="Vérifiez la prescription avant confirmation.".into();return;}
             if role==Role::Technician&&!a.rx.agreed_price.trim().is_empty(){a.message="Prix réservé au personnel administratif.".into();return;}
             let current=current_prescription(a);
             let mut items=a.rx.rx_queue.clone();

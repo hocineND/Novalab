@@ -106,26 +106,53 @@ pub(crate) fn document_scroll<'a>(content:impl Into<iced::Element<'a,Message>>)-
 }
 
 
-/// Shared linear task progression. Completed steps have a check mark; the
-/// current step has a label as well as color, including in high-contrast themes.
+/// Common progress semantics for transactional and persisted workflows.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum StepState{Complete,Current,Upcoming,Unknown}
+pub(crate) fn step_state(index:usize,current:Option<usize>,finished:bool)->StepState{
+    match current{Some(j) if index<j||(finished&&index==j)=>StepState::Complete,Some(j) if index==j=>StepState::Current,Some(_)=>StepState::Upcoming,None=>StepState::Unknown}
+}
+impl StepState{
+    pub(crate) fn label(self)->&'static str{match self{Self::Complete=>"Terminée",Self::Current=>"En cours",Self::Upcoming=>"À venir",Self::Unknown=>"Inconnue"}}
+    pub(crate) fn tone(self)->theme::Tone{match self{Self::Complete=>theme::Tone::Success,Self::Current=>theme::Tone::Warning,_=>theme::Tone::Neutral}}
+    pub(crate) fn active(self)->bool{matches!(self,Self::Complete|Self::Current)}
+}
 pub(crate) fn task_stepper<'a>(labels:&[&'static str],current:usize,dark:bool)->iced::Element<'a,Message>{
     use iced::{Length,widget::{column,container,Space}};
     let mut line=row![].align_y(Alignment::Center).spacing(4);
+    let finished=current==labels.len().saturating_sub(1);
     for (i,&label) in labels.iter().enumerate(){
+        let state=step_state(i,Some(current),finished);
         if i>0{
-            line=line.push(container(Space::with_height(2)).width(Length::Fill).style(move|t:&iced::Theme|container::Style{background:Some(if i<=current{t.palette().primary}else{theme::muted(t)}.into()),..Default::default()}));
+            line=line.push(container(Space::with_height(2)).width(Length::Fill).style(move|t:&iced::Theme|container::Style{background:Some(if state.active(){t.palette().primary}else{theme::muted(t)}.into()),..Default::default()}));
         }
-        let active=i==current;let complete=i<current;
-        let marker=container(text(if complete{"✓".to_owned()}else{(i+1).to_string()}).size(16)).center_x(28).center_y(28).style(move|t:&iced::Theme|{
+        let marker=container(text(if state==StepState::Complete{"✓".to_owned()}else{(i+1).to_string()}).size(16)).center_x(28).center_y(28).style(move|t:&iced::Theme|{
             let p=t.extended_palette();
-            let pair=if active||complete{p.primary.strong}else{p.background.weak};
+            let pair=if state.active(){p.primary.strong}else{p.background.weak};
             container::Style{background:Some(pair.color.into()),text_color:Some(pair.text),border:iced::Border{radius:14.0.into(),..Default::default()},..Default::default()}
         });
-        let caption=if active{format!("{label} · en cours")}else{label.to_owned()};
+        let caption=if state==StepState::Current{format!("{label} · en cours")}else{label.to_owned()};
         let _=dark;
         line=line.push(column![marker,text(caption).size(theme::CAPTION)].spacing(4).align_x(Alignment::Center));
     }
     container(line).width(Length::Fill).padding([8,0]).into()
+}
+/// Consistent review action order. Confirmation is disabled until valid.
+pub(crate) fn review_actions<'a>(dark:bool,back:Option<Message>,label:&str,confirm:Option<Message>)->iced::Element<'a,Message>{
+    use iced::{Length,widget::Space};
+    let mut actions=row![Space::with_width(Length::Fill)].spacing(theme::SPACE).align_y(Alignment::Center);
+    if let Some(message)=back{actions=actions.push(action_kind("Modifier","back",dark,ActionKind::Secondary).on_press(message));}
+    actions.push(action_kind(label.to_owned(),"check",dark,ActionKind::Primary).on_press_maybe(confirm)).into()
+}
+#[cfg(test)]mod workflow_semantics_tests{
+    use super::*;
+    #[test]fn finished_and_unknown_steps_are_not_current(){
+        assert_eq!(step_state(0,Some(1),false),StepState::Complete);
+        assert_eq!(step_state(1,Some(1),false),StepState::Current);
+        assert_eq!(step_state(2,Some(1),false),StepState::Upcoming);
+        assert_eq!(step_state(2,Some(2),true),StepState::Complete);
+        assert_eq!(step_state(0,None,false),StepState::Unknown);
+    }
 }
 
 pub(crate) fn notification_navigation<'a>(dark:bool,selected:bool,compact:bool,count:i64)->iced::Element<'a,Message>{

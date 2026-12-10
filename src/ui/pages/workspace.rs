@@ -285,10 +285,12 @@ fn workflow_progress<'a>(a:&App,steps:&[String],stage:&str,mut inspect:impl FnMu
     let current=steps.iter().position(|s|s==stage);
     let mut line=row![].spacing(3).width(Length::Fill);
     for (i,step) in steps.iter().enumerate(){
-        let color=match current{
-            Some(j) if i<j||stage=="livree"&&i==j=>iced::Color::from_rgb8(38,155,130),
-            Some(j) if i==j=>iced::Color::from_rgb8(57,132,216),
-            _=>theme::muted(&theme::palette(a.dark,&a.accent)),
+        let state=crate::ui::controls::step_state(i,current,stage=="livree");
+        let palette=theme::palette(a.dark,&a.accent);
+        let color=match state{
+            crate::ui::controls::StepState::Complete=>palette.palette().success,
+            crate::ui::controls::StepState::Current=>palette.palette().primary,
+            _=>theme::muted(&palette),
         };
         let segment=container(iced::widget::Space::with_height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()});
         let target=inspect(step);
@@ -306,13 +308,9 @@ fn workflow_stepper<'a>(a:&App,steps:&[String],stage:&str,selected:Option<&str>,
     let current=steps.iter().position(|s|s==stage);
     let mut list=column![].spacing(3).width(Length::Fill);
     for (i,step) in steps.iter().enumerate(){
-        let (status,tone)=match current{
-            Some(j) if i<j||stage=="livree"&&i==j=>("Terminée",theme::Tone::Success),
-            Some(j) if i==j=>("En cours",theme::Tone::Warning),
-            Some(_)=>("À venir",theme::Tone::Neutral),
-            None=>("Inconnue",theme::Tone::Neutral),
-        };
-        let active=current.is_some_and(|j|i<=j);
+        let state=crate::ui::controls::step_state(i,current,stage=="livree");
+        let (status,tone)=(state.label(),state.tone());
+        let active=state.active();
         let line=row![crate::workflow_icons::icon(step,a.dark,active,28),text(database::stage_label(step).to_owned()).size(theme::BODY).width(Length::Fill),management_status(status,tone)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         list=list.push(button(line).width(Length::Fill).padding(theme::CONTROL_PADDING).style(if selected==Some(step.as_str()){theme::secondary}else{theme::quiet}).on_press_maybe(inspect(step)));
     }
@@ -576,7 +574,8 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                         controls=controls.push(row![text(&e.label).width(Length::Fill),iced::widget::radio("Conforme",true,value,move|v|Message::QualityCheck(id,Some(v))).size(17).text_size(13),iced::widget::radio("N/A",false,value,move|v|Message::QualityCheck(id,Some(v))).size(17).text_size(13),crate::ui::controls::icon_action("Effacer le choix","close",a.dark,value.map(|_|Message::QualityCheck(id,None)))].spacing(8).align_y(iced::Alignment::Center));
                     }
                     controls=controls.push(crate::ui::controls::field("Observations complémentaires / justification N/A",&a.production.reason).on_input(Message::Reason))
-                        .push(crate::ui::controls::action("Valider — prête à livrer","check",a.dark,true).on_press_maybe(ready.then_some(Message::Approve(p.id))));
+                        .push(text("La validation rendra cette prothèse prête à livrer.").size(theme::CAPTION))
+                        .push(crate::ui::controls::review_actions(a.dark,None,"Valider — prête à livrer",ready.then_some(Message::Approve(p.id))));
                 },
                 ProductionEditor::Rework(_) if p.stage!="livree"&&current.is_some_and(|i|i>1)=>{
                     let choices:Vec<ReworkChoice>=p.workflow.iter().take(current.unwrap_or(0)).skip(1).map(|s|ReworkChoice{code:s.clone(),label:database::stage_label(s).to_owned()}).collect();

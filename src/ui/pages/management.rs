@@ -705,7 +705,8 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             .push(text(format!("Numéro automatique proposé : {}",a.billing.suggested_invoice_number)).size(14))
             .push(controls::labelled("Numéro manuel",controls::field("Facultatif",&a.billing.invoice_number).on_input(Message::InvoiceNumber)))
             .push(text("Le numéro définitif est attribué lors de la confirmation.").size(12))
-            .push(crate::ui::controls::action("Confirmer et créer la facture","check",a.dark,true).on_press_maybe(valid.then_some(Message::IssueInvoice)));
+            .push(text("Aucune facture n’a encore été créée.").size(theme::CAPTION))
+            .push(controls::review_actions(a.dark,None,"Confirmer et créer la facture",valid.then_some(Message::IssueInvoice)));
         body=body.push(container(detail).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }
     return body.push(registry);
