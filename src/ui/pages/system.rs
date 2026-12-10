@@ -1,5 +1,5 @@
 use crate::{App,Message,database,auth::Role};
-use iced::{Length,widget::{Column,button,row,text,column}};
+use iced::{Length,widget::{Column,button,row,text,column,container}};
 use super::super::{controls::{self,ActionKind},theme,components::management_panel};
 
 pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
@@ -143,51 +143,71 @@ pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate:
     body
 }
 
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+enum MoneyDisplay{Dinar,Centime,Both}
+impl MoneyDisplay{
+    fn key(self)->&'static str{match self{Self::Dinar=>"dzd",Self::Centime=>"centimes",Self::Both=>"both"}}
+}
+impl std::fmt::Display for MoneyDisplay{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::Dinar=>"Dinars uniquement",Self::Centime=>"Centimes uniquement",Self::Both=>"Dinars + centimes"})}
+}
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct TechnicianChoice{id:i64,label:String}
+impl std::fmt::Display for TechnicianChoice{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}
+}
 pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-    let mut currency=column![text("Affichage monétaire").size(theme::HEADING),text("Les factures et la saisie restent en DA.").size(theme::CAPTION)].spacing(theme::SPACE);
-    for (mode,label) in [("dzd","Dinars uniquement"),("centimes","Centimes uniquement"),("both","Dinars + centimes")]{
-        currency=currency.push(iced::widget::radio(label,mode,Some(a.money_mode.as_str()),|v|Message::MoneyMode(v.into())).size(18).text_size(theme::BODY));
-    }
-    body=body.push(management_panel(currency.push(text(database::money(1500000,&a.money_mode)).size(theme::TITLE))));
-    body=body.push(management_panel(column![text("Impression thermique — atelier").size(theme::HEADING),
-        text("Configurez le pilote Windows avec le rouleau choisi. Saisissez le nom exact de la file d’impression Windows.").size(theme::CAPTION),
-        row![iced::widget::radio("58 mm",58u16,Some(a.thermal.width),Message::ThermalWidth),iced::widget::radio("80 mm",80u16,Some(a.thermal.width),Message::ThermalWidth)].spacing(theme::SPACE),
-        controls::labelled("Imprimante Windows",controls::field("Nom exact de l’imprimante",&a.thermal.printer).on_input(Message::ThermalPrinter)),
-        controls::action_kind("Enregistrer l’imprimante","save",a.dark,ActionKind::Secondary).on_press(Message::SaveThermal)].spacing(theme::SPACE)));
-    body=body.push(management_panel(column![text("Identité du laboratoire").size(theme::HEADING),
-        text("Ces coordonnées figurent sur les nouvelles factures. Les anciennes restent inchangées.").size(theme::CAPTION),
-        controls::labelled("Raison sociale",controls::field("Nom du laboratoire",&a.issuer.name).on_input(|v|Message::IssuerField(0,v))),
-        controls::labelled("Adresse",controls::field("Adresse",&a.issuer.address).on_input(|v|Message::IssuerField(1,v))),
-        controls::labelled("Contact",controls::field("Téléphone / e-mail",&a.issuer.contact).on_input(|v|Message::IssuerField(2,v))),
-        controls::labelled("Identifiants légaux et fiscaux",controls::field("Identifiants",&a.issuer.legal).on_input(|v|Message::IssuerField(3,v))),
-        controls::action_kind("Enregistrer l’identité","save",a.dark,ActionKind::Primary).on_press(Message::SaveIssuer)]));
-    let mut organization=column![text("Organisation du laboratoire").size(theme::HEADING),
+    let mode=match a.money_mode.as_str(){"centimes"=>MoneyDisplay::Centime,"both"=>MoneyDisplay::Both,_=>MoneyDisplay::Dinar};
+    body=body.push(text("Préférences du laboratoire").size(theme::HEADING))
+        .push(setting_card("Affichage monétaire","Les factures et la saisie restent en DA.",column![
+            iced::widget::pick_list(vec![MoneyDisplay::Dinar,MoneyDisplay::Centime,MoneyDisplay::Both],Some(mode),|v|Message::MoneyMode(v.key().into())).style(theme::dropdown),
+            text(database::money(1500000,&a.money_mode)).size(theme::HEADING)
+        ].spacing(theme::SPACE)))
+        .push(setting_card("Impression thermique — atelier","Configurez le pilote Windows avec le rouleau choisi.",column![
+            row![iced::widget::radio("58 mm",58u16,Some(a.thermal.width),Message::ThermalWidth),iced::widget::radio("80 mm",80u16,Some(a.thermal.width),Message::ThermalWidth)].spacing(theme::SPACE),
+            controls::labelled("Imprimante Windows",controls::field("Nom exact de l’imprimante",&a.thermal.printer).on_input(Message::ThermalPrinter)),
+            controls::action_kind("Enregistrer l’imprimante","save",a.dark,ActionKind::Secondary).on_press(Message::SaveThermal)
+        ].spacing(theme::SPACE)))
+        .push(setting_card("Identité du laboratoire","Ces coordonnées figurent sur les nouvelles factures. Les anciennes restent inchangées.",column![
+            controls::labelled("Raison sociale",controls::field("Nom du laboratoire",&a.issuer.name).on_input(|v|Message::IssuerField(0,v))),
+            controls::labelled("Adresse",controls::field("Adresse",&a.issuer.address).on_input(|v|Message::IssuerField(1,v))),
+            controls::labelled("Contact",controls::field("Téléphone / e-mail",&a.issuer.contact).on_input(|v|Message::IssuerField(2,v))),
+            controls::labelled("Identifiants légaux et fiscaux",controls::field("Identifiants",&a.issuer.legal).on_input(|v|Message::IssuerField(3,v))),
+            controls::action_kind("Enregistrer l’identité","save",a.dark,ActionKind::Primary).on_press(Message::SaveIssuer)
+        ].spacing(theme::SPACE)));
+    let mut organization=column![
         iced::widget::radio("Affectation manuelle — équipe",false,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY),
-        iced::widget::radio("Affectation automatique — technicien habituel",true,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY)].spacing(theme::SPACE);
+        iced::widget::radio("Affectation automatique — technicien habituel",true,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY)
+    ].spacing(theme::SPACE);
     if a.organization.automatic{
-        organization=organization.push(text("Les nouvelles prothèses sans choix explicite sont affectées à ce technicien. Les dossiers existants restent inchangés.").size(theme::CAPTION));
-        for person in a.personnel.iter().filter(|p|p.active){organization=organization.push(iced::widget::radio(person.name.clone(),person.id,a.organization.default_person,Message::DefaultTechnician).size(18).text_size(theme::BODY));}
-        if !a.personnel.iter().any(|p|p.active){organization=organization.push(text("Créez d’abord un technicien actif.")).push(controls::action_kind("Ouvrir Personnel","users",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
+        let choices=a.personnel.iter().filter(|p|p.active).map(|p|TechnicianChoice{id:p.id,label:format!("{} · #{}",p.name,p.id)}).collect::<Vec<_>>();
+        let selected=choices.iter().find(|p|Some(p.id)==a.organization.default_person).cloned();
+        if choices.is_empty(){organization=organization.push(text("Créez d’abord un technicien actif.")).push(controls::action_kind("Ouvrir Personnel","users",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
+        else{organization=organization.push(iced::widget::pick_list(choices,selected,|v|Message::DefaultTechnician(v.id)).placeholder("Choisir un technicien").style(theme::dropdown));}
     }
-    body=body.push(management_panel(organization.push(controls::action_kind("Enregistrer l’organisation","save",a.dark,ActionKind::Primary).on_press_maybe((!a.organization.automatic||a.personnel.iter().any(|p|p.active&&Some(p.id)==a.organization.default_person)).then_some(Message::SaveOrganization)))));
-    body=body.push(management_panel(column![text("Sauvegardes").size(theme::HEADING),
-        text("Sauvegarde manuelle : base SQLite, dossiers numériques et exports. Fermez les logiciels CAD/CAM et les autres instances avant la copie. La sauvegarde quotidienne reste limitée à SQLite.").size(theme::BODY),
-        iced::widget::toggler(a.daily_backup).size(20).text_size(theme::BODY).spacing(theme::SPACE).label("Sauvegarde quotidienne").on_toggle(Message::DailyBackup),
-        controls::action_kind("Créer une sauvegarde complète","save",a.dark,ActionKind::Primary).on_press(Message::BackupNow),
-        controls::action_kind("Sauvegarder vers un autre dossier…","external",a.dark,ActionKind::Secondary).on_press(Message::BackupExternal),
-        controls::action_kind("Vérifier une sauvegarde complète…","check",a.dark,ActionKind::Secondary).on_press(Message::VerifyBackup),
-        text("Choisissez un disque externe protégé ou un dossier local. N’utilisez pas de dossier synchronisé dans le cloud pour des données patient non chiffrées.").size(theme::CAPTION),
-        controls::action_kind("Préparer une récupération complète…","open",a.dark,ActionKind::Secondary).on_press(Message::RecoverComplete),
-        text("La récupération prépare un dossier séparé et vérifié. Elle ne remplace pas les données actives. Les sauvegardes locales ne sont pas chiffrées.").size(theme::CAPTION)]));
-    body=body.push(management_panel(column![text("Cloud — expérimental").size(theme::HEADING),super::super::components::management_status("Non disponible · désactivé",theme::Tone::Warning),text("Sauvegarde cloud et synchronisation : prévues, non activées. Aucun transfert automatique. Chiffrement et récupération vérifiée requis avant utilisation avec des données patient.").size(theme::BODY)]));
+    body=body.push(setting_card("Organisation du laboratoire","L’affectation automatique concerne uniquement les nouvelles prothèses sans choix explicite.",organization.push(controls::action_kind("Enregistrer l’organisation","save",a.dark,ActionKind::Primary).on_press_maybe((!a.organization.automatic||a.personnel.iter().any(|p|p.active&&Some(p.id)==a.organization.default_person)).then_some(Message::SaveOrganization)))))
+        .push(text("Données et sécurité").size(theme::HEADING))
+        .push(setting_card("Sauvegarde quotidienne","Copie automatique de la base SQLite uniquement.",
+            iced::widget::toggler(a.daily_backup).size(20).text_size(theme::BODY).spacing(theme::SPACE).label("Activée").on_toggle(Message::DailyBackup)))
+        .push(setting_card("Sauvegarde complète","Base SQLite, dossiers numériques et exports. Fermez les logiciels CAD/CAM et les autres instances.",column![
+            controls::action_kind("Créer une sauvegarde complète","save",a.dark,ActionKind::Primary).on_press(Message::BackupNow),
+            controls::action_kind("Sauvegarder vers un autre dossier…","external",a.dark,ActionKind::Secondary).on_press(Message::BackupExternal),
+            text("Utilisez un dossier local ou un support externe protégé. Les sauvegardes locales ne sont pas chiffrées ; évitez les dossiers cloud synchronisés.").size(theme::CAPTION)
+        ].spacing(theme::SPACE)))
+        .push(setting_card("Vérification et récupération","Prépare un dossier de récupération distinct et vérifié, sans remplacer les données actives.",column![
+            controls::action_kind("Vérifier une sauvegarde complète…","check",a.dark,ActionKind::Secondary).on_press(Message::VerifyBackup),
+            controls::action_kind("Préparer une récupération complète…","open",a.dark,ActionKind::Secondary).on_press(Message::RecoverComplete)
+        ].spacing(theme::SPACE)))
+        .push(setting_card("Cloud — expérimental","Aucun transfert automatique. Chiffrement et récupération vérifiée requis avant utilisation avec des données patient.",
+            super::super::components::management_status("Non disponible · désactivé",theme::Tone::Warning)));
     let ready=!a.backup_source.trim().is_empty()&&a.backup_confirmation=="RESTAURER"&&!a.backup_password.is_empty();
-    body.push(management_panel(column![text("Restaurer une sauvegarde").size(theme::HEADING),
+    body.push(setting_card("Restaurer la base SQLite","Fermez les autres instances. Une copie de sécurité est créée avant restauration.",column![
         super::super::components::management_status("Remplace les données et les comptes",theme::Tone::Danger),
-        text("Fermez les autres instances. Une copie de sécurité est créée avant restauration.").size(theme::BODY),
         controls::labelled("Fichier SQLite",controls::field("Chemin complet",&a.backup_source).on_input(Message::BackupSource)),
         controls::labelled("Confirmation",controls::field("Saisir RESTAURER",&a.backup_confirmation).on_input(Message::BackupConfirmation)),
         controls::labelled("Mot de passe administrateur",controls::field("Mot de passe",&a.backup_password).secure(true).on_input(Message::BackupPassword)),
-        controls::action_kind("Restaurer la sauvegarde","upload",a.dark,ActionKind::Destructive).on_press_maybe(ready.then_some(Message::RestoreBackup))]))
+        controls::action_kind("Restaurer la sauvegarde","upload",a.dark,ActionKind::Destructive).on_press_maybe(ready.then_some(Message::RestoreBackup))
+    ].spacing(theme::SPACE)))
 }
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
