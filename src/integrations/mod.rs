@@ -2,6 +2,8 @@
 pub mod discovery;
 pub mod registry;
 pub mod version;
+pub mod profiles;
+pub mod shortcuts;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
@@ -18,12 +20,25 @@ pub fn discover_installed() -> discovery::Report {
             report.candidates.push(candidate);
         }
     }
+    let links = shortcuts::discover_shortcuts();
+    report.inaccessible += links.inaccessible;
+    report.truncated |= links.truncated;
+    for candidate in links.candidates {
+        if !report.candidates.contains(&candidate) {
+            if report.candidates.len() >= 128 { report.truncated = true; break; }
+            report.candidates.push(candidate);
+        }
+    }
     report.candidates.sort_by(|a,b| (a.product,&a.executable).cmp(&(b.product,&b.executable)));
     report
 }
 
 #[derive(Debug)]
-pub struct DetectedApplication { pub candidate: discovery::Candidate, pub version: Option<version::FileVersion> }
+pub struct DetectedApplication { pub candidate: discovery::Candidate, pub version: Option<version::FileVersion>, pub profile: profiles::Profile }
 pub fn describe_candidates(report: &discovery::Report) -> Vec<DetectedApplication> {
-    report.candidates.iter().map(|candidate| DetectedApplication { candidate: candidate.clone(), version: version::executable_version(&candidate.executable) }).collect()
+    report.candidates.iter().map(|candidate| {
+        let version = version::executable_version(&candidate.executable);
+        let profile = profiles::classify(candidate.product, version);
+        DetectedApplication { candidate: candidate.clone(), version, profile }
+    }).collect()
 }
