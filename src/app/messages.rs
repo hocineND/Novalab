@@ -11,6 +11,7 @@ impl std::fmt::Display for StockFilter{
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
+    DigitalRecoveryFinished(u64,Result<crate::digital_storage::RecoveryReport,String>),
     FocusTab(bool),
     ToggleRegistry(i64),
     HomeNewOrder,HomeOpenOrder(i64,Option<i64>,Page),HomeStock(i64),HomeInvoice(i64),

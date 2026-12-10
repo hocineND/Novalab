@@ -39,7 +39,19 @@ pub fn main() -> iced::Result {
         .window(iced::window::Settings { icon: iced::window::icon::from_rgba(brand::rgba(64),64,64).ok(), ..Default::default() })
         .default_font(iced::Font::with_name("Segoe UI"))
         .theme(|a: &App| ui::theme::palette(a.dark,&a.accent))
-        .run_with(|| (start(), Task::none()))
+        .run_with(|| {
+            let mut a=start();
+            let Some(db)=a.path.clone() else{return (a,Task::none());};
+            let token=crate::pdf_viewer::next_token();
+            let (tx,rx)=futures_channel::oneshot::channel();
+            let worker=std::thread::Builder::new().name("novalab-digital-recovery".into()).spawn(move||{
+                let _=tx.send(digital_storage::reconcile(&db));
+            });
+            if worker.is_err(){a.message="Vérification du stockage numérique indisponible.".into();return (a,Task::none());}
+            a.digital_job=Some(token);
+            a.message="Vérification du stockage numérique…".into();
+            (a,Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Vérification interrompue.".into()))},move|result|Message::DigitalRecoveryFinished(token,result)))
+        })
 }
 
 mod app;

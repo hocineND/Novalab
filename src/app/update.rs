@@ -9,6 +9,17 @@ use super::navigation::*;
 use super::prescription::*;
 
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::DigitalRecoveryFinished(token,result)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        a.message=match result{
+            Ok(r) if r.recovered+r.unresolved+r.orphaned==0=>"Base locale prête.".into(),
+            Ok(r) if r.unresolved+r.orphaned==0=>"Récupération numérique terminée.".into(),
+            Ok(_)=>"Récupération numérique : des éléments nécessitent une vérification. Données conservées.".into(),
+            Err(_)=>"Vérification du stockage numérique indisponible. Données conservées.".into(),
+        };
+        return Task::none();
+    }
     if let Message::DigitalImportFinished(token,count,failures)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
@@ -284,7 +295,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
-        Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::DigitalAllowDuplicate(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)=>return Task::none(),
+        Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::DigitalAllowDuplicate(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)|Message::DigitalRecoveryFinished(..)=>return Task::none(),
         Message::CaseJobFinished(token,order,folder,result)=>{
             if a.documents.case_job!=Some(token){return Task::none();}
             a.documents.case_job=None;

@@ -30,6 +30,7 @@ pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Pat
     import_reviewed(db,actor,source,category,false)
 }
 fn import_reviewed(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool)->Result<i64,String>{
+    let _lock=storage_lock(db)?;
     let current=crate::auth::current(db,actor.id)?;
     if current.session_version!=actor.session_version||current.role!=actor.role{return Err("Session indisponible.".into());}
     let m=meta(source)?;
@@ -231,5 +232,124 @@ fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:cra
         let payload=lab.join("digital").join(&asset.storage_key).join("payload");std::fs::write(payload.join("design.blend"),b"altered").unwrap();
         assert!(export_payload(&db,&asset.storage_key,"Other",asset.bytes as u64,&asset.sha256,&out).is_err());
         assert!(!out.join("Other").exists());
+    }
+}
+
+
+// The lock is held for an entire import or reconciliation. Windows releases
+// the exclusive handle on process termination; the file itself is not a marker.
+fn storage_lock(db:&Path)->Result<std::fs::File,String>{
+    let path=db.parent().ok_or("Dossier de données indisponible.")?.join("digital-import.lock");
+    let mut options=std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(windows)] { use std::os::windows::fs::OpenOptionsExt; options.share_mode(0); }
+    let file=options.open(path).map_err(|e|format!("Stockage numérique occupé ou indisponible : {e}"))?;
+    #[cfg(not(windows))] file.try_lock().map_err(|e|e.to_string())?;
+    Ok(file)
+}
+
+#[derive(Debug,Clone,Default,PartialEq,Eq)]
+pub(crate) struct RecoveryReport{pub recovered:usize,pub unresolved:usize,pub orphaned:usize}
+
+fn valid_key(key:&str)->bool{
+    key.len()==64&&key.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))
+}
+
+// Startup maintenance; no patient/order inference, execution, or removal.
+// A staged record is written only AFTER a verified copy in the current importer.
+pub(crate) fn reconcile(db:&Path)->Result<RecoveryReport,String>{
+    let _lock=storage_lock(db)?;
+    let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("digital");
+    let mut c=crate::database::open(db).map_err(|e|e.to_string())?;
+    let staged={
+        let mut q=c.prepare("SELECT id,storage_key,bytes,sha256 FROM digital_assets WHERE state='staged' ORDER BY id").map_err(|e|e.to_string())?;
+        let rows=q.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?))).map_err(|e|e.to_string())?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())?
+    };
+    let mut report=RecoveryReport::default();
+    match std::fs::symlink_metadata(&root){
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{report.unresolved=staged.len();return Ok(report);}
+        Err(e)=>return Err(e.to_string()),
+        Ok(_)=>if !meta(&root)?.is_dir(){return Err("Dossier numérique invalide.".into());}
+    }
+    for (id,key,bytes,expected) in staged{
+        let verified=(||->Result<bool,String>{
+            if !valid_key(&key)||bytes<0{return Ok(false);}
+            let entry=root.join(&key);
+            if !meta(&entry)?.is_dir(){return Ok(false);}
+            // Reject unexpected sibling data instead of publishing an ambiguous asset.
+            let mut children=std::fs::read_dir(&entry).map_err(|e|e.to_string())?;
+            if children.next().transpose().map_err(|e|e.to_string())?.is_none_or(|e|e.file_name()!=std::ffi::OsStr::new("payload"))||children.next().is_some(){return Ok(false);}
+            let payload=entry.join("payload");
+            let identity=if meta(&payload)?.is_dir(){manifest_identity(&tree_manifest(&payload)?)}else{hash(&payload)?};
+            Ok(identity==(bytes as u64,expected.clone()))
+        })();
+        if !matches!(verified,Ok(true)){report.unresolved+=1;continue;}
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
+        let changed=tx.execute("UPDATE digital_assets SET state='ready' WHERE id=?1 AND storage_key=?2 AND bytes=?3 AND sha256=?4 AND state='staged' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1)",rusqlite::params![id,key,bytes,expected]).map_err(|e|e.to_string())?;
+        if changed==1{
+            tx.execute("INSERT INTO audit_log(actor,action,target) VALUES('Système','Récupération numérique',?1)",[format!("fichier #{id}")]).map_err(|e|e.to_string())?;
+        }
+        tx.commit().map_err(|e|e.to_string())?;
+        report.recovered+=changed;
+    }
+    // Count only. Unknown ownership and completeness prohibit automatic removal.
+    // Use indexed existence lookups instead of loading the whole registry.
+    let mut q=c.prepare("SELECT EXISTS(SELECT 1 FROM digital_assets WHERE storage_key=?1)").map_err(|e|e.to_string())?;
+    for entry in std::fs::read_dir(&root).map_err(|e|e.to_string())?{
+        let entry=entry.map_err(|e|e.to_string())?;
+        let name=entry.file_name();
+        let registered=match name.to_str().filter(|s|valid_key(s)){
+            Some(key)=>q.query_row([key],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?,
+            None=>false
+        };
+        if !registered{report.orphaned+=1;}
+    }
+    Ok(report)
+}
+
+#[cfg(test)]mod recovery_tests{
+    use super::*;
+    #[test]fn reconcile_verified_file_and_tree_preserves_unknown_and_bad_payloads(){
+        let root=std::env::temp_dir().join(format!("novalab-recovery-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _cleanup=Pending(Some(root.clone()));
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let db=root.join("data/novalab.db");crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
+        let digital=root.join("digital");std::fs::create_dir(&digital).unwrap();
+        let mut ids=Vec::new();
+        for ch in ['a','b','c','d']{
+            let key=ch.to_string().repeat(64);let entry=digital.join(&key);std::fs::create_dir(&entry).unwrap();
+            let payload=entry.join("payload");
+            let identity=if ch=='b'{
+                std::fs::create_dir_all(payload.join("empty")).unwrap();
+                std::fs::write(payload.join("design.blend"),b"fixture").unwrap();
+                manifest_identity(&tree_manifest(&payload).unwrap())
+            }else{
+                std::fs::write(&payload,b"fixture").unwrap();hash(&payload).unwrap()
+            };
+            let id=crate::database::stage_asset(&db,&actor,&key,"fixture",identity.0,&identity.1,crate::database::AssetCategory::Cad,true).unwrap();ids.push(id);
+            if ch=='c'{std::fs::write(&payload,b"damaged").unwrap();}
+            if ch=='d'{std::fs::remove_file(&payload).unwrap();}
+        }
+        let orphan=digital.join("e".repeat(64));std::fs::create_dir(&orphan).unwrap();std::fs::write(orphan.join("payload"),b"partial").unwrap();
+        assert_eq!(reconcile(&db).unwrap(),RecoveryReport{recovered:2,unresolved:2,orphaned:1});
+        let c=crate::database::open(&db).unwrap();
+        for (i,id) in ids.iter().enumerate(){let state:String=c.query_row("SELECT state FROM digital_assets WHERE id=?1",[id],|r|r.get(0)).unwrap();assert_eq!(state,if i<2{"ready"}else{"staged"});}
+        assert_eq!(reconcile(&db).unwrap(),RecoveryReport{recovered:0,unresolved:2,orphaned:1});
+        assert_eq!(std::fs::read(orphan.join("payload")).unwrap(),b"partial");
+        assert_eq!(std::fs::read(digital.join("c".repeat(64)).join("payload")).unwrap(),b"damaged");
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM audit_log WHERE action='Récupération numérique'",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+    }
+    #[test]fn reconciliation_cannot_race_import_lock(){
+        let root=std::env::temp_dir().join(format!("novalab-recovery-lock-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _cleanup=Pending(Some(root.clone()));
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let db=root.join("data/novalab.db");
+        let lock=storage_lock(&db).unwrap();
+        assert!(storage_lock(&db).is_err());
+        drop(lock);
+        assert!(storage_lock(&db).is_ok());
     }
 }
