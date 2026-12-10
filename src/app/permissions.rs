@@ -53,6 +53,7 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
  // Scope checks complement roles; draft-only messages cannot authorize writes.
 pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
+        Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)=>page==Page::DigitalInbox,
         Message::ShowMoreRecords=>matches!(page,Page::Orders|Page::Production|Page::Deliveries|Page::Stock|Page::Invoices|Page::Payments),
         Message::HomeNewOrder|Message::HomeOpenOrder(_,_,_)|Message::HomeStock(_)|Message::HomeInvoice(_)=>page==Page::Home,
         Message::ToggleRegistry(_)=>matches!(page,Page::Dentists|Page::Personnel|Page::Accounts|Page::Catalogue),

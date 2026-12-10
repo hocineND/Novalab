@@ -17,6 +17,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
         a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
         a.message=format!("{count} fichier(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());
+        if a.page==Page::DigitalInbox{if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
         return Task::none();
     }
     if a.digital_job.is_some(){return Task::none();}
@@ -757,6 +758,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
+        Message::DigitalInboxSearch(value)=>{a.digital_query=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::DigitalInboxFilter(value)=>{a.digital_filter=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::DigitalInboxPage(next)=>{if next{if a.digital_offset.saturating_add(50)<a.digital_total{a.digital_offset+=50;}}else{a.digital_offset=a.digital_offset.saturating_sub(50);}if let Err(e)=refresh(a){a.message=e.to_string();}},
+        Message::ClassifyInboxAsset(asset,category)=>{if let Some(account)=a.account.as_ref(){match database::classify_inbox_asset(p,account,asset,category){Ok(())=>{a.message="Classement enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}}},
         Message::Navigate(page)=>{
             if a.page==page{
                 if page==Page::Orders&&!a.rx.editor.is_open()&&a.order_metadata_edit.is_none()&&a.documents.case_job.is_none(){restore_order_draft(a);}

@@ -5,6 +5,13 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     let Some(p)=&a.path else{return Ok(());};
     let page=a.page;
     let role=a.account.as_ref().map(|u|u.role);
+    a.digital_assets.clear();a.digital_total=0;
+    if page==Page::DigitalInbox&&role==Some(Role::Admin){
+        let account=a.account.as_ref().unwrap();
+        let (mut rows,total)=database::digital_inbox_page(p,account,&a.digital_query,a.digital_filter,a.digital_offset,50).map_err(|_|rusqlite::Error::InvalidQuery)?;
+        if a.digital_offset>=total&&a.digital_offset!=0{a.digital_offset=total.saturating_sub(1)/50*50;rows=database::digital_inbox_page(p,account,&a.digital_query,a.digital_filter,a.digital_offset,50).map_err(|_|rusqlite::Error::InvalidQuery)?.0;}
+        a.digital_assets=rows;a.digital_total=total;
+    }
     a.home_date=if page==Page::Home{crate::order_tools::date_or_today(p,"")?}else{String::new()};
     if let Some(old)=a.account.as_ref(){
         if let Ok(current)=auth::current(p,old.id){if current.active&&current.session_version==old.session_version&&current.role==old.role{a.account=Some(current);}}

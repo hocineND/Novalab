@@ -68,11 +68,17 @@ pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&st
 /// Read-only registry query. File import, visibility rules and confirmation UI
 /// are not exposed yet; admin-only listing until role scoping is implemented.
 pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<DigitalAsset>,String>{
+    digital_inbox_page(db,actor,"",None,0,500).map(|(rows,_)|rows)
+}
+pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&str,category:Option<AssetCategory>,offset:usize,limit:usize)->Result<(Vec<DigitalAsset>,usize),String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
     if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
-    let mut q=c.prepare("SELECT id,storage_key,original_name,bytes,sha256,category,state,imported_at FROM digital_assets a WHERE state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) ORDER BY id DESC LIMIT 500").map_err(error)?;
-    let rows=q.query_map([],|r|Ok(DigitalAsset{id:r.get(0)?,storage_key:r.get(1)?,original_name:r.get(2)?,bytes:r.get(3)?,sha256:r.get(4)?,category:r.get(5)?,state:r.get(6)?,imported_at:r.get(7)?})).map_err(error)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)
+    let pattern=search.trim().to_lowercase();let category=category.map(|c|c.key());
+    let condition=" FROM digital_assets a WHERE state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND instr(lower(original_name),?1)>0 AND (?2 IS NULL OR category=?2)";
+    let total:i64=c.query_row(&format!("SELECT COUNT(*){condition}"),params![pattern,category],|r|r.get(0)).map_err(error)?;
+    let mut q=c.prepare(&format!("SELECT id,storage_key,original_name,bytes,sha256,category,state,imported_at{condition} ORDER BY id DESC LIMIT ?3 OFFSET ?4")).map_err(error)?;
+    let rows=q.query_map(params![pattern,category,limit.clamp(1,500) as i64,offset.min(i64::MAX as usize) as i64],|r|Ok(DigitalAsset{id:r.get(0)?,storage_key:r.get(1)?,original_name:r.get(2)?,bytes:r.get(3)?,sha256:r.get(4)?,category:r.get(5)?,state:r.get(6)?,imported_at:r.get(7)?})).map_err(error)?;
+    Ok((rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?,total as usize))
 }
 #[cfg(test)]mod tests{
     use super::*;
@@ -105,4 +111,17 @@ pub(crate) fn finish_asset(db:&Path,actor:&crate::auth::Account,id:i64,key:&str)
 impl std::fmt::Display for AssetCategory{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{
         Self::Unclassified=>"À classer",Self::Prescription=>"Prescription",Self::Scan=>"Scan",Self::Cad=>"Conception CAD",Self::Cam=>"Fabrication CAM",Self::Photo=>"Photo",Self::Document=>"Document",Self::Archive=>"Archive",Self::Quality=>"Contrôle qualité",Self::Delivery=>"Livraison",Self::Certificate=>"Certificat",Self::Other=>"Autre"})}
+}
+
+impl AssetCategory{
+    pub fn from_key(key:&str)->Option<Self>{Self::ALL.into_iter().find(|c|c.key()==key)}
+}
+pub(crate) fn classify_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64,category:AssetCategory)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    if actor.role!=crate::auth::Role::Admin{return Err("Accès refusé.".into());}
+    if tx.execute("UPDATE digital_assets SET category=?2 WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1)",params![id,category.key()]).map_err(error)?!=1{return Err("Fichier indisponible.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Classement numérique',?2)",params![actor.username,format!("fichier #{id} : {}",category.key())]).map_err(error)?;
+    tx.commit().map_err(error)
 }
