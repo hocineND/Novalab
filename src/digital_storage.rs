@@ -179,7 +179,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
 }
 /// Compare an explicitly selected external revision to a registered asset.
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub(crate) enum RevisionComparison{Identical,Changed,StoredConflict,SourceUnstable,DifferentKind}
+pub(crate) enum RevisionComparison{Identical,AlreadyLinked,Changed,StoredConflict,SourceUnstable,DifferentKind}
 pub(crate) type RevisionFingerprint=(bool,u64,String);
 const REVISION_CHANGED:&str="La source a changé depuis la comparaison. Comparez de nouveau avant de l’enregistrer.";
 fn verify_approved(approved:Option<&RevisionFingerprint>,directory:bool,bytes:u64,digest:&str)->Result<(),String>{
@@ -213,7 +213,9 @@ pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order
         // This is a point-in-time comparison, not a filesystem transaction.
         if revision_identity(&source)?!=new{return Ok((SourceUnstable,None));}
         if revision_identity(&stored)?!=old{return Ok((StoredConflict,None));}
-        Ok(if old==new{(Identical,None)}else{(Changed,Some(new))})
+        if old==new{return Ok((Identical,None));}
+        if crate::database::linked_revision_duplicate(db,actor,order,id,new.1,&new.2)?{return Ok((AlreadyLinked,None));}
+        Ok((Changed,Some(new)))
     })()?;
     if crate::database::linked_payload(db,actor,order,id)?!=(key,name,size,digest){return Err("Association modifiée.".into());}
     Ok(result)
@@ -222,6 +224,7 @@ pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order
 /// the successfully copied asset remains in the normal digital inbox.
 pub(crate) fn register_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,source:&Path,approved:&RevisionFingerprint,reviewed_children:&[i64],allow_parallel:bool)->Result<i64,String>{
     let (status,current)=compare_linked_revision(db,actor,order,previous,source)?;
+    if status==RevisionComparison::AlreadyLinked{return Err("Cette révision est déjà associée. Aucun nouvel import nécessaire.".into());}
     if status!=RevisionComparison::Changed||current.as_ref()!=Some(approved){return Err(REVISION_CHANGED.into());}
     let children=crate::database::reviewed_revision_children(db,actor,order,previous)?;
     if children!=reviewed_children||(!children.is_empty()&&!allow_parallel){return Err(crate::database::REVISION_CONFLICT.into());}

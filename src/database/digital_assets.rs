@@ -131,6 +131,9 @@ pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&st
         assert!(c.execute("INSERT INTO digital_asset_revisions VALUES(2,1)",[]).is_err());
         c.execute("INSERT INTO digital_asset_revisions VALUES(3,1)",[]).unwrap();
         assert_eq!(revision_children(&c,1,1).unwrap(),vec![3]);
+        assert!(revision_duplicate(&c,1,Some(1),11,&"d".repeat(64)).unwrap());
+        assert!(!revision_duplicate(&c,1,None,11,&"d".repeat(64)).unwrap());
+        assert!(!revision_duplicate(&c,2,None,10,&"b".repeat(64)).unwrap());
         assert!(c.execute("INSERT INTO digital_asset_revisions VALUES(1,3)",[]).is_err());
         assert!(c.execute("UPDATE digital_asset_revisions SET parent_link_id=2 WHERE child_link_id=3",[]).is_err());
         assert!(c.execute("DELETE FROM digital_asset_revisions WHERE child_link_id=3",[]).is_err());
@@ -206,6 +209,18 @@ pub(crate) fn reviewed_revision_children(db:&Path,actor:&crate::auth::Account,or
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;require_order_access(&c,actor,order)?;
     revision_children(&c,order,asset)
 }
+/// Compare only within the exact order/prosthesis association. Do not expose
+/// duplicate information from unrelated orders or other users' inboxes.
+fn revision_duplicate(c:&Connection,order:i64,prosthesis:Option<i64>,bytes:u64,digest:&str)->Result<bool,String>{
+    c.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.prosthesis_id IS ?2 AND a.state='ready' AND a.bytes=?3 AND a.sha256=?4)",params![order,prosthesis,bytes as i64,digest],|r|r.get(0)).map_err(error)
+}
+pub(crate) fn linked_revision_duplicate(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,bytes:u64,digest:&str)->Result<bool,String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;require_order_access(&c,actor,order)?;
+    let mut q=c.prepare("SELECT l.prosthesis_id FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.asset_id=?2 AND a.state='ready' LIMIT 2").map_err(error)?;
+    let targets=q.query_map(params![order,previous],|r|r.get::<_,Option<i64>>(0)).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+    let [prosthesis]=targets.as_slice()else{return Err("Association d’origine ambiguë ou indisponible.".into());};
+    revision_duplicate(&c,order,*prosthesis,bytes,digest)
+}
 pub(crate) const REVISION_CONFLICT:&str="Les révisions associées ont changé. Comparez à nouveau avant de poursuivre.";
 /// Register a separately imported, immutable revision with the same explicit association.
 pub(crate) fn link_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,new:i64,reviewed_children:&[i64],allow_parallel:bool)->Result<(),String>{
@@ -220,7 +235,7 @@ pub(crate) fn link_revision(db:&Path,actor:&crate::auth::Account,order:i64,previ
     let children=revision_children(&tx,order,previous)?;
     if children!=reviewed_children||(!children.is_empty()&&!allow_parallel){return Err(REVISION_CONFLICT.into());}
     let (size,digest): (i64,String)=tx.query_row("SELECT bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND imported_by=?2 AND category=?3 AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=a.id)",params![new,actor.id,category],|r|Ok((r.get(0)?,r.get(1)?))).map_err(error)?;
-    if tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.prosthesis_id IS ?2 AND a.state='ready' AND a.bytes=?3 AND a.sha256=?4)",params![order,prosthesis,size,digest],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Cette révision est déjà associée. La copie importée reste dans la boîte numérique.".into());}
+    if revision_duplicate(&tx,order,*prosthesis,size as u64,&digest)?{return Err("Cette révision est déjà associée.".into());}
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![new,order,prosthesis,actor.id]).map_err(error)?;
     let child_link=tx.last_insert_rowid();
     tx.execute("INSERT INTO digital_asset_revisions(child_link_id,parent_link_id) VALUES(?1,?2)",params![child_link,parent_link]).map_err(error)?;

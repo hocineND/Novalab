@@ -822,6 +822,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                     use crate::digital_storage::RevisionComparison::*;
                     item=item.push(text(match status{
                         Identical=>"Contenu identique au fichier enregistré. Aucun nouvel import nécessaire.",
+                        AlreadyLinked=>"Cette version est déjà associée à cette commande ou prothèse. Aucun nouvel import nécessaire.",
                         Changed=>"Révision différente. Seule la version comparée pourra être enregistrée ; aucun remplacement automatique.",
                         StoredConflict=>"Intégrité du stockage non confirmée. Ne remplacez pas le fichier ; vérifiez la sauvegarde.",
                         SourceUnstable=>"La source a changé pendant la lecture. Fermez le logiciel externe et réessayez.",

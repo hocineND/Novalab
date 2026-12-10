@@ -47,7 +47,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
         if !preview_visible(a,Some(*order),*id)||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|database::linked_payload(p,u,*order,*id).is_ok()){return Task::none();}
-        match result{Ok(Some((source,status,fingerprint,children)))=>{a.revision_comparison=Some((*order,*id,*status));if *status==crate::digital_storage::RevisionComparison::Changed{if let Some(approved)=fingerprint{a.revision_source=Some((*order,*id,source.clone(),approved.clone(),children.clone()));}}},Ok(None)=>{},Err(_)=>a.message="Comparaison impossible : source ou stockage indisponible.".into()}
+        match result{Ok(Some((source,status,fingerprint,children)))=>{a.revision_comparison=Some((*order,*id,*status));if *status==crate::digital_storage::RevisionComparison::Changed{if let Some(approved)=fingerprint{a.revision_source=Some((*order,*id,source.clone(),approved.clone(),children.clone()));}}},Ok(None)=>{},Err(e)=>a.message=e.clone()}
         return Task::none();
     }
     if let Message::CompareLinkedRevision(order,id,folder)=&msg{
