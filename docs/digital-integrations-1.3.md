@@ -1,6 +1,6 @@
 # Novalab 1.3 — Self-configuring digital integrations
 
-Status: approved planning scope; not implemented. Start only after 1.2 passes validation and is integrated into main.
+Status: approved planning scope; not implemented. Independent components may be prepared now; application integration only after 1.2 passes validation and is integrated into main.
 
 ## Goal
 A dental technician must not need to edit XML, write code, or know command-line parameters. Novalab detects compatible installed applications, proposes integration, explains required changes, obtains administrator approval and validates the result. Support exocad DentalDB/DentalCAD, smart optics dental Scan and Blender initially. Additional brands require documented, tested adapter profiles.
@@ -25,3 +25,7 @@ Novalab owns laboratory orders and explicit order/prosthesis association. Prepar
 1.3.1 discovery; 1.3.2 reversible configuration engine and scoped UAC; 1.3.3 initial import and identity mapping; 1.3.4 bilateral DentalDB/DentalCAD exchange and metadata parsing; 1.3.5 smart optics and supported Model Creator workflow; 1.3.6 Blender; 1.3.7 synchronization/conflict resolution and validation. Maintain digital file permissions, revisions and traceability throughout. Test missing software, multiple versions, nonstandard paths, unsupported XML, already-correct configuration, locked files, denied privileges, concurrent edits, interrupted patch/rollback, Unicode paths, and incorrect/ambiguous case mapping. Use synthetic fixtures for CI and actual installed software with fictitious orders for acceptance. Do not label a connector supported until its specific versions pass practical validation. Native mesh preview remains 1.4; cloud 1.5; CAM jobs, watched folders and local iPhone access 1.6.
 
 See [bilateral exchange and identity specification](exocad-bilateral-exchange-1.3.md) for metadata, source-of-truth policy, initial migration, duplicate prevention and conflict rules.
+
+Version targets, evidence boundaries and detailed research-derived acceptance checks: [exocad compatibility matrix](exocad-compatibility-targets.md).
+
+Prefer supported user override configuration rather than editing vendor defaults. Determine actual override/list merge semantics for each build; never assume adding a list element preserves existing scanner/design buttons. Read effective configuration to resolve case storage and database paths without changing either. Support local relative and absolute paths; external/network locations require explicit approval and appropriate access controls. Legacy Activity and modern dental Scan must remain separate adapter profiles; scanner calibration is never altered. Optional external ExoViewer3D preview only through validated launch mechanisms.

@@ -21,3 +21,5 @@ Example categories: prescriptions, scans/antagonists/bite, CAD designs, CAM/slic
 Superseded release scheduling: stable-channel 1.1 pilot, then versions 1.2–1.6 as allocated in version-roadmap.md. No feature implementation authorized merely by creating branches.
 
 Bilateral data exchange details: [exocad exchange specification](exocad-bilateral-exchange-1.3.md). The revised 1.3 sequence supersedes earlier connector-only scheduling.
+
+Compatibility priorities: DentalCAD 3.0 Galway and 3.2 Elefsina (original and FR), smart optics Activity 880/legacy Activity and dental Scan, Blender 3.5. See [compatibility matrix](exocad-compatibility-targets.md). Keep external viewer optional, native preview 1.4, and exocam/exoprint manufacturing exchange 1.6.
