@@ -3,6 +3,8 @@ use super::effective_settings;
 use roxmltree::Node;
 use sha2::{Digest,Sha256};
 use std::collections::BTreeSet;
+mod materials;
+pub use materials::{MaterialDefinition,MaterialRole,MaterialIndex,GroupMatch};
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum Error { Xml, Layout, Duplicate, InvalidText, Limit }
 #[derive(Clone,Copy,PartialEq,Eq,Hash)]
@@ -12,6 +14,7 @@ pub struct Catalogue {
     pub revision:Revision,
     pub name:String,
     pub materials:Vec<String>,
+    pub material_index:MaterialIndex,
     pub work_types:Vec<String>,
     pub material_properties:Vec<String>,
     pub numeric_parameters:Vec<String>,
@@ -54,13 +57,14 @@ pub fn inspect(bytes:&[u8])->Result<Catalogue,Error>{
     let materials=child(root,"Materials")?;
     let work=child(root,"WorkTypes")?;
     let (materials_ids,m)=codes(child(materials,"MaterialList")?,&["Material"])?;
+    let material_index=materials::extract(materials)?;
     let (properties,p)=codes(child(materials,"MaterialProperties")?,&["MaterialProperty"])?;
     let (work_types,w)=codes(child(work,"WorkTypeList")?,&["WorkType"])?;
     let (numeric,n)=codes(child(work,"NumericParameters")?,&["NumericParameter","NumericParameterEnumerative"])?;
     let (textual,t)=codes(child(work,"TextualParameters")?,&["TextualParameter"])?;
     if materials_ids.is_empty()||work_types.is_empty(){return Err(Error::Layout);}
     // Images, links, paths, and executable or clinical settings are not consumed.
-    Ok(Catalogue{revision:Revision(Sha256::digest(bytes).into()),name,materials:materials_ids,work_types,material_properties:properties,numeric_parameters:numeric,textual_parameters:textual,unknown_parameter_elements:m+p+w+n+t})
+    Ok(Catalogue{revision:Revision(Sha256::digest(bytes).into()),name,materials:materials_ids,material_index,work_types,material_properties:properties,numeric_parameters:numeric,textual_parameters:textual,unknown_parameter_elements:m+p+w+n+t})
 }
 #[cfg(test)]
 mod tests{
