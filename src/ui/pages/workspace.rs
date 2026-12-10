@@ -236,6 +236,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){if !visible.iter().any(|v|v.id==o.id){visible.insert(0,o);}}
     body=body.push(row![text(format!("{} commande(s)",visible.len())).size(theme::BODY).width(Length::Fill),controls::action_kind(if a.rx.saved_order_draft.is_some(){"Reprendre le brouillon"}else{"Nouvelle commande"},"add",a.dark,ActionKind::Primary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+    if let Some(d)=&a.rx.saved_order_draft{body=body.push(container(row![column![text("Brouillon de commande").size(theme::HEADING),text(format!("{} · {} prothèse(s) ajoutée(s)",d.reference,d.queue.len())).size(theme::CAPTION)].spacing(4).width(Length::Fill),controls::action_kind("Reprendre","edit",a.dark,ActionKind::Secondary).on_press(Message::OpenPrescription(true))].spacing(theme::SPACE).align_y(iced::Alignment::Center)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
     body=body.push(scan_field(a));
     body=body.push(registry_filter(a,false));
     if visible.is_empty(){

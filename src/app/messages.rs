@@ -26,7 +26,7 @@ pub(crate) enum Message {
     RequestRecordAction(crate::database::RecordAction),ConfirmRecordAction,CancelRecordAction,ShowArchivedDentists,
     EditOrderMetadata(i64),SaveOrderMetadata,CancelOrderMetadata,DuplicateOrder(i64),
     Received(String),PatientRef(String),AgreedPrice(String),ExportWorkOrder(i64),
-    QueuePrescription,RemoveQueuedPrescription(usize),EditQueuedPrescription(usize),
+    QueuePrescription,RemoveQueuedPrescription(usize),EditQueuedPrescription(usize),SaveOrderDraft,DiscardOrderDraft,ConfirmDiscardOrderDraft,CancelDiscardOrderDraft,
     ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,
     ToothRole(u8,String),ToothShade(u8,String),ToothNotes(u8,String),

@@ -89,7 +89,7 @@ pub(crate) struct App {
     pub(crate) list_extra:usize,
 }
 
-#[derive(Default)]
+#[derive(Default,Clone,serde::Serialize,serde::Deserialize)]
 pub(crate) struct OrderDraft{
     pub(crate) received:String,pub(crate) patient_ref:String,pub(crate) agreed_price:String,
     pub(crate) queue:Vec<database::PrescriptionDraft>,
@@ -167,6 +167,7 @@ pub(crate) struct ReceptionState {
     pub(crate) agreed_price:String,
     pub(crate) rx_queue:Vec<database::PrescriptionDraft>,
     pub(crate) saved_order_draft:Option<super::state::OrderDraft>,
+    pub(crate) draft_revision:Option<i64>,pub(crate) discard_draft_confirm:bool,
     pub(crate) tooth_drag:Option<(u8,bool)>,
     pub(crate) rx_units_open:bool,
     pub(crate) editor:PrescriptionEditor,

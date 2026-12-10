@@ -403,7 +403,7 @@ mod digital_bundle_regression{
         let bundle=create_complete_at(&db,&root.0).unwrap();
         {
             let c=Connection::open(bundle.join("database.sqlite")).unwrap();
-            c.execute_batch("DROP TABLE digital_asset_links; DROP TABLE digital_assets; UPDATE schema_version SET version=51;").unwrap();
+            c.execute_batch("DROP TABLE order_drafts; DROP TABLE digital_asset_links; DROP TABLE digital_assets; UPDATE schema_version SET version=51;").unwrap();
         }
         rewrite_manifest(&bundle);
         let before=hash_file(&bundle.join("database.sqlite")).unwrap();
@@ -411,7 +411,7 @@ mod digital_bundle_regression{
         let restored=recover_complete(&bundle,&root.0).unwrap();
         assert_eq!(hash_file(&bundle.join("database.sqlite")).unwrap(),before);
         let c=Connection::open(restored.join("data/novalab.db")).unwrap();
-        assert_eq!(c.query_row("SELECT version FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),52);
+        assert_eq!(c.query_row("SELECT version FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),crate::database::SCHEMA_VERSION);
         assert_eq!(c.query_row("SELECT COUNT(*) FROM digital_assets",[],|r|r.get::<_,i64>(0)).unwrap(),0);
         assert_eq!(crate::database::load_dentists(&restored.join("data/novalab.db")).unwrap().len(),1);
     }

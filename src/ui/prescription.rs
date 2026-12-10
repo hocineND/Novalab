@@ -4,7 +4,10 @@ use super::{theme,controls::{self,ActionKind}};
 use iced::{Element,Length,Color,widget::{button,column,row,text,pick_list,container}};
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
-    let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind("Fermer","close",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);
+    let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind(if a.rx.editor.is_new_order(){"Enregistrer le brouillon"}else{"Fermer"},"save",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);
+    if a.rx.discard_draft_confirm{
+        return container(column![header,text("Abandonner cette commande ?").size(theme::TITLE),text("Les données non confirmées et le brouillon enregistré seront supprimés."),row![controls::action_kind("Conserver","back",a.dark,ActionKind::Secondary).on_press(Message::CancelDiscardOrderDraft),controls::action_kind("Abandonner le brouillon","trash",a.dark,ActionKind::Secondary).on_press(Message::ConfirmDiscardOrderDraft)].spacing(theme::SPACE)].spacing(theme::SECTION)).style(theme::panel).padding(theme::PAGE_PADDING).into();
+    }
     if a.rx.editor.is_reviewing(){
         let mut summary=column![header,controls::task_stepper(&["Saisie","Vérification","Confirmation"],1,a.dark),text("Vérifiez avant enregistrement").size(theme::TITLE)].spacing(theme::SECTION);
         if a.rx.editor.is_new_order(){
@@ -105,22 +108,23 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
         }
     }
     if a.rx.editor.is_new_order(){
-        left=left.push(iced::widget::horizontal_rule(1)).push(text(format!("Prothèses ajoutées ({})",a.rx.rx_queue.len())).size(theme::HEADING));
+        let mut queued=column![text(format!("Prothèses de la commande ({})",a.rx.rx_queue.len()+usize::from(started))).size(theme::HEADING)].spacing(theme::SPACE);
         for (i,p) in a.rx.rx_queue.iter().enumerate(){
-            left=left.push(row![crate::restoration_icons::icon(&p.kind,a.dark,40),text(format!("{}. {} · {}",i+1,p.kind,p.material)).size(15)].align_y(iced::Alignment::Center).spacing(8))
+            queued=queued.push(row![crate::restoration_icons::icon(&p.kind,a.dark,40),text(format!("{}. {} · {}",i+1,p.kind,p.material)).size(15)].align_y(iced::Alignment::Center).spacing(8))
                 .push(text(format!("Technicien : {}",if p.technician.is_empty(){"Non affecté"}else{&p.technician})).size(12))
                 .push(text(format!("FDI : {} | Teinte : {} | Prix : {}",crate::dental_catalogue::format_fdi(&p.teeth),p.shade,p.agreed_price.map(|n|crate::database::money(n,&a.money_mode)).unwrap_or_else(||"Tarif à l’enregistrement".into()))).size(12))
                 .push(row![crate::ui::controls::action("Modifier","edit",a.dark,false).on_press_maybe((!started).then_some(Message::EditQueuedPrescription(i))),button("Retirer").style(crate::ui::theme::quiet).on_press(Message::RemoveQueuedPrescription(i))].spacing(5));
         }
+        if a.rx.rx_queue.is_empty(){queued=queued.push(text("La prothèse en cours sera incluse à l’étape suivante.").size(theme::CAPTION));}
         let estimate=|kind:&str,material:&str,teeth:&str,explicit:Option<i64>|crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,a.rx.dentist,kind,material,teeth,explicit);
         let mut total=Some(0i64);let mut cost=Some(0i64);let mut count=0;
         for item in &a.rx.rx_queue{count+=1;let e=estimate(&item.kind,&item.material,&item.teeth,item.agreed_price);total=total.zip(e.sale).and_then(|(a,b)|a.checked_add(b));cost=cost.zip(e.cost).and_then(|(a,b)|a.checked_add(b));}
         if started{count+=1;let e=if current_valid{estimate(&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price))}else{Default::default()};total=total.zip(e.sale).and_then(|(a,b)|a.checked_add(b));cost=cost.zip(e.cost).and_then(|(a,b)|a.checked_add(b));}
         if count>0&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){left=left.push(text(format!("Coût estimé : {}",cost.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(14)).push(text(format!("Marge brute estimée : {}",total.zip(cost).and_then(|(s,c)|s.checked_sub(c)).map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"—".into()))).size(14));}
         if count>0{left=left.push(iced::widget::horizontal_rule(1)).push(text("Total prévisionnel").size(17)).push(text(total.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(23));}
-        if a.rx.rx_queue.is_empty(){left=left.push(text("Ajoutez une autre prothèse seulement si la commande en comporte plusieurs.").size(theme::CAPTION));}
+        left=left.push(controls::action_kind("Abandonner le brouillon","trash",a.dark,ActionKind::Quiet).on_press(Message::DiscardOrderDraft));
         body=body.push(controls::labelled("Prix convenu (DA) — facultatif",controls::field("Tarif automatique si vide",&a.rx.agreed_price).on_input(Message::AgreedPrice)));
-        body=body.push(controls::action_kind("Ajouter au brouillon et saisir une autre prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((current_valid&&a.rx.rx_queue.len()<99).then_some(Message::QueuePrescription)));
+        body=column![container(queued).style(theme::panel).padding(theme::SECTION).width(Length::Fill),body].spacing(theme::SECTION);
     }
     // The shell renders the save bar outside its scrolling body.
     let panes=row![container(left).style(theme::panel).padding(theme::SECTION).width(Length::FillPortion(2)),container(body).style(theme::panel).padding(theme::SECTION).width(Length::FillPortion(5))].spacing(theme::SECTION).align_y(iced::Alignment::Start);
@@ -143,9 +147,12 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
     let empty=empty_order_ready(a);
     let count=a.rx.rx_queue.len()+usize::from(started);
     let description=if new_order{format!("{count} prothèse(s) · {reason}")}else{reason.to_owned()};
-    let save=controls::action_kind(if empty{"Enregistrer sans prescription"}else{"Vérifier et continuer"},"check",a.dark,ActionKind::Primary)
+    let save=controls::action_kind(if empty{"Enregistrer sans prescription"}else{"Suivant : vérifier"},"check",a.dark,ActionKind::Primary)
         .on_press_maybe(if empty{Some(Message::AddOrder)}else{ready.then_some(Message::ReviewPrescription)});
-    container(controls::horizontal(row![text(description).size(theme::BODY).width(Length::Fill),save].spacing(theme::SPACE).align_y(iced::Alignment::Center)))
+    let mut actions=row![text(description).size(theme::BODY).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    if new_order&&!a.rx.discard_draft_confirm{actions=actions.push(controls::action_kind("Ajouter une autre prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((current_prescription_valid(a)&&a.rx.rx_queue.len()<99).then_some(Message::QueuePrescription)));}
+    if !a.rx.discard_draft_confirm{actions=actions.push(save);}
+    container(controls::horizontal(actions))
         .padding([theme::SECTION,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
 }
 

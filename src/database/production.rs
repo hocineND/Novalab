@@ -108,7 +108,7 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     tx.execute("INSERT INTO stage_history(prosthesis_id,new_stage) VALUES(?1,'reception')",[id])?;
     Ok(())
 }
-#[derive(Debug,Clone,Default)]
+#[derive(Debug,Clone,Default,serde::Serialize,serde::Deserialize)]
 pub struct PrescriptionDraft {
     pub kind:String,pub material:String,pub teeth:String,pub shade:String,pub technician:String,
     pub details:crate::dental_catalogue::Details,pub agreed_price:Option<i64>,pub personnel_id:Option<i64>,
@@ -122,6 +122,12 @@ pub fn create_order_with_prescriptions(path:&Path,reference:&str,dentist:i64,due
     register_order(path,reference,dentist,&received,due,"",notes,items)
 }
 pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient:&str,notes:&str,items:&[PrescriptionDraft])->SqlResult<i64>{
+    register_order_internal(path,reference,dentist,received,due,patient,notes,items,None)
+}
+pub(crate) fn register_order_from_draft(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient:&str,notes:&str,items:&[PrescriptionDraft],actor:&crate::auth::Account,revision:Option<i64>)->SqlResult<i64>{
+    register_order_internal(path,reference,dentist,received,due,patient,notes,items,Some((actor,revision)))
+}
+fn register_order_internal(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient:&str,notes:&str,items:&[PrescriptionDraft],draft:Option<(&crate::auth::Account,Option<i64>)>)->SqlResult<i64>{
     if reference.trim().is_empty()||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control)||items.len()>100||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6)",params![reference.trim(),dentist,received,due,notes.trim(),patient.trim()])?;
@@ -135,6 +141,7 @@ pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&s
             tx.execute("UPDATE prostheses SET agreed_price_minor=?1,agreed_quantity=1,agreed_unit_price_minor=?1 WHERE id=?2",params![price,prosthesis_id])?;
         }
     }
+    if let Some((actor,revision))=draft{super::order_drafts::consume(&tx,actor,revision)?;}
     tx.commit()?;Ok(id)
 }
 pub fn create_order_with_prescription(path:&Path,reference:&str,dentist:i64,due:&str,notes:&str,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<i64>{
