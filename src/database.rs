@@ -357,3 +357,95 @@ mod tests {
         assert!(connection.execute("INSERT INTO orders(dentist_id) VALUES (999)", []).is_err());
     }
 }
+
+#[cfg(test)]
+mod integrated_cost_workflow_tests {
+    use super::*;
+    use crate::auth::{self,Role};
+    struct Fixture(std::path::PathBuf);
+    impl Drop for Fixture {fn drop(&mut self){let _=std::fs::remove_file(&self.0);}}
+    #[test]
+    fn prescription_to_paid_invoice_with_complete_costs(){
+        let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let db=Fixture(std::env::temp_dir().join(format!("novalab-e2e-{}-{nonce}.db",std::process::id())));
+        let path=&db.0;
+        initialize(path).unwrap();
+        auth::create(path,None,"admin","Test-only-password-123",Role::Admin).unwrap();
+        let admin=auth::login(path,"admin","Test-only-password-123").unwrap();
+        add_dentist(path,"Dr Integration").unwrap();let dentist=load_dentists(path).unwrap()[0].id;
+        add_personnel(path,"Technicien intégration","Céramique").unwrap();let person=load_personnel(path).unwrap()[0].id;
+        // 10 g at 100 DA/g; all monetary amounts are centimes.
+        let (item,lot)=receive_stock_purchase(path,&admin,StockReceipt{code:"E2E-GYP",item:ReceiptItem::New{name:"Gypse test",unit:"g",threshold:1000},batch:"E2E-LOT",expiry:"",quantity:10000},PurchaseDetails{supplier:"Test supplier",manufacturer:"",package:Some((10000,1)),total:Some(100000)}).unwrap();
+        assert_eq!(stock_lots(path,item).unwrap()[0].unit_cost,Some(10000));
+        save_material_recipe(path,&admin,"Couronne","Zircone","",&[RecipeLine{item,quantity:2000,per_element:true,waste_bps:0}]).unwrap();
+        let worker=create_cost_resource(path,&admin,"labour","Technicien intégration",Some(person)).unwrap();
+        let machine=create_cost_resource(path,&admin,"machine","Machine test",None).unwrap();
+        let worker_rate=save_resource_rate(path,&admin,worker,&RateBasis::Manual{hourly:60000}).unwrap();
+        let machine_rate=save_resource_rate(path,&admin,machine,&RateBasis::Manual{hourly:120000}).unwrap();
+        let overhead_rate_id=save_overhead_rate(path,&admin,36000000,120000).unwrap(); // 18000 centimes/hour
+        save_production_recipe(path,&admin,"Couronne","Zircone","",&ProductionRecipe{
+            labour_complete:true,machine_complete:true,overhead_complete:true,
+            overhead_fixed_minutes:30,overhead_element_minutes:0,
+            resources:vec![PlannedResourceTime{resource:worker,fixed_minutes:30,element_minutes:0},PlannedResourceTime{resource:machine,fixed_minutes:15,element_minutes:0}]
+        }).unwrap();
+        let order=register_order(path,"E2E-COST",dentist,"2026-01-01","2027-01-01","TEST","",&[PrescriptionDraft{
+            kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),shade:"A2".into(),
+            agreed_price:Some(150000),personnel_id:Some(person),..Default::default()
+        }]).unwrap();
+        let p=load_prostheses(path,order).unwrap()[0].id;
+        let planned=recorded_cost(path,p).unwrap().production_estimate.unwrap();
+        assert_eq!((planned.material,planned.labour,planned.machine,planned.overhead),(Some(20000),Some(30000),Some(30000),Some(9000)));
+        assert_eq!(planned.total(),Some(89000));
+        assert_eq!(stock_lots(path,item).unwrap()[0].balance,10000);
+        assert!(review_recorded_cost(path,p,"admin").is_err());
+        assert!(issue_discounted_invoice_group(path,&[order],"E2E-INV",None,10000).is_err());
+        advance(path,p,"reception").unwrap();
+        let stage=load_prostheses(path,order).unwrap()[0].stage.clone();
+        assert!(consume_for_prosthesis(path,&admin,order,p,&stage,lot,11000,"E2E-GYP").is_err());
+        assert_eq!(stock_lots(path,item).unwrap()[0].balance,10000);
+        consume_for_prosthesis(path,&admin,order,p,&stage,lot,2500,"E2E-GYP").unwrap();
+        assert_eq!(stock_lots(path,item).unwrap()[0].balance,7500);
+        assert_eq!(lot_uses(path,lot).unwrap()[0].prosthesis,p);
+        record_resource_usage(path,&admin,p,worker,worker_rate,40,"Travail").unwrap();
+        record_resource_usage(path,&admin,p,machine,machine_rate,15,"Usinage").unwrap();
+        record_actual_overhead(path,&admin,p,None,Some(overhead_rate_id),30,"Temps imputé").unwrap();
+        // Historical snapshots must not follow subsequent rate changes.
+        set_lot_cost(path,lot,20000,"admin").unwrap();
+        let new_rate=save_resource_rate(path,&admin,worker,&RateBasis::Manual{hourly:90000}).unwrap();
+        assert_ne!(worker_rate,new_rate);
+        assert!(record_resource_usage(path,&admin,p,worker,worker_rate,10,"Taux périmé").is_err());
+        assert_eq!(recorded_cost(path,p).unwrap().total(),Some(104000));
+        for stage in STAGES.iter().skip(1).take(3){advance(path,p,stage).unwrap();}
+        let templates=reference_entries(path).unwrap();
+        let answers=inspection_options(&templates,"Couronne",true).iter().map(|e|(e.id,true)).collect();
+        quality_approve_checked(path,p,&templates,&answers,"Conforme","admin").unwrap();
+        advance(path,p,"prete").unwrap();
+        review_recorded_cost(path,p,"admin").unwrap();
+        let actual=recorded_cost(path,p).unwrap();
+        assert_eq!(actual.full_actual(),Some(104000));assert_eq!(actual.full_variance(),Some(15000));
+        issue_discounted_invoice_group(path,&[order],"E2E-INV",None,10000).unwrap();
+        let invoice=load_invoices(path).unwrap().remove(0);
+        assert_eq!(invoice.total,140000);
+        assert!(issue_discounted_invoice_group(path,&[order],"E2E-DUP",None,0).is_err());
+        let deposit=preview_receipt(path,PaymentTarget::Invoice(invoice.id),60000,None).unwrap();
+        record_receipt_checked(path,&deposit,None,false,"Espèces","","admin").unwrap();
+        let f=finance(path,"").unwrap();assert_eq!((f.billed,f.received,f.outstanding),(140000,60000,80000));
+        assert_eq!(f.comparison.margin(),Some(36000));
+        assert_eq!(f.comparison.planned_margin(),Some(51000));
+        assert_eq!(f.comparison.variance(),Some(15000));
+        let balance=preview_receipt(path,PaymentTarget::Invoice(invoice.id),80000,None).unwrap();
+        record_receipt_checked(path,&balance,None,false,"BaridiMob","E2E-PAY-1","admin").unwrap();
+        let f=finance(path,"").unwrap();assert_eq!((f.billed,f.received,f.outstanding),(140000,140000,0));
+        assert_eq!(f.comparison.margin(),Some(36000)); // payment does not change production margin
+        assert_eq!(f.comparison.verified,1);
+        // Any actual-cost correction invalidates the review and removes the case from verified margin.
+        add_recorded_cost(path,p,"Correction documentée",None,1000,"admin").unwrap();
+        assert_eq!(finance(path,"").unwrap().comparison.margin(),None);
+        review_recorded_cost(path,p,"admin").unwrap();
+        assert_eq!(finance(path,"").unwrap().comparison.margin(),Some(35000));
+        initialize(path).unwrap();
+        let c=open(path).unwrap();
+        assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    }
+}
