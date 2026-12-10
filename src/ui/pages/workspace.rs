@@ -802,6 +802,24 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
             let mut item=column![row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),column![text(&f.name).size(theme::BODY),text(format!("{category} · {target} · {:.1} Mio",f.bytes as f64/1048576.0)).size(theme::CAPTION)].spacing(3).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
                 row![controls::action_kind("Aperçu","open",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id))),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE)].spacing(theme::SPACE);
+            if matches!(f.category.as_str(),"cad"|"scan"|"cam"|"prescription"|"unclassified"){
+                item=item.push(row![
+                    controls::action_kind("Comparer un fichier…","refresh",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,false))),
+                    controls::action_kind("Comparer un dossier…","folder",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,true)))
+                ].spacing(theme::SPACE));
+            }
+            if let Some((owner,id,status))=a.revision_comparison{
+                if owner==order&&id==f.id{
+                    use crate::digital_storage::RevisionComparison::*;
+                    item=item.push(text(match status{
+                        Identical=>"Contenu identique au fichier enregistré. Aucun nouvel import nécessaire.",
+                        Changed=>"Révision différente. Vérifiez le dossier avant un nouvel import ; aucun remplacement automatique.",
+                        StoredConflict=>"Intégrité du stockage non confirmée. Ne remplacez pas le fichier ; vérifiez la sauvegarde.",
+                        SourceUnstable=>"La source a changé pendant la lecture. Fermez le logiciel externe et réessayez.",
+                        DifferentKind=>"Types différents : fichier et dossier non comparables.",
+                    }).size(theme::CAPTION));
+                }
+            }
             if let Some((Some(owner),id,p))=&a.digital_preview{
                 if *owner==order&&*id==f.id{
                     item=item.push(row![text(&p.detail).size(theme::CAPTION).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center));

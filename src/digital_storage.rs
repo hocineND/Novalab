@@ -153,6 +153,41 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
     if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
     Ok(AssetPreview{glyph:p.recognition.glyph,detail,image})
 }
+/// Compare an explicitly selected external revision to a registered asset.
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum RevisionComparison{Identical,Changed,StoredConflict,SourceUnstable,DifferentKind}
+fn revision_identity(path:&Path)->Result<(bool,u64,String),String>{
+    let m=meta(path)?;
+    if m.is_dir(){let (size,digest)=manifest_identity(&tree_manifest(path)?);Ok((true,size,digest))}
+    else if m.is_file(){let (size,digest)=hash(path)?;Ok((false,size,digest))}
+    else{Err("Type de fichier non pris en charge.".into())}
+}
+pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order:i64,id:i64,source:&Path)->Result<RevisionComparison,String>{
+    use RevisionComparison::*;
+    let _lock=storage_lock(db)?;
+    let (key,name,size,digest)=crate::database::linked_payload(db,actor,order,id)?;
+    if !valid_key(&key)||!valid_key(&digest){return Err("Identité du fichier invalide.".into());}
+    let base=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?;
+    let digital=base.join("digital");let entry=digital.join(&key);let stored=entry.join("payload");
+    if !meta(&digital)?.is_dir()||!meta(&entry)?.is_dir(){return Err("Stockage indisponible.".into());}
+    if !crate::integrations::discovery::safe_ancestors(source){return Err("Source non autorisée.".into());}
+    let source=source.canonicalize().map_err(|_|"Source indisponible.")?;
+    let local=base.canonicalize().map_err(|_|"Stockage indisponible.")?;
+    if source.starts_with(&local)||local.starts_with(&source){return Err("Choisissez une source extérieure aux données actives.".into());}
+    let result=(||->Result<RevisionComparison,String>{
+        let old=revision_identity(&stored)?;
+        if old.1!=size||old.2!=digest{return Ok(StoredConflict);}
+        let new=revision_identity(&source)?;
+        if new.0!=old.0{return Ok(DifferentKind);}
+        // Two independent reads catch ordinary concurrent modifications.
+        // This is a point-in-time comparison, not a filesystem transaction.
+        if revision_identity(&source)?!=new{return Ok(SourceUnstable);}
+        if revision_identity(&stored)?!=old{return Ok(StoredConflict);}
+        Ok(if old==new{Identical}else{Changed})
+    })()?;
+    if crate::database::linked_payload(db,actor,order,id)?!=(key,name,size,digest){return Err("Association modifiée.".into());}
+    Ok(result)
+}
 pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{
     if key.len()!=64||!key.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')){return Err("Identifiant invalide.".into());}
     if name.is_empty()||matches!(name,"."|"..")||name.ends_with(['.',' '])||name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c)){return Err("Nom de fichier invalide.".into());}

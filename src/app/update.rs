@@ -19,6 +19,29 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
     }
 }
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::LinkedRevisionCompared(token,order,id,result)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        if !preview_visible(a,Some(*order),*id)||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|database::linked_payload(p,u,*order,*id).is_ok()){return Task::none();}
+        match result{Ok(Some(status))=>a.revision_comparison=Some((*order,*id,*status)),Ok(None)=>{},Err(_)=>a.message="Comparaison impossible : source ou stockage indisponible.".into()}
+        return Task::none();
+    }
+    if let Message::CompareLinkedRevision(order,id,folder)=&msg{
+        if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||a.update_busy||a.documents.case_job.is_some()||!preview_visible(a,Some(*order),*id){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if database::linked_payload(&db,&account,*order,*id).is_err(){return Task::none();}
+        let (order,id,folder)=(*order,*id,*folder);let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        a.revision_comparison=None;
+        let worker=std::thread::Builder::new().name("novalab-revision-review".into()).spawn(move||{
+            let dialog=rfd::FileDialog::new().set_title("Choisir la révision externe à comparer");
+            let source=if folder{dialog.pick_folder()}else{dialog.pick_file()};
+            let result=match source{Some(source)=>crate::digital_storage::compare_linked_revision(&db,&account,order,id,&source).map(Some),None=>Ok(None)};
+            let _=tx.send(result);
+        });
+        if worker.is_err(){a.message="Comparaison indisponible.".into();return Task::none();}
+        a.digital_job=Some(token);
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Comparaison interrompue.".into()))},move|result|Message::LinkedRevisionCompared(token,order,id,result));
+    }
     if matches!(&msg,Message::CancelCadLaunch){a.cad_launch_pending=None;return Task::none();}
     if matches!(&msg,Message::RequestCadLaunch(_)|Message::ConfirmCadLaunch){
         if a.page!=Page::Settings||a.cad_discovery_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.dentaldb_review_job.is_some()||a.update_busy{return Task::none();}
@@ -1029,11 +1052,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
         Message::ShowLinkedAssets(order)=>{
-            a.digital_preview=None;a.digital_preview_job=None;
+            a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;
             let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
             if selected==Some(order){if let Some(account)=a.account.as_ref(){match database::linked_assets(p,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(e)=>{a.digital_order=None;a.digital_linked.clear();a.message=e;}}}}
         },
-        Message::CloseLinkedAssets=>{a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;a.digital_linked.clear();},
+        Message::CloseLinkedAssets=>{a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;a.digital_linked.clear();},
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::DigitalTargetSearch(query)=>{if a.digital_selected.is_some(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::ChooseDigitalTarget(target)=>{if a.digital_selected.is_some()&&a.digital_targets.contains(&target){a.digital_target=Some(target);}},

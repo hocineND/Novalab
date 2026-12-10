@@ -44,6 +44,7 @@ pub(crate) enum Message {
     ShadeSystem(String),MaterialBrand(String),Manufacturer(String),Translucency(String),ManufacturingMethod(String),PrescriptionInstructions(String),
     DentistTitle(String),FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
     GenerateReference,
+    CompareLinkedRevision(i64,i64,bool), LinkedRevisionCompared(u64,i64,i64,Result<Option<crate::digital_storage::RevisionComparison>,String>),
     ShowLinkedAssets(i64), CloseLinkedAssets, ExportLinkedAsset(i64,i64), LinkedExportFinished(u64,Result<Option<std::path::PathBuf>,String>),
     PreviewDigitalAsset(i64), PreviewLinkedAsset(i64,i64), DigitalPreviewFinished(u64,Option<i64>,i64,Result<crate::digital_storage::AssetPreview,String>), CloseDigitalPreview,
     SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
