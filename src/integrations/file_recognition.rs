@@ -1,9 +1,9 @@
 //! Bounded format hints and signature evidence, not decoding or clinical classification.
 pub const PREFIX_LIMIT:usize=4096;
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum Format{Stl,Obj,Ply,DentalProject,ConstructionInfo,Xml,Blend,Pdf,Png,Jpeg,Zip,SevenZip,Rar,Raw,Unknown}
+pub enum Format{Stl,Obj,Ply,DentalProject,ConstructionInfo,Xml,Blend,Pdf,Png,Jpeg,Heif,Zip,SevenZip,Rar,Raw,Unknown}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum Signature{BinaryStlLength,AsciiStlHint,ObjHint,PlyHeader,XmlHint,BlendHeader,PdfHeader,PngHeader,JpegHeader,ZipHeader,SevenZipHeader,RarHeader,Executable,Unknown}
+pub enum Signature{BinaryStlLength,AsciiStlHint,ObjHint,PlyHeader,XmlHint,BlendHeader,PdfHeader,PngHeader,JpegHeader,HeifBrand,ZipHeader,SevenZipHeader,RarHeader,Executable,Unknown}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum Confidence{ExtensionOnly,ConsistentPrefix,ContentOnly,Conflict,BlockedExecutable,Unknown}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
@@ -22,7 +22,7 @@ pub fn extension(ext:&str)->Format{
         "stl"=>Format::Stl,"obj"=>Format::Obj,"ply"=>Format::Ply,
         "dentalproject"=>Format::DentalProject,"constructioninfo"=>Format::ConstructionInfo,
         "xml"=>Format::Xml,"blend"=>Format::Blend,"pdf"=>Format::Pdf,
-        "png"=>Format::Png,"jpg"|"jpeg"=>Format::Jpeg,"zip"=>Format::Zip,
+        "heic"|"heif"=>Format::Heif,"png"=>Format::Png,"jpg"|"jpeg"=>Format::Jpeg,"zip"=>Format::Zip,
         "7z"=>Format::SevenZip,"rar"=>Format::Rar,"raw"=>Format::Raw,_=>Format::Unknown,
     }
 }
@@ -36,6 +36,7 @@ fn signature(p:&[u8],bytes:u64)->(Signature,Option<u32>){
         (b"7z\xbc\xaf\x27\x1c".as_slice(),SevenZipHeader),(b"Rar!\x1a\x07".as_slice(),RarHeader),
     ];
     for (magic,s) in fixed{if p.starts_with(magic){return(s,None);}}
+    if super::photo_metadata::heif_brand(p,bytes).is_some(){return(HeifBrand,None);}
     if p.starts_with(b"ply\n")||p.starts_with(b"ply\r\n"){return(PlyHeader,None);}
     let text=p.strip_prefix(b"\xef\xbb\xbf").unwrap_or(p);
     let text=&text[text.iter().position(|b|!b.is_ascii_whitespace()).unwrap_or(text.len())..];
@@ -55,7 +56,7 @@ fn signature(p:&[u8],bytes:u64)->(Signature,Option<u32>){
 fn format_of(s:Signature)->Option<Format>{
     use Signature::*;
     Some(match s{BinaryStlLength|AsciiStlHint=>Format::Stl,ObjHint=>Format::Obj,PlyHeader=>Format::Ply,
-        XmlHint=>Format::Xml,BlendHeader=>Format::Blend,PdfHeader=>Format::Pdf,PngHeader=>Format::Png,JpegHeader=>Format::Jpeg,
+        XmlHint=>Format::Xml,BlendHeader=>Format::Blend,PdfHeader=>Format::Pdf,PngHeader=>Format::Png,JpegHeader=>Format::Jpeg,HeifBrand=>Format::Heif,
         ZipHeader=>Format::Zip,SevenZipHeader=>Format::SevenZip,RarHeader=>Format::Rar,Executable|Unknown=>return None})
 }
 pub fn inspect(ext:&str,prefix:&[u8],bytes:u64)->Result<Recognition,Error>{
@@ -75,12 +76,12 @@ pub fn inspect(ext:&str,prefix:&[u8],bytes:u64)->Result<Recognition,Error>{
     let glyph=if matches!(confidence,Confidence::Conflict|Confidence::BlockedExecutable){FileGlyph::Warning}else{
         match format{Format::Stl|Format::Obj|Format::Ply=>FileGlyph::Mesh,Format::DentalProject=>FileGlyph::Project,
         Format::ConstructionInfo=>FileGlyph::Construction,Format::Xml=>FileGlyph::Code,Format::Blend=>FileGlyph::Design,
-        Format::Pdf=>FileGlyph::Document,Format::Png|Format::Jpeg=>FileGlyph::Image,
+        Format::Pdf=>FileGlyph::Document,Format::Png|Format::Jpeg|Format::Heif=>FileGlyph::Image,
         Format::Zip|Format::SevenZip|Format::Rar=>FileGlyph::Archive,Format::Raw=>FileGlyph::Raw,Format::Unknown=>FileGlyph::Generic}
     };
     // These are coarse review suggestions only. Mesh/project stages need metadata.
     let destination=if matches!(confidence,Confidence::ConsistentPrefix|Confidence::ContentOnly){
-        match format{Format::Pdf=>Destination::Documents,Format::Png|Format::Jpeg=>Destination::Photos,
+        match format{Format::Pdf=>Destination::Documents,Format::Png|Format::Jpeg|Format::Heif=>Destination::Photos,
             Format::Zip|Format::SevenZip|Format::Rar=>Destination::Archives,_=>Destination::Unclassified}
     }else{Destination::Unclassified};
     Ok(Recognition{format,signature,confidence,glyph,destination,bytes,stl_declared_triangles:n})

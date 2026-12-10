@@ -43,7 +43,7 @@ pub fn select<'a>(recognition:&Recognition,digest:[u8;32],context:Option<&'a Rev
     }
     let Some(c)=context else{return p;};
     if digest==[0;32]||digest!=c.asset_digest{p.context_status=ContextStatus::DigestMismatch;return p;}
-    let image=matches!(recognition.format,Format::Png|Format::Jpeg);
+    let image=matches!(recognition.format,Format::Png|Format::Jpeg|Format::Heif);
     let mesh=matches!(recognition.format,Format::Stl|Format::Obj|Format::Ply);
     let model=mesh||recognition.format==Format::Blend;
     let valid=match c.stage{
