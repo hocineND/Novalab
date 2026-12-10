@@ -190,12 +190,37 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         controls::action_kind("Restaurer la sauvegarde","upload",a.dark,ActionKind::Destructive).on_press_maybe(ready.then_some(Message::RestoreBackup))]))
 }
 
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+enum DisplayMode{Auto,Light,Dark}
+impl DisplayMode{
+    fn key(self)->&'static str{match self{Self::Auto=>"auto",Self::Light=>"light",Self::Dark=>"dark"}}
+}
+impl std::fmt::Display for DisplayMode{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::Auto=>"Automatique (Windows)",Self::Light=>"Clair",Self::Dark=>"Sombre"})}
+}
+/// Settings cards follow the shared panel tokens; vertically stacked content
+/// remains usable in narrow windows rather than forcing a horizontal scrollbar.
+fn setting_card<'a>(title:&'static str,description:&'static str,control:impl Into<iced::Element<'a,Message>>)->iced::Element<'a,Message>{
+    container(column![text(title).size(theme::HEADING),text(description).size(theme::CAPTION),control.into()].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(iced::Length::Fill).style(theme::panel).into()
+}
 pub(crate) fn appearance<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-    body=body.push(text("Mode d’affichage").size(20));
-    for (mode,label) in [("light","Clair"),("dark","Sombre"),("auto","Automatique (Windows)")]{body=body.push(iced::widget::radio(label,mode,Some(a.appearance_mode.as_str()),|v|Message::AppearanceMode(v.into())).size(18).text_size(14));}
-    body=body.push(text("Couleur d’accentuation").size(20));
-    for (accent,label) in [("teal","Turquoise Novalab"),("blue","Bleu"),("purple","Violet"),("green","Vert"),("slate","Ardoise")]{body=body.push(iced::widget::radio(label,accent,Some(a.accent.as_str()),|v|Message::Accent(v.into())).size(18).text_size(14));}
-    body.push(text("Le mode automatique suit le thème Windows au démarrage ou à la sélection.").size(13))
+    let mode=match a.appearance_mode.as_str(){"light"=>DisplayMode::Light,"dark"=>DisplayMode::Dark,_=>DisplayMode::Auto};
+    body=body.push(setting_card("Mode d’affichage","Le mode automatique suit le thème Windows au démarrage ou à la sélection.",
+        iced::widget::pick_list(vec![DisplayMode::Auto,DisplayMode::Light,DisplayMode::Dark],Some(mode),|v|Message::AppearanceMode(v.key().into())).style(theme::dropdown)));
+    let mut swatches=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    for (key,label) in theme::ACCENTS{
+        let selected=a.accent==key;let color=theme::palette(a.dark,key).palette().primary;
+        let hex=theme::color_hex(color);
+        let mark=if selected{"<path d='M9 16l5 5 9-10' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/>"}else{""};
+        let svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='{hex}'/>{mark}</svg>");
+        let image=iced::widget::image(crate::raster_icons::handle(&svg,96,96)).width(30).height(30);
+        let button=iced::widget::button(image).width(44).height(44).padding(5).style(move|t,s|theme::swatch(t,s,color,selected)).on_press(Message::Accent(key.into()));
+        swatches=swatches.push(iced::widget::tooltip(button,text(label).size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel));
+    }
+    let label=theme::ACCENTS.iter().find(|(key,_)|*key==a.accent.as_str()).map(|(_,label)|*label).unwrap_or("Turquoise Novalab");
+    body=body.push(setting_card("Couleur d’accentuation","Personnalise les commandes et les illustrations de l’application.",
+        column![controls::horizontal(swatches),text(format!("Sélection : {label}")).size(theme::BODY)].spacing(theme::SPACE)));
+    body
 }
 
 pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{

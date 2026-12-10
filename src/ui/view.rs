@@ -4,6 +4,7 @@ use iced::widget::{column,container,row,scrollable,text};
 use super::{pages,theme,controls};
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
+    theme::set_art_accent(&a.accent);
     if a.digital_job.is_some(){
         return container(container(column![text("Import numérique en cours…").size(theme::TITLE),text("Copie et vérification des fichiers. Les originaux sont conservés.")].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
