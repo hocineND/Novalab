@@ -238,7 +238,7 @@ fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:cra
 
 // The lock is held for an entire import or reconciliation. Windows releases
 // the exclusive handle on process termination; the file itself is not a marker.
-fn storage_lock(db:&Path)->Result<std::fs::File,String>{
+pub(crate) fn storage_lock(db:&Path)->Result<std::fs::File,String>{
     let path=db.parent().ok_or("Dossier de données indisponible.")?.join("digital-import.lock");
     let mut options=std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -352,4 +352,24 @@ pub(crate) fn reconcile(db:&Path)->Result<RecoveryReport,String>{
         drop(lock);
         assert!(storage_lock(&db).is_ok());
     }
+}
+
+/// Validate every published asset against its registered identity; staged and
+/// orphaned material is retained by the bundle, not promoted by verification.
+pub(crate) fn verify_ready_assets(c:&rusqlite::Connection,root:&Path)->Result<(),String>{
+    let mut q=c.prepare("SELECT id,storage_key,bytes,sha256 FROM digital_assets WHERE state='ready'").map_err(|e|e.to_string())?;
+    let rows=q.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?))).map_err(|e|e.to_string())?;
+    for row in rows{
+        let (id,key,bytes,expected)=row.map_err(|e|e.to_string())?;
+        let verify=(||->Result<bool,String>{
+            if !valid_key(&key)||bytes<0{return Ok(false);}
+            let digital=root.join("digital");let entry=digital.join(key);
+            if !meta(&digital)?.is_dir()||!meta(&entry)?.is_dir(){return Ok(false);}
+            let payload=entry.join("payload");
+            let identity=if meta(&payload)?.is_dir(){manifest_identity(&tree_manifest(&payload)?)}else{hash(&payload)?};
+            Ok(identity==(bytes as u64,expected))
+        })();
+        if !matches!(verify,Ok(true)){return Err(format!("Intégrité numérique non confirmée : fichier #{id}."));}
+    }
+    Ok(())
 }

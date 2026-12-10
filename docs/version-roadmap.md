@@ -18,3 +18,6 @@ Develop one feature version at a time: 1.2 → 1.3 → 1.4 → 1.5 → 1.6. Befo
 
 ## Approved Blender integration alongside DentalCAD
 1.3 shall provide first-class Blender and exocad DentalCAD connectors through a shared external application adapter layer: explicit executable configuration and version checks, order-linked project preparation and launch, import of completed outputs and revision provenance. Blender: preserve .blend projects, linked libraries, textures and relative paths; support documented command-line invocation and optional trusted Python adapter for controlled metadata/model exchange. Never automatically execute embedded project scripts or untrusted add-ons; do not enable auto-execution. Validate model formats and units, require explicit patient/order association, and test with fictitious cases and the installed Blender version. No assumption of a specific dental add-on. Native mesh preview remains 1.4; manufacturing integration remains 1.6. Finish and validate 1.2 before coding either connector.
+
+## 1.2 integration checkpoint
+1.2.5f interrupted imports and 1.2.5g bundle compatibility implemented; not compiled. Next: consolidated regression/migration and Windows UI tests, resolve failures, verify full recovery with a schema-51 fixture and current CAD folders, then integrate and validate main. Only then activate 1.3.
