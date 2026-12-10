@@ -1,6 +1,6 @@
 use crate::{App,Message,Page};
 use iced::{Element,Length};
-use iced::widget::{column,container,row,scrollable,text};
+use iced::widget::{column,container,row,text};
 use super::{pages,theme,controls};
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
@@ -23,8 +23,8 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox("Importer une copie distincte",entry.allow_duplicate).on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
             files=files.push(item);
         }
-        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text("Destination : boîte numérique · aucune commande associée"),scrollable(files).height(Length::Fill),text("Vérifiez les catégories proposées. Les dossiers sont copiés avec leur structure interne, sans exécuter leur contenu.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
-        if !a.digital_error.is_empty(){panel=panel.push(scrollable(text(&a.digital_error).size(theme::CAPTION)).height(100));}
+        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text("Destination : boîte numérique · aucune commande associée"),crate::ui::controls::vertical(files).height(Length::Fill),text("Vérifiez les catégories proposées. Les dossiers sont copiés avec leur structure interne, sans exécuter leur contenu.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        if !a.digital_error.is_empty(){panel=panel.push(crate::ui::controls::vertical(text(&a.digital_error).size(theme::CAPTION)).height(100));}
         let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind("Importer","upload",a.dark,controls::ActionKind::Primary).on_press(Message::ConfirmDigitalImport)].spacing(theme::SPACE));
         return container(container(panel).max_width(600).height(Length::Fill).style(theme::panel)).padding(theme::PAGE_PADDING).center_x(Length::Fill).center_y(Length::Fill).into();
     }
@@ -59,7 +59,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if a.compact_nav{footer=footer.push(profile).push(logout);}else{
         footer=footer.push(iced::widget::horizontal_rule(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
     }
-    let nav=container(column![container(header).padding(8),scrollable(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
+    let nav=container(column![container(header).padding(8),crate::ui::controls::vertical(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
     let page_title=super::shell::page_title(a.page);
     let workspace=||{
     let page_header=super::controls::page_header(page_title,super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
@@ -94,7 +94,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if let Some(group)=super::shell::section(a.page){
         content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
     }
-    content=content.push(super::touch_scroll::workspace(a.page,scrollable(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
+    content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
     let prescription_open=matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
     if prescription_open{
         if !a.rx.cancel_confirm{content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));}
@@ -155,7 +155,7 @@ fn login_view(a:&App)->Element<'_,Message>{
         form=form.push(container(column![button(text("Utiliser un autre compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::OtherLogin),button(text("Oublier ce compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::ForgetLogin(i.id))].spacing(4).align_x(iced::Alignment::Center)).center_x(Length::Fill));
     }
     if !a.message.is_empty()&&a.message!="Base locale prête."{form=form.push(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark));}
-    container(scrollable(container(container(form.padding(24)).width(Length::Fill).max_width(480).style(theme::panel)).center_x(Length::Fill).padding(16)).height(Length::Shrink)).center_x(Length::Fill).center_y(Length::Fill).into()
+    container(crate::ui::controls::vertical(container(container(form.padding(24)).width(Length::Fill).max_width(480).style(theme::panel)).center_x(Length::Fill).padding(16)).height(Length::Shrink)).center_x(Length::Fill).center_y(Length::Fill).into()
 }
 
 /// Theme-sensitive brand mark, cached by the shared vector renderer.

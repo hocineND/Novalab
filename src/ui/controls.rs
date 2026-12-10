@@ -90,6 +90,13 @@ fn overflow_scroll_style(theme:&iced::Theme,status:iced::widget::scrollable::Sta
     style
 }
 
+/// Vertical scrolling uses the same overflow-only thumb as horizontal and
+/// document scrolling. Rails are never painted, even in a short list.
+pub(crate) fn vertical<'a>(content:impl Into<iced::Element<'a,Message>>)->iced::widget::Scrollable<'a,Message>{
+    use iced::widget::scrollable;
+    scrollable(content).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::default().width(8).scroller_width(6))).style(overflow_scroll_style)
+}
+
 /// Reserve a separate scrollbar lane instead of painting a scrollbar over
 /// the controls. Iced's default scrollable overlays its rail without spacing.
 pub(crate) fn horizontal<'a>(content:impl Into<iced::Element<'a,Message>>)->iced::widget::Scrollable<'a,Message>{
