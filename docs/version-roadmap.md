@@ -2,6 +2,8 @@
 
 Product decision gate: [workflow-first philosophy](product-philosophy.md). Every milestone must reduce redundant work, preserve professional autonomy, and fit observed laboratory workflows. Validate with representative users and fictitious cases; safety, consent and traceability remain mandatory.
 
+Approved 1.3 UI integration item: centralize brand copy; add primary slogan to login and installer, both lines to About and README. Use existing theme and SVG assets, no splash screen or dashboard repetition. Implement after predecessor integration; see product-philosophy.md.
+
 1.1.0: stable-channel pilot, maintenance only on release/1.1; actual laboratory acceptance pending. main remains baseline/integration; publish/1.1 is the explicit hosted packaging and stable-channel publication trigger. No experimental feature merges into release/1.1. Future branches initially share the 1.1 baseline; integrate prerequisite changes in order before implementing dependent features, not independent incompatible forks.
 
 - feature/1.2: digital inbox, asset registry, global drag-and-drop, contextual classification and association (D1–D3).

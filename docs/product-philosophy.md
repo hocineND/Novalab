@@ -17,3 +17,13 @@ Conçu autour de votre travail, pensé pour simplifier votre quotidien.
 ## Critères d'acceptation
 
 Pour chaque évolution, documenter le scénario métier réel, les saisies évitées, les actions nécessaires, les erreurs récupérables, les limites de l'automatisation et le coût technique. Vérifier les scénarios avec des utilisateurs représentatifs, y compris les exceptions et retours en arrière. Mesurer les gains plutôt que supposer une supériorité concurrentielle. Les fonctionnalités non validées restent des propositions, non des promesses de compatibilité.
+
+## Identité et intégration à l'interface (approuvées)
+
+- Connexion : slogan principal sous le logo existant, texte secondaire discret, sans gêner le choix du compte ni la saisie du mot de passe.
+- À propos : les deux phrases, version réelle de l'application, description du produit et accès aux fonctions existantes de mise à jour, notes de version, dépôt et licences lorsque disponibles.
+- README : les deux phrases.
+- Installateur : slogan principal si le modèle existant le permet sans gêner les informations utiles.
+- Tableau de bord : pas de slogan répétitif. Aucun écran de démarrage supplémentaire.
+
+Centraliser les chaînes de marque, réutiliser le logo SVG et les jetons du thème. Vérifier contraste, mise à l'échelle Windows, retour à la ligne et navigation clavier. Ne pas ajouter de dépendance ni de temps de démarrage perceptible. Intégrer après validation et consolidation du socle 1.2 dans 1.3 ; les maquettes ne sont pas des écrans livrés.

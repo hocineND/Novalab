@@ -2,6 +2,7 @@
 
 <h1 align="center">Novalab</h1>
 <p align="center"><strong>Le logiciel s’adapte à votre métier. Pas l’inverse.</strong></p>
+<p align="center">Conçu autour de votre travail, pensé pour simplifier votre quotidien.</p>
 <p align="center">Windows 10/11 x64 · Rust · Iced · SQLite · Version source 1.0.0</p>
 
 > Version 1.0 en préparation. Validation Windows et essais métier requis avant publication et utilisation professionnelle. Données fictives uniquement.
