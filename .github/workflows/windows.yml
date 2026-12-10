@@ -126,6 +126,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: novalab-installer-x64
@@ -138,7 +141,50 @@ jobs:
           $tag = "dev-build-$env:GITHUB_RUN_NUMBER"
           $setup = (Get-ChildItem dist/Novalab-Setup-*.exe | Select-Object -First 1).FullName
           if (!$setup) { throw "Installer missing" }
-          gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" --notes "Development build $env:GITHUB_RUN_NUMBER; test data only."
+          $version = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+          $baseVersion = $version -replace '-.*
+          if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
+  release:
+    if: inputs.validation_only != true && (github.ref == 'refs/heads/publish/1.1' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true))
+    needs: build
+    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: novalab-installer-x64
+          path: dist
+      - name: Verify release version and publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
+          if ($env:GITHUB_REF -eq 'refs/heads/publish/1.1') {
+            if ($version -ne '1.1.0') { throw "Pilot publication branch requires version 1.1.0" }
+            $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
+            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --latest --title "Novalab 1.1.0 — Version pilote" --notes-file docs/release-1.1.0.md
+          } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
+            if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Stable semantic version required" }
+            $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
+            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab $version" --notes-file "docs/release-$version.md"
+          } else {
+            if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Release tag does not match Cargo version" }
+            gh release create "$env:GITHUB_REF_NAME" @assets --repo "$env:GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Novalab $version" --notes "Prototype Windows x64. Données fictives uniquement."
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Draft release failed" }
+, ''
+          $notes = "docs/release-$baseVersion.md"
+          $notesArgs = @('--notes', "Development build $env:GITHUB_RUN_NUMBER; test data only.")
+          if (Test-Path $notes) {
+            $devNotes = Join-Path $env:RUNNER_TEMP "novalab-release-notes-$env:GITHUB_RUN_NUMBER.md"
+            "Version de développement — données fictives uniquement.`n`n$(Get-Content $notes -Raw)" | Set-Content $devNotes -Encoding utf8
+            $notesArgs = @('--notes-file', $devNotes)
+          }
+          gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" @notesArgs
           if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
   release:
     if: inputs.validation_only != true && (github.ref == 'refs/heads/publish/1.1' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true))
