@@ -1,5 +1,15 @@
 # Novalab — version roadmap
 
+## Active delivery plan — supersedes subdivided implementation notes
+
+Audit 2026-12-10: feature/1.3 has 55 commits ahead and 29 behind main, 49 added Rust source files (5,233 added lines), 59 changed documentation files. Integration modules are not loaded by the application entry point. Existing historical checkpoint notes describe foundations, not accepted features.
+
+Stop subdividing the original 1.3.1–1.3.10 milestones. No new isolated framework or numbering layers. Retain existing code and history; consolidate only where it reduces real duplication. First validate the pending 1.2 maintenance fixes, then merge main forward into feature/1.3 preserving both histories and reconcile shared docs/Cargo. Do not merge experimental 1.3 into main. Run the existing Windows validation workflow on the combined development branch at a meaningful checkpoint, resolving compile errors before further feature expansion.
+
+Current delivery priority: connect existing discovery and configuration inspection to a single Settings integration surface; then connect read-only DentalDB import and material catalogue to real order/prescription workflows. Extend the existing digital inbox and order details for previews and clinical photos rather than building another storage manager. Prefer manual, user-reviewed supported handoffs; outbound writes and automated launches remain disabled where vendor contracts are unverified. Keep actual vendor fixtures and installed-build acceptance gates. Continue the original sequence for scanner, Blender, synchronization and cost mapping once preceding functionality is usable.
+
+A milestone counts as delivered only with working application wiring, appropriate permission and error handling, and relevant tests. No compilation or release claim from source-only commits. Batch builds; no automatic CI per small edit. Preserve native lightweight Windows architecture, SQLite, existing SVGs and workflow-first design. Full 3D remains 1.4; local iPhone upload and CAM remain 1.6.
+
 Product decision gate: [workflow-first philosophy](product-philosophy.md). Every milestone must reduce redundant work, preserve professional autonomy, and fit observed laboratory workflows. Validate with representative users and fictitious cases; safety, consent and traceability remain mandatory.
 
 Approved 1.3 UI integration item: centralize brand copy; add primary slogan to login and installer, both lines to About and README. Use existing theme and SVG assets, no splash screen or dashboard repetition. Implement after predecessor integration; see product-philosophy.md.
