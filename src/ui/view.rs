@@ -83,7 +83,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
     }
     if !a.message.is_empty(){
-        content=content.push(iced::widget::horizontal_rule(1)).push(container(scrollable(text(&a.message).size(theme::CAPTION)).height(Length::Shrink)).max_height(72).padding([8,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
+        content=content.push(iced::widget::horizontal_rule(1)).push(container(scrollable(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).height(Length::Shrink)).max_height(100).padding([theme::SPACE,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
     }
     content
     };
@@ -133,7 +133,7 @@ fn login_view(a:&App)->Element<'_,Message>{
     if let Some(i)=selected{
         form=form.push(container(column![button(text("Utiliser un autre compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::OtherLogin),button(text("Oublier ce compte").size(theme::CAPTION)).style(theme::quiet).on_press(Message::ForgetLogin(i.id))].spacing(4).align_x(iced::Alignment::Center)).center_x(Length::Fill));
     }
-    if !a.message.is_empty()&&a.message!="Base locale prête."{form=form.push(text(&a.message).size(theme::CAPTION).width(Length::Fill).align_x(iced::alignment::Horizontal::Center));}
+    if !a.message.is_empty()&&a.message!="Base locale prête."{form=form.push(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark));}
     container(scrollable(container(container(form.padding(24)).width(Length::Fill).max_width(480).style(theme::panel)).center_x(Length::Fill).padding(16)).height(Length::Shrink)).center_x(Length::Fill).center_y(Length::Fill).into()
 }
 

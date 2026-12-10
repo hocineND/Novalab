@@ -7,7 +7,6 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind("Fermer","close",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);
     if a.rx.editor.is_reviewing(){
         let mut summary=column![header,controls::task_stepper(&["Saisie","Vérification","Confirmation"],1,a.dark),text("Vérifiez avant enregistrement").size(theme::TITLE)].spacing(theme::SECTION);
-        if !a.message.is_empty(){summary=summary.push(text(&a.message).size(theme::BODY));}
         if a.rx.editor.is_new_order(){
             let dentist=a.dentists.iter().find(|d|Some(d.id)==a.rx.dentist).map(|d|d.name.as_str()).unwrap_or("Non renseigné");
             summary=summary.push(text(format!("{} · {}",a.rx.reference,dentist)).size(theme::HEADING))

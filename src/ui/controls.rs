@@ -209,3 +209,43 @@ pub(crate) fn more_records<'a>(shown:usize,total:usize,dark:bool)->iced::Element
         assert_eq!(shown.len(),3);
     }
 }
+
+/// Semantic feedback for full messages, distinct from compact record status chips.
+/// Legacy string-only status messages are classified conservatively; unknown
+/// outcomes remain informational. Never classify a mixed outcome as success.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum FeedbackKind{Info,Success,Warning,Error}
+impl FeedbackKind{
+    fn tone(self)->theme::Tone{match self{Self::Info=>theme::Tone::Neutral,Self::Success=>theme::Tone::Success,Self::Warning=>theme::Tone::Warning,Self::Error=>theme::Tone::Danger}}
+    fn label(self)->&'static str{match self{Self::Info=>"Information",Self::Success=>"Terminé",Self::Warning=>"Attention",Self::Error=>"Erreur"}}
+    fn icon(self)->&'static str{match self{Self::Info=>"info",Self::Success=>"check",Self::Warning=>"warning",Self::Error=>"error"}}
+}
+pub(crate) fn legacy_feedback(message:&str)->FeedbackKind{
+    let s=message.trim().to_lowercase();
+    if s.contains(" | "){return FeedbackKind::Warning;}
+    if ["impossible","échoué","échec","erreur","accès refusé","identifiants incorrects","mot de passe incorrect"].iter().any(|needle|s.starts_with(needle))
+        ||s.split_once(" : ").is_some_and(|(prefix,_)|prefix.ends_with(" impossible")){return FeedbackKind::Error;}
+    if ["vérifiez ","terminez ","enregistrez ou annulez ","fermez ","sélectionnez ","complétez ","renseignez ","saisissez "].iter().any(|needle|s.starts_with(needle)){return FeedbackKind::Warning;}
+    if s.contains("en cours")||s.contains("annulé")||s.contains("annulée"){return FeedbackKind::Info;}
+    if ["photo enregistrée.","prescription enregistrée.","commande modifiée.","remise confirmée.","opération enregistrée.","identité enregistrée.","demande envoyée.","décision enregistrée.","coordonnées enregistrées.","préférence enregistrée.","organisation du laboratoire enregistrée.","identité du laboratoire enregistrée."].contains(&s.as_str()){return FeedbackKind::Success;}
+    if s.starts_with("facture ")&&s.ends_with(" créée."){return FeedbackKind::Success;}
+    FeedbackKind::Info
+}
+pub(crate) fn feedback<'a>(message:impl Into<String>,kind:FeedbackKind,dark:bool)->iced::Element<'a,Message>{
+    use iced::{Length,widget::{column,container}};
+    let glyph=image(crate::nav_icons::handle(kind.icon(),if dark{"#e6e6e6"}else{"#323232"})).width(theme::ICON_SIZE).height(theme::ICON_SIZE);
+    container(row![glyph,column![text(kind.label()).size(theme::CAPTION),text(message.into()).size(theme::BODY)].spacing(theme::FIELD_GAP).width(Length::Fill)].spacing(theme::SPACE).align_y(Alignment::Start))
+        .padding(theme::SPACE).width(Length::Fill).style(move|t|theme::status_surface(t,kind.tone())).into()
+}
+#[cfg(test)]mod feedback_tests{
+    use super::*;
+    #[test]fn conservative_legacy_outcomes(){
+        assert_eq!(legacy_feedback("Prescription enregistrée."),FeedbackKind::Success);
+        assert_eq!(legacy_feedback("Prescription enregistrée. | Journal : erreur"),FeedbackKind::Warning);
+        assert_eq!(legacy_feedback("Enregistrement impossible : disque plein"),FeedbackKind::Error);
+        assert_eq!(legacy_feedback("Sélection annulée."),FeedbackKind::Info);
+        assert_eq!(legacy_feedback("Mise à jour en cours."),FeedbackKind::Info);
+        assert_eq!(legacy_feedback("Vérifiez les données."),FeedbackKind::Warning);
+        assert_eq!(legacy_feedback("Message non classé"),FeedbackKind::Info);
+    }
+}

@@ -198,7 +198,7 @@ fn production_plan_panel(a:&App)->iced::Element<'_,Message>{
         .push(controls::labelled("Nombre d’éléments pour la simulation",controls::field("1–32",&e.elements).on_input(Message::PlanElements)))
         .push(controls::action("Calculer l’aperçu","check",a.dark,false).on_press_maybe((e.draft().is_some()&&!e.overhead_dirty).then_some(Message::PreviewProductionPlan)));
     if let Some(preview)=&e.preview{match preview{
-        Err(err)=>form=form.push(text(err).size(theme::CAPTION)),
+        Err(err)=>form=form.push(controls::feedback(err.clone(),controls::FeedbackKind::Error,a.dark)),
         Ok(est)=>{
             for (name,value) in [("Matières",est.material),("Main-d’œuvre",est.labour),("Machines",est.machine),("Charges indirectes",est.overhead)]{form=form.push(text(format!("{name} : {}",fmt(value))));}
             form=form.push(text(format!("Coût complet : {}",fmt(est.total()))).size(theme::HEADING));
@@ -741,7 +741,7 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     if b.cheque_registered.is_some()||b.cheque_registration.is_some(){return cheque_registration_form(a);}
     let step=if b.receipt_completed.is_some(){2}else if b.receipt_plan.is_some(){1}else{0};
     let mut form=column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],step,a.dark)].spacing(theme::SECTION);
-    if !b.receipt_error.is_empty(){form=form.push(container(text(&b.receipt_error).size(theme::BODY)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Danger)));}
+    if !b.receipt_error.is_empty(){form=form.push(controls::feedback(b.receipt_error.clone(),controls::FeedbackKind::Error,a.dark));}
     if let Some(plan)=&b.receipt_completed{
         if let Some(id)=b.completed_transaction_id{form=form.push(text(format!("Reçu interne : REC-{id:06}")).size(theme::HEADING));}
         return form.push(container(column![crate::nav_icons::icon("check",a.dark,false),text(if b.credit_completed{"Avance affectée"}else{"Règlement enregistré"}).size(theme::TITLE),text(money(plan.received)).size(26),text(if b.credit_completed{"Aucun nouvel encaissement".into()}else{format!("Affecté : {}  ·  Avance : {}",money(plan.received-plan.advance),money(plan.advance))}).size(theme::BODY),text(format!("{} facture(s) concernée(s)",plan.allocations.len())).size(theme::CAPTION)].spacing(8).align_x(iced::Alignment::Center)).center_x(Length::Fill).padding(18).style(|t|theme::status_surface(t,theme::Tone::Success)));
@@ -814,7 +814,7 @@ fn cheque_detail<'a>(a:&'a App,q:&'a database::Cheque)->Column<'a,Message>{
     use super::super::{theme,controls::{self,ActionKind}};
     let b=&a.billing;
     let mut form=column![row![controls::icon_action("Retour","back",a.dark,Some(Message::ChequeClose)),text(format!("CHQ-{:06} · {}",q.id,q.client)).size(theme::TITLE)].align_y(iced::Alignment::Center),text(database::money(q.amount,&a.money_mode)).size(26),text(format!("{} · {} {}",q.institution,q.series,q.number)),management_status(q.label(),if q.state=="cleared"{theme::Tone::Success}else if q.state=="rejected"{theme::Tone::Danger}else{theme::Tone::Warning}),text(format!("Dernier état : {}",q.event_date))].spacing(theme::SECTION);
-    if !b.receipt_error.is_empty(){form=form.push(management_status(&b.receipt_error,theme::Tone::Danger));}
+    if !b.receipt_error.is_empty(){form=form.push(crate::ui::controls::feedback(b.receipt_error.clone(),crate::ui::controls::FeedbackKind::Error,a.dark));}
     if !q.reason.is_empty(){form=form.push(text(&q.reason));}
     if b.cheque_action=="cleared"{return form.push(payment_form(a,a.billing.customer_balances.iter().find(|v|v.dentist_id==q.dentist).map_or(0,|v|v.billed-v.paid)));}
     if matches!(b.cheque_action.as_str(),"deposited"|"rejected"){
@@ -846,7 +846,7 @@ fn refund_form(a:&App)->Column<'_,Message>{
     let b=&a.billing;let money=|v|database::money(v,&a.money_mode);
     let step=if b.refund_completed.is_some(){2}else if b.refund_plan.is_some(){1}else{0};
     let mut form=column![controls::task_stepper(&["Saisie","Vérification","Confirmation"],step,a.dark),text("Remboursement d’une avance").size(theme::TITLE)].spacing(theme::SECTION);
-    if !b.receipt_error.is_empty(){form=form.push(management_status(&b.receipt_error,theme::Tone::Danger));}
+    if !b.receipt_error.is_empty(){form=form.push(crate::ui::controls::feedback(b.receipt_error.clone(),crate::ui::controls::FeedbackKind::Error,a.dark));}
     if let Some(plan)=&b.refund_completed{if let Some(id)=b.completed_transaction_id{form=form.push(text(format!("Remboursement : REM-{id:06}")).size(theme::HEADING));}return form.push(management_status("Remboursement enregistré",theme::Tone::Success)).push(text(money(plan.amount)).size(26)).push(text(format!("Avance restante : {}",money(plan.available-plan.amount))));}
     if let Some(plan)=&b.refund_plan{
         return form.push(text(format!("Montant à rembourser : {}",money(plan.amount))).size(24))
