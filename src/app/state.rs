@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) cad_configuration:Option<crate::integrations::configuration_report::Report>,
     pub(crate) cad_apps:Vec<crate::integrations::DetectedApplication>,
     pub(crate) cad_discovery_job:Option<u64>,
     pub(crate) cad_discovery_done:bool,

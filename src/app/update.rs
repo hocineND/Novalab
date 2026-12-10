@@ -19,6 +19,28 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
     }
 }
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::CadConfigurationInspected(token,result)=&msg{
+        if a.cad_discovery_job!=Some(*token){return Task::none();}
+        a.cad_discovery_job=None;
+        if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        match result{Ok(report)=>a.cad_configuration=Some(report.clone()),Err(e)=>a.cad_discovery_error=e.clone()}
+        return Task::none();
+    }
+    if let Message::InspectCadConfiguration(index)=&msg{
+        if a.page!=Page::Settings||a.cad_discovery_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy{return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        let Some(app)=a.cad_apps.get(*index).cloned()else{return Task::none();};
+        if !matches!(app.candidate.product,crate::integrations::discovery::Product::DentalDb|crate::integrations::discovery::Product::DentalCad){return Task::none();}
+        a.cad_configuration=None;a.cad_discovery_error.clear();
+        let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let worker=std::thread::Builder::new().name("novalab-cad-configuration".into()).spawn(move||{
+            let result=crate::integrations::diagnostics::select_executable(app.candidate.product,&app.candidate.executable).map(|app|crate::integrations::configuration_report::inspect(&app)).map_err(|e|e.message().to_owned());
+            let _=tx.send(result);
+        });
+        if worker.is_err(){a.cad_discovery_error="Inspection indisponible.".into();return Task::none();}
+        a.cad_discovery_job=Some(token);
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Inspection interrompue.".into()))},move|result|Message::CadConfigurationInspected(token,result));
+    }
     if let Message::CadAppsDiscovered(token,result)=&msg{
         if a.cad_discovery_job!=Some(*token){return Task::none();}
         a.cad_discovery_job=None;
@@ -34,7 +56,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
     if matches!(&msg,Message::ClearCadApps){
-        a.cad_apps.clear();a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();a.cad_discovery_job=None;return Task::none();
+        a.cad_configuration=None;a.cad_apps.clear();a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();a.cad_discovery_job=None;return Task::none();
     }
     if matches!(&msg,Message::DiscoverCadApps|Message::ChooseCadExecutable){
         if a.page!=Page::Settings||a.cad_discovery_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.dentaldb_review_job.is_some()||a.update_busy{return Task::none();}
@@ -42,7 +64,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
         let manual=matches!(&msg,Message::ChooseCadExecutable);
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        a.cad_discovery_error.clear();
+        a.cad_configuration=None;a.cad_discovery_error.clear();
         let worker=std::thread::Builder::new().name("novalab-cad-discovery".into()).spawn(move||{
             use crate::integrations as cad;
             let result=(||->Result<(bool,Vec<cad::DetectedApplication>,bool,usize),String>{

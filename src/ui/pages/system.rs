@@ -163,12 +163,21 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         controls::action_kind(if a.cad_discovery_job.is_some(){"Détection en cours…"}else{"Détecter les logiciels installés"},"refresh",a.dark,ActionKind::Primary).on_press_maybe(available.then_some(Message::DiscoverCadApps)),
         controls::action_kind("Choisir un exécutable…","folder",a.dark,ActionKind::Secondary).on_press_maybe(available.then_some(Message::ChooseCadExecutable))
     ].spacing(theme::SPACE);
-    for app in &a.cad_apps{
+    for (index,app) in a.cad_apps.iter().enumerate(){
         cad=cad.push(column![
             text(app.candidate.product.label()).size(theme::BODY),
             text(format!("Version : {} · {}",app.version.map(|v|v.to_string()).unwrap_or_else(||"Non déterminée".into()),app.profile.label())).size(theme::CAPTION),
             text(app.candidate.executable.display().to_string()).size(theme::CAPTION)
         ].spacing(3));
+        if matches!(app.candidate.product,crate::integrations::discovery::Product::DentalDb|crate::integrations::discovery::Product::DentalCad){cad=cad.push(controls::action_kind("Examiner la configuration","settings",a.dark,ActionKind::Secondary).on_press_maybe(available.then_some(Message::InspectCadConfiguration(index))));}
+    }
+    if let Some(report)=&a.cad_configuration{
+        let mut detail=column![text(format!("Configuration — {}",report.application)).size(theme::HEADING)].spacing(theme::SPACE);
+        for (name,status) in report.files.iter().chain(report.settings.iter()){detail=detail.push(text(format!("{name} : {status}")).size(theme::CAPTION));}
+        if !report.actions.is_empty(){detail=detail.push(text("Commandes externes déclarées").size(theme::BODY));}
+        for (name,status) in &report.actions{detail=detail.push(text(format!("{name} · {status}")).size(theme::CAPTION));}
+        for warning in &report.warnings{detail=detail.push(text(warning).size(theme::CAPTION));}
+        cad=cad.push(iced::widget::container(detail).padding(theme::PAGE_PADDING).width(iced::Length::Fill).style(theme::panel));
     }
     if a.cad_discovery_done&&a.cad_apps.is_empty(){cad=cad.push(text("Aucun logiciel reconnu dans les emplacements examinés. Utilisez la sélection manuelle.").size(theme::CAPTION));}
     if a.cad_discovery_partial||a.cad_discovery_unavailable>0{cad=cad.push(text("Certains emplacements n’ont pas été examinés ; la détection n’est pas exhaustive.").size(theme::CAPTION));}
