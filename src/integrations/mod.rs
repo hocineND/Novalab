@@ -27,6 +27,7 @@ pub mod file_presentation;
 pub mod photo_metadata;
 pub mod file_preview;
 pub mod file_routing;
+pub mod project_assets;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
