@@ -18,3 +18,6 @@ Suggest order documents, prescriptions, scan assets, CAD designs, manufacturing 
 Test extension/signature mismatches, unsupported raw formats, unknown metadata, mixed batches, malicious XML/archives, missing project references, wrong-patient conflict, dark/light/accent theme changes, narrow layouts, keyboard/touch, and bounded resource use. Review existing prosthesis/material art APIs before integration. Actual scanner and vendor metadata compatibility requires representative fictitious samples.
 
 Status: approved design only; new icon assets, recognizers and preview UI not implemented by this documentation commit. No additional dependencies or builds.
+
+## Approved clinical photography extension
+The laboratory uses actual intraoral photographs taken with an iPhone. Treat these as first-class order/prosthesis assets with a dedicated clinical gallery, not generic attachments. Recognize JPEG, PNG and HEIC/HEIF candidates; see [clinical photography specification](clinical-photography.md). Add bounded orientation-aware thumbnails and metadata inspection in 1.3.5e, order association/gallery in 1.3.5f, comparative viewing in 1.4 and authenticated local iPhone photo upload in 1.6. Preserve originals; no automatic clinical shade or patient identification.

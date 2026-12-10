@@ -8,9 +8,9 @@ Approved 1.3 UI integration item: centralize brand copy; add primary slogan to l
 
 - feature/1.2: digital inbox, asset registry, global drag-and-drop, contextual classification and association (D1–D3).
 - feature/1.3: intelligent dental ecosystem: dynamic discovery, safe configuration, external identities, technical catalogue, supported bilateral project exchange, scanner/CAD/Blender adapters, status synchronization, inventory and estimated cost mapping; digital file provenance and permissions (D4,D6). See [integration specification](digital-integrations-1.3.md) and [ecosystem roadmap](dental-ecosystem-roadmap.md).
-- feature/1.4: native STL/PLY/OBJ scan/restoration preview, semantic object visualization and assemblies, comparison where coordinate registration is verified, optional external viewer; no clinical shade inference from rendering colors (D5).
+- feature/1.4: native STL/PLY/OBJ scan/restoration preview, semantic object visualization and assemblies, comparison where coordinate registration is verified, optional external viewer, side-by-side clinical photography and 3D design viewing; no clinical shade inference from rendering colors (D5).
 - feature/1.5: advanced backup/recovery and integration configuration portability with redacted or protected settings; experimental opt-in cloud backup, encryption and verified recovery before patient uploads, no active SQLite sync.
-- feature/1.6: verified CAM/exocam/exoprint and printer/nesting exchange, multi-order manufacturing jobs, actual material consumption and explicit cost allocation, watched folders, secure local iPhone access (D7–D9). Scope subject to pilot feedback.
+- feature/1.6: verified CAM/exocam/exoprint and printer/nesting exchange, multi-order manufacturing jobs, actual material consumption and explicit cost allocation, watched folders, secure local iPhone access including order-scoped clinical photo upload (D7–D9). Scope subject to pilot feedback.
 
 See post-1.0-digital-laboratory-roadmap.md and post-1.0-cloud-roadmap.md. Branches are planning baselines, not completed features. Stable-channel release is a pilot, not completed user acceptance. S7 validation 48511069289 passed before version bump. Hosted package workflow rechecks all targets and tests before release.
 
@@ -31,7 +31,7 @@ Integrate and publish one feature version at a time: 1.2 → 1.3 → 1.4 → 1.5
 - 1.3.2: version-specific configuration profiles, safe XML patching, durable backup, atomic replacement, rollback, scoped UAC and diagnostics.
 - 1.3.3: read-only initial DentalDB import, external identity registry, dentist/patient-reference/technician/project mapping, duplicate review.
 - 1.3.4: dynamic technical catalogue ingestion: material/work type/parameter IDs, shade options, compatibility, provenance, catalogue revisions and reviewed French labels; no physical stock creation by inference.
-- 1.3.5: bilateral project and metadata exchange through supported interfaces; DentalDB handoff, project and construction metadata, FDI mapping, prescription prefill, revision provenance, and [context-aware file import and SVG presentation](digital-file-presentation-1.3.md).
+- 1.3.5: bilateral project and metadata exchange through supported interfaces; DentalDB handoff, project and construction metadata, FDI mapping, prescription prefill, revision provenance, [context-aware file import and SVG presentation](digital-file-presentation-1.3.md), and [clinical photography](clinical-photography.md) including iPhone HEIC/HEIF candidates, bounded thumbnails and order gallery.
 - 1.3.6: scanner and CAD module adapters: legacy Activity, dental Scan, Model Creator and other discovered candidates only after individual verification.
 - 1.3.7: Blender connector and controlled model/revision exchange.
 - 1.3.8: status mapping, evidence-based progress suggestions, idempotency, three-way conflict review, explicit acknowledgements and retries.
