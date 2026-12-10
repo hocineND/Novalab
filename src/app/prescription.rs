@@ -68,9 +68,6 @@ pub(crate) fn prescription_review_ready(a:&App)->bool{
         &&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&reception_dates_valid(a)
     }else{current_prescription_valid(a)}
 }
-pub(crate) fn empty_order_ready(a:&App)->bool{
-    a.rx.editor.is_new_order()&&a.rx.rx_queue.is_empty()&&!current_prescription_started(a)&&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&reception_dates_valid(a)
-}
 pub(super) fn reset_current_prescription(a:&mut App){a.rx.agreed_price.clear();
     a.rx.tooth_drag=None;a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();a.rx.prescription.shade_system="VITA Classical".into();
     a.rx.rx_custom_kind=false;a.rx.rx_custom_material=false;a.rx.rx_advanced=false;a.rx.rx_units_open=false;a.rx.editor.back();
@@ -84,12 +81,12 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
     if a.rx.discard_draft_confirm&&!matches!(&msg,Message::CancelDiscardOrderDraft|Message::ConfirmDiscardOrderDraft|Message::ToothDragEnd){return;}
     match msg{
         Message::DuplicateOrder(id)=>{
-            if a.page!=Page::Orders||a.rx.editor.is_open()||a.rx.saved_order_draft.is_some()||a.order_metadata_edit.is_some(){a.message="Terminez le brouillon ou la modification en cours.".into();return;}
+            if a.page!=Page::Orders||a.rx.editor.is_open()||a.order_metadata_edit.is_some(){a.message="Terminez le brouillon ou la modification en cours.".into();return;}
             let Some(o)=a.orders.iter().find(|o|o.id==id).cloned()else{return;};
             if !a.dentists.iter().any(|d|d.id==o.dentist_id&&d.active){a.message="Dentiste archivé.".into();return;}
             let result=(||->rusqlite::Result<_>{Ok((database::load_prostheses(p,id)?,crate::order_tools::reference(p)?,crate::order_tools::today(p)?))})();
             match result{Ok((items,reference,today))=>{
-                if items.len()>100{a.message="Trop de prothèses pour un brouillon.".into();return;}
+                if items.len()>100{a.message="Trop de prothèses pour une copie.".into();return;}
                 clear_rx(a);a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.reference=reference;a.rx.received=today.clone();a.rx.due=today;a.rx.dentist=Some(o.dentist_id);a.client_query.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.rx.prescription.shade_system="VITA Classical".into();
                 a.rx.rx_queue=items.into_iter().map(|p|database::PrescriptionDraft{kind:p.kind,material:p.material,teeth:p.teeth,shade:p.shade,technician:String::new(),personnel_id:None,details:crate::dental_catalogue::Details{instructions:String::new(),units:p.details.units.into_iter().map(|(n,mut v)|{v.notes.clear();(n,v)}).collect(),..p.details},agreed_price:None}).collect();
                 a.message="Copie technique préparée. Renseignez le nouveau patient et vérifiez les tarifs.".into();
@@ -102,7 +99,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 let target=match a.page{Page::Orders if role!=Role::Technician=>a.inspected_order,Page::Production if role!=Role::Secretary=>a.production.order,_=>None};
                 if !target.is_some_and(|id|a.orders.iter().any(|o|o.id==id&&o.status!="cancelled"&&o.status!="delivered"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&id))){return;}
             }
-                        if new_order{
+            if new_order{
                 // Initialize fresh records at the moment the editor opens, never from a cached date.
                 let (today,reference)=match (crate::order_tools::today(p),crate::order_tools::reference(p)){
                     (Ok(today),Ok(reference))=>(today,reference),
@@ -185,7 +182,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 let mut warning=String::new();
                 if a.rx.editor.is_new_order(){if let Err(e)=crate::case_files::ensure(p,id,a.rx.reference.trim()){warning=format!(" | Dossier numérique : {e}");}a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();}
                 if a.rx.editor.edit_id().is_none(){if let Err(e)=database::audit(p,&a.account.as_ref().unwrap().username,"Prescription enregistrée",&id.to_string()){warning.push_str(&format!(" | Journal : {e}"));}}
-                let new_order=a.rx.editor.is_new_order();if new_order&&a.rx.saved_order_draft.is_none(){a.rx.draft_revision=None;a.rx.draft_unsaved=false;}clear_rx(a);a.calendar=None;a.message=format!("Prescription enregistrée.{warning}");if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}if a.page==Page::Orders{if new_order{a.search.clear();a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;}match database::load_prostheses(p,id){Ok(items)=>{a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();},Err(_)=>a.message.push_str(" | Détails à actualiser.")}}
+                let new_order=a.rx.editor.is_new_order();if new_order&&a.rx.saved_order_draft.is_none(){a.rx.draft_revision=None;a.rx.draft_unsaved=false;}clear_rx(a);a.calendar=None;a.message=format!("{}{warning}",if new_order{"Commande créée."}else{"Prescription enregistrée."});if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}if a.page==Page::Orders{if new_order{a.search.clear();a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;}match database::load_prostheses(p,id){Ok(items)=>{a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();},Err(_)=>a.message.push_str(" | Détails à actualiser.")}}
             },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }
         },
         Message::Kind(s)=>{if a.rx.kind!=s{a.rx.kind=s;a.rx.material.clear();}}, Message::Material(s)=>a.rx.material=s,
@@ -207,19 +204,6 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             a.rx.teeth=selected.iter().map(|n|n.to_string()).collect::<Vec<_>>().join(" ");
         },
         _=>unreachable!("non-prescription event routed to prescription handler"),
-    }
-}
-
-#[cfg(test)]
-mod shared_validation_tests{
-    use super::*;
-    #[test]fn technical_only_input_is_not_an_empty_order(){
-        let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.reference="TEST".into();a.rx.dentist=Some(1);a.rx.received="01/01/2026".into();a.rx.prescription.shade_system="VITA Classical".into();
-        assert!(reception_dates_valid(&a));assert!(empty_order_ready(&a));
-        a.rx.due="31/12/2025".into();assert!(!empty_order_ready(&a));
-        a.rx.due="02/01/2026".into();assert!(empty_order_ready(&a));
-        a.rx.received="2026-01-01".into();assert!(!empty_order_ready(&a));
-        a.rx.received="01/01/2026".into();assert!(empty_order_ready(&a));a.rx.prescription.instructions="note".into();assert!(current_prescription_started(&a));assert!(!empty_order_ready(&a));a.rx.prescription.instructions.clear();a.rx.rx_personnel_id=Some(2);assert!(!empty_order_ready(&a));
     }
 }
 

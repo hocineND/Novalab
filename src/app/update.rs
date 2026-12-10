@@ -856,17 +856,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
                 Message::AddDentist if !a.name.trim().is_empty()=>database::save_titled_dentist(&p,a.edit_dentist,a.dentist_title.as_deref().unwrap_or("Dr"),&a.name,&a.first_name,&a.practice,&a.email,&a.phone),
-                Message::AddOrder if false && empty_order_ready(a)=>database::register_order_from_draft(&p,&a.rx.reference,a.rx.dentist.unwrap(),&crate::order_tools::iso_date(&a.rx.received).unwrap_or_default(),&crate::order_tools::iso_date(&a.rx.due).unwrap(),&a.rx.patient_ref,&a.rx.notes,&[],a.account.as_ref().unwrap(),a.rx.draft_revision).map(|_|()),
+
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            let folder_error=if result.is_ok(){if matches!(&action,Message::AddOrder){
-                        (||->Result<(),String>{
-                            let order=database::order_id_by_reference(&p,&a.rx.reference).map_err(|e|e.to_string())?;
-                            crate::case_files::ensure(&p,order,a.rx.reference.trim()).map(|_|())
-                        })().err()
-                    }else{None}}else{None};
-            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),Message::AddOrder=>{a.rx.saved_order_draft=None;a.rx.draft_revision=None;a.rx.draft_unsaved=false;clear_rx(a);a.calendar=None;a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();},_=>{}}});
-            if let Some(e)=folder_error{a.message.push_str(&format!(" | Dossier numérique non créé : {e}. Réessayez depuis la commande."));}
+            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),_=>{}}});
         }
     }
 }

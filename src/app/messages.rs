@@ -54,7 +54,7 @@ pub(crate) enum Message {
     CatalogueTab(u8), NewTariff, TariffReason(String), ShowTariffHistory(i64,Option<i64>), CloseTariffHistory, OpenClientTariffs(i64),
     BackupNow, BackupExternal, VerifyBackup, RecoverComplete, RecoveryFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupVerified(u64,Result<Option<std::path::PathBuf>,String>), BackupFinished(u64,Result<Option<std::path::PathBuf>,String>), BackupSource(String), BackupConfirmation(String), BackupPassword(String), RestoreBackup,
     Navigate(Page), Theme, Name(String), AddDentist, Reference(String), Due(String),
-    Notes(String), Dentist(i64), AddOrder, Order(i64), Kind(String), Material(String),
+    Notes(String), Dentist(i64),  Order(i64), Kind(String), Material(String),
     Teeth(String), Shade(String), Technician(String), RxPersonnel(Option<i64>), Advance(i64,String),
     EditTrace(i64), OpenQuality(i64), OpenRework(i64), QualityCheck(i64,Option<bool>), QualityAll, RetouchCheck(i64,bool), ReworkTarget(String), EditBatch(String), EditTech(String), Reason(String), SaveTrace(i64,String), Approve(i64), Rework(i64,String,String),
     StockFilter(StockFilter),ToggleStockCreate,OpenStockNotice(i64),CloseStockLot,OpenLotCase(i64),

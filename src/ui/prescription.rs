@@ -69,6 +69,11 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
                 .push(text("Aide à l’estimation de la prothèse en cours, sans modification du tarif.").size(theme::CAPTION));
         }
     }
+    if current_valid&&a.rx.rx_queue.is_empty()&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
+        let e=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price));
+        left=left.push(text(format!("Coût estimé : {}",e.cost.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(14)).push(text(format!("Marge brute estimée : {}",e.sale.zip(e.cost).and_then(|(s,c)|s.checked_sub(c)).map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"—".into()))).size(14));
+    }
     if a.rx.editor.is_new_order()&&!a.rx.rx_queue.is_empty(){
         let mut queued=column![text(format!("Prescriptions récupérées ({})",a.rx.rx_queue.len()+usize::from(started))).size(theme::HEADING)].spacing(theme::SPACE);
         for (i,p) in a.rx.rx_queue.iter().enumerate(){
