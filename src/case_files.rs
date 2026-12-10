@@ -73,13 +73,14 @@ pub fn import_file(db:&Path,id:i64,reference:&str,folder:Folder,source:&Path)->R
     let meta=safe_meta(source)?;
     if !meta.is_file(){return Err("Sélectionnez un fichier ordinaire.".into());}
     let name=source.file_name().and_then(|n|n.to_str()).filter(|n|valid_name(n)).ok_or("Nom de fichier non valide")?;
+    crate::integrations::import_policy::validate_folder_file(source,name,folder)?;
     let target=dir.join(name);
     let mut input=std::fs::File::open(source).map_err(|e|e.to_string())?;
     let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e|if e.kind()==std::io::ErrorKind::AlreadyExists{"Un fichier de ce nom existe déjà ; aucun écrasement.".into()}else{e.to_string()})?;
     let copied=std::io::copy(&mut input,&mut out).and_then(|n|{out.sync_all()?;Ok(n)});
     drop(out);
     match copied{
-        Ok(n) if n==meta.len()=>Ok(name.into()),
+        Ok(n) if n==meta.len()=>match crate::integrations::import_policy::validate_folder_file(&target,name,folder){Ok(())=>Ok(name.into()),Err(e)=>{let _=std::fs::remove_file(&target);Err(e)}},
         Ok(_)=>{let _=std::fs::remove_file(&target);Err("Le fichier source a changé pendant la copie.".into())},
         Err(e)=>{let _=std::fs::remove_file(&target);Err(e.to_string())}
     }

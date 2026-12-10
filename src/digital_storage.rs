@@ -62,6 +62,7 @@ fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,cat
     let digest=format!("{:x}",digest.finalize());
     if size!=m.len()||hash(source)?!=(size,digest.clone())||hash(&payload)?!=(size,digest.clone()){return Err("Fichier modifié pendant la copie.".into());}
     verify_approved(approved,false,size,&digest)?;
+    crate::integrations::import_policy::validate_file(&payload,name,category)?;
     let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,category,allow_duplicate)?;
     // Once metadata exists, preserve the payload if the final transaction fails.
     // Reconciliation will handle interrupted staged rows/orphan directories.
@@ -349,6 +350,7 @@ fn copy_tree(source:&Path,target:&Path,entries:&[TreeEntry])->Result<(),String>{
 }
 fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>)->Result<i64,String>{
     let name=source.file_name().and_then(|n|n.to_str()).filter(|n|safe_component(n)).ok_or("Nom du projet invalide.")?;
+    if !matches!(category,crate::database::AssetCategory::Cad|crate::database::AssetCategory::Unclassified|crate::database::AssetCategory::Scan|crate::database::AssetCategory::Cam|crate::database::AssetCategory::Other){return Err("Catégorie incompatible avec un dossier de projet.".into());}
     let manifest=tree_manifest(source)?;let (bytes,digest)=manifest_identity(&manifest);
     verify_approved(approved,true,bytes,&digest)?;
     if !allow_duplicate{crate::database::check_duplicate(db,actor,bytes,&digest)?;}
@@ -360,6 +362,7 @@ fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:cra
     std::fs::create_dir(&payload).map_err(|e|e.to_string())?;
     copy_tree(source,&payload,&manifest)?;
     if tree_manifest(source)?!=manifest||tree_manifest(&payload)?!=manifest{return Err("Projet modifié pendant la copie.".into());}
+    for item in manifest.iter().filter(|e|!e.directory){let name=item.relative.file_name().and_then(|n|n.to_str()).ok_or("Nom de fichier invalide.")?;crate::integrations::import_policy::validate_file(&payload.join(&item.relative),name,crate::database::AssetCategory::Unclassified)?;}
     let id=crate::database::stage_asset(db,actor,&key,name,bytes,&digest,category,allow_duplicate)?;
     guard.0=None;crate::database::finish_asset(db,actor,id,&key)?;Ok(id)
 }

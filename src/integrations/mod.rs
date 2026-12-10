@@ -27,6 +27,7 @@ pub mod file_presentation;
 pub mod photo_metadata;
 pub mod file_preview;
 pub mod file_routing;
+pub mod import_policy;
 pub mod project_assets;
 pub mod import_request;
 pub mod import_review;

@@ -65,12 +65,8 @@ impl AssetCategory{
     pub fn key(self)->&'static str{match self{
         Self::Unclassified=>"unclassified",Self::Prescription=>"prescription",Self::Scan=>"scan",Self::Cad=>"cad",Self::Cam=>"cam",Self::Photo=>"photo",Self::Document=>"document",Self::Archive=>"archive",Self::Quality=>"quality",Self::Delivery=>"delivery",Self::Certificate=>"certificate",Self::Other=>"other"}}
     pub const ALL:[Self;12]=[Self::Unclassified,Self::Prescription,Self::Scan,Self::Cad,Self::Cam,Self::Photo,Self::Document,Self::Archive,Self::Quality,Self::Delivery,Self::Certificate,Self::Other];
-    /// Suggestions only; STL/OBJ/PLY do not imply scan versus fabrication.
-    pub fn suggested(name:&str)->Self{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
-        "pdf"|"txt"|"doc"|"docx"=>Self::Document,
-        "png"|"jpg"|"jpeg"|"heic"|"heif"=>Self::Photo,
-        "zip"|"7z"|"rar"=>Self::Archive,
-        _=>Self::Unclassified}}
+    /// Editable format-based suggestions, not proof of clinical role.
+    pub fn suggested(name:&str)->Self{crate::integrations::import_policy::suggested(name)}
 }
 #[derive(Debug,Clone)]
 pub struct DigitalAsset{pub id:i64,pub storage_key:String,pub original_name:String,pub bytes:i64,pub sha256:String,pub category:String,pub state:String,pub imported_at:String}
