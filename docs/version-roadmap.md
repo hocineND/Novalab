@@ -3,7 +3,7 @@
 1.1.0: stable-channel pilot, maintenance only on release/1.1; actual laboratory acceptance pending. main remains baseline/integration; publish/1.1 is the explicit hosted packaging and stable-channel publication trigger. No experimental feature merges into release/1.1. Future branches initially share the 1.1 baseline; integrate prerequisite changes in order before implementing dependent features, not independent incompatible forks.
 
 - feature/1.2: digital inbox, asset registry, global drag-and-drop, contextual classification and association (D1–D3).
-- feature/1.3: digital file management, revisions, permissions, CAD/CAM integration, traceability (D4,D6).
+- feature/1.3: self-configuring digital integrations (software discovery, safe configuration/rollback, DentalDB/DentalCAD, smart optics dental Scan, Blender, bidirectional project exchange), digital file management, revisions, permissions and traceability (D4,D6). See [integration specification](digital-integrations-1.3.md).
 - feature/1.4: native 3D scan/restoration preview, STL/PLY/OBJ first; CAM project inspection where supported (D5).
 - feature/1.5: advanced backup/recovery, experimental opt-in cloud backup and synchronization; DriveCraft/rclone reference, encryption and recovery before actual patient uploads, no active SQLite sync.
 - feature/1.6: multi-order manufacturing jobs, explicit cost allocation, watched folders, secure local iPhone access (D7–D9). Scope subject to pilot feedback, no commitment to all features at once.
@@ -21,3 +21,12 @@ Develop one feature version at a time: 1.2 → 1.3 → 1.4 → 1.5 → 1.6. Befo
 
 ## 1.2 integration checkpoint
 1.2.5f interrupted imports and 1.2.5g bundle compatibility implemented; not compiled. Next: consolidated regression/migration and Windows UI tests, resolve failures, verify full recovery with a schema-51 fixture and current CAD folders, then integrate and validate main. Only then activate 1.3.
+
+## Approved 1.3 implementation sequence
+- 1.3.1: automatic Windows software discovery, version/capability detection and manual fallback.
+- 1.3.2: version-specific configuration profiles, safe XML patching, backup, rollback and diagnostics.
+- 1.3.3: DentalDB/DentalCAD project exchange and explicit FDI mapping.
+- 1.3.4: smart optics dental Scan integration using supported DentalDB configuration; direct integration only if independently documented and validated.
+- 1.3.5: Blender connector and controlled model/revision exchange.
+- 1.3.6: bidirectional workflow, optional supported return action, file revisions/permissions and consolidated integration testing.
+No code editing by the laboratory operator. No unattended third-party configuration changes. Native Windows, on-demand discovery and no mandatory background service. 1.2 integration gate remains unchanged.
