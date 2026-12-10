@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=54;
+pub const SCHEMA_VERSION:i64=55;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -644,6 +644,7 @@ UPDATE schema_version SET version=22;")?;}
     if version<=51 {super::digital_assets::migrate(&tx)?;tx.execute("UPDATE schema_version SET version=52",[])?;}
     // Retire the experimental order-draft table; registered orders are unaffected.
     if version<=53 {tx.execute_batch("DROP TABLE IF EXISTS order_drafts; UPDATE schema_version SET version=54;")?;}
+    if version<=54 {super::digital_assets::migrate_revisions(&tx)?;tx.execute("UPDATE schema_version SET version=55",[])?;}
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -700,6 +701,7 @@ mod migration_integrity_tests{
     // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
     fn synthetic_legacy(c:&Connection,target:i64){
         for (v,sql) in [
+            (55,"DROP TABLE digital_asset_revisions;"),
             (54,"CREATE TABLE order_drafts(account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, revision INTEGER NOT NULL CHECK(revision>0), payload TEXT NOT NULL, saved_at TEXT NOT NULL DEFAULT(datetime('now')));"),
             (53,"DROP TABLE order_drafts;"),
             (52,"DROP TABLE digital_asset_links; DROP TABLE digital_assets;"),
@@ -714,7 +716,7 @@ mod migration_integrity_tests{
         c.execute("UPDATE schema_version SET version=?1",[target]).unwrap();
     }
     #[test]fn recent_versions_preserve_finances_and_integrity(){
-        for old in 44..=54{
+        for old in 44..=55{
             let mut c=Connection::open_in_memory().unwrap();
             initialize_connection(&mut c).unwrap();
             let expected_schema=schema(&c);

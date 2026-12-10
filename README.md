@@ -44,7 +44,7 @@ L'installation par utilisateur utilise normalement `%LOCALAPPDATA%/Programs/Nova
 ## Architecture
 
 - **Rust et Iced** : interface native, sans WebView2.
-- **SQLite et rusqlite** : persistance locale ; schéma source 54.
+- **SQLite et rusqlite** : persistance locale ; schéma source 55.
 - **wgpu et tiny-skia** : rendu graphique.
 - **SVG et resvg** : illustrations et identité visuelle Workflow Matrix.
 - **Argon2id** : hachage des mots de passe locaux.
@@ -93,3 +93,5 @@ Inventaire structuré : migration 45 additive et profils de familles en prépara
 ### External device identification
 This product uses publicly available data from the National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services; NLM is not responsible for the product and does not endorse or recommend this or any other product.
 AccessGUDID terms: https://accessgudid.nlm.nih.gov/terms. No DUNS or GMDN ingestion; no bulk extraction. AccessGUDID candidates are session-only. Only operator-confirmed identity and provenance enter stock records.
+
+Les nouvelles révisions numériques conservent une relation immuable avec leur association parente (schéma 55). Les fichiers antérieurs sont conservés ; aucune filiation historique n’est déduite automatiquement des journaux.

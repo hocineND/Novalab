@@ -802,6 +802,13 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
             let mut item=column![row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),column![text(&f.name).size(theme::BODY),text(format!("{category} · {target} · {:.1} Mio",f.bytes as f64/1048576.0)).size(theme::CAPTION)].spacing(3).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
                 row![controls::action_kind("Aperçu","open",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id))),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE)].spacing(theme::SPACE);
+            if let Some(parent)=f.parent_asset{
+                let label=a.digital_linked.iter().find(|old|old.id==parent&&old.prosthesis==f.prosthesis).map(|old|old.name.as_str()).unwrap_or("Fichier associé");
+                item=item.push(text(format!("Révision de : {label} (#{parent})")).size(theme::CAPTION));
+            }
+            if f.child_count>0{
+                item=item.push(text(format!("Version antérieure · {} révision(s) directe(s) conservée(s)",f.child_count)).size(theme::CAPTION));
+            }
             if matches!(f.category.as_str(),"cad"|"scan"|"cam"|"prescription"|"unclassified"){
                 item=item.push(row![
                     controls::action_kind("Comparer un fichier…","refresh",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,false))),

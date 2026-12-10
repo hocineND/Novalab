@@ -34,6 +34,31 @@ pub(super) fn migrate(c:&Connection)->rusqlite::Result<()>{
     CREATE TRIGGER digital_asset_link_update BEFORE UPDATE ON digital_asset_links
     BEGIN SELECT RAISE(ABORT,'Asset associations are immutable'); END;")
 }
+/// Immutable ancestry between associations, not globally between file names.
+pub(super) fn migrate_revisions(c:&Connection)->rusqlite::Result<()>{
+    c.execute_batch("CREATE TABLE digital_asset_revisions(
+        child_link_id INTEGER PRIMARY KEY REFERENCES digital_asset_links(id) ON DELETE RESTRICT,
+        parent_link_id INTEGER NOT NULL REFERENCES digital_asset_links(id) ON DELETE RESTRICT,
+        CHECK(child_link_id>parent_link_id)
+    );
+    CREATE INDEX digital_asset_revision_parent ON digital_asset_revisions(parent_link_id);
+    CREATE TRIGGER digital_asset_revision_scope BEFORE INSERT ON digital_asset_revisions
+    BEGIN
+        SELECT CASE WHEN NOT EXISTS(
+            SELECT 1 FROM digital_asset_links p JOIN digital_asset_links n
+            ON p.order_id=n.order_id AND p.prosthesis_id IS n.prosthesis_id
+            JOIN digital_assets pa ON pa.id=p.asset_id
+            JOIN digital_assets na ON na.id=n.asset_id
+            WHERE p.id=NEW.parent_link_id AND n.id=NEW.child_link_id
+            AND p.asset_id<>n.asset_id AND pa.state='ready' AND na.state='ready'
+            AND pa.category=na.category AND (pa.bytes<>na.bytes OR pa.sha256<>na.sha256)
+        ) THEN RAISE(ABORT,'Invalid revision ancestry') END;
+    END;
+    CREATE TRIGGER digital_asset_revision_no_update BEFORE UPDATE ON digital_asset_revisions
+    BEGIN SELECT RAISE(ABORT,'Revision ancestry is immutable'); END;
+    CREATE TRIGGER digital_asset_revision_no_delete BEFORE DELETE ON digital_asset_revisions
+    BEGIN SELECT RAISE(ABORT,'Revision ancestry is immutable'); END;")
+}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum AssetCategory{Unclassified,Prescription,Scan,Cad,Cam,Photo,Document,Archive,Quality,Delivery,Certificate,Other}
 impl AssetCategory{
@@ -100,6 +125,15 @@ pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&st
         assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,2,1,1)",[]).is_err());
         c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).unwrap();
         assert!(c.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(1,1,1,1)",[]).is_err());
+        // Same order/prosthesis and distinct content are mandatory; ancestry is append-only.
+        c.execute("INSERT INTO digital_assets(id,storage_key,original_name,bytes,sha256,imported_by,state) VALUES(2,?1,'revision.stl',11,?2,1,'ready')",params!["c".repeat(64),"d".repeat(64)]).unwrap();
+        c.execute("INSERT INTO digital_asset_links(id,asset_id,order_id,prosthesis_id,linked_by) VALUES(2,2,2,NULL,1),(3,2,1,1,1)",[]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_revisions VALUES(2,1)",[]).is_err());
+        c.execute("INSERT INTO digital_asset_revisions VALUES(3,1)",[]).unwrap();
+        assert!(c.execute("INSERT INTO digital_asset_revisions VALUES(1,3)",[]).is_err());
+        assert!(c.execute("UPDATE digital_asset_revisions SET parent_link_id=2 WHERE child_link_id=3",[]).is_err());
+        assert!(c.execute("DELETE FROM digital_asset_revisions WHERE child_link_id=3",[]).is_err());
+        assert!(c.execute("DELETE FROM digital_asset_links WHERE id=1",[]).is_err());
         assert_eq!(AssetCategory::suggested("model.STL"),AssetCategory::Unclassified);
         assert_eq!(AssetCategory::suggested("invoice.PDF"),AssetCategory::Document);
     }
@@ -164,23 +198,25 @@ pub(crate) fn link_revision(db:&Path,actor:&crate::auth::Account,order:i64,previ
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
     authorize(&tx,actor)?;require_order_access(&tx,actor,order)?;
     if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0)",[order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande indisponible.".into());}
-    let mut q=tx.prepare("SELECT l.prosthesis_id,a.category FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.asset_id=?2 AND a.state='ready' LIMIT 2").map_err(error)?;
-    let targets=q.query_map(params![order,previous],|r|Ok((r.get::<_,Option<i64>>(0)?,r.get::<_,String>(1)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+    let mut q=tx.prepare("SELECT l.prosthesis_id,a.category,l.id FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.asset_id=?2 AND a.state='ready' LIMIT 2").map_err(error)?;
+    let targets=q.query_map(params![order,previous],|r|Ok((r.get::<_,Option<i64>>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
     drop(q);
-    let [(prosthesis,category)]=targets.as_slice()else{return Err("Association d’origine ambiguë ou indisponible.".into());};
+    let [(prosthesis,category,parent_link)]=targets.as_slice()else{return Err("Association d’origine ambiguë ou indisponible.".into());};
     let (size,digest): (i64,String)=tx.query_row("SELECT bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND imported_by=?2 AND category=?3 AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=a.id)",params![new,actor.id,category],|r|Ok((r.get(0)?,r.get(1)?))).map_err(error)?;
     if tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.prosthesis_id IS ?2 AND a.state='ready' AND a.bytes=?3 AND a.sha256=?4)",params![order,prosthesis,size,digest],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Cette révision est déjà associée. La copie importée reste dans la boîte numérique.".into());}
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![new,order,prosthesis,actor.id]).map_err(error)?;
+    let child_link=tx.last_insert_rowid();
+    tx.execute("INSERT INTO digital_asset_revisions(child_link_id,parent_link_id) VALUES(?1,?2)",params![child_link,parent_link]).map_err(error)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Révision numérique',?2)",params![actor.username,format!("commande #{order}, fichier #{previous} → #{new}")]).map_err(error)?;
     tx.commit().map_err(error)
 }
 #[derive(Debug,Clone)]
-pub struct LinkedAsset{pub id:i64,pub name:String,pub category:String,pub prosthesis:Option<i64>,pub bytes:i64}
+pub struct LinkedAsset{pub id:i64,pub name:String,pub category:String,pub prosthesis:Option<i64>,pub bytes:i64,pub parent_asset:Option<i64>,pub child_count:i64}
 pub(crate) fn linked_assets(db:&Path,actor:&crate::auth::Account,order:i64)->Result<Vec<LinkedAsset>,String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
     require_order_access(&c,actor,order)?;
-    let mut q=c.prepare("SELECT a.id,a.original_name,a.category,l.prosthesis_id,a.bytes FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' ORDER BY l.id DESC").map_err(error)?;
-    let rows=q.query_map([order],|r|Ok(LinkedAsset{id:r.get(0)?,name:r.get(1)?,category:r.get(2)?,prosthesis:r.get(3)?,bytes:r.get(4)?})).map_err(error)?;
+    let mut q=c.prepare("SELECT a.id,a.original_name,a.category,l.prosthesis_id,a.bytes,p.asset_id,(SELECT COUNT(*) FROM digital_asset_revisions child WHERE child.parent_link_id=l.id) FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id LEFT JOIN digital_asset_revisions r ON r.child_link_id=l.id LEFT JOIN digital_asset_links p ON p.id=r.parent_link_id WHERE l.order_id=?1 AND a.state='ready' ORDER BY l.id DESC").map_err(error)?;
+    let rows=q.query_map([order],|r|Ok(LinkedAsset{id:r.get(0)?,name:r.get(1)?,category:r.get(2)?,prosthesis:r.get(3)?,bytes:r.get(4)?,parent_asset:r.get(5)?,child_count:r.get(6)?})).map_err(error)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)
 }
 
