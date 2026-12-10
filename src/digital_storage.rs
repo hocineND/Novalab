@@ -188,6 +188,19 @@ pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order
     if crate::database::linked_payload(db,actor,order,id)?!=(key,name,size,digest){return Err("Association modifiée.".into());}
     Ok(result)
 }
+/// Import a reviewed revision without replacing the original. If linking fails,
+/// the successfully copied asset remains in the normal digital inbox.
+pub(crate) fn register_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,source:&Path)->Result<i64,String>{
+    if compare_linked_revision(db,actor,order,previous,source)?!=RevisionComparison::Changed{return Err("La source ne constitue pas une révision différente et stable.".into());}
+    let links=crate::database::linked_assets(db,actor,order)?;
+    let mut matches=links.iter().filter(|a|a.id==previous);
+    let original=matches.next().ok_or("Fichier indisponible.")?;
+    if matches.next().is_some(){return Err("Association d’origine ambiguë.".into());}
+    let category=crate::database::AssetCategory::from_key(&original.category).ok_or("Catégorie indisponible.")?;
+    let new=import_classified(db,actor,source,category)?;
+    crate::database::link_revision(db,actor,order,previous,new).map_err(|e|format!("Copie conservée dans la boîte numérique. {e}"))?;
+    Ok(new)
+}
 pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{
     if key.len()!=64||!key.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')){return Err("Identifiant invalide.".into());}
     if name.is_empty()||matches!(name,"."|"..")||name.ends_with(['.',' '])||name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c)){return Err("Nom de fichier invalide.".into());}

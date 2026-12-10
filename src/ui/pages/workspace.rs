@@ -818,6 +818,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                         SourceUnstable=>"La source a changé pendant la lecture. Fermez le logiciel externe et réessayez.",
                         DifferentKind=>"Types différents : fichier et dossier non comparables.",
                     }).size(theme::CAPTION));
+                    if status==Changed&&a.revision_source.as_ref().is_some_and(|(o,i,_)|*o==order&&*i==f.id){item=item.push(controls::action_kind("Enregistrer comme nouvelle révision","save",a.dark,ActionKind::Primary).on_press_maybe(a.digital_job.is_none().then_some(Message::RegisterLinkedRevision(order,f.id))));}
                 }
             }
             if let Some((Some(owner),id,p))=&a.digital_preview{

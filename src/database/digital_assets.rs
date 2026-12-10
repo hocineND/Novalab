@@ -158,6 +158,22 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)
 }
+/// Register a separately imported, immutable revision with the same explicit association.
+pub(crate) fn link_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,new:i64)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;require_order_access(&tx,actor,order)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0)",[order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande indisponible.".into());}
+    let mut q=tx.prepare("SELECT l.prosthesis_id,a.category FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.asset_id=?2 AND a.state='ready' LIMIT 2").map_err(error)?;
+    let targets=q.query_map(params![order,previous],|r|Ok((r.get::<_,Option<i64>>(0)?,r.get::<_,String>(1)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+    drop(q);
+    let [(prosthesis,category)]=targets.as_slice()else{return Err("Association d’origine ambiguë ou indisponible.".into());};
+    let (size,digest): (i64,String)=tx.query_row("SELECT bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND imported_by=?2 AND category=?3 AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=a.id)",params![new,actor.id,category],|r|Ok((r.get(0)?,r.get(1)?))).map_err(error)?;
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.prosthesis_id IS ?2 AND a.state='ready' AND a.bytes=?3 AND a.sha256=?4)",params![order,prosthesis,size,digest],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Cette révision est déjà associée. La copie importée reste dans la boîte numérique.".into());}
+    tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![new,order,prosthesis,actor.id]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Révision numérique',?2)",params![actor.username,format!("commande #{order}, fichier #{previous} → #{new}")]).map_err(error)?;
+    tx.commit().map_err(error)
+}
 #[derive(Debug,Clone)]
 pub struct LinkedAsset{pub id:i64,pub name:String,pub category:String,pub prosthesis:Option<i64>,pub bytes:i64}
 pub(crate) fn linked_assets(db:&Path,actor:&crate::auth::Account,order:i64)->Result<Vec<LinkedAsset>,String>{

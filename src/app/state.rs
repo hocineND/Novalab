@@ -56,6 +56,7 @@ pub(crate) struct App {
     pub(crate) agenda:Vec<database::AgendaEntry>, pub(crate) agenda_title:String, pub(crate) agenda_date:String, pub(crate) agenda_time:String,
     pub(crate) audit_entries:Vec<String>, pub(crate) daily_backup:bool, pub(crate) old_password:String, pub(crate) change_password:String, pub(crate) change_confirm:String,
     pub(crate) backup_job:Option<u64>,
+    pub(crate) revision_source:Option<(i64,i64,PathBuf)>,
     pub(crate) revision_comparison:Option<(i64,i64,crate::digital_storage::RevisionComparison)>,
     pub(crate) digital_order:Option<i64>,
     pub(crate) digital_linked:Vec<database::LinkedAsset>,
