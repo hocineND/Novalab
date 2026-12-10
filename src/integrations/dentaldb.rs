@@ -5,6 +5,8 @@ use super::{discovery,external_identity::{ExternalKey,EntityKey}};
 mod organisations;
 mod people;
 mod treatments;
+mod tooth_work;
+pub use tooth_work::{ToothWork,ToothPosition,WorkRole,MaterialParameter};
 pub use treatments::{Treatment,Reference,GuidState,Parameter,RawDate};
 pub use people::{PatientReference,TechnicianReference,PatientDetails};
 pub use organisations::{Laboratory,Practice,Page};
@@ -35,9 +37,9 @@ const REQUIRED:&[(&str,&[(&str,i64)])]=&[
     ("patients",&[("lab_id",1),("practice_id",2),("patient_id",3),("fname",0),("lname",0),("dateOfBirth",0)]),
     ("technicians",&[("lab_id",1),("tech_id",2)]),
     ("Treatment",&[("treatment_id",1),("projectGUID",0),("practice_lab_id",0),("practice_pr_id",0),("patient_lab_id",0),("patient_practice_id",0),("patient_patient_id",0),("workParamInfoId",0),("tech_lab_id",0),("tech_tech_id",0),("t_date",0),("t_duedate",0),("t_Notes",0)]),
-    ("ToothWork",&[("id",1),("treatment_id",0),("ToothId",0),("WorkTypeSN",0),("MaterialSN",0)]),
+    ("ToothWork",&[("id",1),("treatment_id",0),("ToothId",0),("WorkTypeSN",0),("MaterialSN",0),("flags",0),("WorkParamsFile",0)]),
     ("TreatmentValuedParameters",&[("id",1),("treatment_id",0),("PARAM_TYPE",0),("ParamSN",0),("ValueSN",0)]),
-    ("ValuedMaterialParameters",&[("id",1),("toothwork_id",0),("MaterialPropertySN",0),("ValueSN",0)]),
+    ("ValuedMaterialParameters",&[("id",1),("toothwork_id",0),("PARAM_TYPE",0),("MaterialSN",0),("MaterialPropertySN",0),("ValueSN",0)]),
     ("WorkParamsInfo",&[("id",1),("workParamsDataHash",0)]),
     ("WorkParamsData",&[("hash",1),("content",0)]),
 ];
