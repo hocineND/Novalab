@@ -9,6 +9,25 @@ use super::navigation::*;
 use super::prescription::*;
 
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::DigitalPreviewFinished(token,id,result)=&msg{
+        if a.digital_preview_job!=Some((*token,*id)){return Task::none();}
+        a.digital_preview_job=None;
+        if a.page!=Page::DigitalInbox||!a.digital_assets.iter().any(|f|f.id==*id){return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|database::inbox_payload(p,u,*id).is_ok()){return Task::none();}
+        match result{Ok(p)=>a.digital_preview=Some((*id,p.clone())),Err(e)=>a.message=e.clone()}
+        return Task::none();
+    }
+    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;return Task::none();}
+    if let Message::PreviewDigitalAsset(id)=&msg{
+        if a.page!=Page::DigitalInbox||a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!a.digital_assets.iter().any(|f|f.id==*id){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        let id=*id;let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        a.digital_preview=None;
+        let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{let _=tx.send(crate::digital_storage::preview_inbox(&db,&account,id));});
+        if worker.is_err(){a.message="Aperçu indisponible.".into();return Task::none();}
+        a.digital_preview_job=Some((token,id));
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Aperçu interrompu.".into()))},move|result|Message::DigitalPreviewFinished(token,id,result));
+    }
     if let Message::DigitalRecoveryFinished(token,result)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;

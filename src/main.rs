@@ -18,6 +18,7 @@ mod invoice_pdf;
 mod pdf_viewer;
 mod case_files;
 mod digital_storage;
+mod integrations;
 mod order_tools;
 mod calendar;
 mod barcode;

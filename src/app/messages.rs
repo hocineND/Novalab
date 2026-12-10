@@ -38,6 +38,7 @@ pub(crate) enum Message {
     DentistTitle(String),FirstName(String),Practice(String),DentistEmail(String),DentistPhone(String),EditDentist(i64),CancelDentistEdit,AppearanceMode(String),Accent(String),
     GenerateReference,
     ShowLinkedAssets(i64), CloseLinkedAssets, ExportLinkedAsset(i64,i64), LinkedExportFinished(u64,Result<Option<std::path::PathBuf>,String>),
+    PreviewDigitalAsset(i64), DigitalPreviewFinished(u64,i64,Result<crate::digital_storage::AssetPreview,String>), CloseDigitalPreview,
     SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
     DigitalInboxSearch(String), DigitalInboxFilter(Option<crate::database::AssetCategory>), DigitalInboxPage(bool), ClassifyInboxAsset(i64,crate::database::AssetCategory),
     PickCaseFiles, DroppedCaseFile(std::path::PathBuf), CancelDigitalDrop, RemoveDigitalDrop(usize), DigitalAllowDuplicate(usize,bool),

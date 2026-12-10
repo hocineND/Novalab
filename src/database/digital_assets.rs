@@ -43,7 +43,7 @@ impl AssetCategory{
     /// Suggestions only; STL/OBJ/PLY do not imply scan versus fabrication.
     pub fn suggested(name:&str)->Self{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
         "pdf"|"txt"|"doc"|"docx"=>Self::Document,
-        "png"|"jpg"|"jpeg"|"heic"=>Self::Photo,
+        "png"|"jpg"|"jpeg"|"heic"|"heif"=>Self::Photo,
         "zip"|"7z"|"rar"=>Self::Archive,
         _=>Self::Unclassified}}
 }
@@ -67,6 +67,11 @@ pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&st
     let id=tx.last_insert_rowid();tx.commit().map_err(error)?;Ok(id)
 }
 /// Administrators see the shared inbox; other accounts see only their own unassociated imports.
+/// Resolve only a currently visible, unassociated asset.
+pub(crate) fn inbox_payload(db:&Path,actor:&crate::auth::Account,asset:i64)->Result<(String,String,u64,String),String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    c.query_row("SELECT storage_key,original_name,bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND (?2 OR imported_by=?3)",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|Ok((r.get(0)?,r.get(1)?,r.get::<_,i64>(2)? as u64,r.get(3)?))).map_err(error)
+}
 pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<DigitalAsset>,String>{
     digital_inbox_page(db,actor,"",None,0,500).map(|(rows,_)|rows)
 }

@@ -18,7 +18,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let mut files=column![].spacing(theme::SPACE);
         for (i,entry) in a.digital_drop.iter().enumerate(){
             let name=entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy().into_owned();
-            let mut item=column![row![text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
+            let mut item=column![row![file_icon(name_glyph(&name),a.dark),text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
                 iced::widget::pick_list(crate::database::AssetCategory::ALL.to_vec(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE);
             if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox("Importer une copie distincte",entry.allow_duplicate).on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
             files=files.push(item);
@@ -168,6 +168,16 @@ struct InboxFilter(Option<crate::database::AssetCategory>);
 impl std::fmt::Display for InboxFilter{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{match self.0{Some(c)=>write!(f,"{c}"),None=>f.write_str("Toutes les catégories")}}
 }
+fn file_icon<'a>(glyph:crate::integrations::file_recognition::FileGlyph,dark:bool)->Element<'a,Message>{
+    let hex=theme::art_color(dark);let n=u32::from_str_radix(hex.trim_start_matches('#'),16).unwrap_or(0x808080);
+    let svg=crate::integrations::file_art::svg(glyph,[(n>>16) as u8,(n>>8) as u8,n as u8]);
+    iced::widget::image(crate::raster_icons::handle(&svg,80,80)).width(40).height(40).into()
+}
+fn name_glyph(name:&str)->crate::integrations::file_recognition::FileGlyph{
+    let ext=std::path::Path::new(name).extension().and_then(|e|e.to_str()).unwrap_or("");
+    use crate::integrations::file_recognition as r;
+    r::inspect(ext,&[],0).map(|p|p.glyph).unwrap_or(r::FileGlyph::Generic)
+}
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{
     use crate::database::AssetCategory;
     let mut filters=vec![InboxFilter(None)];filters.extend(AssetCategory::ALL.into_iter().map(|c|InboxFilter(Some(c))));
@@ -182,13 +192,20 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
     if a.digital_assets.is_empty(){
         body=body.push(container(column![text("Aucun fichier à afficher").size(theme::HEADING),text("Déposez des fichiers dans Novalab ou modifiez les filtres.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
+    if let Some((id,p))=&a.digital_preview{
+        if let Some(asset)=a.digital_assets.iter().find(|f|f.id==*id){
+            let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
+            if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
+            body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
+        }
+    }
     for asset in &a.digital_assets{
         let size=if asset.bytes>=1024*1024{format!("{:.1} Mio",asset.bytes as f64/1048576.0)}else{format!("{:.1} Kio",asset.bytes as f64/1024.0)};
         let id=asset.id;
         let category=AssetCategory::from_key(&asset.category).unwrap_or(AssetCategory::Unclassified);
-        body=body.push(container(column![text(&asset.original_name).size(theme::BODY),
+        body=body.push(container(column![row![file_icon(name_glyph(&asset.original_name),a.dark),text(&asset.original_name).size(theme::BODY).width(Length::Fill)].align_y(iced::Alignment::Center),
             text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION),
-            iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+            iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)),row![controls::action_kind("Aperçu","open",a.dark,controls::ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_total>50{body=body.push(row![
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),

@@ -21,6 +21,7 @@ pub(super) fn clear_case_selection(a:&mut App){
 }
 pub(super) fn leave_workspace(a:&mut App){
     a.expanded_registry=None;
+    a.digital_preview=None;a.digital_preview_job=None;
     a.digital_order=None;a.digital_linked.clear();
     a.digital_selected=None;a.digital_target_query.clear();a.digital_targets.clear();a.digital_target=None;
     a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_total=0;

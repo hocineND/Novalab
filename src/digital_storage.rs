@@ -100,6 +100,49 @@ pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<Impo
     (count,failures)
 }
 
+/// Read one authorized stored file on demand, with an explicit size bound.
+#[derive(Debug,Clone)]
+pub(crate) struct AssetPreview{
+    pub glyph:crate::integrations::file_recognition::FileGlyph,
+    pub detail:String,
+    pub image:Option<iced::widget::image::Handle>,
+}
+pub(crate) fn preview_inbox(db:&Path,actor:&crate::auth::Account,id:i64)->Result<AssetPreview,String>{
+    use crate::integrations::{file_preview as preview,file_recognition::{Confidence,FileGlyph},file_art};
+    let _lock=storage_lock(db)?;
+    let (key,name,size,expected)=crate::database::inbox_payload(db,actor,id)?;
+    if !valid_key(&key)||!valid_key(&expected){return Err("Identité du fichier invalide.".into());}
+    let root=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?.join("digital");
+    let entry=root.join(&key);let path=entry.join("payload");
+    if !meta(&root)?.is_dir()||!meta(&entry)?.is_dir(){return Err("Stockage indisponible.".into());}
+    let m=meta(&path)?;
+    if m.is_dir(){return Ok(AssetPreview{glyph:FileGlyph::Project,detail:"Dossier de projet conservé. Aucun fichier exécuté.".into(),image:None});}
+    if !m.is_file()||m.len()!=size{return Err("Taille du fichier non confirmée.".into());}
+    let ext=Path::new(&name).extension().and_then(|e|e.to_str()).unwrap_or("");
+    let mut file=std::fs::File::open(&path).map_err(|_|"Lecture impossible.")?;
+    let limit=if size<=preview::MAX_IMAGE_BYTES as u64{size}else{crate::integrations::photo_metadata::MAX_PREFIX as u64};
+    let mut data=Vec::new();(&mut file).take(limit+1).read_to_end(&mut data).map_err(|_|"Lecture impossible.")?;
+    if data.len() as u64!=limit && size<=preview::MAX_IMAGE_BYTES as u64{return Err("Fichier modifié.".into());}
+    if size>preview::MAX_IMAGE_BYTES as u64{data.truncate(limit as usize);}
+    let p=preview::inspect(ext,&data[..data.len().min(crate::integrations::photo_metadata::MAX_PREFIX)],size).map_err(|_|"Format à vérifier.")?;
+    let mut detail=file_art::french_label(p.recognition.glyph).to_owned();
+    let mut image=None;
+    if size<=preview::MAX_IMAGE_BYTES as u64{
+        let hash:[u8;32]=Sha256::digest(&data).into();
+        if format!("{:x}",Sha256::digest(&data))!=expected{return Err("Intégrité du fichier non confirmée.".into());}
+        if p.state==preview::PreviewState::ThumbnailCandidate{
+            if let Ok(t)=preview::thumbnail(ext,&data,hash){
+                image=Some(iced::widget::image::Handle::from_rgba(t.width,t.height,t.rgba));
+                detail.push_str(" · Couleurs indicatives, orientation à vérifier.");
+            }else{detail.push_str(" · Aperçu indisponible.");}
+        }
+    }else{detail.push_str(" · Signature uniquement, intégrité complète non vérifiée.");}
+    if matches!(p.recognition.confidence,Confidence::Conflict|Confidence::BlockedExecutable){detail.push_str(" · Format incohérent ou exécutable. Ne pas ouvrir.");}
+    if p.state==preview::PreviewState::NativeCodecPending{detail.push_str(" · HEIC/HEIF : aperçu natif non disponible.");}
+    if let Some(n)=p.xml_elements{detail.push_str(&format!(" · XML : {n} éléments. Prescription non vérifiée."));}
+    if crate::database::inbox_payload(db,actor,id)?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
+    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image})
+}
 pub(crate) fn export_payload(db:&Path,key:&str,name:&str,bytes:u64,expected:&str,folder:&Path)->Result<PathBuf,String>{
     if key.len()!=64||!key.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')){return Err("Identifiant invalide.".into());}
     if name.is_empty()||matches!(name,"."|"..")||name.ends_with(['.',' '])||name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c)){return Err("Nom de fichier invalide.".into());}
