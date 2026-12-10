@@ -1,0 +1,22 @@
+# Native 3D viewer — 1.4
+Branch derived from 1.3 source checkpoint c914ed4; stable release acceptance remains separate.
+
+## Architecture decision
+Reuse Iced 0.13's shader widget and its re-exported wgpu backend. No independent GPU device, game engine, WebView or embedded Blender. A single on-demand viewer uses existing digital-file authorization and immutable stored payloads. Parsing runs off the UI thread; GPU upload and rendering remain inside Iced's rendering lifecycle. No continuous animation loop when idle.
+
+## Geometry contract
+STL, PLY and OBJ only; BLEND remains external. Bounded input 128 MiB, 2 million vertices and 2 million triangles initially, subject to Windows benchmarks. Parser-specific limits must be enforced before allocation, including text length, header counts and polygon triangulation expansion. No external material/texture paths, network or scripts. Keep source coordinates in f64, derive normalized f32 display buffers and preserve original files. No implicit millimetre assumption; measurements require explicit verified units. No geometry equivalence inferred from identical filenames or displayed alignment.
+
+## Delivery sequence
+1.4.1 verified input, bounded geometry contract and architecture (source foundation).
+1.4.2 evaluate maintained FOSS parsers (stl_io, ply-rs, tobj); confirm licenses, versions and preallocation safety; implement adapters with synthetic fixtures.
+1.4.3 Iced shader widget, depth-tested indexed rendering, GPU resource lifecycle.
+1.4.4 camera orbit/pan/zoom, fit and standard views.
+1.4.5 multiple meshes, independent visibility, preserve assembly coordinates.
+1.4.6 verified-unit measurements.
+1.4.7 revision comparison; registration/coordinate evidence required for deviation analysis.
+1.4.8 clinical photography alongside mesh.
+1.4.9 Windows benchmarks and bounded memory validation.
+1.4.10 regression and release gates.
+
+Parser licenses and API compatibility are acceptance tasks, not verified claims. No dependencies added in the foundation. The 1.4.1 source module does not yet expose a rendered viewport.

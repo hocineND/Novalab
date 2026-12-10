@@ -79,3 +79,6 @@ Blender cross-format return: explicit format choice (BLEND/STL/PLY/OBJ) on both 
 Blender consolidation: reuse existing rand_core dependency, fixed source filename distinct from all return filenames, bounded returned payload, explicit STL export axes and legacy/current operator parameters, no relative remapping when saving a BLEND copy, bounded active session references and removal of empty failed-export folders only. User-owned work files are deliberately retained. Runtime acceptance and dimensional round-trip checks remain required.
 
 1.3.9 consolidation: schema 57 preserves optional reviewed CAD mapping provenance for each saved material recipe line, including historical recipe revisions. Stale editor saves are rejected; mapping availability is rechecked on save and saved estimate calculation. Existing recipes retain unknown provenance, never guessed. Empty draft estimates rejected. Windows validation pending.
+
+## 1.4 — native viewer development
+Separate feature/1.4 branch from current 1.3 source; no change to 1.3 release gates. See [native 3D viewer architecture](native-3d-viewer-1.4.md). 1.4.1 verified bounded mesh input and geometry contract implemented; parsers and actual GPU widget remain upcoming.

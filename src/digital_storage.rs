@@ -177,6 +177,27 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
     if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
     Ok(AssetPreview{glyph:p.recognition.glyph,detail,image})
 }
+/// On-demand verified single-file mesh input. Never reads arbitrary external paths.
+pub(crate) fn load_mesh_source(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<crate::mesh_viewer::Source,String>{
+    use crate::mesh_viewer::{Source,Format,MAX_SOURCE_BYTES};
+    let _lock=storage_lock(db)?;
+    let resolve=||match order{Some(order)=>crate::database::linked_payload(db,actor,order,id),None=>crate::database::inbox_payload(db,actor,id)};
+    let original=resolve()?;
+    let (key,name,size,expected)=&original;
+    let format=Format::from_name(name).ok_or("Format 3D non pris en charge.")?;
+    if !valid_key(key)||!valid_key(expected)||*size==0||*size>MAX_SOURCE_BYTES{return Err("Modèle hors limites ou identité invalide.".into());}
+    let root=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?.join("digital");
+    let entry=root.join(key);let path=entry.join("payload");
+    if !crate::integrations::discovery::safe_ancestors(&path)||!meta(&root)?.is_dir()||!meta(&entry)?.is_dir(){return Err("Stockage indisponible.".into());}
+    let m=meta(&path)?;
+    if !m.is_file()||m.len()!=*size{return Err("Fichier 3D non confirmé.".into());}
+    let mut bytes=Vec::new();
+    std::fs::File::open(&path).map_err(|_|"Lecture impossible.")?.take(*size+1).read_to_end(&mut bytes).map_err(|_|"Lecture impossible.")?;
+    if bytes.len() as u64!=*size{return Err("Fichier modifié.".into());}
+    let source=Source::verify(format,bytes,expected)?;
+    if resolve()?!=original{return Err("Association modifiée.".into());}
+    Ok(source)
+}
 /// Compare an explicitly selected external revision to a registered asset.
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum RevisionComparison{Identical,AlreadyLinked,Changed,StoredConflict,SourceUnstable,DifferentKind}
