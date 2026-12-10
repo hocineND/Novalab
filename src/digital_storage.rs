@@ -30,6 +30,9 @@ pub(crate) fn import_classified(db:&Path,actor:&crate::auth::Account,source:&Pat
     import_reviewed(db,actor,source,category,false)
 }
 fn import_reviewed(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool)->Result<i64,String>{
+    import_with_fingerprint(db,actor,source,category,allow_duplicate,None)
+}
+fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>)->Result<i64,String>{
     let _lock=storage_lock(db)?;
     let current=crate::auth::current(db,actor.id)?;
     if current.session_version!=actor.session_version||current.role!=actor.role{return Err("Session indisponible.".into());}
@@ -38,7 +41,8 @@ fn import_reviewed(db:&Path,actor:&crate::auth::Account,source:&Path,category:cr
     let canonical_base=base.canonicalize().map_err(|e|e.to_string())?;
     let canonical_source=source.canonicalize().map_err(|e|e.to_string())?;
     if canonical_source.starts_with(&canonical_base)||canonical_base.starts_with(&canonical_source){return Err("Choisissez une source extérieure aux données actives.".into());}
-    if m.is_dir(){return import_project(db,actor,source,category,allow_duplicate);}
+    if approved.is_some_and(|f| f.0!=m.is_dir()){return Err(REVISION_CHANGED.into());}
+    if m.is_dir(){return import_project(db,actor,source,category,allow_duplicate,approved);}
     if !m.is_file()||m.len()>MAX_BYTES{return Err("Fichier ordinaire de 8 Gio maximum requis.".into());}
     let name=source.file_name().and_then(|n|n.to_str()).ok_or("Nom de fichier invalide.")?;
     if !allow_duplicate{let (bytes,digest)=hash(source)?;crate::database::check_duplicate(db,actor,bytes,&digest)?;}
@@ -57,6 +61,7 @@ fn import_reviewed(db:&Path,actor:&crate::auth::Account,source:&Path,category:cr
     output.sync_all().map_err(|e|e.to_string())?;drop(output);
     let digest=format!("{:x}",digest.finalize());
     if size!=m.len()||hash(source)?!=(size,digest.clone())||hash(&payload)?!=(size,digest.clone()){return Err("Fichier modifié pendant la copie.".into());}
+    verify_approved(approved,false,size,&digest)?;
     let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,category,allow_duplicate)?;
     // Once metadata exists, preserve the payload if the final transaction fails.
     // Reconciliation will handle interrupted staged rows/orphan directories.
@@ -74,7 +79,12 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
         let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
         let source=root.join("test.stl");std::fs::write(&source,b"fixture").unwrap();
-        let a=import_file(&db,&actor,&source).unwrap();assert_eq!(import_file(&db,&actor,&source).unwrap_err(),crate::database::DUPLICATE_MESSAGE);
+        let approved=revision_identity(&source).unwrap();
+        std::fs::write(&source,b"changed").unwrap();
+        assert_eq!(import_with_fingerprint(&db,&actor,&source,crate::database::AssetCategory::Cad,false,Some(&approved)).unwrap_err(),REVISION_CHANGED);
+        assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
+        std::fs::write(&source,b"fixture").unwrap();
+        let a=import_with_fingerprint(&db,&actor,&source,crate::database::AssetCategory::Unclassified,false,Some(&approved)).unwrap();assert_eq!(import_file(&db,&actor,&source).unwrap_err(),crate::database::DUPLICATE_MESSAGE);
         assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
         let b=import_reviewed(&db,&actor,&source,crate::database::AssetCategory::Unclassified,true).unwrap();assert_ne!(a,b);
         let assets=crate::database::digital_inbox(&db,&actor).unwrap();assert_eq!(assets.len(),2);assert_eq!(assets[0].sha256,assets[1].sha256);
@@ -170,13 +180,19 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
 /// Compare an explicitly selected external revision to a registered asset.
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum RevisionComparison{Identical,Changed,StoredConflict,SourceUnstable,DifferentKind}
-fn revision_identity(path:&Path)->Result<(bool,u64,String),String>{
+pub(crate) type RevisionFingerprint=(bool,u64,String);
+const REVISION_CHANGED:&str="La source a changé depuis la comparaison. Comparez de nouveau avant de l’enregistrer.";
+fn verify_approved(approved:Option<&RevisionFingerprint>,directory:bool,bytes:u64,digest:&str)->Result<(),String>{
+    if approved.is_some_and(|f|f.0!=directory||f.1!=bytes||f.2!=digest){return Err(REVISION_CHANGED.into());}
+    Ok(())
+}
+fn revision_identity(path:&Path)->Result<RevisionFingerprint,String>{
     let m=meta(path)?;
     if m.is_dir(){let (size,digest)=manifest_identity(&tree_manifest(path)?);Ok((true,size,digest))}
     else if m.is_file(){let (size,digest)=hash(path)?;Ok((false,size,digest))}
     else{Err("Type de fichier non pris en charge.".into())}
 }
-pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order:i64,id:i64,source:&Path)->Result<RevisionComparison,String>{
+pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order:i64,id:i64,source:&Path)->Result<(RevisionComparison,Option<RevisionFingerprint>),String>{
     use RevisionComparison::*;
     let _lock=storage_lock(db)?;
     let (key,name,size,digest)=crate::database::linked_payload(db,actor,order,id)?;
@@ -188,30 +204,31 @@ pub(crate) fn compare_linked_revision(db:&Path,actor:&crate::auth::Account,order
     let source=source.canonicalize().map_err(|_|"Source indisponible.")?;
     let local=base.canonicalize().map_err(|_|"Stockage indisponible.")?;
     if source.starts_with(&local)||local.starts_with(&source){return Err("Choisissez une source extérieure aux données actives.".into());}
-    let result=(||->Result<RevisionComparison,String>{
+    let result=(||->Result<(RevisionComparison,Option<RevisionFingerprint>),String>{
         let old=revision_identity(&stored)?;
-        if old.1!=size||old.2!=digest{return Ok(StoredConflict);}
+        if old.1!=size||old.2!=digest{return Ok((StoredConflict,None));}
         let new=revision_identity(&source)?;
-        if new.0!=old.0{return Ok(DifferentKind);}
+        if new.0!=old.0{return Ok((DifferentKind,None));}
         // Two independent reads catch ordinary concurrent modifications.
         // This is a point-in-time comparison, not a filesystem transaction.
-        if revision_identity(&source)?!=new{return Ok(SourceUnstable);}
-        if revision_identity(&stored)?!=old{return Ok(StoredConflict);}
-        Ok(if old==new{Identical}else{Changed})
+        if revision_identity(&source)?!=new{return Ok((SourceUnstable,None));}
+        if revision_identity(&stored)?!=old{return Ok((StoredConflict,None));}
+        Ok(if old==new{(Identical,None)}else{(Changed,Some(new))})
     })()?;
     if crate::database::linked_payload(db,actor,order,id)?!=(key,name,size,digest){return Err("Association modifiée.".into());}
     Ok(result)
 }
 /// Import a reviewed revision without replacing the original. If linking fails,
 /// the successfully copied asset remains in the normal digital inbox.
-pub(crate) fn register_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,source:&Path)->Result<i64,String>{
-    if compare_linked_revision(db,actor,order,previous,source)?!=RevisionComparison::Changed{return Err("La source ne constitue pas une révision différente et stable.".into());}
+pub(crate) fn register_revision(db:&Path,actor:&crate::auth::Account,order:i64,previous:i64,source:&Path,approved:&RevisionFingerprint)->Result<i64,String>{
+    let (status,current)=compare_linked_revision(db,actor,order,previous,source)?;
+    if status!=RevisionComparison::Changed||current.as_ref()!=Some(approved){return Err(REVISION_CHANGED.into());}
     let links=crate::database::linked_assets(db,actor,order)?;
     let mut matches=links.iter().filter(|a|a.id==previous);
     let original=matches.next().ok_or("Fichier indisponible.")?;
     if matches.next().is_some(){return Err("Association d’origine ambiguë.".into());}
     let category=crate::database::AssetCategory::from_key(&original.category).ok_or("Catégorie indisponible.")?;
-    let new=import_classified(db,actor,source,category)?;
+    let new=import_with_fingerprint(db,actor,source,category,false,Some(approved))?;
     crate::database::link_revision(db,actor,order,previous,new).map_err(|e|format!("Copie conservée dans la boîte numérique. {e}"))?;
     Ok(new)
 }
@@ -312,9 +329,10 @@ fn copy_tree(source:&Path,target:&Path,entries:&[TreeEntry])->Result<(),String>{
     }
     Ok(())
 }
-fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool)->Result<i64,String>{
+fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>)->Result<i64,String>{
     let name=source.file_name().and_then(|n|n.to_str()).filter(|n|safe_component(n)).ok_or("Nom du projet invalide.")?;
     let manifest=tree_manifest(source)?;let (bytes,digest)=manifest_identity(&manifest);
+    verify_approved(approved,true,bytes,&digest)?;
     if !allow_duplicate{crate::database::check_duplicate(db,actor,bytes,&digest)?;}
     let root=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?.join("digital");dir(&root)?;
     let mut random=[0u8;32];OsRng.try_fill_bytes(&mut random).map_err(|e|e.to_string())?;
@@ -338,7 +356,12 @@ fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:cra
         let db=lab.join("data/novalab.db");crate::database::initialize(&db).unwrap();
         crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
         let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
-        import_classified(&db,&actor,&source,crate::database::AssetCategory::Cad).unwrap();
+        let approved=revision_identity(&source).unwrap();
+        std::fs::write(source.join("textures/model.stl"),b"edit").unwrap();
+        assert_eq!(import_with_fingerprint(&db,&actor,&source,crate::database::AssetCategory::Cad,false,Some(&approved)).unwrap_err(),REVISION_CHANGED);
+        assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
+        std::fs::write(source.join("textures/model.stl"),b"mesh").unwrap();
+        import_with_fingerprint(&db,&actor,&source,crate::database::AssetCategory::Cad,false,Some(&approved)).unwrap();
         assert_eq!(import_classified(&db,&actor,&source,crate::database::AssetCategory::Cad).unwrap_err(),crate::database::DUPLICATE_MESSAGE);
         let asset=crate::database::digital_inbox(&db,&actor).unwrap().remove(0);
         let target=export_payload(&db,&asset.storage_key,&asset.original_name,asset.bytes as u64,&asset.sha256,&out).unwrap();

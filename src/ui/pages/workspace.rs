@@ -813,12 +813,12 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                     use crate::digital_storage::RevisionComparison::*;
                     item=item.push(text(match status{
                         Identical=>"Contenu identique au fichier enregistré. Aucun nouvel import nécessaire.",
-                        Changed=>"Révision différente. Vérifiez le dossier avant un nouvel import ; aucun remplacement automatique.",
+                        Changed=>"Révision différente. Seule la version comparée pourra être enregistrée ; aucun remplacement automatique.",
                         StoredConflict=>"Intégrité du stockage non confirmée. Ne remplacez pas le fichier ; vérifiez la sauvegarde.",
                         SourceUnstable=>"La source a changé pendant la lecture. Fermez le logiciel externe et réessayez.",
                         DifferentKind=>"Types différents : fichier et dossier non comparables.",
                     }).size(theme::CAPTION));
-                    if status==Changed&&a.revision_source.as_ref().is_some_and(|(o,i,_)|*o==order&&*i==f.id){item=item.push(controls::action_kind("Enregistrer comme nouvelle révision","save",a.dark,ActionKind::Primary).on_press_maybe(a.digital_job.is_none().then_some(Message::RegisterLinkedRevision(order,f.id))));}
+                    if status==Changed&&a.revision_source.as_ref().is_some_and(|(o,i,_,_)|*o==order&&*i==f.id){item=item.push(controls::action_kind("Enregistrer comme nouvelle révision","save",a.dark,ActionKind::Primary).on_press_maybe(a.digital_job.is_none().then_some(Message::RegisterLinkedRevision(order,f.id))));}
                 }
             }
             if let Some((Some(owner),id,p))=&a.digital_preview{
