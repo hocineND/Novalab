@@ -77,6 +77,19 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
     if a.backup_job.is_some(){return Task::none();}
+    // Queue global drops for explicit review; never copy directly into a selected order.
+    match &msg{
+        Message::DroppedCaseFile(path)=>{
+            if a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some(){return Task::none();}
+            let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
+            if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+            if !a.digital_drop.contains(path){if a.digital_drop.len()<crate::digital_storage::max_items(){a.digital_drop.push(path.clone());}else{a.message="Limite de 500 éléments atteinte.".into();}}
+            return Task::none();
+        },
+        Message::CancelDigitalDrop=>{a.digital_drop.clear();return Task::none();},
+        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}return Task::none();},
+        _=>{}
+    }
     if matches!(&msg,Message::RestoreBackup){a.inventory.online_job=None;a.inventory.online_result=None;a.inventory.online_source=None;}
     if matches!(&msg,Message::LookupProductOnline|Message::CancelProductLookup|Message::ProductLookupFinished(..)|Message::UseProductCandidate(_)){
         let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
@@ -219,10 +232,7 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
-        Message::DroppedCaseFile(path)=>{
-            if a.documents.case_order.is_some() && matches!(a.page,Page::Orders|Page::Production){return start_case_job(a,Some(vec![path]));}
-            return Task::none();
-        },
+        Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)=>return Task::none(),
         Message::CaseJobFinished(token,order,folder,result)=>{
             if a.documents.case_job!=Some(token){return Task::none();}
             a.documents.case_job=None;

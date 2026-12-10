@@ -10,6 +10,14 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let Some(user)=&a.account else{
         return login_view(a);
     };
+    if !a.digital_drop.is_empty(){
+        let mut files=column![].spacing(theme::SPACE);
+        for (i,path) in a.digital_drop.iter().enumerate(){
+            files=files.push(row![text(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center));
+        }
+        let panel=column![text("Fichiers déposés").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),scrollable(files).height(Length::Fill),text("L’import global sera activé après intégration du classement et de la confirmation.").size(theme::CAPTION),controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        return container(container(panel).max_width(600).height(Length::Fill).style(theme::panel)).padding(theme::PAGE_PADDING).center_x(Length::Fill).center_y(Length::Fill).into();
+    }
     if a.page==Page::Payments&&a.billing.receipt_discard{
         return super::controls::confirmation("Abandonner le règlement ?","Le versement en cours n’a pas été enregistré.".into(),"Le montant saisi et la répartition seront effacés. Les factures et les règlements déjà enregistrés restent inchangés.",a.dark,false,Message::PaymentKeep,Message::PaymentDiscard);
     }

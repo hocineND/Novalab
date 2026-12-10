@@ -92,3 +92,11 @@ pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<Di
         assert_eq!(AssetCategory::suggested("invoice.PDF"),AssetCategory::Document);
     }
 }
+
+pub(crate) fn finish_asset(db:&Path,actor:&crate::auth::Account,id:i64,key:&str)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    if tx.execute("UPDATE digital_assets SET state='ready' WHERE id=?1 AND storage_key=?2 AND imported_by=?3 AND state='staged'",params![id,key,actor.id]).map_err(error)?!=1{return Err("Import non disponible.".into());}
+    tx.commit().map_err(error)
+}
