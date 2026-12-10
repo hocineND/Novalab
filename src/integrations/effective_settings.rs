@@ -17,7 +17,7 @@ pub enum Origin { Vendor, Override }
 pub struct Setting { pub origin: Origin, xml: String }
 pub struct EffectiveSettings { entries: BTreeMap<String, Setting> }
 
-fn decode(bytes: &[u8]) -> Result<String, Error> {
+pub(super) fn decode(bytes: &[u8]) -> Result<String, Error> {
     if bytes.len() > MAX_BYTES { return Err(Error::TooLarge); }
     if bytes.starts_with(&[0xff,0xfe]) || bytes.starts_with(&[0xfe,0xff]) {
         let le=bytes[0]==0xff;
@@ -29,7 +29,7 @@ fn decode(bytes: &[u8]) -> Result<String, Error> {
     let bytes=bytes.strip_prefix(&[0xef,0xbb,0xbf]).unwrap_or(bytes);
     std::str::from_utf8(bytes).map(str::to_owned).map_err(|_|Error::Encoding)
 }
-fn parse(text: &str) -> Result<Document<'_>, Error> {
+pub(super) fn parse(text: &str) -> Result<Document<'_>, Error> {
     let doc=Document::parse_with_options(text, ParsingOptions { allow_dtd:false, nodes_limit:MAX_NODES }).map_err(|_|Error::Malformed)?;
     for node in doc.descendants().filter(|n|n.is_element()) {
         if node.ancestors().take(MAX_DEPTH+2).count()>MAX_DEPTH+1 { return Err(Error::Depth); }
