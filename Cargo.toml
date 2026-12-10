@@ -13,6 +13,8 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 
 
 sha2 = "0.10"
+# MIT-licensed streaming STL reader; bounded by the native viewer adapter.
+stl_io = "=0.11.0"
 rfd = { version = "0.15", default-features = false }
 futures-channel = "0.3"
 resvg = { version = "0.44", default-features = false }

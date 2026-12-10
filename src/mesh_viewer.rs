@@ -1,6 +1,8 @@
 //! Bounded, read-only geometry foundation for the native Iced/wgpu viewer.
 //! No GPU context, parser allocation, or background task until requested.
 use sha2::{Digest,Sha256};
+mod stl;
+pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),_=>Err("Analyse de ce format pas encore disponible.".into())}}
 use std::sync::Arc;
 pub const MAX_SOURCE_BYTES:u64=128*1024*1024;
 pub const MAX_VERTICES:usize=2_000_000;

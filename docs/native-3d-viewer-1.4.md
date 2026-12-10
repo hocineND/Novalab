@@ -20,3 +20,6 @@ STL, PLY and OBJ only; BLEND remains external. Bounded input 128 MiB, 2 million 
 1.4.10 regression and release gates.
 
 Parser licenses and API compatibility are acceptance tasks, not verified claims. No dependencies added in the foundation. The 1.4.1 source module does not yet expose a rendered viewport.
+
+## 1.4.2a — STL adapter
+Pinned MIT stl_io 0.11.0, using its streaming TriangleIterator rather than collecting an unbounded indexed mesh. Exact binary size check, bounded ASCII lines, finite coordinate and count checks; exact coordinate deduplication (no tolerance welding), source triangle winding preserved. ASCII STL coordinates follow the library's f32 decoding precision before conversion to f64; original bytes remain unchanged. Degenerate repeated-index triangles are rejected by the geometry contract. Unitless, no repair or external resources. API and license references: https://docs.rs/stl_io/0.11.0/stl_io/fn.create_stl_reader.html and https://github.com/hmeyer/stl_io. Synthetic tests added, not run; OBJ and PLY adapters pending.
