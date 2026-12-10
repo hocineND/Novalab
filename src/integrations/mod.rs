@@ -13,6 +13,7 @@ pub mod ecosystem;
 pub mod journal;
 pub mod protected_backup;
 pub mod transaction;
+pub mod elevation;
 
 pub fn discover_installed() -> discovery::Report {
     let installed = registry::discover_uninstall_roots();
