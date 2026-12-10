@@ -1,9 +1,15 @@
 //! Isolated 1.3 integration components; application wiring deferred.
 pub mod discovery;
 pub mod registry;
+pub mod version;
 
 pub fn discover_installed() -> discovery::Report {
-    let mut report = discovery::discover(&discovery::windows_vendor_roots());
+    let installed = registry::discover_uninstall_roots();
+    let mut roots = discovery::windows_vendor_roots();
+    roots.extend(installed.roots);
+    let mut report = discovery::discover(&roots);
+    report.inaccessible += installed.unavailable;
+    report.truncated |= installed.truncated;
     let registry = registry::discover_app_paths();
     report.inaccessible += registry.unavailable;
     for candidate in registry.candidates {
@@ -14,4 +20,10 @@ pub fn discover_installed() -> discovery::Report {
     }
     report.candidates.sort_by(|a,b| (a.product,&a.executable).cmp(&(b.product,&b.executable)));
     report
+}
+
+#[derive(Debug)]
+pub struct DetectedApplication { pub candidate: discovery::Candidate, pub version: Option<version::FileVersion> }
+pub fn describe_candidates(report: &discovery::Report) -> Vec<DetectedApplication> {
+    report.candidates.iter().map(|candidate| DetectedApplication { candidate: candidate.clone(), version: version::executable_version(&candidate.executable) }).collect()
 }
