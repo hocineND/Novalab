@@ -7,6 +7,8 @@ mod people;
 mod treatments;
 mod tooth_work;
 mod validation;
+mod import_plan;
+pub use import_plan::{ImportPlan,PlanItem,Disposition,PlanBlocker,PlanCounts};
 pub use validation::{Validation,CaseIssue,CaseReview,Orphans};
 pub use tooth_work::{ToothWork,ToothPosition,WorkRole,MaterialParameter};
 pub use treatments::{Treatment,Reference,GuidState,Parameter,RawDate};
