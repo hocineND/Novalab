@@ -7,11 +7,11 @@ pub const CAPTION:u16=12;
 pub const BODY:u16=14;
 pub const TITLE:u16=24;
 pub const HEADING:u16=18;
-pub const CONTROL_PADDING:[u16;2]=[7,12];
-pub const FIELD_PADDING:[u16;2]=[7,10];
-pub const CONTROL_HEIGHT:u16=34;
+pub const CONTROL_PADDING:[u16;2]=[9,12];
+pub const FIELD_PADDING:[u16;2]=[9,10];
+pub const CONTROL_HEIGHT:u16=36;
 pub const ICON_SIZE:u16=16;
-pub const ICON_TARGET:u16=36;
+pub const ICON_TARGET:u16=40;
 pub const FIELD_GAP:u16=4;
 pub const DIALOG_PADDING:u16=24;
 pub const RADIUS:f32=8.0;
@@ -20,6 +20,26 @@ fn rgb(r:u8,g:u8,b:u8)->Color{Color::from_rgb8(r,g,b)}
 fn dark(theme:&Theme)->bool{theme.palette().background.r<0.5}
 fn surface(theme:&Theme)->Color{if dark(theme){rgb(43,43,43)}else{rgb(255,255,255)}}
 fn outline(theme:&Theme)->Color{if dark(theme){rgb(63,63,63)}else{rgb(221,221,221)}}
+/// Separate decorative panel borders from the visible boundaries of controls.
+fn control_outline(theme:&Theme)->Color{if dark(theme){rgb(123,128,136)}else{rgb(128,134,143)}}
+fn luminance(c:Color)->f32{
+    fn linear(v:f32)->f32{if v<=0.04045{v/12.92}else{((v+0.055)/1.055).powf(2.4)}}
+    0.2126*linear(c.r)+0.7152*linear(c.g)+0.0722*linear(c.b)
+}
+pub(crate) fn contrast(a:Color,b:Color)->f32{let (a,b)=(luminance(a),luminance(b));(a.max(b)+0.05)/(a.min(b)+0.05)}
+fn mix(a:Color,b:Color,n:f32)->Color{Color::from_rgb(a.r+(b.r-a.r)*n,a.g+(b.g-a.g)*n,a.b+(b.b-a.b)*n)}
+/// Preserve hue while ensuring the accent is visible on the current surface.
+pub(crate) fn focus_color(theme:&Theme)->Color{
+    let base=theme.palette().primary;
+    let target=if dark(theme){Color::WHITE}else{Color::BLACK};
+    for i in 0..=20{let c=mix(base,target,i as f32/20.0);if contrast(c,surface(theme))>=3.0{return c;}}
+    target
+}
+/// Filled controls use white glyphs and text consistently across accent modes.
+fn action_fill(base:Color)->Color{
+    for i in 0..=20{let c=mix(base,Color::BLACK,i as f32/20.0);if contrast(c,Color::WHITE)>=4.5{return c;}}
+    Color::BLACK
+}
 pub fn palette(dark:bool,accent:&str)->Theme{
     let mut p=if dark{
         iced::theme::Palette{background:rgb(32,32,32),text:rgb(235,236,240),primary:rgb(20,120,128),success:rgb(94,198,145),danger:rgb(245,135,135)}
@@ -45,7 +65,7 @@ pub fn table_heading(theme:&Theme)->container::Style{
 pub fn muted(theme:&Theme)->Color{if dark(theme){rgb(173,179,190)}else{rgb(90,99,111)}}
 pub fn nav_button(theme:&Theme,status:button::Status,selected:bool)->button::Style{
     let mut s=button::text(theme,status);
-    if selected||matches!(status,button::Status::Hovered|button::Status::Pressed){
+    if !matches!(status,button::Status::Disabled)&&(selected||matches!(status,button::Status::Hovered|button::Status::Pressed)){
         let base=if dark(theme){rgb(32,32,32)}else{rgb(237,239,242)};
         let accent=theme.palette().primary;
         let amount=if selected{0.16}else{0.07};
@@ -72,6 +92,11 @@ pub fn status_surface(theme:&Theme,tone:Tone)->container::Style{
 
 pub fn primary(theme:&Theme,status:button::Status)->button::Style{
     let mut s=button::primary(theme,status);
+    if !matches!(status,button::Status::Disabled){
+        let base=theme.palette().primary;
+        let fill=match status{button::Status::Hovered=>mix(base,Color::WHITE,0.07),button::Status::Pressed=>mix(base,Color::BLACK,0.12),_=>base};
+        s.background=Some(action_fill(fill).into());s.text_color=Color::WHITE;
+    }
     s.border.radius=CONTROL_RADIUS.into();s
 }
 pub fn secondary(theme:&Theme,status:button::Status)->button::Style{
@@ -84,7 +109,7 @@ pub fn secondary(theme:&Theme,status:button::Status)->button::Style{
         }.into());
         s.text_color=theme.palette().text;
     }
-    s.border=Border{color:outline(theme),width:1.0,radius:CONTROL_RADIUS.into()};s
+    s.border=Border{color:if matches!(status,button::Status::Disabled){outline(theme)}else{control_outline(theme)},width:1.0,radius:CONTROL_RADIUS.into()};s
 }
 pub fn quiet(theme:&Theme,status:button::Status)->button::Style{
     let mut s=button::text(theme,status);s.border.radius=CONTROL_RADIUS.into();s
@@ -97,9 +122,9 @@ pub fn input(theme:&Theme,status:iced::widget::text_input::Status)->iced::widget
     if !matches!(status,Status::Disabled){
         s.background=surface(theme).into();
         s.border.color=match status{
-            Status::Focused=>theme.palette().primary,
+            Status::Focused=>focus_color(theme),
             Status::Hovered=>muted(theme),
-            _=>outline(theme),
+            _=>control_outline(theme),
         };
         s.border.width=if matches!(status,Status::Focused){2.0}else{1.0};
     }
@@ -109,11 +134,32 @@ pub fn dropdown(theme:&Theme,status:iced::widget::pick_list::Status)->iced::widg
     use iced::widget::pick_list::Status;
     let mut s=iced::widget::pick_list::default(theme,status);
     s.background=surface(theme).into();
-    s.border=Border{radius:CONTROL_RADIUS.into(),width:1.0,color:if matches!(status,Status::Active){outline(theme)}else{theme.palette().primary}};
+    s.border=Border{radius:CONTROL_RADIUS.into(),width:1.0,color:if matches!(status,Status::Active){control_outline(theme)}else{focus_color(theme)}};
     s
 }
 
 pub fn danger(theme:&Theme,status:button::Status)->button::Style{
     let mut s=button::danger(theme,status);
+    if !matches!(status,button::Status::Disabled){
+        let base=rgb(174,49,49);
+        let fill=match status{button::Status::Hovered=>mix(base,Color::WHITE,0.07),button::Status::Pressed=>mix(base,Color::BLACK,0.12),_=>base};
+        s.background=Some(action_fill(fill).into());s.text_color=Color::WHITE;
+    }
     s.border.radius=CONTROL_RADIUS.into();s
+}
+
+#[cfg(test)]mod contrast_tests{
+    use super::*;
+    #[test]fn active_controls_and_focus_have_minimum_contrast(){
+        for dark in [false,true]{for accent in ["teal","blue","purple","green","slate"]{
+            let theme=palette(dark,accent);
+            assert!(contrast(focus_color(&theme),surface(&theme))>=3.0);
+            assert!(contrast(control_outline(&theme),surface(&theme))>=3.0);
+            for status in [button::Status::Active,button::Status::Hovered,button::Status::Pressed]{
+                for style in [primary(&theme,status),danger(&theme,status)]{
+                    match style.background{Some(iced::Background::Color(bg))=>assert!(contrast(bg,style.text_color)>=4.5),_=>panic!("expected solid action background")}
+                }
+            }
+        }}
+    }
 }

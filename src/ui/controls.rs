@@ -55,12 +55,12 @@ pub(crate) fn icon_action<'a>(label:&'static str,icon:&str,dark:bool,message:Opt
 pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:bool,compact:bool,message:Message)->iced::Element<'a,Message>{
     use iced::{Length,widget::{container,Space,tooltip}};
     let indicator=container(Space::with_height(16)).width(3).style(move |t:&iced::Theme|container::Style{
-        background:if selected{Some(t.palette().primary.into())}else{None},
+        background:if selected{Some(theme::focus_color(t).into())}else{None},
         border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
     });
     let mut content=row![indicator,crate::nav_icons::icon(icon,dark,false)].align_y(Alignment::Center).spacing(if compact{3}else{8});
     if !compact{content=content.push(text(label).size(theme::BODY));}
-    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
+    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
     if compact{tooltip(item,text(label).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()}else{item.into()}
 }
 
@@ -68,8 +68,8 @@ pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,detail
     use iced::{Length,widget::{column,container}};
     let actions=form_actions(dark,Some(("Annuler",Some(cancel))),None,if destructive{"Confirmer la suppression"}else{"Confirmer"},if destructive{"trash"}else{"check"},if destructive{ActionKind::Destructive}else{ActionKind::Primary},Some(confirm));
     let content=column![
-        text(title.into()).size(22),
-        text(description).size(16),
+        text(title.into()).size(theme::TITLE),
+        text(description).size(theme::BODY),
         text(details).size(theme::BODY),
         actions
     ].spacing(16);
@@ -124,7 +124,7 @@ pub(crate) fn task_stepper<'a>(labels:&[&'static str],current:usize,dark:bool)->
     for (i,&label) in labels.iter().enumerate(){
         let state=step_state(i,Some(current),finished);
         if i>0{
-            line=line.push(container(Space::with_height(2)).width(Length::Fill).style(move|t:&iced::Theme|container::Style{background:Some(if state.active(){t.palette().primary}else{theme::muted(t)}.into()),..Default::default()}));
+            line=line.push(container(Space::with_height(2)).width(Length::Fill).style(move|t:&iced::Theme|container::Style{background:Some(if state.active(){theme::focus_color(t)}else{theme::muted(t)}.into()),..Default::default()}));
         }
         let marker=container(text(if state==StepState::Complete{"✓".to_owned()}else{(i+1).to_string()}).size(16)).center_x(28).center_y(28).style(move|t:&iced::Theme|{
             let p=t.extended_palette();
@@ -177,11 +177,11 @@ pub(crate) fn notification_navigation<'a>(dark:bool,selected:bool,compact:bool,c
         stack![container(bell).width(28).height(28).center_x(28).center_y(28),container(badge).width(32).height(28).align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top)].width(32).height(28).into()
     }else{container(bell).width(32).height(28).center_x(32).center_y(28).into()};
     let indicator=container(Space::with_height(16)).width(3).style(move|t:&iced::Theme|container::Style{
-        background:if selected{Some(t.palette().primary.into())}else{None},border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
+        background:if selected{Some(theme::focus_color(t).into())}else{None},border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
     });
     let mut content=row![indicator,glyph].align_y(Alignment::Center).spacing(if compact{3}else{6});
     if !compact{content=content.push(text("Notifications").size(theme::BODY));}
-    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(Message::Navigate(crate::Page::Notifications));
+    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(Message::Navigate(crate::Page::Notifications));
     tooltip(item,text(if count>0{format!("{count} notification(s) non lue(s)")}else{"Notifications".into()}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
 }
 
