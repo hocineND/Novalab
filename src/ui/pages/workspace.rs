@@ -789,6 +789,10 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
     let open=a.digital_order==Some(order);
     let mut content=column![row![text("Fichiers numériques associés").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
     if open{
+        if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+            content=content.push(text("Échange CAO — référence technique neutre. L’import direct dans exocad n’est pas encore validé.").size(theme::CAPTION))
+                .push(controls::action_kind("Exporter la référence technique (JSON)…","download",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&!prostheses.is_empty()).then_some(Message::ExportTechnicalReference(order))));
+        }
         if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier associé. Utilisez la boîte numérique pour associer un fichier.").size(theme::CAPTION));}
         let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
         if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}

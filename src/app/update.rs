@@ -19,6 +19,39 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
     }
 }
 pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+    if let Message::TechnicalReferenceExported(token,result)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        match result{Ok(true)=>a.message="Référence technique Novalab exportée (format neutre, non importable dans exocad).".into(),Ok(false)=>{},Err(e)=>a.message=e.clone()}
+        return Task::none();
+    }
+    if let Message::ExportTechnicalReference(order)=&msg{
+        if a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||a.documents.case_job.is_some()||a.rx.editor.is_open(){return Task::none();}
+        let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+        if selected!=Some(*order){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
+        let order=*order;let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let worker=std::thread::Builder::new().name("novalab-technical-export".into()).spawn(move||{
+            let result=(||->Result<bool,String>{
+                let Some(path)=rfd::FileDialog::new().set_title("Exporter une référence technique Novalab — pas un fichier exocad").set_file_name("novalab-reference-technique.json").add_filter("JSON",&["json"]).save_file()else{return Ok(false);};
+                if !auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Err("Session indisponible.".into());}
+                let local=db.parent().and_then(std::path::Path::parent).ok_or("Stockage indisponible.")?.canonicalize().map_err(|_|"Stockage indisponible.")?;
+                let parent=path.parent().ok_or("Destination indisponible.")?.canonicalize().map_err(|_|"Destination indisponible.")?;
+                if parent.starts_with(local)||!path.extension().is_some_and(|e|e.eq_ignore_ascii_case("json")){return Err("Choisissez un fichier JSON extérieur aux données actives.".into());}
+                if !database::load_orders(&db).map_err(|_|"Commande indisponible.")?.iter().any(|o|o.id==order&&o.status!="cancelled"){return Err("Commande indisponible.".into());}
+                let items=database::load_prostheses(&db,order).map_err(|_|"Prothèses indisponibles.")?;
+                let values=items.iter().map(|p|crate::integrations::technical_export::TechnicalItem{restoration:&p.kind,material:&p.material,teeth_fdi:&p.teeth,shade_system:&p.details.shade_system,shade:&p.shade}).collect::<Vec<_>>();
+                let bytes=crate::integrations::technical_export::encode(&values)?;
+                crate::integrations::technical_export::write_new(&parent.join(path.file_name().ok_or("Nom indisponible.")?),&bytes)?;
+                Ok(true)
+            })();let _=tx.send(result);
+        });
+        if worker.is_err(){a.message="Export indisponible.".into();return Task::none();}
+        a.digital_job=Some(token);
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Export interrompu.".into()))},move|result|Message::TechnicalReferenceExported(token,result));
+    }
     if let Message::DentalDbReviewed(token,result)=&msg{
         if a.dentaldb_review_job!=Some(*token){return Task::none();}
         a.dentaldb_review_job=None;
