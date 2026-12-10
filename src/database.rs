@@ -449,3 +449,82 @@ mod integrated_cost_workflow_tests {
         assert_eq!(c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check",[],|r|r.get::<_,i64>(0)).unwrap(),0);
     }
 }
+
+#[cfg(test)]
+mod laboratory_performance_benchmarks{
+    use super::*;
+    use std::{path::PathBuf,time::Instant};
+    struct Fixture(PathBuf);
+    impl Drop for Fixture{fn drop(&mut self){let _=std::fs::remove_file(&self.0);}}
+    fn measure<T>(label:&str,mut task:impl FnMut()->T)->T{
+        // Warm-up followed by five independent calls, including connection opening.
+        let _=task();
+        let mut elapsed=Vec::with_capacity(5);
+        let mut last=None;
+        for _ in 0..5{
+            let start=Instant::now();
+            let result=std::hint::black_box(task());
+            elapsed.push(start.elapsed().as_secs_f64()*1000.0);
+            last=Some(result);
+        }
+        elapsed.sort_by(f64::total_cmp);
+        println!("NOVALAB_BENCH {label}: median={:.3} ms min={:.3} ms max={:.3} ms",elapsed[2],elapsed[0],elapsed[4]);
+        last.unwrap()
+    }
+    #[test]
+    #[ignore="explicit hosted performance benchmark; not part of ordinary regression tests"]
+    fn laboratory_scale_benchmark(){
+        let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let fixture=Fixture(std::env::temp_dir().join(format!("novalab-bench-{}-{nonce}.db",std::process::id())));
+        let path=&fixture.0;initialize(path).unwrap();
+        crate::auth::create(path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let admin=crate::auth::login(path,"admin","Test-only-password-123").unwrap();
+        // Direct SQL only for deterministic fixture generation, never a production import path.
+        let c=open(path).unwrap();
+        c.execute_batch("BEGIN IMMEDIATE;
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100)
+          INSERT INTO dentists(id,name) SELECT i,'Fixture dentist '||i FROM n;
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5000)
+          INSERT INTO orders(id,reference,dentist_id,received_on) SELECT i,'BENCH-'||i,1+(i-1)%100,'2026-01-01' FROM n;
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+          INSERT INTO prostheses(id,order_id,kind,material,tooth_numbers,stage,agreed_price_minor)
+          SELECT i,(i+1)/2,'Couronne','Zircone','11',CASE WHEN i<=8000 THEN 'livree' ELSE 'fabrication' END,150000 FROM n;
+          INSERT INTO stage_history(prosthesis_id,new_stage) SELECT id,'reception' FROM prostheses;
+          INSERT INTO stage_history(prosthesis_id,new_stage) SELECT id,stage FROM prostheses;
+          INSERT INTO invoices(id,order_id,number,client_name,order_reference,issued_on,total_minor)
+          SELECT id,id,'BENCH-INV-'||id,'Fixture dentist',reference,'2026-01-02',300000 FROM orders WHERE id<=3500;
+          INSERT INTO invoice_lines(invoice_id,prosthesis_id,description,amount_minor,gross_minor)
+          SELECT order_id,id,'Fixture crown',150000,150000 FROM prostheses WHERE order_id<=3500;
+          INSERT INTO payments(invoice_id,amount_minor,method,reference,paid_on)
+          SELECT id,100000,'Espèces','','2026-01-03' FROM invoices;
+          INSERT INTO payments(invoice_id,amount_minor,method,reference,paid_on)
+          SELECT id,200000,'Espèces','','2026-01-04' FROM invoices WHERE id<=2500;
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500)
+          INSERT INTO stock_items(id,name,unit,threshold) SELECT i,'Fixture material '||i,'g',1000 FROM n;
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
+          INSERT INTO stock_lots(id,item_id,batch,balance,unit_cost_minor) SELECT i,1+(i-1)%500,'LOT-'||i,10000,10000 FROM n;
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000)
+          INSERT INTO stock_movements(lot_id,delta,reason,prosthesis_id,consumption_cost_minor)
+          SELECT 1+(i-1)%2000,-1000,'Fixture consumption',1+(i-1)%8000,10000 FROM n;
+          COMMIT;").unwrap();
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        println!("NOVALAB_FIXTURE dentists=100 orders=5000 prostheses=10000 invoices=3500 payments=6000 stock_items=500 lots=2000 movements=20000");
+        drop(c);
+        let orders=measure("orders",||load_orders(path).unwrap());assert_eq!(orders.len(),5000);
+        let registry=measure("registry",||registry_prostheses(path).unwrap());assert_eq!(registry.values().map(Vec::len).sum::<usize>(),10000);
+        let invoices=measure("invoices",||load_invoices(path).unwrap());assert_eq!(invoices.len(),3500);
+        assert_eq!(invoices.iter().map(|i|i.paid).sum::<i64>(),850000000);
+        let candidates=measure("invoice_candidates",||invoice_candidates(path).unwrap());assert_eq!(candidates.len(),500);
+        let stock=measure("stock",||stock_items(path).unwrap());assert_eq!(stock.len(),500);
+        measure("stock_alert_sync",||sync_stock_alerts(path,&admin).unwrap());
+        let fin=measure("finance_all",||finance(path,"").unwrap());assert_eq!((fin.billed,fin.received,fin.outstanding),(1050000000,850000000,200000000));
+        let fin=measure("finance_month",||finance(path,"2026-01").unwrap());assert_eq!(fin.billed,1050000000);
+        // Controlled same-process A/B: remove only the payment index on this disposable fixture.
+        let c=open(path).unwrap();c.execute_batch("DROP INDEX perf_payments_invoice;").unwrap();drop(c);
+        let invoices=measure("invoices_without_payment_index",||load_invoices(path).unwrap());
+        assert_eq!(invoices.iter().map(|i|i.paid).sum::<i64>(),850000000);
+        initialize(path).unwrap();
+        let _=measure("invoices_index_restored",||load_invoices(path).unwrap());
+        let c=open(path).unwrap();assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
+    }
+}
