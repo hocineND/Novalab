@@ -40,7 +40,7 @@ pub(super) fn safe_metadata(path: &Path) -> Option<std::fs::Metadata> {
 }
 
 /// Advisory local path checks; not a race-free authorization boundary.
-pub(super) fn safe_ancestors(path:&Path)->bool{
+pub(crate) fn safe_ancestors(path:&Path)->bool{
     if !path.is_absolute() || path.components().any(|c|matches!(c,std::path::Component::ParentDir)){return false;}
     #[cfg(windows)] {
         use std::path::{Component,Prefix};
