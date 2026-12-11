@@ -124,8 +124,8 @@ jobs:
           # Generate independently of Cargo's cached, hashed OUT_DIR.
           rustc --edition=2021 installer/generate_icon.rs -o "$env:RUNNER_TEMP\novalab-icon.exe"
           if ($LASTEXITCODE -ne 0) { throw "Icon generator compilation failed" }
-          & "$env:RUNNER_TEMP\novalab-icon.exe" installer/novalab.ico
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path installer/novalab.ico)) { throw "Application icon generation failed" }
+          & "$env:RUNNER_TEMP\novalab-icon.exe" installer/novalab.ico installer/novaviewer.ico
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path installer/novalab.ico) -or !(Test-Path installer/novaviewer.ico)) { throw "Application icon generation failed" }
       - name: Build Windows installer
         if: ${{ (inputs.build_type != 'Validation only') }}
         shell: pwsh

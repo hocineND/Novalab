@@ -31,6 +31,7 @@ mod product_templates;
 use iced::Task;
 
 pub fn main() -> iced::Result {
+    if let Some(code)=mesh_viewer::shell_preview::worker_entry(){std::process::exit(code);}
     if let Some(code)=pdf_viewer::print_worker_entry(){std::process::exit(code);}
     if let Some(code)=thermal::worker_entry(){std::process::exit(code);}
     // Utility mode uses the same executable/renderer and never starts App or opens a dossier.

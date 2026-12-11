@@ -2,7 +2,7 @@
 //! CPU ray/triangle intersection matches the current native shader projection;
 //! no GPU readback, per-frame search, geometry duplication or inferred units.
 use iced::{Alignment,Element,Point,Rectangle};
-use iced::widget::{button,checkbox,column,row,text};
+use iced::widget::{checkbox,column,row,text};
 use super::{Mesh,gpu::{Camera,Projection},section::Section};
 type Vec3=[f64;3];
 #[derive(Debug,Clone,Copy)]
@@ -45,11 +45,11 @@ impl Measurement{
         self.points.map(|p|p.map_or([0.;4],|h|[h.display[0],h.display[1],h.display[2],0.012/zoom.clamp(0.25,8.0)]))
     }
 }
-pub(crate) fn controls(m:Measurement,available:bool)->Element<'static,Event>{
+pub(crate) fn controls(m:Measurement,available:bool,dark:bool)->Element<'static,Event>{
     if !available{return text("Mesure : disponible sur un modèle unique en affichage solide.").size(12).into();}
     if !m.enabled{return iced::widget::Space::new().height(0).into();}
     let bar=row![checkbox(m.millimetres).label("Le fichier est en mm (confirmé)").on_toggle(Event::Millimetres),
-        button("Effacer").on_press(Event::Clear)].spacing(8).align_y(Alignment::Center);
+        super::toolbar::setting("trash","Effacer les points","Effacer",dark,false,true,Event::Clear)].spacing(8).align_y(Alignment::Center);
     let label=if m.missed{"Aucune surface à cet endroit. Cliquez de nouveau.".to_owned()}
         else if let Some(d)=m.distance(){
             if m.millimetres{format!("A–B : {d:.2} mm · unités confirmées par l’utilisateur")}

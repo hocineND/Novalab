@@ -73,8 +73,8 @@ pub(crate) fn context(state:State)->Element<'static,Event>{
     let o=state.inspection;
     let mut panel=column![].spacing(4);
     if o.axes{panel=panel.push(text("X rouge · Y vert · Z bleu · centre de la boîte").size(12));}
-    if state.section.active(){panel=panel.push(section::controls(state.section).map(Event::Section));}
-    if state.can_measure&&state.measurement.enabled{panel=panel.push(measurement::controls(state.measurement,true).map(Event::Measure));}
+    if state.section.active(){panel=panel.push(section::controls(state.section,state.dark).map(Event::Section));}
+    if state.can_measure&&state.measurement.enabled{panel=panel.push(measurement::controls(state.measurement,true,state.dark).map(Event::Measure));}
     panel.into()
 }
 pub(crate) fn controls(state:State)->Element<'static,Event>{column![dock(state),options(state)].spacing(4).into()}

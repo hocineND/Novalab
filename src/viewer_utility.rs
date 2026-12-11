@@ -429,12 +429,12 @@ fn view(state:&Utility)->Element<'_,Message>{
         match state.dock_menu{
             Some(DockMenu::View)=>{
                 let mut views=row![text("Vue").size(12)].spacing(4).align_y(iced::Alignment::Center);
-                for name in mesh_viewer::gpu::VIEWS{views=views.push(iced::widget::button(text(name).size(12)).on_press(Message::Orient(name)));}
+                for name in mesh_viewer::gpu::VIEWS{views=views.push(toolbar::setting("mesh_view",name,name,dark,orientation==name,true,Message::Orient(name)));}
                 panel=panel.push(crate::ui::horizontal(views));
             },
             Some(DockMenu::Rotation)=>{
                 let mut modes=row![text("Rotation").size(12)].spacing(4).align_y(iced::Alignment::Center);
-                for rotation in mesh_viewer::inspection::Rotation::ALL{modes=modes.push(iced::widget::button(text(rotation.to_string()).size(12)).on_press(Message::Inspect(mesh_viewer::inspection::Event::Rotation(rotation))));}
+                for rotation in mesh_viewer::inspection::Rotation::ALL{modes=modes.push(toolbar::setting("mesh_rotation","Choisir la rotation",&rotation.to_string(),dark,state.inspection.rotation==rotation,true,Message::Inspect(mesh_viewer::inspection::Event::Rotation(rotation))));}
                 panel=panel.push(crate::ui::horizontal(modes));
             },
             None=>{}
@@ -477,6 +477,8 @@ fn view(state:&Utility)->Element<'_,Message>{
     container(panel).padding(6).width(Length::Fill).height(Length::Fill).into()
 }
 pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
+    #[cfg(windows)]
+    unsafe{let _=windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::w!("Novalab.NovaViewer"));}
     iced::application(move||{
         // Read the same Windows-user appearance preferences without opening SQLite.
         let db=crate::database::database_path().ok();
@@ -485,9 +487,9 @@ pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
         let task=load(&mut state,paths.clone());
         (state,task)
     },update,view)
-        .title("NovaViewer — Novalab")
+        .title("NovaViewer")
         .default_font(iced::Font::with_name("Segoe UI"))
-        .window(iced::window::Settings{icon:iced::window::icon::from_rgba(crate::brand::rgba(64),64,64).ok(),..Default::default()})
+        .window(iced::window::Settings{icon:iced::window::icon::from_rgba(crate::brand::viewer_rgba(64),64,64).ok(),..Default::default()})
         .theme(|state:&Utility|crate::ui::theme::palette(state.dark,&state.accent))
         .subscription(|_:&Utility|iced::event::listen_with(|event,_,_|match event{
             iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width)),

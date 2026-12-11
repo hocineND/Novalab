@@ -1,10 +1,12 @@
 use crate::brand;
-pub fn ico()->Vec<u8>{
+pub fn ico()->Vec<u8>{encode(brand::rgba)}
+pub fn viewer_ico()->Vec<u8>{encode(brand::viewer_rgba)}
+fn encode(render:fn(u32)->Vec<u8>)->Vec<u8>{
     let sizes=[16u32,24,32,48,64,128,256];
     let mut ico=vec![0,0,1,0,sizes.len() as u8,0];
     let mut payload=Vec::new();
     for size in sizes {
-        let rgba=brand::rgba(size);
+        let rgba=render(size);
         let mask_stride=((size+31)/32)*4;
         let image_len=size*size*4;
         let len=40+image_len+mask_stride*size;

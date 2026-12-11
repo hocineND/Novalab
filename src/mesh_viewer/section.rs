@@ -1,7 +1,7 @@
 //! One non-destructive clipping plane in normalized source coordinates.
 //! Fragment clipping adapted from Polyscope-rs (MIT; see THIRD_PARTY_POLYSCOPE.md).
 use iced::{Element,Length,Alignment};
-use iced::widget::{button,pick_list,row,slider,text};
+use iced::widget::{pick_list,row,slider,text};
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
 pub(crate) enum Axis{#[default] Off,X,Y,Z}
@@ -45,14 +45,14 @@ impl Section{
         [n[0]*sign,n[1]*sign,n[2]*sign,self.offset as f32*0.0051*sign]
     }
 }
-pub(crate) fn controls(section:Section)->Element<'static,Event>{
+pub(crate) fn controls(section:Section,dark:bool)->Element<'static,Event>{
     let mut bar=row![text("Coupe"),pick_list(Axis::ALL.to_vec(),Some(section.axis),Event::Axis)]
         .spacing(8).align_y(Alignment::Center);
     if section.axis!=Axis::Off{
         bar=bar.push(slider(-100..=100,section.offset,Event::Offset).width(Length::Fill))
-            .push(button("Inverser").on_press(Event::Flip))
-            .push(button(if section.contour_active(){"Fermer 2D"}else{"Calculer coupe 2D"}).on_press(Event::Contour))
-            .push(button("Réinitialiser").on_press(Event::Reset));
+            .push(super::toolbar::setting("mesh_backfaces","Inverser","Inverser",dark,section.flipped,true,Event::Flip))
+            .push(super::toolbar::setting("mesh_section","Coupe 2D",if section.contour_active(){"Fermer 2D"}else{"Calculer coupe 2D"},dark,section.contour_active(),true,Event::Contour))
+            .push(super::toolbar::setting("refresh","Réinitialiser","Réinitialiser",dark,false,true,Event::Reset));
     }
     bar.into()
 }

@@ -74,3 +74,37 @@ pub fn svg(dark:bool)->String{
         assert!(svg(true).contains("#b1e4dc"));assert!(svg(false).contains("#187a69"));
     }
 }
+
+/// Independent NovaViewer identity: isometric cube with a dental crown.
+/// Pure Rust, no image or GUI dependency, same master for the Windows icon.
+pub fn viewer_rgba(size:u32)->Vec<u8>{
+    let lines=[
+        Segment(24.,5.,44.,16.),Segment(44.,16.,44.,36.),Segment(44.,36.,24.,47.),
+        Segment(24.,47.,4.,36.),Segment(4.,36.,4.,16.),Segment(4.,16.,24.,5.),
+        Segment(4.,16.,24.,27.),Segment(24.,27.,44.,16.),Segment(24.,27.,24.,47.),
+        Segment(14.,12.,18.,10.),Segment(18.,10.,24.,12.),Segment(24.,12.,30.,10.),
+        Segment(30.,10.,34.,12.),Segment(34.,12.,33.,18.),Segment(33.,18.,28.,21.),
+        Segment(28.,21.,24.,17.),Segment(24.,17.,20.,21.),Segment(20.,21.,15.,18.),Segment(15.,18.,14.,12.)
+    ];
+    let mut pixels=Vec::with_capacity((size*size*4) as usize);
+    for y in 0..size{for x in 0..size{
+        let mut sum=[0u32;3];let mut covered=0u32;
+        for sy in 0..4{for sx in 0..4{
+            let u=(x as f32+(sx as f32+0.5)/4.)*56./size as f32;
+            let v=(y as f32+(sy as f32+0.5)/4.)*56./size as f32;
+            if !inside(u,v,1.,11.){continue;}
+            let px=(u-6.4)/0.9;let py=(v-5.0)/0.9;
+            let color=if lines.iter().any(|&s|distance_sq(px,py,s)<= (stroke(size)*0.55).powi(2)){
+                [224u8,251,245]
+            }else{[13u8,103,103]};
+            for i in 0..3{sum[i]+=u32::from(color[i]);}covered+=1;
+        }}
+        if covered==0{pixels.extend_from_slice(&[0,0,0,0]);}
+        else{pixels.extend_from_slice(&[(sum[0]/covered) as u8,(sum[1]/covered) as u8,(sum[2]/covered) as u8,((covered*255+8)/16) as u8]);}
+    }}
+    pixels
+}
+#[test]
+fn viewer_identity_is_distinct(){
+    for size in [16,32,64,256]{let icon=viewer_rgba(size);assert_eq!(icon.len(),(size*size*4) as usize);assert_ne!(icon,rgba(size));}
+}
