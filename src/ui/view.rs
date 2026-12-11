@@ -22,6 +22,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     fn tool(event:toolbar::Event)->Message{
         match event{
             toolbar::Event::Fit=>Message::ResetMesh,
+            toolbar::Event::Integrity=>Message::MeshIntegrity,
             toolbar::Event::Zoom(v)=>Message::ZoomMesh(v),
             toolbar::Event::Orient(v)=>Message::OrientMesh(v),
             toolbar::Event::Mode(v)=>Message::MeshMode(v),
@@ -33,7 +34,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     }
     let tools=toolbar::controls(toolbar::State{
         camera,mode:a.mesh_mode,projection:a.mesh_projection,inspection:a.mesh_inspection,
-        section:a.mesh_section,measurement:a.mesh_measurement,has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),
+        section:a.mesh_section,measurement:a.mesh_measurement,has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:a.mesh_integrity.open,
         can_measure:mesh.members.is_empty()&&a.mesh_mode!=DisplayMode::Wireframe,dark:a.dark,
     }).map(tool);
     let header=row![
@@ -46,6 +47,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
         .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
     let mut panel=column![header,tools].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    if a.mesh_integrity.open{panel=panel.push(crate::mesh_viewer::integrity::panel(&a.mesh_integrity));}
     if mesh.control_polygon{panel=panel.push(text("DCM : points de contrôle reliés, courbe exacte non garantie.").size(theme::CAPTION));}
     if mesh.texture_warning{panel=panel.push(text("Certaines textures DCM ne sont pas affichées (format ou scène multiple).").size(theme::CAPTION));}
     if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(theme::CAPTION));}

@@ -11,6 +11,7 @@ pub(crate) mod scene;
 pub(crate) mod section;
 pub(crate) mod contour;
 pub(crate) mod inspection;
+pub(crate) mod integrity;
 pub(crate) mod toolbar;
 pub(crate) mod texture;
 pub(crate) mod measurement;

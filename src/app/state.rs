@@ -73,6 +73,7 @@ pub(crate) struct App {
     pub(crate) mesh_section:crate::mesh_viewer::section::Section,
     pub(crate) mesh_measurement:crate::mesh_viewer::measurement::Measurement,
     pub(crate) mesh_inspection:crate::mesh_viewer::inspection::Options,
+    pub(crate) mesh_integrity:crate::mesh_viewer::integrity::State,
     pub(crate) mesh_scene_selection:Vec<i64>,
     pub(crate) mesh_scene_ids:Vec<i64>,
     pub(crate) mesh_scene_styles:Vec<crate::mesh_viewer::scene::ModelStyle>,

@@ -377,7 +377,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if !ids.iter().all(|id|preview_visible(a,Some(*order),*id)){return Task::none();}
         if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,actor)|ids.iter().all(|id|database::linked_payload(db,actor,*order,*id).is_ok())){return Task::none();}
         match result{
-            Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.digital_preview=Some((Some(*order),anchor,p.clone()));a.mesh_scene_ids=ids.clone();a.mesh_scene_styles=vec![Default::default();ids.len()];a.mesh_mode=crate::mesh_viewer::gpu::DisplayMode::ScanColors;},
+            Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.digital_preview=Some((Some(*order),anchor,p.clone()));a.mesh_scene_ids=ids.clone();a.mesh_scene_styles=vec![Default::default();ids.len()];a.mesh_mode=crate::mesh_viewer::gpu::DisplayMode::ScanColors;},
             Err(e)=>a.message=e.clone(),
         }
         return Task::none();
@@ -390,13 +390,13 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             Some(order)=>database::linked_payload(p,u,*order,*id).is_ok(),
             None=>database::inbox_payload(p,u,*id).is_ok(),
         }){return Task::none();}
-        match result{Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.digital_preview=Some((*order,*id,p.clone()));},Err(e)=>a.message=e.clone()}
+        match result{Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.digital_preview=Some((*order,*id,p.clone()));},Err(e)=>a.message=e.clone()}
         return Task::none();
     }
-    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
-    if let Message::MeshExpand|Message::MeshProjection(_)|Message::MeshSection(_)|Message::MeshMeasure(_)|Message::MeshInspect(_)|Message::MeshPick(..)|Message::MeshGesture(..)|Message::MeshMode(_)|Message::MeshVisible(..)|Message::MeshOpacity(..)|Message::MeshTint(..)|Message::MeshIsolate(_)|Message::MeshShowAll|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
+    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
+    if let Message::MeshExpand|Message::MeshProjection(_)|Message::MeshSection(_)|Message::MeshMeasure(_)|Message::MeshInspect(_)|Message::MeshIntegrity|Message::MeshIntegrityFinished(..)|Message::MeshPick(..)|Message::MeshGesture(..)|Message::MeshMode(_)|Message::MeshVisible(..)|Message::MeshOpacity(..)|Message::MeshTint(..)|Message::MeshIsolate(_)|Message::MeshShowAll|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
         if let Some((order,id,_))=&a.digital_preview{
-            if !preview_visible(a,*order,*id)||!pdf_session_valid(a)||!a.mesh_scene_ids.iter().all(|id|preview_visible(a,*order,*id)){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
+            if !preview_visible(a,*order,*id)||!pdf_session_valid(a)||!a.mesh_scene_ids.iter().all(|id|preview_visible(a,*order,*id)){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
             if let Message::MeshDrag(owner,asset,..)|Message::MeshWheel(owner,asset,..)|Message::MeshGesture(owner,asset,..)|Message::MeshPick(owner,asset,..)=&msg{
                 if (order,id)!=(owner,asset){return Task::none();}
             }
@@ -404,6 +404,14 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if let Some((_,_,preview))=&mut a.digital_preview{
             if preview.mesh.is_some(){
                 match &msg{
+                    Message::MeshIntegrity=>{
+                        if let Some(mesh)=preview.mesh.clone(){
+                            if let Some((token,rx))=a.mesh_integrity.toggle(mesh){
+                                return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::MeshIntegrityFinished(token,result));
+                            }
+                        }
+                    },
+                    Message::MeshIntegrityFinished(token,result)=>a.mesh_integrity.finish(*token,result.clone()),
                     Message::MeshExpand=>{a.mesh_expanded=!a.mesh_expanded;},
                     Message::MeshProjection(projection)=>{a.mesh_projection=*projection;},
                     Message::MeshInspect(event)=>{if let crate::mesh_viewer::inspection::Event::Backfaces(_)=event{a.mesh_measurement.clear();}a.mesh_inspection.update(*event);},
@@ -451,7 +459,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
+        a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
         let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{
             let result=match order{Some(order)=>crate::digital_storage::preview_linked(&db,&account,order,id),None=>crate::digital_storage::preview_inbox(&db,&account,id)};
             let _=tx.send(result);

@@ -7,14 +7,14 @@ use crate::ui::theme;
 
 #[derive(Debug,Clone,Copy)]
 pub(crate) enum Event{
-    Fit,Zoom(i8),Orient(&'static str),Mode(DisplayMode),Projection(Projection),
+    Fit,Zoom(i8),Orient(&'static str),Mode(DisplayMode),Projection(Projection),Integrity,
     Inspect(inspection::Event),Section(section::Event),Measure(measurement::Event),
 }
 #[derive(Clone,Copy)]
 pub(crate) struct State{
     pub camera:Camera,pub mode:DisplayMode,pub projection:Projection,
     pub inspection:inspection::Options,pub section:section::Section,
-    pub measurement:measurement::Measurement,pub can_measure:bool,pub has_colors:bool,pub has_curves:bool,pub has_texture:bool,pub dark:bool,
+    pub measurement:measurement::Measurement,pub can_measure:bool,pub has_colors:bool,pub has_curves:bool,pub has_texture:bool,pub integrity_open:bool,pub dark:bool,
 }
 pub(crate) fn icon<'a,M:Clone+'a>(key:&str,label:&'static str,dark:bool,active:bool,event:Option<M>)->Element<'a,M>{
     let color=if event.is_none(){if dark{"#777777"}else{"#999999"}}
@@ -40,6 +40,7 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
         icon("mesh_backfaces","Afficher les faces arrière",d,o.backfaces&&!wire,(!wire).then_some(Event::Inspect(inspection::Event::Backfaces(!o.backfaces)))),
         icon("mesh_wire","Mode filaire",d,wire,Some(Event::Mode(if wire{DisplayMode::Solid}else{DisplayMode::Wireframe}))),
         icon("mesh_colors","Couleurs du scan",d,colors,state.has_colors.then_some(Event::Mode(if colors{DisplayMode::Solid}else{DisplayMode::ScanColors}))),
+        icon("mesh_integrity","Contrôler le maillage",d,state.integrity_open,Some(Event::Integrity)),
         icon("mesh_section","Coupe 3D",d,state.section.active(),Some(Event::Section(state.section.toggle_event()))),
         icon("mesh_measure","Mesurer (modèle unique et opaque)",d,state.measurement.enabled,state.can_measure.then_some(Event::Measure(measurement::Event::Toggle)))
     ].spacing(2).align_y(Alignment::Center);

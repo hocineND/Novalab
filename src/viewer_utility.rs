@@ -20,6 +20,7 @@ struct Utility{
     section:mesh_viewer::section::Section,
     measurement:mesh_viewer::measurement::Measurement,
     inspection:mesh_viewer::inspection::Options,
+    integrity:mesh_viewer::integrity::State,
     generation:i64,
     loading:bool,
     pending:Vec<PathBuf>,
@@ -40,6 +41,8 @@ impl Utility{
 enum Message{
     Open,
     OpenTexture,
+    Integrity,
+    IntegrityFinished(u64,Result<mesh_viewer::integrity::Report,String>),
     TextureLoaded(i64,String,Result<Arc<mesh_viewer::texture::Image>,String>),
     ToggleTexture,
     ClearTexture,
@@ -131,8 +134,16 @@ fn load(state:&mut Utility,paths:Vec<PathBuf>)->Task<Message>{
     job(state,move|models|append(models,paths))
 }
 fn update(state:&mut Utility,message:Message)->Task<Message>{
-    if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)){return Task::none();}
+    if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)|Message::IntegrityFinished(..)){return Task::none();}
     match message{
+        Message::Integrity=>{
+            if let Some(mesh)=state.mesh.clone(){
+                if let Some((token,rx))=state.integrity.toggle(mesh){
+                    return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::IntegrityFinished(token,result));
+                }
+            }
+        },
+        Message::IntegrityFinished(token,result)=>state.integrity.finish(token,result),
         Message::OpenTexture=>{
             if state.texture_loading||state.models.len()!=1||!state.mesh.as_ref().is_some_and(|m|m.uv().is_some()){return Task::none();}
             if let Some(path)=rfd::FileDialog::new().set_title("Choisir la texture UV du modèle")
@@ -169,7 +180,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             state.loading=false;
             match result{
                 Ok((models,mesh))=>{
-                    state.models=models;state.mesh=mesh;state.camera=Camera::default();
+                    state.models=models;state.mesh=mesh;state.camera=Camera::default();state.integrity=Default::default();
                     state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;state.inspection.textures=true;
                     state.section=Default::default();state.measurement=Default::default();
                     state.mode=if state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){DisplayMode::ScanColors}else{DisplayMode::Solid};
@@ -187,7 +198,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             if index<state.models.len(){return job(state,move|mut models|{models.remove(index);assemble(models)});}
         },
         Message::Clear=>{
-            state.models.clear();state.mesh=None;state.pending.clear();state.status.clear();
+            state.models.clear();state.mesh=None;state.integrity=Default::default();state.pending.clear();state.status.clear();
             state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;
             state.generation=state.generation.wrapping_add(1);
             state.camera=Camera::default();state.measurement=Default::default();state.section=Default::default();
@@ -224,6 +235,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         },
         Message::Toolbar(event)=>return update(state,match event{
             toolbar::Event::Fit=>Message::Reset,
+            toolbar::Event::Integrity=>Message::Integrity,
             toolbar::Event::Zoom(v)=>Message::Zoom(v),
             toolbar::Event::Orient(v)=>Message::Orient(v),
             toolbar::Event::Mode(v)=>Message::Mode(v),
@@ -274,7 +286,7 @@ fn view(state:&Utility)->Element<'_,Message>{
         let tools=toolbar::controls(toolbar::State{
             camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
-            has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),dark:true,
+            has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark:true,
         }).map(Message::Toolbar);
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
@@ -302,6 +314,7 @@ fn view(state:&Utility)->Element<'_,Message>{
             }
             panel=panel.push(bar);
         }
+        if state.integrity.open{panel=panel.push(mesh_viewer::integrity::panel(&state.integrity));}
         if mesh.control_polygon{panel=panel.push(text("DCM : points de contrôle reliés, courbe exacte non garantie.").size(12));}
         if mesh.texture_warning{panel=panel.push(text("Certaines textures DCM ne sont pas affichées (format ou scène multiple).").size(12));}
         if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(12));}
