@@ -6,11 +6,46 @@ use iced::{mouse,Point,Rectangle};
 use iced::advanced::Shell;
 use iced::widget::shader::{self,wgpu,Viewport};
 use wgpu::util::DeviceExt;
-use crate::Message;
 use super::{Mesh,scene::{ModelStyle,MAX_MODELS}};
 
 #[derive(Debug,Clone,Copy)]
 pub(crate) struct Camera {pub yaw:f32,pub pitch:f32,pub zoom:f32,pub pan:[f32;2]}
+impl Default for Camera {
+    fn default()->Self {Self{yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]}}
+}
+impl Camera {
+    pub(crate) fn drag(&mut self,dx:f32,dy:f32,pan:bool){
+        if !dx.is_finite()||!dy.is_finite(){return;}
+        if pan{
+            self.pan[0]=(self.pan[0]+dx*0.002).clamp(-1.5,1.5);
+            self.pan[1]=(self.pan[1]+dy*0.002).clamp(-1.5,1.5);
+        }else{
+            self.yaw=(self.yaw+dx*0.008).rem_euclid(std::f32::consts::TAU);
+            self.pitch=(self.pitch+dy*0.008).rem_euclid(std::f32::consts::TAU);
+        }
+    }
+    pub(crate) fn gesture(&mut self,dx:f32,dy:f32,ratio:f32,pan:bool){
+        if !dx.is_finite()||!dy.is_finite()||!ratio.is_finite(){return;}
+        self.drag(dx,dy,pan);
+        if pan{self.zoom=(self.zoom*ratio.clamp(0.5,2.0)).clamp(0.25,8.0);}
+    }
+    pub(crate) fn wheel(&mut self,steps:f32){
+        if steps.is_finite(){self.zoom=(self.zoom*1.12f32.powf(steps)).clamp(0.25,8.0);}
+    }
+    pub(crate) fn orient(&mut self,name:&str){
+        if let Some((yaw,pitch))=orientation(name){self.yaw=yaw;self.pitch=pitch;self.pan=[0.0,0.0];}
+    }
+}
+/// Host-neutral widget events. The dossier adapts these to its permission-checked
+/// messages; the local utility consumes them without a database or account.
+#[derive(Debug,Clone,Copy)]
+pub(crate) enum ViewerEvent{
+    Drag(Option<i64>,i64,f32,f32,bool),
+    Gesture(Option<i64>,i64,f32,f32,f32,bool),
+    Wheel(Option<i64>,i64,f32),
+    ToggleExpanded,
+    Reset,
+}
 /// File-coordinate orientations only, never inferred anatomical directions.
 pub(crate) const VIEWS:[&str;6]=["Face","Arrière","Gauche","Droite","Dessus","Dessous"];
 pub(crate) fn orientation(name:&str)->Option<(f32,f32)>{
@@ -70,10 +105,10 @@ fn gesture(before:&[Point],after:&[Point])->Option<Gesture>{
     }
 }
 
-impl shader::Program<Message> for ModelView{
+impl shader::Program<ViewerEvent> for ModelView{
     type State=Input;
     type Primitive=Surface;
-    fn update(&self,s:&mut Input,event:shader::Event,bounds:Rectangle,cursor:mouse::Cursor,_shell:&mut Shell<'_,Message>)->(iced::event::Status,Option<Message>){
+    fn update(&self,s:&mut Input,event:shader::Event,bounds:Rectangle,cursor:mouse::Cursor,_shell:&mut Shell<'_,ViewerEvent>)->(iced::event::Status,Option<ViewerEvent>){
         use mouse::{Button,Event,ScrollDelta};
         use iced::event::Status::{Captured,Ignored};
         let model=(self.owner,self.asset);
@@ -91,7 +126,7 @@ impl shader::Program<Message> for ModelView{
                     s.touches[i].1=position;
                     let after:Vec<_>=s.touches.iter().map(|(_,p)|*p).collect();
                     if let Some(g)=gesture(&before,&after){
-                        return (Captured,Some(Message::MeshGesture(self.owner,self.asset,g.dx,g.dy,g.ratio,g.pan)));
+                        return (Captured,Some(ViewerEvent::Gesture(self.owner,self.asset,g.dx,g.dy,g.ratio,g.pan)));
                     }
                     return (Captured,None);
                 }
@@ -112,17 +147,17 @@ impl shader::Program<Message> for ModelView{
                     s.drag=Some((button,position));
                     let dx=(position.x-last.x).clamp(-100.0,100.0);
                     let dy=(position.y-last.y).clamp(-100.0,100.0);
-                    if dx.is_finite()&&dy.is_finite(){return (Captured,Some(Message::MeshDrag(self.owner,self.asset,dx,dy,pans(button))));}
+                    if dx.is_finite()&&dy.is_finite(){return (Captured,Some(ViewerEvent::Drag(self.owner,self.asset,dx,dy,pans(button))));}
                 }
             },
             shader::Event::Mouse(Event::WheelScrolled{delta}) if over=>{
                 let steps=match delta{ScrollDelta::Lines{y,..}=>y,ScrollDelta::Pixels{y,..}=>y/40.0};
-                if steps.is_finite()&&steps!=0.0{return (Captured,Some(Message::MeshWheel(self.owner,self.asset,steps.clamp(-5.0,5.0))));}
+                if steps.is_finite()&&steps!=0.0{return (Captured,Some(ViewerEvent::Wheel(self.owner,self.asset,steps.clamp(-5.0,5.0))));}
             },
             shader::Event::Keyboard(iced::keyboard::Event::KeyPressed{key,modifiers,..}) if over&&!modifiers.control()&&!modifiers.alt()&&!modifiers.logo()=>{
                 use iced::keyboard::{Key,key::Named};
-                if matches!(&key,Key::Named(Named::Escape))&&self.expanded{return (Captured,Some(Message::MeshExpand));}
-                if matches!(&key,Key::Named(Named::Home))||matches!(&key,Key::Character(c) if c.eq_ignore_ascii_case("f")){return (Captured,Some(Message::ResetMesh));}
+                if matches!(&key,Key::Named(Named::Escape))&&self.expanded{return (Captured,Some(ViewerEvent::ToggleExpanded));}
+                if matches!(&key,Key::Named(Named::Home))||matches!(&key,Key::Character(c) if c.eq_ignore_ascii_case("f")){return (Captured,Some(ViewerEvent::Reset));}
             },
             _=>{}
         }
@@ -298,6 +333,21 @@ impl shader::Primitive for Surface{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn shared_camera_controls_are_bounded(){
+        let mut c=Camera::default();
+        c.drag(10000.0,-10000.0,true);
+        assert_eq!(c.pan,[1.5,-1.5]);
+        c.gesture(0.0,0.0,100.0,true);
+        assert_eq!(c.zoom,2.0);
+        c.wheel(100.0);
+        assert_eq!(c.zoom,8.0);
+        c.orient("Dessus");
+        assert_eq!(c.pan,[0.0,0.0]);
+        assert_eq!(current_orientation(c.yaw,c.pitch),"Dessus");
+        let before=c.zoom;
+        c.gesture(0.0,0.0,f32::NAN,true);
+        assert_eq!(c.zoom,before);
+    }
     #[test]fn six_file_coordinate_views_and_unknown_name(){
         use std::f32::consts::{PI,FRAC_PI_2};
         assert_eq!(VIEWS.len(),6);

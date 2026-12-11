@@ -19,6 +19,7 @@ mod pdf_viewer;
 mod case_files;
 mod digital_storage;
 mod mesh_viewer;
+mod viewer_utility;
 mod integrations;
 mod order_tools;
 mod calendar;
@@ -32,6 +33,11 @@ use iced::Task;
 pub fn main() -> iced::Result {
     if let Some(code)=pdf_viewer::print_worker_entry(){std::process::exit(code);}
     if let Some(code)=thermal::worker_entry(){std::process::exit(code);}
+    // Utility mode uses the same executable/renderer and never starts App or opens a dossier.
+    let mut args=std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg|arg=="--viewer"){
+        return viewer_utility::run(args.next().map(std::path::PathBuf::from));
+    }
     iced::application("Novalab", update, view)
         .subscription(|_: &App| iced::Subscription::batch([iced::keyboard::on_key_press(|key, modifiers| {
             match key {

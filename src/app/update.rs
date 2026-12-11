@@ -406,29 +406,26 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
                 match &msg{
                     Message::MeshExpand=>{a.mesh_expanded=!a.mesh_expanded;},
                     Message::MeshProjection(projection)=>{a.mesh_projection=*projection;},
-                    Message::MeshGesture(_,_,dx,dy,ratio,pan) if dx.is_finite()&&dy.is_finite()&&ratio.is_finite()=>{
-                        if *pan{
-                            preview.pan[0]=(preview.pan[0]+*dx*0.002).clamp(-1.5,1.5);
-                            preview.pan[1]=(preview.pan[1]+*dy*0.002).clamp(-1.5,1.5);
-                            preview.zoom=(preview.zoom*ratio.clamp(0.5,2.0)).clamp(0.25,8.0);
-                        }else{
-                            preview.yaw=(preview.yaw+*dx*0.008).rem_euclid(std::f32::consts::TAU);
-                            preview.pitch=(preview.pitch+*dy*0.008).rem_euclid(std::f32::consts::TAU);
-                        }
+                    Message::MeshGesture(_,_,dx,dy,ratio,pan)=>{
+                        let mut camera=crate::mesh_viewer::gpu::Camera{yaw:preview.yaw,pitch:preview.pitch,zoom:preview.zoom,pan:preview.pan};
+                        camera.gesture(*dx,*dy,*ratio,*pan);
+                        preview.yaw=camera.yaw;preview.pitch=camera.pitch;preview.zoom=camera.zoom;preview.pan=camera.pan;
                     },
-                    Message::MeshGesture(..)=>{},
                     Message::MeshVisible(id,value)=>{if let Some(i)=a.mesh_scene_ids.iter().position(|v|v==id){if let Some(s)=a.mesh_scene_styles.get_mut(i){s.visible=*value;}}},
                     Message::MeshOpacity(id,value)=>{if let Some(i)=a.mesh_scene_ids.iter().position(|v|v==id){if let Some(s)=a.mesh_scene_styles.get_mut(i){s.opacity=(*value).min(100);}}},
                     Message::MeshTint(id,value)=>{if let Some(i)=a.mesh_scene_ids.iter().position(|v|v==id){if let Some(s)=a.mesh_scene_styles.get_mut(i){s.tint=*value;}}},
                     Message::MeshIsolate(id)=>{if let Some(i)=a.mesh_scene_ids.iter().position(|v|v==id){crate::mesh_viewer::scene::isolate(&mut a.mesh_scene_styles,i);}},
                     Message::MeshShowAll=>{for s in &mut a.mesh_scene_styles{s.visible=true;}},
                     Message::MeshMode(mode)=>{if *mode!=crate::mesh_viewer::gpu::DisplayMode::ScanColors||preview.mesh.as_ref().is_some_and(|m|m.colors().is_some()){a.mesh_mode=*mode;}},
-                    Message::MeshDrag(_,_,dx,dy,pan) if dx.is_finite()&&dy.is_finite()=>{
-                        if *pan{preview.pan[0]=(preview.pan[0]+*dx*0.002).clamp(-1.5,1.5);preview.pan[1]=(preview.pan[1]+*dy*0.002).clamp(-1.5,1.5);}
-                        else{preview.yaw=(preview.yaw+*dx*0.008).rem_euclid(std::f32::consts::TAU);preview.pitch=(preview.pitch+*dy*0.008).rem_euclid(std::f32::consts::TAU);}
+                    Message::MeshDrag(_,_,dx,dy,pan)=>{
+                        let mut camera=crate::mesh_viewer::gpu::Camera{yaw:preview.yaw,pitch:preview.pitch,zoom:preview.zoom,pan:preview.pan};
+                        camera.drag(*dx,*dy,*pan);
+                        preview.yaw=camera.yaw;preview.pitch=camera.pitch;preview.pan=camera.pan;
                     },
-                    Message::MeshWheel(_,_,steps) if steps.is_finite()=>preview.zoom=(preview.zoom*1.12f32.powf(*steps)).clamp(0.25,8.0),
-                    Message::MeshDrag(..)|Message::MeshWheel(..)=>{},
+                    Message::MeshWheel(_,_,steps)=>{
+                        let mut camera=crate::mesh_viewer::gpu::Camera{yaw:preview.yaw,pitch:preview.pitch,zoom:preview.zoom,pan:preview.pan};
+                        camera.wheel(*steps);preview.zoom=camera.zoom;
+                    },
                     Message::RotateMesh(step)=>preview.yaw=(preview.yaw+*step as f32*0.35).rem_euclid(std::f32::consts::TAU),
                     Message::ZoomMesh(step)=>preview.zoom=(preview.zoom*1.2f32.powi(*step as i32)).clamp(0.25,8.0),
                     Message::PanMesh(x,y)=>{preview.pan[0]=(preview.pan[0]+*x as f32*0.08).clamp(-0.4,0.4);preview.pan[1]=(preview.pan[1]+*y as f32*0.08).clamp(-0.4,0.4);},

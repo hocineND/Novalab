@@ -8,6 +8,7 @@ Native Windows application: Rust, Iced, SQLite. French operator UI. Keep depende
 - One independently manufactured prosthesis per new order; preserve legacy data.
 - Operational queues share case context and reusable actions, not separate copies of business logic.
 - Reuse the existing digital asset registry, storage, revision history and native viewer. Boîte numérique is the intake workspace, not a second dossier.
+- NovaViewer is a small local utility mode of the same Novalab executable, not an independent product. Shared viewer events, renderer and bounded parsers; dossier access stays behind Novalab permissions. Local mode never opens the database or treats arbitrary files as verified case assets. Same installation/update channel.
 - Keep role checks, transaction boundaries, audit history and immutable source assets. Explicit save and confirmation before discarding unsaved changes; no persistent hidden drafts.
 - External CAD/CAM integrations must distinguish discovered software from verified compatibility. No unsupported vendor writes or automatic launches; preserve explicit review and rollback.
 

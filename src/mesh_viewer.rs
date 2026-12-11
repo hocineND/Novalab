@@ -36,6 +36,23 @@ impl Source{
         if format!("{hash:x}")!=expected{return Err("Intégrité du modèle non confirmée.".into());}
         Ok(Self{format,digest:hash.into(),bytes:bytes.into()})
     }
+    /// Local utility input has no registry digest to compare against. It is
+    /// hashed and bounded, but never represented as a verified dossier asset.
+    pub(crate) fn read_local(path:&std::path::Path)->Result<Self,String>{
+        use std::io::Read;
+        let format=Format::from_name(path.to_str().ok_or("Nom de fichier invalide.")?)
+            .ok_or("Format non pris en charge (STL, PLY, OBJ).")?;
+        let file=std::fs::File::open(path).map_err(|_|"Impossible d’ouvrir le modèle.")?;
+        let metadata=file.metadata().map_err(|_|"Impossible de lire le modèle.")?;
+        if !metadata.is_file()||metadata.len()==0||metadata.len()>MAX_SOURCE_BYTES{
+            return Err("Modèle vide ou hors limites.".into());
+        }
+        let mut bytes=Vec::new();
+        file.take(MAX_SOURCE_BYTES+1).read_to_end(&mut bytes).map_err(|_|"Lecture du modèle impossible.")?;
+        if bytes.is_empty()||bytes.len() as u64>MAX_SOURCE_BYTES{return Err("Modèle vide ou hors limites.".into());}
+        let digest=Sha256::digest(&bytes).into();
+        Ok(Self{format,digest,bytes:bytes.into()})
+    }
     pub fn bytes(&self)->&[u8]{&self.bytes}
 }
 /// Source coordinates are retained as f64. GPU coordinates are derived and

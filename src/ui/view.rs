@@ -5,11 +5,18 @@ use super::{pages,theme,controls};
 
 /// Shared native mesh viewport for the dossier and inbox.
 pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
-    use crate::mesh_viewer::gpu::{Camera,ModelView,DisplayMode,Projection};
+    use crate::mesh_viewer::gpu::{Camera,ModelView,DisplayMode,Projection,ViewerEvent};
     let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
-    let surface=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection})
-        .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)});
+    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection})
+        .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}).into();
+    let surface=surface.map(|event|match event{
+        ViewerEvent::Drag(owner,asset,dx,dy,pan)=>Message::MeshDrag(owner,asset,dx,dy,pan),
+        ViewerEvent::Gesture(owner,asset,dx,dy,ratio,pan)=>Message::MeshGesture(owner,asset,dx,dy,ratio,pan),
+        ViewerEvent::Wheel(owner,asset,steps)=>Message::MeshWheel(owner,asset,steps),
+        ViewerEvent::ToggleExpanded=>Message::MeshExpand,
+        ViewerEvent::Reset=>Message::ResetMesh,
+    });
     let selected_view=crate::mesh_viewer::gpu::current_orientation(p.yaw,p.pitch);
     let orientation=iced::widget::pick_list(crate::mesh_viewer::gpu::VIEWS.to_vec(),(selected_view!="Libre").then_some(selected_view),Message::OrientMesh).placeholder("Libre");
     let mut modes=vec![DisplayMode::Solid,DisplayMode::Wireframe];
