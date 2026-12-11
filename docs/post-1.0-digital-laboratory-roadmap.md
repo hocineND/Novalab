@@ -25,3 +25,6 @@ Bilateral data exchange details: [exocad exchange specification](exocad-bilatera
 Compatibility priorities: DentalCAD 3.0 Galway and 3.2 Elefsina (original and FR), smart optics Activity 880/legacy Activity and dental Scan, Blender 3.5. See [compatibility matrix](exocad-compatibility-targets.md). Keep external viewer optional, native preview 1.4, and exocam/exoprint manufacturing exchange 1.6.
 
 Expanded D6 scope: configuration-driven ecosystem discovery, dynamic technical catalogues, status evidence and reviewed stock/cost recipe mapping. D5 includes semantic object rendering independent of clinical shade; D7 includes verified printer/nesting workflows and actual consumption. See [ecosystem roadmap](dental-ecosystem-roadmap.md) for updated sequence and evidence boundaries.
+
+## Pilot-specific viewer and manufacturing priorities — 2026-12-11
+D5: native Rust/Iced/wgpu STL/PLY/OBJ viewer remains primary; one-click opening from dossier, orbit/pan/zoom, fit, multi-object visibility and opacity. Investigate optional installed 3Shape 3D Viewer launch and supported formats; DCM remains opaque until verified. D7: prioritize Ceramill Match 2/Motion 2 and Anycubic M7 Pro batch workflows; record P310 firing cycles as production resources. See [pilot profile](pilot-laboratory-equipment.md).

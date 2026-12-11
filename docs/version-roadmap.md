@@ -139,3 +139,6 @@ Windows validation for reception source commit 3679068 passed all-target compila
 
 ## 1.4 — native viewer development
 Separate feature/1.4 branch from current 1.3 source; no change to 1.3 release gates. See [native 3D viewer architecture](native-3d-viewer-1.4.md). 1.4.1 verified bounded mesh input and geometry contract implemented; parsers and actual GPU widget remain upcoming.
+
+## Pilot priority update — 2026-12-11
+See [pilot laboratory equipment](pilot-laboratory-equipment.md). Prioritize exocad 3.3 and configurable Zolid Bion preference in 1.3; native interactive mesh viewer and optional 3Shape external handoff in 1.4; actual CAD/CAM directory recovery in 1.5; Ceramill Match 2/Motion and Anycubic manufacturing batches in 1.6. Retain earlier compatibility targets. No release gate waived.
