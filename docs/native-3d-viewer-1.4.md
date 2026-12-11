@@ -26,3 +26,17 @@ Pinned MIT stl_io 0.11.0, using its streaming TriangleIterator rather than colle
 
 ## 1.4.2b — PLY adapter
 Reviewed ply-rs 0.1.3 whole-element parsing; chose a narrow local streaming adapter instead of a generic allocating parser for untrusted variable-length list properties. Standard PLY 1.0 ASCII, little-endian and big-endian triangle meshes; scalar vertex coordinates and optional complete uchar RGB; normals/other scalar fields validated but not retained. Strict header/property/count limits, exact payload consumption and triangle indices. Polygon faces, point clouds, other elements/list properties and non-uchar colors explicitly unsupported, no silent triangulation or geometry repair. Source coordinates retain declared numeric precision; RGB is uncalibrated. No added dependency. Format reference: https://paulbourke.org/dataformats/ply/ ; candidate API https://docs.rs/ply-rs/0.1.3/ply_rs/parser/struct.Parser.html . Synthetic tests added, not run.
+
+## Revised functional target — standalone dental inspection (R1)
+Agreed reference: 3Shape 3D Viewer-style inspection, not CAD design. The existing sequence above remains historical; the following is the current delivery order. Keep all geometry offline, immutable, bounded and native to Iced/wgpu.
+
+- V3D.1 — Foundation: existing verified STL/PLY/OBJ parsers; retain format limitations and regression tests.
+- V3D.2 — Rendering: depth-tested indexed GPU surfaces and cached buffers (candidate); smooth normals, original supported scan colors, solid/wireframe modes, safe resource lifetime and Windows GPU validation remaining.
+- V3D.3 — Navigation: right-button drag rotates, left or middle drag pans, wheel zooms; six file-coordinate views, fit/reset and expandable viewport (candidate). Orientation cube, touch/pinch, perspective/orthographic toggle and camera restoration remaining.
+- V3D.4 — Multi-model scene: shared source coordinate frame and explicit aggregate fit; independent visibility, color, transparency and isolation; remove from scene without deleting asset. Enforce aggregate resource budget and current case authorization, no inferred registration.
+- V3D.5 — Inspection: verified-unit point-to-point measurement, movable section plane, screenshot export. Thickness and advanced deviation maps deferred; no clinical accuracy claim without validation.
+- V3D.6 — Dossier integration: restore scene and camera per case within session, native file/document pane, clinical photos alongside model; avoid unnecessary external launches.
+- V3D.7 — Compatibility: assess DCM using lawful documented formats or supported vendor paths; no promise of proprietary native import. Existing BLEND remains external. Existing PLY and OBJ restrictions remain until tested.
+- V3D.8 — Validation: Windows integrated GPU and real lab scans, memory/idle/resource lifetime tests, mouse/touch acceptance, regression suite. No release without explicit approval.
+
+Gate: compile and test the current single-model GPU and camera batch before adding multi-model rendering. Source implementation does not prove runtime rendering or vendor compatibility.

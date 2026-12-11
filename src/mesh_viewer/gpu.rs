@@ -11,6 +11,23 @@ use super::Mesh;
 
 #[derive(Debug,Clone,Copy)]
 pub(crate) struct Camera {pub yaw:f32,pub pitch:f32,pub zoom:f32,pub pan:[f32;2]}
+/// File-coordinate orientations only, never inferred anatomical directions.
+pub(crate) const VIEWS:[&str;6]=["Face","Arrière","Gauche","Droite","Dessus","Dessous"];
+pub(crate) fn orientation(name:&str)->Option<(f32,f32)>{
+    use std::f32::consts::{PI,FRAC_PI_2};
+    Some(match name{
+        "Face"=>(0.0,0.0),
+        "Arrière"=>(PI,0.0),
+        "Gauche"=>(-FRAC_PI_2,0.0),
+        "Droite"|"Côté"=>(FRAC_PI_2,0.0),
+        "Dessus"=>(0.0,FRAC_PI_2),
+        "Dessous"=>(0.0,-FRAC_PI_2),
+        _=>return None,
+    })
+}
+/// Right drag matches the lab's existing 3Shape convention.
+/// Left or middle drag translates instead of orbiting.
+fn pans(button:mouse::Button)->bool{button!=mouse::Button::Right}
 pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool}
 #[derive(Default)]
 pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option<i64>,i64)>}
@@ -37,14 +54,14 @@ impl shader::Program<Message> for ModelView{
                     s.drag=Some((button,position));
                     let dx=(position.x-last.x).clamp(-100.0,100.0);
                     let dy=(position.y-last.y).clamp(-100.0,100.0);
-                    if dx.is_finite()&&dy.is_finite(){return (Captured,Some(Message::MeshDrag(self.owner,self.asset,dx,dy,button!=Button::Left)));}
+                    if dx.is_finite()&&dy.is_finite(){return (Captured,Some(Message::MeshDrag(self.owner,self.asset,dx,dy,pans(button))));}
                 }
             },
             shader::Event::Mouse(Event::WheelScrolled{delta}) if over=>{
                 let steps=match delta{ScrollDelta::Lines{y,..}=>y,ScrollDelta::Pixels{y,..}=>y/40.0};
                 if steps.is_finite()&&steps!=0.0{return (Captured,Some(Message::MeshWheel(self.owner,self.asset,steps.clamp(-5.0,5.0))));}
             },
-            shader::Event::Keyboard(iced::keyboard::Event::KeyPressed{key,..}) if over=>{
+            shader::Event::Keyboard(iced::keyboard::Event::KeyPressed{key,modifiers,..}) if over&&!modifiers.control()&&!modifiers.alt()&&!modifiers.logo()=>{
                 use iced::keyboard::{Key,key::Named};
                 if matches!(&key,Key::Named(Named::Escape))&&self.expanded{return (Captured,Some(Message::MeshExpand));}
                 if matches!(&key,Key::Named(Named::Home))||matches!(&key,Key::Character(c) if c.eq_ignore_ascii_case("f")){return (Captured,Some(Message::ResetMesh));}
@@ -141,6 +158,23 @@ impl shader::Primitive for Surface{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn six_file_coordinate_views_and_unknown_name(){
+        use std::f32::consts::{PI,FRAC_PI_2};
+        assert_eq!(VIEWS.len(),6);
+        assert!(VIEWS.iter().all(|v|orientation(v).is_some()));
+        assert_eq!(orientation("Face"),Some((0.0,0.0)));
+        assert_eq!(orientation("Arrière"),Some((PI,0.0)));
+        assert_eq!(orientation("Gauche"),Some((-FRAC_PI_2,0.0)));
+        assert_eq!(orientation("Droite"),Some((FRAC_PI_2,0.0)));
+        assert_eq!(orientation("Dessus"),Some((0.0,FRAC_PI_2)));
+        assert_eq!(orientation("Dessous"),Some((0.0,-FRAC_PI_2)));
+        assert_eq!(orientation("invalid"),None);
+    }
+    #[test]fn mouse_convention_matches_lab(){
+        assert!(!pans(mouse::Button::Right));
+        assert!(pans(mouse::Button::Left));
+        assert!(pans(mouse::Button::Middle));
+    }
     #[test]fn uniform_bytes_match_wgsl_layout(){
         let values=[1.0f32,0.0,1.0,0.0,0.0,0.0,0.5,0.5,0.0,0.0,0.0,0.0];
         let bytes=floats(&values);

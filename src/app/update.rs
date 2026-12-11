@@ -378,7 +378,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
                     Message::RotateMesh(step)=>preview.yaw=(preview.yaw+*step as f32*0.35).rem_euclid(std::f32::consts::TAU),
                     Message::ZoomMesh(step)=>preview.zoom=(preview.zoom*1.2f32.powi(*step as i32)).clamp(0.25,8.0),
                     Message::PanMesh(x,y)=>{preview.pan[0]=(preview.pan[0]+*x as f32*0.08).clamp(-0.4,0.4);preview.pan[1]=(preview.pan[1]+*y as f32*0.08).clamp(-0.4,0.4);},
-                    Message::OrientMesh(axis)=>{let (yaw,pitch)=match *axis{"Face"=>(0.0,0.0),"Côté"=>(std::f32::consts::FRAC_PI_2,0.0),"Dessus"=>(0.0,std::f32::consts::FRAC_PI_2),_=>unreachable!()};preview.yaw=yaw;preview.pitch=pitch;preview.pan=[0.0,0.0];},
+                    Message::OrientMesh(axis)=>{if let Some((yaw,pitch))=crate::mesh_viewer::gpu::orientation(axis){preview.yaw=yaw;preview.pitch=pitch;preview.pan=[0.0,0.0];}},
                     Message::ResetMesh=>{preview.yaw=0.65;preview.pitch=0.38;preview.zoom=1.0;preview.pan=[0.0,0.0];},
                     _=>unreachable!(),
                 }
