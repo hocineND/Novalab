@@ -204,7 +204,9 @@ pub(crate) struct AssetPreview{
     pub image:Option<iced::widget::image::Handle>,
     pub mesh:Option<std::sync::Arc<crate::mesh_viewer::Mesh>>,
     pub yaw:f32,
+    pub pitch:f32,
     pub zoom:f32,
+    pub pan:[f32;2],
 }
 pub(crate) fn preview_inbox(db:&Path,actor:&crate::auth::Account,id:i64)->Result<AssetPreview,String>{
     preview_with_mesh(db,actor,None,id)
@@ -217,12 +219,12 @@ fn preview_with_mesh(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i
     if preview.glyph==crate::integrations::file_recognition::FileGlyph::Mesh{
         match load_mesh_source(db,actor,order,id).and_then(|source|crate::mesh_viewer::parse(&source)){
             Ok(mesh)=>{
-                let (width,height,rgba)=crate::mesh_viewer::render_preview(&mesh,0.65,1.0);
+                let (width,height,rgba)=crate::mesh_viewer::render_preview(&mesh,0.65,0.38,1.0,[0.0,0.0]);
                 preview.image=Some(iced::widget::image::Handle::from_rgba(width,height,rgba));
                 preview.detail.push_str(&format!(" · {} sommets · {} triangles · unités inconnues · vue indicative",mesh.positions().len(),mesh.triangles().len()));
                 preview.mesh=Some(std::sync::Arc::new(mesh));
             },
-            Err(_)=>preview.detail.push_str(" · Aperçu 3D indisponible ou format non pris en charge."),
+            Err(error)=>preview.detail.push_str(&format!(" · Aperçu 3D indisponible : {error}")),
         }
     }
     Ok(preview)
@@ -248,7 +250,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
             if let Some(name)=item.relative.file_name().and_then(|n|n.to_str()){evidence.observe(name,item.bytes);}
         }
         if resolve()? != (key,name,size,expected){return Err("Fichier indisponible.".into());}
-        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,mesh:None,yaw:0.65,zoom:1.0});
+        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
     }
     if !m.is_file()||m.len()!=size{return Err("Taille du fichier non confirmée.".into());}
     let ext=Path::new(&name).extension().and_then(|e|e.to_str()).unwrap_or("");
@@ -279,7 +281,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
         if evidence.has_hints(){detail.push_str(" · ");detail.push_str(&evidence.description());}
     }
     if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
-    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image,mesh:None,yaw:0.65,zoom:1.0})
+    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
 }
 /// On-demand verified single-file mesh input. Never reads arbitrary external paths.
 pub(crate) fn load_mesh_source(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<crate::mesh_viewer::Source,String>{

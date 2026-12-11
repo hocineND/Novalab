@@ -10,7 +10,7 @@ Le catalogue propose des fabricants, gammes et séries. Les suggestions portant 
 
 Ouvrez une commande puis **Dossier numérique**. Tous les scans, photos, documents et projets liés à cette commande se retrouvent ici. **Ajouter des fichiers** ouvre le classement et l'association à la commande ou à une prothèse. Les anciens dossiers de travail sont consultables dans le même panneau ; **Enregistrer une copie** les inscrit dans le dossier vérifié sans supprimer l'original. Les révisions sont conservées et les variantes concurrentes nécessitent un choix explicite.
 
-Pour un fichier STL, PLY ou OBJ pris en charge, sélectionnez **Voir en 3D**. Tournez, zoomez ou recentrez la vue. L'aperçu est indicatif : les unités et l'alignement clinique ne sont pas établis. Un fichier invalide ou trop volumineux affiche une erreur et reste intact. BLEND s'ouvre dans Blender externe, pas dans cet aperçu.
+Pour un fichier STL, PLY ou OBJ pris en charge, sélectionnez **Voir en 3D**. Les commandes communes au dossier et à la boîte numérique permettent de tourner, déplacer, zoomer, ajuster la vue et choisir face, côté ou dessus selon les axes du fichier. L'aperçu est indicatif : ces axes ne sont pas des orientations cliniques, et les unités et l'alignement ne sont pas établis. Un fichier invalide ou trop volumineux affiche la raison de l'échec et reste intact. BLEND s'ouvre dans Blender externe, pas dans cet aperçu.
 
 ## exocad / DentalCAD
 

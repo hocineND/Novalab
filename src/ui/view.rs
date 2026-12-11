@@ -3,6 +3,27 @@ use iced::{Element,Length};
 use iced::widget::{column,container,row,text};
 use super::{pages,theme,controls};
 
+/// Shared preview controls for both the order dossier and the digital inbox.
+/// Axis names describe the file coordinates; they are not clinical orientations.
+pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
+    use controls::ActionKind::Secondary;
+    column![
+        row![controls::action_kind("Face (axes fichier)","open",a.dark,Secondary).on_press(Message::OrientMesh("Face")),
+            controls::action_kind("Côté","open",a.dark,Secondary).on_press(Message::OrientMesh("Côté")),
+            controls::action_kind("Dessus","open",a.dark,Secondary).on_press(Message::OrientMesh("Dessus"))].spacing(theme::SPACE),
+        row![controls::action_kind("Tourner à gauche","back",a.dark,Secondary).on_press(Message::RotateMesh(-1)),
+            controls::action_kind("Tourner à droite","forward",a.dark,Secondary).on_press(Message::RotateMesh(1)),
+            controls::action_kind("Réduire","minus",a.dark,Secondary).on_press(Message::ZoomMesh(-1)),
+            controls::action_kind("Agrandir","plus",a.dark,Secondary).on_press(Message::ZoomMesh(1))].spacing(theme::SPACE),
+        row![controls::action_kind("Déplacer à gauche","back",a.dark,Secondary).on_press(Message::PanMesh(-1,0)),
+            controls::action_kind("Déplacer à droite","forward",a.dark,Secondary).on_press(Message::PanMesh(1,0)),
+            controls::action_kind("Déplacer en haut","up",a.dark,Secondary).on_press(Message::PanMesh(0,-1)),
+            controls::action_kind("Déplacer en bas","down",a.dark,Secondary).on_press(Message::PanMesh(0,1)),
+            controls::action_kind("Ajuster à la vue","refresh",a.dark,Secondary).on_press(Message::ResetMesh)].spacing(theme::SPACE),
+        text("Vue indicative. Les axes et unités du fichier ne sont pas validés cliniquement.").size(theme::CAPTION)
+    ].spacing(theme::SPACE).into()
+}
+
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
     theme::set_art_accent(&a.accent);
     if a.digital_job.is_some(){
@@ -210,13 +231,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         if let Some(asset)=a.digital_assets.iter().find(|f|f.id==*id){
             let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
             if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
-            if p.mesh.is_some(){preview=preview.push(iced::widget::row![
-                controls::action_kind("Tourner à gauche","back",a.dark,controls::ActionKind::Secondary).on_press(Message::RotateMesh(-1)),
-                controls::action_kind("Tourner à droite","forward",a.dark,controls::ActionKind::Secondary).on_press(Message::RotateMesh(1)),
-                controls::action_kind("Réduire","minus",a.dark,controls::ActionKind::Secondary).on_press(Message::ZoomMesh(-1)),
-                controls::action_kind("Agrandir","plus",a.dark,controls::ActionKind::Secondary).on_press(Message::ZoomMesh(1)),
-                controls::action_kind("Recentrer","refresh",a.dark,controls::ActionKind::Secondary).on_press(Message::ResetMesh)
-            ].spacing(theme::SPACE));}
+            if p.mesh.is_some(){preview=preview.push(mesh_controls(a));}
             body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
         }
     }

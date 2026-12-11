@@ -81,17 +81,16 @@ impl Mesh{
 }
 /// A fixed-size software view for the existing native image panel. Sampling
 /// limits work for very dense scans without changing the source geometry.
-pub fn render_preview(mesh:&Mesh,yaw:f32,zoom:f32)->(u32,u32,Vec<u8>){
+pub fn render_preview(mesh:&Mesh,yaw:f32,pitch:f32,zoom:f32,pan:[f32;2])->(u32,u32,Vec<u8>){
     const W:usize=512;const H:usize=384;const MAX_EDGES:usize=30_000;
     let mut rgba=vec![0u8;W*H*4];
     for pixel in rgba.chunks_exact_mut(4){pixel.copy_from_slice(&[26,34,45,255]);}
     let project=|p:[f64;3]|{
         let [x,y,z]=mesh.display_position(p);
-        let pitch=0.38f32;
         let u=x*yaw.cos()-z*yaw.sin();
         let depth=x*yaw.sin()+z*yaw.cos();
         let v=y*pitch.cos()-depth*pitch.sin();
-        (((u*0.78*zoom+0.5)*(W-1) as f32) as i32,((0.5-v*0.78*zoom)*(H-1) as f32) as i32)
+        (((u*0.78*zoom+0.5+pan[0])*(W-1) as f32) as i32,((0.5-v*0.78*zoom+pan[1])*(H-1) as f32) as i32)
     };
     let stride=(mesh.triangles.len().saturating_mul(3).saturating_add(MAX_EDGES-1)/MAX_EDGES).max(1);
     for face in mesh.triangles.iter().step_by(stride){
