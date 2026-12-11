@@ -697,13 +697,15 @@ mod profitability_tests {
 /// Read-only, all-history statement. Unbilled delivered work is shown separately
 /// from the invoice ledger; estimates and advances never become posted debt.
 #[derive(Debug,Clone)]
-pub struct StatementWork {pub reference:String,pub description:String,pub amount:Option<i64>}
+pub struct StatementWork {pub reference:String,pub date:Option<String>,pub description:String,pub quantity:Option<i64>,pub amount:Option<i64>}
 #[derive(Debug,Clone)]
-pub struct StatementInvoice {pub reference:String,pub date:String,pub total:i64,pub paid:i64,pub lines:Vec<InvoiceDetail>}
+pub struct StatementInvoice {pub reference:String,pub date:String,pub total:i64,pub paid:i64,pub lines:Vec<StatementWork>}
+#[derive(Debug,Clone)]
+pub struct StatementReceipt {pub date:String,pub method:String,pub amount:i64}
 #[derive(Debug,Clone)]
 pub struct CustomerStatement {
     pub dentist_id:i64,pub client:String,pub date:String,pub issuer:InvoiceIdentity,
-    pub invoices:Vec<StatementInvoice>,pub delivered:Vec<StatementWork>,pub advance:i64,
+    pub invoices:Vec<StatementInvoice>,pub delivered:Vec<StatementWork>,pub advance:i64,pub last_receipt:Option<StatementReceipt>,
 }
 pub fn customer_statement(path:&Path,dentist:i64)->SqlResult<CustomerStatement>{
     let mut c=open(path)?;
@@ -718,16 +720,23 @@ pub fn customer_statement(path:&Path,dentist:i64)->SqlResult<CustomerStatement>{
         let rows=q.query_map([dentist],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?)))?;
         for row in rows{
             let (id,reference,date,total,paid)=row?;
-            let mut lines=tx.prepare("SELECT description,amount_minor FROM invoice_lines WHERE invoice_id=?1 UNION ALL SELECT description,amount_minor FROM legacy_invoice_details WHERE invoice_id=?1")?;
-            let items=lines.query_map([id],|r|Ok(InvoiceDetail{description:r.get(0)?,amount:r.get(1)?}))?.collect::<SqlResult<Vec<_>>>()?;
+            let mut lines=tx.prepare("SELECT o.reference,l.description,l.quantity,l.amount_minor FROM invoice_lines l JOIN prostheses p ON p.id=l.prosthesis_id JOIN orders o ON o.id=p.order_id WHERE l.invoice_id=?1 UNION ALL SELECT i.order_reference,l.description,NULL,l.amount_minor FROM legacy_invoice_details l JOIN invoices i ON i.id=l.invoice_id WHERE l.invoice_id=?1")?;
+            let items=lines.query_map([id],|r|Ok(StatementWork{reference:r.get(0)?,date:Some(date.clone()),description:r.get(1)?,quantity:r.get(2)?,amount:Some(r.get(3)?)}))?.collect::<SqlResult<Vec<_>>>()?;
             invoices.push(StatementInvoice{reference,date,total,paid,lines:items});
         }
     }
     let delivered={
-        let mut q=tx.prepare("SELECT o.reference,p.kind,p.material,p.agreed_price_minor FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE o.dentist_id=?1 AND o.cancelled=0 AND p.stage='livree' AND NOT EXISTS(SELECT 1 FROM invoice_orders io WHERE io.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM invoices i WHERE i.order_id=o.id) ORDER BY o.id,p.id")?;
-        let rows=q.query_map([dentist],|r|Ok(StatementWork{reference:r.get(0)?,description:format!("{} / {}",r.get::<_,String>(1)?,r.get::<_,String>(2)?),amount:r.get(3)?}))?;
+        let mut q=tx.prepare("SELECT o.reference,p.kind,p.material,p.tooth_numbers,p.agreed_price_minor,p.agreed_quantity,(SELECT date(MAX(h.changed_at)) FROM stage_history h WHERE h.prosthesis_id=p.id AND h.new_stage='livree') FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE o.dentist_id=?1 AND o.cancelled=0 AND p.stage='livree' AND NOT EXISTS(SELECT 1 FROM invoice_orders io WHERE io.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM invoices i WHERE i.order_id=o.id) ORDER BY o.id,p.id")?;
+        let rows=q.query_map([dentist],|r|Ok(StatementWork{reference:r.get(0)?,date:r.get(6)?,description:format!("{} / {} / {}",r.get::<_,String>(1)?,r.get::<_,String>(2)?,crate::dental_catalogue::format_fdi(&r.get::<_,String>(3)?)),quantity:r.get(5)?,amount:r.get(4)?}))?;
         rows.collect::<SqlResult<Vec<_>>>()?
     };
+    // Actual receipts, not later allocations of an advance. Include legacy direct
+    // payments only when they have no linked receipt, so nothing is counted twice.
+    let last_receipt={
+        let mut q=tx.prepare("SELECT event_date,method,amount_minor FROM (SELECT COALESCE(transaction_date,date(created_at)) AS event_date,method,amount_minor, id,1 AS source FROM customer_receipts WHERE dentist_id=?1 UNION ALL SELECT date(p.paid_on),p.method,p.amount_minor,p.id,0 FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 AND p.receipt_id IS NULL) WHERE event_date IS NOT NULL ORDER BY event_date DESC,source DESC,id DESC LIMIT 1")?;
+        let mut rows=q.query([dentist])?;
+        match rows.next()?{Some(row)=>Some(StatementReceipt{date:row.get(0)?,method:row.get(1)?,amount:row.get(2)?}),None=>None}
+    };
     tx.commit()?;
-    Ok(CustomerStatement{dentist_id:dentist,client,date,issuer,invoices,delivered,advance})
+    Ok(CustomerStatement{dentist_id:dentist,client,date,issuer,invoices,delivered,advance,last_receipt})
 }

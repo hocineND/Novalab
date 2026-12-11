@@ -233,70 +233,146 @@ pub(crate) fn preview_export(dir:&Path,invoice:&Invoice,doc:&crate::database::In
 }
 
 
-/// A read-only customer statement, intentionally distinct from an issued invoice.
-/// Uses recorded invoice totals, not a recalculation from current prices.
+/// A5 work statement, modeled on the approved purple print layout.
+/// The statement never posts debt, issues an invoice or mutates a payment.
 pub fn render_statement(doc:&crate::database::CustomerStatement)->io::Result<Vec<u8>>{
     use std::fmt::Write as _;
+    use crate::database::{CustomerStatement,StatementWork};
+    const PURPLE:&str="0.42 0.26 0.61";
+    const PALE:&str="0.95 0.93 0.97";
+    const INK:&str="0.13 0.15 0.18";
+    const MUTED:&str="0.37 0.40 0.46";
+    const RULE:&str="0.83 0.84 0.87";
+    fn cash(v:i64)->String{let s=money(v,"dzd");if v%100==0{s.replace(",00 DA"," DA")}else{s}}
+    // Conservative Helvetica widths in thousandths of an em. Financial amounts
+    // have exact digit/space widths; other glyphs get extra room when wrapping.
+    fn width(s:&str,size:i32,bold:bool)->f32{
+        s.chars().map(|c|match c{'0'..='9'=>556,' '|','|'.'|':'|';'|'/'=>278,'-'=>333,'D'=>722,'A'=>if bold{722}else{667},'I'|'i'|'l'=>278,'M'|'W'|'m'|'w'=>950,'A'..='Z'=>760,_=>620}).sum::<i32>() as f32 * size as f32/1000.0
+    }
+    fn fit(s:&str,size:i32,max:f32,bold:bool)->i32{
+        let mut n=size;while n>5&&width(s,n,bold)>max{n-=1;}n
+    }
+    fn right(s:&mut String,x:i32,y:i32,size:i32,max:f32,bold:bool,t:&str)->io::Result<()>{
+        let n=fit(t,size,max,bold);
+        line(s,x-width(t,n,bold).ceil() as i32,y,n,bold,t)
+    }
+    fn wrapped(t:&str,size:i32,max:f32,bold:bool)->Vec<String>{
+        let mut out=Vec::new();let mut part=String::new();
+        for word in t.split_whitespace(){
+            let candidate=if part.is_empty(){word.to_owned()}else{format!("{part} {word}")};
+            if width(&candidate,size,bold)<=max{part=candidate;continue;}
+            if !part.is_empty(){out.push(std::mem::take(&mut part));}
+            for c in word.chars(){part.push(c);if width(&part,size,bold)>max{part.pop();out.push(std::mem::take(&mut part));part.push(c);}}
+        }
+        if !part.is_empty(){out.push(part);}
+        if out.is_empty(){out.push(String::new());}out
+    }
+    fn color(s:&mut String,c:&str){writeln!(s,"{c} rg").unwrap();}
+    fn rule(s:&mut String,y:i32){writeln!(s,"{RULE} RG 0.5 w 25 {y} m 394 {y} l S").unwrap();}
+    fn band(s:&mut String,y:i32,h:i32){
+        // Rounded corners, drawn with native PDF Bezier curves (no dependency).
+        let (x0,x1,r)=(25,394,5);let b=y-h;let k=3;
+        writeln!(s,"{PALE} rg {} {b} m {} {b} l {} {b} {x1} {} {x1} {} c {x1} {} l {x1} {} {} {y} {} {y} c {} {y} l {} {y} {x0} {} {x0} {} c {x0} {} l {x0} {} {} {b} {} {b} c h f",x0+r,x1-r,x1-r+k,b+r-k,b+r,y-r,y-r+k,x1-r+k,x1-r,x0+r,x0+r-k,y-r+k,y-r,b+r,b+r-k,x0+r-k,x0+r).unwrap();
+    }
+    fn table_head(s:&mut String,y:i32)->io::Result<()>{
+        band(s,y,24);color(s,PURPLE);
+        line(s,33,y-15,9,true,"Date / Réf.")?;
+        line(s,122,y-15,9,true,"Travail")?;
+        right(s,305,y-15,9,24.0,true,"Qté")?;
+        right(s,386,y-15,9,70.0,true,"Montant")
+    }
+    fn start(doc:&CustomerStatement,n:usize,table:bool)->io::Result<(String,i32)>{
+        let mut s=String::new();
+        color(&mut s,PURPLE);line(&mut s,25,557,15,true,"NOVALAB")?;
+        color(&mut s,INK);right(&mut s,394,558,13,220.0,true,"RELEVÉ DE TRAVAUX")?;
+        color(&mut s,MUTED);line(&mut s,25,542,8,false,"Laboratoire de prothèse dentaire")?;
+        right(&mut s,394,542,8,140.0,false,"Suivi interne")?;
+        let mut top=527;
+        if !doc.issuer.name.trim().is_empty(){color(&mut s,INK);for part in wrapped(&doc.issuer.name,8,210.0,false){line(&mut s,25,top,8,false,&part)?;top-=10;}}
+        rule(&mut s,top);top-=21;
+        color(&mut s,MUTED);line(&mut s,25,top,8,false,"Cabinet dentaire")?;right(&mut s,394,top,8,150.0,false,"Période")?;
+        top-=17;color(&mut s,INK);
+        right(&mut s,394,top,9,155.0,false,"Historique complet")?;
+        right(&mut s,394,top-12,8,155.0,false,&format!("Au {}",crate::order_tools::display_date(&doc.date)))?;
+        for part in wrapped(&doc.client,12,205.0,true){line(&mut s,25,top,12,true,&part)?;top-=14;}
+        top-=16;let top=top.min(462);
+        if top<240{return Err(io::Error::new(io::ErrorKind::InvalidInput,"Coordonnées trop longues pour le relevé."));}
+        rule(&mut s,46);color(&mut s,MUTED);
+        line(&mut s,25,33,7,false,"Document de suivi interne - ne constitue pas une facture fiscale.")?;
+        right(&mut s,394,19,7,60.0,false,&format!("Page {n}"))?;
+        if table{table_head(&mut s,top)?;}
+        Ok((s,if table{top-24}else{top}))
+    }
+    fn space(doc:&CustomerStatement,pages:&mut Vec<String>,y:&mut i32,h:i32,table:bool)->io::Result<()>{
+        if *y-h<60{let (s,top)=start(doc,pages.len()+1,table)?;pages.push(s);*y=top;}Ok(())
+    }
+    fn section(doc:&CustomerStatement,pages:&mut Vec<String>,y:&mut i32,label:&str)->io::Result<()>{
+        space(doc,pages,y,50,true)?;let s=pages.last_mut().unwrap();color(s,PURPLE);
+        line(s,33,*y-17,9,true,label)?;*y-=25;Ok(())
+    }
+    fn item(doc:&CustomerStatement,pages:&mut Vec<String>,y:&mut i32,w:&StatementWork)->io::Result<()>{
+        let refs=wrapped(&w.reference,7,83.0,false);
+        let desc=wrapped(&w.description,9,156.0,false);
+        let date=w.date.as_deref().map(crate::order_tools::display_date).unwrap_or_else(||"-".into());
+        let qty=w.quantity.map(|n|n.to_string()).unwrap_or_else(||"-".into());
+        let amount=w.amount.map(cash).unwrap_or_else(||"À confirmer".into());
+        // Split exceptionally long descriptions across pages, never clip or omit them.
+        let count=desc.len().max(refs.len()+1);
+        for k in 0..count{
+            space(doc,pages,y,if k==0{34}else{13},true)?;
+            let s=pages.last_mut().unwrap();if k==0{*y-=11;color(s,INK);line(s,33,*y,8,false,&date)?;
+                right(s,305,*y,9,23.0,false,&qty)?;right(s,386,*y,9,72.0,false,&amount)?;
+            }
+            if let Some(part)=desc.get(k){color(s,INK);line(s,122,*y,9,false,part)?;}
+            if k>0{if let Some(part)=refs.get(k-1){color(s,MUTED);line(s,33,*y,7,false,part)?;}}
+            *y-=11;
+        }
+        *y-=8;rule(pages.last_mut().unwrap(),*y);Ok(())
+    }
     let invalid=||io::Error::new(io::ErrorKind::InvalidData,"Montants incohérents dans le relevé.");
-    let mut billed=0i64;let mut paid=0i64;let mut unbilled=0i64;let mut missing=0usize;
+    let mut billed=0i64;let mut paid=0i64;let mut pending=0i64;let mut missing=0usize;
     for i in &doc.invoices{
         if i.total<0||i.paid<0||i.paid>i.total{return Err(invalid());}
-        billed=billed.checked_add(i.total).ok_or_else(invalid)?;
-        paid=paid.checked_add(i.paid).ok_or_else(invalid)?;
+        billed=billed.checked_add(i.total).ok_or_else(invalid)?;paid=paid.checked_add(i.paid).ok_or_else(invalid)?;
     }
-    for w in &doc.delivered{match w.amount{Some(v) if v>=0=>unbilled=unbilled.checked_add(v).ok_or_else(invalid)?,Some(_)=>return Err(invalid()),None=>missing+=1}}
+    for w in &doc.delivered{match w.amount{Some(v) if v>=0=>pending=pending.checked_add(v).ok_or_else(invalid)?,Some(_)=>return Err(invalid()),None=>missing+=1}}
     if doc.advance<0{return Err(invalid());}
-    let mut pages=Vec::new();let mut y=0;
-    fn start(doc:&crate::database::CustomerStatement,n:usize)->io::Result<String>{
-        let mut s=String::from("0.12 0.19 0.29 rg\n");
-        line(&mut s,42,800,21,true,"RELEVÉ DE TRAVAUX")?;
-        line(&mut s,42,779,10,false,"Document de suivi - ne constitue pas une facture")?;
-        line(&mut s,42,757,10,true,&format!("Situation au {} - historique complet",doc.date))?;
-        for (i,p) in wrap(&doc.client,70).into_iter().take(3).enumerate(){line(&mut s,42,739-i as i32*12,10,false,&p)?;}
-        let name=if doc.issuer.name.trim().is_empty(){"Laboratoire de prothèses dentaires"}else{&doc.issuer.name};
-        for (i,p) in wrap(name,70).into_iter().take(2).enumerate(){line(&mut s,42,700-i as i32*12,9,false,&p)?;}
-        line(&mut s,42,35,9,false,&format!("Novalab | Relevé de travaux | Page {n}"))?;
-        Ok(s)
-    }
-    fn room(doc:&crate::database::CustomerStatement,pages:&mut Vec<String>,y:&mut i32,need:i32)->io::Result<()>{
-        if *y-need<65{pages.push(start(doc,pages.len()+1)?);*y=665;}Ok(())
-    }
-    fn row(doc:&crate::database::CustomerStatement,pages:&mut Vec<String>,y:&mut i32,label:&str,value:&str,bold:bool)->io::Result<()>{
-        for (index,part) in wrap(label,65).iter().enumerate(){
-            room(doc,pages,y,16)?;
-            let s=pages.last_mut().unwrap();line(s,42,*y,10,bold,part)?;
-            if index==0&&!value.is_empty(){line(s,443,*y,9,bold,value)?;}
-            *y-=16;
-        }
-        Ok(())
-    }
-    room(doc,&mut pages,&mut y,16)?;
-    row(doc,&mut pages,&mut y,"Travaux enregistrés au compte","",true)?;
-    if doc.invoices.is_empty(){row(doc,&mut pages,&mut y,"Aucun montant facturé enregistré.","",false)?;}
+    let (page,mut y)=start(doc,1,true)?;let mut pages=vec![page];
     for i in &doc.invoices{
-        room(doc,&mut pages,&mut y,48)?;
-        row(doc,&mut pages,&mut y,&format!("{} - {}",i.date,i.reference),&money(i.total,"dzd"),true)?;
-        for item in &i.lines{row(doc,&mut pages,&mut y,&item.description,&money(item.amount,"dzd"),false)?;}
-        row(doc,&mut pages,&mut y,"Règlements affectés",&money(i.paid,"dzd"),false)?;
-        row(doc,&mut pages,&mut y,"Reste dû",&money(i.total-i.paid,"dzd"),false)?;
-        y-=8;
+        let sum=i.lines.iter().try_fold(0i64,|acc,w|{let v=w.amount?;if v<0{None}else{acc.checked_add(v)}});
+        if !i.lines.is_empty()&&sum==Some(i.total){for w in &i.lines{item(doc,&mut pages,&mut y,w)?;}}
+        else{item(doc,&mut pages,&mut y,&StatementWork{reference:i.reference.clone(),date:Some(i.date.clone()),description:"Montant enregistré (détail non rapproché)".into(),quantity:None,amount:Some(i.total)})?;}
     }
-    room(doc,&mut pages,&mut y,48)?;
-    row(doc,&mut pages,&mut y,"Travaux livrés en attente de facturation","",true)?;
-    if doc.delivered.is_empty(){row(doc,&mut pages,&mut y,"Aucun travail livré en attente.","",false)?;}
-    for w in &doc.delivered{
-        row(doc,&mut pages,&mut y,&format!("{} - {}",w.reference,w.description),&w.amount.map(|v|money(v,"dzd")).unwrap_or_else(||"À confirmer".into()),false)?;
+    if doc.invoices.is_empty(){section(doc,&mut pages,&mut y,"Aucun travail enregistré au compte")?;}
+    // Keep billed debt and unbilled delivered work visible, but distinct.
+    if !doc.delivered.is_empty(){
+        section(doc,&mut pages,&mut y,"Livré en attente de facturation")?;
+        for w in &doc.delivered{item(doc,&mut pages,&mut y,w)?;}
     }
-    room(doc,&mut pages,&mut y,150)?;
-    writeln!(pages.last_mut().unwrap(),"0.65 0.70 0.75 RG 42 {y} m 553 {y} l S").unwrap();y-=20;
-    row(doc,&mut pages,&mut y,"Total facturé",&money(billed,"dzd"),false)?;
-    row(doc,&mut pages,&mut y,"Règlements affectés",&money(paid,"dzd"),false)?;
-    row(doc,&mut pages,&mut y,"Solde facturé restant dû",&money(billed-paid,"dzd"),true)?;
-    row(doc,&mut pages,&mut y,"Avance disponible (non affectée)",&money(doc.advance,"dzd"),false)?;
-    row(doc,&mut pages,&mut y,"Livré non facturé - prix convenus connus",&money(unbilled,"dzd"),false)?;
-    if missing>0{row(doc,&mut pages,&mut y,&format!("{missing} travail(aux) sans prix convenu : montant incomplet."),"",true)?;}
-    row(doc,&mut pages,&mut y,"Les travaux non facturés ne sont pas inclus dans le solde facturé.","",false)?;
-    encode_pages(pages)
+    let mut extra=0;
+    if doc.advance>0{extra+=15;}
+    if !doc.delivered.is_empty(){extra+=30;}
+    if missing>0{extra+=13;}
+    let receipt_text=doc.last_receipt.as_ref().map(|r|format!("Dernier règlement : {} - {} - {}",crate::order_tools::display_date(&r.date),r.method,cash(r.amount)));
+    let receipt_lines=receipt_text.as_ref().map(|t|wrapped(t,8,360.0,false)).unwrap_or_default();
+    let height=110+extra+(receipt_lines.len() as i32)*11;
+    space(doc,&mut pages,&mut y,height,false)?;
+    let s=pages.last_mut().unwrap();y-=23;
+    color(s,MUTED);line(s,33,y,9,false,if doc.delivered.is_empty(){"Total des travaux"}else{"Total des travaux enregistrés"})?;
+    color(s,INK);right(s,386,y,11,115.0,true,&cash(billed))?;y-=22;
+    color(s,MUTED);line(s,33,y,9,false,"Montant déjà réglé")?;
+    color(s,INK);right(s,386,y,11,115.0,true,&cash(paid))?;y-=7;
+    band(s,y,38);color(s,PURPLE);line(s,33,y-22,12,true,"Reste à payer")?;
+    right(s,386,y-23,17,210.0,true,&cash(billed-paid))?;y-=52;
+    color(s,MUTED);
+    if doc.advance>0{line(s,33,y,8,false,"Avance disponible (non affectée)")?;right(s,386,y,9,110.0,false,&cash(doc.advance))?;y-=15;}
+    if !doc.delivered.is_empty(){
+        line(s,33,y,8,false,"Livré non facturé - prix connus")?;right(s,386,y,9,110.0,false,&cash(pending))?;y-=14;
+        line(s,33,y,7,false,"Non inclus dans le reste à payer ci-dessus.")?;y-=16;
+    }
+    if missing>0{line(s,33,y,8,false,&format!("{missing} travail(aux) à prix non renseigné."))?;y-=13;}
+    for part in receipt_lines{line(s,25,y,8,false,&part)?;y-=11;}
+    encode_sized_pages(pages.into_iter().map(|s|(420,595,s)).collect())
 }
 pub fn export_statement(dir:&Path,doc:&crate::database::CustomerStatement)->io::Result<PathBuf>{
     let bytes=render_statement(doc)?;std::fs::create_dir_all(dir)?;
@@ -312,13 +388,17 @@ pub fn export_statement(dir:&Path,doc:&crate::database::CustomerStatement)->io::
 #[cfg(test)]
 #[test]fn statement_pdf_is_read_only_summary(){
     use crate::database::{CustomerStatement,StatementInvoice,StatementWork};
-    let mut d=CustomerStatement{dentist_id:1,client:"Dr Exemple".into(),date:"2026-12-11".into(),issuer:Default::default(),invoices:vec![StatementInvoice{reference:"CMD-1".into(),date:"2026-12-01".into(),total:800000,paid:200000,lines:vec![]}],delivered:vec![StatementWork{reference:"CMD-2".into(),description:"Couronne".into(),amount:None};100],advance:100000};
+    let mut d=CustomerStatement{dentist_id:1,client:"Dr Exemple".into(),date:"2026-12-11".into(),issuer:Default::default(),invoices:vec![StatementInvoice{reference:"CMD-1".into(),date:"2026-12-01".into(),total:800000,paid:200000,lines:vec![]}],delivered:vec![StatementWork{reference:"CMD-2".into(),date:None,description:"Couronne".into(),quantity:None,amount:None};100],advance:100000,last_receipt:None};
     let bytes=render_statement(&d).unwrap();
     assert!(bytes.starts_with(b"%PDF-1.4"));
     let text=String::from_utf8_lossy(&bytes);
     assert!(!text.contains("/Count 1 /Kids"));
-    assert!(text.contains(&literal("Document de suivi - ne constitue pas une facture").unwrap()));
-    assert!(text.contains(&literal("Solde facturé restant dû").unwrap()));
-    assert!(text.contains(&literal(&money(600000,"dzd")).unwrap()));
+    assert!(text.contains("/MediaBox [0 0 420 595]"));
+    assert!(text.contains(&literal("Document de suivi interne - ne constitue pas une facture fiscale.").unwrap()));
+    assert!(text.contains(&literal("Reste à payer").unwrap()));
+    assert!(text.contains(&literal("6 000 DA").unwrap()));
+    d.delivered.clear();d.advance=0;
+    let compact=String::from_utf8_lossy(&render_statement(&d).unwrap()).into_owned();
+    assert!(compact.contains("/Count 1 /Kids"));
     d.invoices[0].paid=900000;assert!(render_statement(&d).is_err());
 }
