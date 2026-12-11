@@ -1,6 +1,5 @@
 # R1 — Dossier maître
-- Completed (candidate): shared case selection and existing linked-file panel (photos, 3D, import/export, revisions); admin reception-stage prescription edit using the existing form and save checks; reset stale case context on selection changes.
-- Validation: source-only candidate; two case-context tests added, not executed. Requires GitHub Actions validation on this commit.
-- Next: validate this batch, then integrate existing production, consumption, costing and delivery actions.
-- Blockers: no local Rust compiler/network checkout; Windows runtime and vendor acceptance still pending. Do not mark R1 complete.
-- Separate requested candidate: read-only Relevé de travaux PDF (A5 purple reference layout, itemized date/reference/quantity/amount, latest receipt) and Comptes clients default navigation added; no ledger mutations or removal of invoices. Validate together with pending R1 code; R1 scope unchanged.
+- Completed (candidate): central case selection, reception-stage prescription editing, linked assets/photos/3D/revisions; separate read-only A5 Relevé de travaux and Comptes clients navigation.
+- Validation: build #169 failed with E0597 in dossiers; corrected temporary-vector borrow and captured selection by value. Tests and corrected Windows build pending.
+- Next: verify corrective build once; if successful, integrate existing production, consumption, costing and delivery actions within R1.
+- Blockers: no local Rust compiler/network checkout; runtime and vendor acceptance pending. Stop if corrective validation fails; R1 incomplete.

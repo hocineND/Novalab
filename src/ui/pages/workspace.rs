@@ -941,11 +941,12 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         patients=patients.push(button(text(patient.clone())).width(Length::Fill).style(move|theme,status|if selected{theme::primary(theme,status)}else{theme::secondary(theme,status)}).on_press(Message::DossierPatient(patient)));
     }
     let mut jobs=column![text("Travaux du cabinet").size(theme::HEADING)].spacing(theme::SPACE);
-    for o in orders.iter().filter(|o|a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)&&matches_query(&a.search,&[&o.patient_ref,&o.reference])){
+    for o in orders.iter().copied().filter(|o|a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)&&matches_query(&a.search,&[&o.patient_ref,&o.reference])){
         let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
         let title=items.iter().map(|p|p.kind.as_str()).collect::<Vec<_>>().join(" / ");
+        let selected=a.inspected_order==Some(o.id);
         jobs=jobs.push(button(column![text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::BODY),
-            text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref})).size(theme::CAPTION),order_status(o)].spacing(4)).width(Length::Fill).style(move|theme,status|if a.inspected_order==Some(o.id){theme::primary(theme,status)}else{theme::secondary(theme,status)}).on_press(Message::DossierOrder(o.id)));
+            text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref})).size(theme::CAPTION),order_status(o)].spacing(4)).width(Length::Fill).style(move|theme,status|if selected{theme::primary(theme,status)}else{theme::secondary(theme,status)}).on_press(Message::DossierOrder(o.id)));
     }
     let mut details=column![text("Détail du travail").size(theme::HEADING)].spacing(theme::SPACE);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
