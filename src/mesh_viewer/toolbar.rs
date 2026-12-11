@@ -53,6 +53,20 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
     if state.can_measure&&state.measurement.enabled{panel=panel.push(measurement::controls(state.measurement,true).map(Event::Measure));}
     panel.into()
 }
+/// Extents are from raw f64 bounds, not normalized GPU coordinates.
+pub(crate) fn dimensions(mesh:&super::Mesh,m:measurement::Measurement)->Element<'static,Event>{
+    let bounds=mesh.bounds();
+    let [x,y,z]:[f64;3]=std::array::from_fn(|i|bounds.max[i]-bounds.min[i]);
+    let single=mesh.members.is_empty();
+    let mm=single&&m.confirmed_mm();
+    let unit=if mm{"mm (confirmés)"}else{"unités du fichier"};
+    let mut panel=column![text(format!("{} : X {x:.2} · Y {y:.2} · Z {z:.2} · {unit}",if single{"Dimensions"}else{"Dimensions globales"})).size(13)].spacing(3);
+    if single&&!m.enabled{
+        panel=panel.push(iced::widget::checkbox(m.confirmed_mm()).label("Le fichier est en mm (confirmé)").on_toggle(|v|Event::Measure(measurement::Event::Millimetres(v))));
+    }
+    if !single{panel=panel.push(text("Échelle et repère communs non vérifiés.").size(12));}
+    panel.into()
+}
 pub(crate) fn cube(camera:Camera)->Element<'static,Event>{
     let widget:Element<'static,&'static str>=super::orientation_cube::Cube::new(camera.yaw,camera.pitch).into();
     widget.map(Event::Orient)

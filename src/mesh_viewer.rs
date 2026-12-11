@@ -7,6 +7,7 @@ mod obj;
 pub(crate) mod gpu;
 pub(crate) mod scene;
 pub(crate) mod section;
+pub(crate) mod contour;
 pub(crate) mod inspection;
 pub(crate) mod toolbar;
 pub(crate) mod measurement;

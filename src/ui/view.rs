@@ -45,7 +45,15 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     let viewport=container(row![surface,cube].align_y(iced::Alignment::Start)
         .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
         .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
-    let mut panel=column![header,tools,viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    let mut panel=column![header,tools].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    if a.mesh_inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,a.mesh_measurement).map(tool));}
+    panel=panel.push(viewport);
+    if a.mesh_section.contour_active(){
+        panel=panel.push(crate::mesh_viewer::contour::view(mesh.clone(),a.mesh_section,&a.mesh_scene_styles).map(Message::MeshSection));
+    }
+    panel=panel.push(text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION))
+        .push(text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION))
+        .push(text("Axes du fichier · visualisation non métrologique").size(theme::CAPTION));
     if !a.mesh_scene_ids.is_empty(){
         use crate::mesh_viewer::scene::Tint;
         let mut models=column![row![text("Modèles").size(theme::HEADING).width(Length::Fill),

@@ -17,6 +17,7 @@ pub(crate) struct Measurement{
 #[derive(Debug,Clone,Copy)]
 pub(crate) enum Event{Toggle,Millimetres(bool),Clear}
 impl Measurement{
+    pub(crate) fn confirmed_mm(self)->bool{self.millimetres}
     pub(crate) fn update(&mut self,event:Event){
         match event{
             Event::Toggle=>{self.enabled=!self.enabled;self.clear();},

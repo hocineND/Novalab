@@ -407,8 +407,8 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
                     Message::MeshExpand=>{a.mesh_expanded=!a.mesh_expanded;},
                     Message::MeshProjection(projection)=>{a.mesh_projection=*projection;},
                     Message::MeshInspect(event)=>{if let crate::mesh_viewer::inspection::Event::Backfaces(_)=event{a.mesh_measurement.clear();}a.mesh_inspection.update(*event);},
-                    Message::MeshSection(event)=>{a.mesh_section.update(*event);a.mesh_measurement.clear();},
-                    Message::MeshMeasure(event)=>{if a.mesh_mode!=crate::mesh_viewer::gpu::DisplayMode::Wireframe&&preview.mesh.as_ref().is_some_and(|m|m.members.is_empty()){a.mesh_measurement.update(*event);}},
+                    Message::MeshSection(event)=>{a.mesh_section.update(*event);if !matches!(event,crate::mesh_viewer::section::Event::Contour){a.mesh_measurement.clear();}},
+                    Message::MeshMeasure(event)=>{if preview.mesh.as_ref().is_some_and(|m|m.members.is_empty())&&(a.mesh_mode!=crate::mesh_viewer::gpu::DisplayMode::Wireframe||matches!(event,crate::mesh_viewer::measurement::Event::Millimetres(_))){a.mesh_measurement.update(*event);}},
                     Message::MeshPick(_,_,hit)=>{if a.mesh_mode!=crate::mesh_viewer::gpu::DisplayMode::Wireframe&&preview.mesh.as_ref().is_some_and(|m|m.members.is_empty()){a.mesh_measurement.pick(*hit);}},
                     Message::MeshGesture(_,_,dx,dy,ratio,pan)=>{
                         let mut camera=crate::mesh_viewer::gpu::Camera{yaw:preview.yaw,pitch:preview.pitch,zoom:preview.zoom,pan:preview.pan};

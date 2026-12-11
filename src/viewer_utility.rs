@@ -201,8 +201,8 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             }
         },
         Message::Projection(projection)=>state.projection=projection,
-        Message::Section(event)=>{state.section.update(event);state.measurement.clear();},
-        Message::Measure(event)=>{if state.measurement_available(){state.measurement.update(event);}},
+        Message::Section(event)=>{state.section.update(event);if !matches!(event,mesh_viewer::section::Event::Contour){state.measurement.clear();}},
+        Message::Measure(event)=>{if state.measurement_available()||(state.models.len()==1&&matches!(event,mesh_viewer::measurement::Event::Millimetres(_))){state.measurement.update(event);}},
         Message::Inspect(event)=>{if let mesh_viewer::inspection::Event::Backfaces(_)=event{state.measurement.clear();}state.inspection.update(event);},
         Message::Orient(name)=>state.camera.orient(name),
         Message::Reset=>state.camera=Camera::default(),
@@ -248,11 +248,16 @@ fn view(state:&Utility)->Element<'_,Message>{
             .style(|_:&iced::Theme|iced::widget::container::Style{
                 background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()
             });
-        column![tools,
-            row![viewport,models_panel(state)].spacing(8).height(Length::Fill),
-            text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13),
-            text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom · Unités non confirmées").size(12)]
-            .spacing(4).height(Length::Fill).into()
+        let mut workspace=column![viewport].spacing(4).height(Length::Fill);
+        if state.section.contour_active(){
+            let styles:Vec<_>=state.models.iter().map(|m|m.style).collect();
+            workspace=workspace.push(mesh_viewer::contour::view(mesh.clone(),state.section,&styles).map(Message::Section));
+        }
+        let mut panel=column![tools].spacing(4).height(Length::Fill);
+        if state.inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,state.measurement).map(Message::Toolbar));}
+        panel.push(row![workspace,models_panel(state)].spacing(8).height(Length::Fill))
+            .push(text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13))
+            .push(text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(12)).into()
     }else{
         container(text("Ouvrez ou déposez un ou plusieurs fichiers STL, PLY ou OBJ."))
             .center_x(Length::Fill).center_y(Length::Fill).into()

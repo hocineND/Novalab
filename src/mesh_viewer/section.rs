@@ -17,17 +17,22 @@ impl std::fmt::Display for Axis{
     }
 }
 #[derive(Debug,Clone,Copy,Default,PartialEq,Eq)]
-pub(crate) struct Section{axis:Axis,offset:i32,flipped:bool}
+pub(crate) struct Section{axis:Axis,offset:i32,flipped:bool,contour:bool}
 #[derive(Debug,Clone,Copy)]
-pub(crate) enum Event{Axis(Axis),Offset(i32),Flip,Reset}
+pub(crate) enum Event{Axis(Axis),Offset(i32),Flip,Contour,Reset}
 impl Section{
     pub(crate) fn active(self)->bool{self.axis!=Axis::Off}
+    pub(crate) fn contour_active(self)->bool{self.active()&&self.contour}
+    pub(crate) fn plane(self)->Option<(usize,i32)>{
+        Some((match self.axis{Axis::Off=>return None,Axis::X=>0,Axis::Y=>1,Axis::Z=>2},self.offset))
+    }
     pub(crate) fn toggle_event(self)->Event{if self.active(){Event::Reset}else{Event::Axis(Axis::Z)}}
     pub(crate) fn update(&mut self,event:Event){
         match event{
-            Event::Axis(axis)=>self.axis=axis,
-            Event::Offset(value)=>self.offset=value.clamp(-100,100),
+            Event::Axis(axis)=>{if self.axis!=axis{self.contour=false;}self.axis=axis;},
+            Event::Offset(value)=>{let value=value.clamp(-100,100);if self.offset!=value{self.contour=false;}self.offset=value;},
             Event::Flip=>self.flipped=!self.flipped,
+            Event::Contour=>{if self.active(){self.contour=!self.contour;}},
             Event::Reset=>*self=Self::default(),
         }
     }
@@ -46,6 +51,7 @@ pub(crate) fn controls(section:Section)->Element<'static,Event>{
     if section.axis!=Axis::Off{
         bar=bar.push(slider(-100..=100,section.offset,Event::Offset).width(Length::Fill))
             .push(button("Inverser").on_press(Event::Flip))
+            .push(button(if section.contour_active(){"Fermer 2D"}else{"Calculer coupe 2D"}).on_press(Event::Contour))
             .push(button("Réinitialiser").on_press(Event::Reset));
     }
     bar.into()
@@ -66,6 +72,13 @@ mod tests{
         s.update(Event::Flip);
         assert!(!kept(s,[0.25,0.,0.]));
         assert!(kept(s,[-0.25,0.,0.]));
+    }
+    #[test]fn contour_is_explicit_and_plane_motion_invalidates_it(){
+        let mut s=Section::default();s.update(Event::Contour);assert!(!s.contour_active());
+        s.update(Event::Axis(Axis::Z));s.update(Event::Contour);assert!(s.contour_active());
+        s.update(Event::Flip);assert!(s.contour_active());
+        s.update(Event::Offset(10));assert!(!s.contour_active());assert_eq!(s.plane(),Some((2,10)));
+        s.update(Event::Contour);s.update(Event::Axis(Axis::X));assert!(!s.contour_active());
     }
     #[test]fn offset_is_bounded_and_reset_disables(){
         let mut s=Section::default();

@@ -99,7 +99,7 @@ pub(crate) fn vertical<'a>(content:impl Into<iced::Element<'a,Message>>)->iced::
 
 /// Reserve a separate scrollbar lane instead of painting a scrollbar over
 /// the controls. Iced's default scrollable overlays its rail without spacing.
-pub(crate) fn horizontal<'a>(content:impl Into<iced::Element<'a,Message>>)->iced::widget::Scrollable<'a,Message>{
+pub(crate) fn horizontal<'a,M:'a>(content:impl Into<iced::Element<'a,M>>)->iced::widget::Scrollable<'a,M>{
     use iced::{Length,widget::scrollable};
     scrollable(content).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default().width(8).scroller_width(6))).spacing(6).style(overflow_scroll_style).width(Length::Fill)
 }
