@@ -32,7 +32,15 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
     if a.rx.material=="Zircone"{
         let product=[details.manufacturer.as_str(),details.line.as_str(),details.series.as_str()].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" · ");
         if !product.is_empty(){body=body.push(text(format!("Produit : {product}")).size(theme::CAPTION));}
-        else if a.rx.editor.edit_id().is_none(){body=body.push(text("Produit non sélectionné. Choisissez le produit commercial ci-dessous ou configurez la zircone par défaut dans les référentiels.").size(theme::CAPTION));}
+        else if a.rx.editor.edit_id().is_none(){
+            let preferred=crate::database::preferred_zirconia(&a.catalog.dental_references);
+            let name=preferred.map(|t|t.name).unwrap_or("Ceramill Zolid Bion");
+            body=body.push(controls::action_kind(format!("Utiliser {name}"),"check",a.dark,ActionKind::Secondary).on_press(Message::ApplyZirconiaPreference(false)));
+            if preferred.is_none(){body=body.push(text("Aucune préférence de zircone unique active.").size(theme::CAPTION));}
+        }
+        if a.rx.editor.edit_id().is_none()&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&crate::database::preferred_zirconia(&a.catalog.dental_references).is_none(){
+            body=body.push(controls::action_kind("Définir Bion par défaut pour le laboratoire","save",a.dark,ActionKind::Secondary).on_press(Message::ApplyZirconiaPreference(true)));
+        }
     }
     body=body.push(text("Fabrication").size(theme::HEADING));
     for (label,values,value,write) in [

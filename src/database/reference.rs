@@ -82,6 +82,19 @@ pub fn inspection_options<'a>(entries:&'a [ReferenceEntry],kind:&str,quality:boo
     entries.iter().filter(|e|e.active&&inspection_category_applies(&e.category,kind,quality)).collect()
 }
 
+/// Explicit lab default selection, replacing earlier active choices atomically.
+/// Archived choices remain available; no existing prescription is updated.
+pub(crate) fn set_zirconia_preference(path:&Path,key:&str,actor:&crate::auth::Account)->SqlResult<()>{
+    if actor.role!=crate::auth::Role::Admin||!validate(DEFAULT_ZIRCONIA_CATEGORY,key){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let allowed:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get(0))?;
+    if !allowed{return Err(rusqlite::Error::InvalidQuery);}
+    tx.execute("UPDATE dental_reference SET active=0 WHERE category=?1", [DEFAULT_ZIRCONIA_CATEGORY])?;
+    tx.execute("INSERT INTO dental_reference(category,label,active) VALUES(?1,?2,1) ON CONFLICT(category,label) DO UPDATE SET active=1",params![DEFAULT_ZIRCONIA_CATEGORY,key])?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Zircone par défaut modifiée',?2)",params![actor.username,key])?;
+    tx.commit()
+}
 /// Exactly one active preference is required; ambiguity never selects a product.
 pub fn preferred_zirconia(entries:&[ReferenceEntry])->Option<&'static crate::product_templates::Template>{
     let mut active=entries.iter().filter(|e|e.active&&e.category==DEFAULT_ZIRCONIA_CATEGORY);

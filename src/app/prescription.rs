@@ -242,6 +242,19 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             if s=="Autre"{a.rx.rx_custom_material=true;a.rx.material.clear();}
             else{a.rx.rx_custom_material=false;a.rx.material=s;}
         },
+        Message::ApplyZirconiaPreference(save_default)=>{
+            if !a.rx.editor.is_open()||a.rx.editor.edit_id().is_some()||a.rx.material!="Zircone"{return;}
+            if save_default{
+                if role!=Role::Admin{return;}
+                let Some(actor)=a.account.as_ref()else{return;};
+                if let Err(e)=database::set_zirconia_preference(p,"seed-195",actor){a.message=format!("Préférence non enregistrée : {e}");return;}
+                match database::reference_entries(p){Ok(rows)=>a.catalog.dental_references=rows,Err(e)=>{a.message=e.to_string();return;}}
+            }
+            if let Some(t)=database::preferred_zirconia(&a.catalog.dental_references).or_else(||crate::product_templates::get("seed-195")){
+                apply_zirconia_product(a,t);
+                a.message=if save_default{"Zircone par défaut enregistrée pour le laboratoire.".into()}else{"Produit proposé pour cette prescription. Vérifiez-le avant enregistrement.".into()};
+            }
+        },
         Message::ShadeSystem(s)=>{a.rx.prescription.shade_system=s;a.rx.shade.clear();for unit in a.rx.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.rx.prescription.brand=s,Message::Manufacturer(s)=>{
             if a.rx.prescription.manufacturer!=s {
                 a.rx.custom_commercial.remove("Marque");
@@ -309,15 +322,18 @@ fn reset_material_details(a:&mut App){
     d.manufacturer.clear();d.brand.clear();d.line.clear();d.series.clear();
     d.structure.clear();d.translucency.clear();d.method.clear();
     if a.rx.editor.is_open()&&a.rx.editor.edit_id().is_none()&&a.rx.material=="Zircone"{
-        if let Some(t)=database::preferred_zirconia(&a.catalog.dental_references){
-            let identity=t.identity();
-            d.manufacturer=identity.manufacturer.into();d.brand=t.brand.into();
-            d.line=identity.line.into();d.series=identity.series.into();
-            // The configured Bion CAD disc suggests milling. Do not infer
-            // structure, translucency or clinical compatibility from its name.
-            if t.key=="seed-195"{d.method="Usinage".into();}
-        }
+        if let Some(t)=database::preferred_zirconia(&a.catalog.dental_references){apply_zirconia_product(a,t);}
     }
+}
+fn apply_zirconia_product(a:&mut App,t:&crate::product_templates::Template){
+    let identity=t.identity();
+    if identity.material!="Zircone"{return;}
+    for key in ["Fabricant","Marque","Gamme","Série / variante"]{a.rx.custom_commercial.remove(key);}
+    let d=&mut a.rx.prescription;
+    d.manufacturer=identity.manufacturer.into();d.brand=t.brand.into();
+    d.line=identity.line.into();d.series=identity.series.into();
+    // Suggest milling only if no method has been entered by the operator.
+    if t.key=="seed-195"&&d.method.is_empty(){d.method="Usinage".into();}
 }
 
 #[cfg(test)]
@@ -379,6 +395,14 @@ mod direct_order_tests{
         a.catalog.dental_references.clear();
         handle_prescription(&mut a,Message::Material("Zircone".into()),Role::Admin);
         assert!(a.rx.prescription.series.is_empty());assert!(a.rx.prescription.method.is_empty());
+    }
+    #[test]fn explicit_zirconia_choice_preserves_manual_method(){
+        let mut a=App::default();a.path=Some(std::path::PathBuf::from("fixture.db"));
+        a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);
+        a.rx.material="Zircone".into();a.rx.prescription.method="Coulée".into();
+        handle_prescription(&mut a,Message::ApplyZirconiaPreference(false),Role::Secretary);
+        assert_eq!(a.rx.prescription.series,"Bion");assert_eq!(a.rx.prescription.method,"Coulée");
+        assert!(a.catalog.dental_references.is_empty());
     }
     #[test]fn first_prescription_is_required_for_direct_save(){
         let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);
