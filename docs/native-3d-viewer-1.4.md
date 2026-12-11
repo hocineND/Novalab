@@ -110,3 +110,6 @@ Windows acceptance feedback (build #181): on a half-width window a 184,368-verte
 
 
 Operator dock correction: Open starts an independent viewer process if a scene exists; Add in scene dock preserves all existing models. Four session dock positions, current view/projection/rotation labels only on horizontal edges, contextual orientation/rotation choices, and shared cube visibility toggle. Side positions are icon-only. Compact strips rather than overlaid floating dock; settings persistence pending. Extra windows require GPU acceptance. Freeze remains unresolved; prioritize runtime validation.
+
+
+Operator reported freeze specifically when using Open icon. Source correction: replace blocking rfd FileDialog calls in standalone viewer with rfd AsyncFileDialog tasks for Open, Add and texture selection. One picker at a time; cancellation preserves current scene, stale intent ignored, no scene mutation while picker pending. Independent window semantics preserved. Runtime cause not proven; verify opening/cancelling picker, opening another scene and closing viewer on the affected PC. Move Modèles toggle into dock, keep three icon-plus-text camera controls together in horizontal dock and icon-only side dock; retain all model actions. No new dependencies. Compile/runtime validation pending.

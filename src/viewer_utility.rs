@@ -20,6 +20,9 @@ impl std::fmt::Display for DockPlacement{
 }
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 enum DockMenu{View,Rotation}
+/// Only one native picker may be outstanding. Results identify their intent.
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+enum Picker{Open,Add,Texture}
 #[derive(Default)]
 struct Utility{
     models:Vec<LocalModel>,
@@ -39,6 +42,7 @@ struct Utility{
     texture_visible:bool,
     texture_name:String,
     texture_loading:bool,
+    picker:Option<Picker>,
     models_open:bool,
     settings_open:bool,
     dock_placement:DockPlacement,
@@ -64,6 +68,7 @@ enum Message{
     DockMenu(DockMenu),
     ToggleTheme,
     OpenTexture,
+    Picked(Picker,Vec<PathBuf>),
     Integrity,
     IntegrityFinished(u64,Result<mesh_viewer::integrity::Report,String>),
     TextureLoaded(i64,String,Result<Arc<mesh_viewer::texture::Image>,String>),
@@ -156,7 +161,32 @@ fn load(state:&mut Utility,paths:Vec<PathBuf>)->Task<Message>{
     }
     job(state,move|models|append(models,paths))
 }
+fn pick(state:&mut Utility,kind:Picker)->Task<Message>{
+    if state.picker.is_some()||state.loading||state.texture_loading{return Task::none();}
+    state.picker=Some(kind);
+    // rfd's Windows async backend opens the native COM dialog on its own
+    // thread. Never block the Iced/winit update thread with pick_files().
+    Task::perform(async move{
+        let dialog=rfd::AsyncFileDialog::new();
+        if kind==Picker::Texture{
+            dialog.set_title("Choisir la texture UV du modèle")
+                .add_filter("Image PNG ou JPEG",&["png","jpg","jpeg"])
+                .pick_file().await.map(|f|vec![f.path().to_path_buf()]).unwrap_or_default()
+        }else{
+            dialog.set_title(if kind==Picker::Open{"Ouvrir une nouvelle scène"}else{"Ajouter à la scène actuelle"})
+                .add_filter("Modèles 3D",&["stl","ply","obj","dcm"])
+                .pick_files().await.map(|files|files.into_iter().map(|f|f.path().to_path_buf()).collect()).unwrap_or_default()
+        }
+    },move|paths|Message::Picked(kind,paths))
+}
 fn update(state:&mut Utility,message:Message)->Task<Message>{
+    // Keep the scene stable while a dialog is outstanding. Camera actions
+    // and ordinary view settings remain responsive; closing the window is
+    // still handled by Iced, not by a modal update call.
+    if state.picker.is_some()&&matches!(&message,Message::Load(_)|Message::Clear|Message::Remove(_)){
+        state.status="Terminez d’abord la sélection de fichiers.".into();
+        return Task::none();
+    }
     if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)|Message::IntegrityFinished(..)){return Task::none();}
     match message{
         Message::Integrity=>{
@@ -168,9 +198,16 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         },
         Message::IntegrityFinished(token,result)=>state.integrity.finish(token,result),
         Message::OpenTexture=>{
-            if state.texture_loading||state.models.len()!=1||!state.mesh.as_ref().is_some_and(|m|m.uv().is_some()){return Task::none();}
-            if let Some(path)=rfd::FileDialog::new().set_title("Choisir la texture UV du modèle")
-                .add_filter("Image PNG ou JPEG",&["png","jpg","jpeg"]).pick_file(){
+            if state.models.len()==1&&state.mesh.as_ref().is_some_and(|m|m.uv().is_some()){
+                return pick(state,Picker::Texture);
+            }
+        },
+        Message::Picked(kind,mut paths) if state.picker==Some(kind)=>{
+            state.picker=None;
+            if paths.is_empty(){return Task::none();}
+            if kind==Picker::Texture{
+                if state.models.len()!=1||!state.mesh.as_ref().is_some_and(|m|m.uv().is_some()){return Task::none();}
+                let path=paths.remove(0);
                 let id=state.generation;let name=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
                 let (tx,rx)=futures_channel::oneshot::channel();
                 state.texture_loading=true;
@@ -179,7 +216,17 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
                 }).is_err(){state.texture_loading=false;state.status="Chargement de texture indisponible.".into();return Task::none();}
                 return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Chargement de texture interrompu.".into()))},move|result|Message::TextureLoaded(id,name.clone(),result));
             }
+            if paths.len()>MAX_MODELS{state.status=format!("Sélectionnez au maximum {MAX_MODELS} fichiers.");return Task::none();}
+            if kind==Picker::Open&&!state.models.is_empty(){
+                match std::env::current_exe().and_then(|exe|std::process::Command::new(exe).arg("--viewer").args(&paths).spawn()){
+                    Ok(_)=>state.status.clear(),
+                    Err(error)=>state.status=format!("Impossible d’ouvrir une nouvelle fenêtre : {error}")
+                }
+                return Task::none();
+            }
+            return load(state,paths);
         },
+        Message::Picked(..)=>{},
         Message::TextureLoaded(id,name,result) if id==state.generation&&state.texture_loading=>{
             state.texture_loading=false;
             match result{
@@ -197,22 +244,8 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::DockPlacement(placement)=>{state.dock_placement=placement;state.dock_menu=None;},
         Message::DockMenu(menu)=>state.dock_menu=if state.dock_menu==Some(menu){None}else{Some(menu)},
         Message::ToggleTheme=>state.dark=!state.dark,
-        Message::Open|Message::Add=>{
-            let open=matches!(message,Message::Open);
-            if let Some(paths)=rfd::FileDialog::new().set_title(if open{"Ouvrir une nouvelle scène"}else{"Ajouter à la scène actuelle"})
-                .add_filter("Modèles 3D",&["stl","ply","obj","dcm"]).pick_files(){
-                if paths.len()>MAX_MODELS{state.status=format!("Sélectionnez au maximum {MAX_MODELS} fichiers.");return Task::none();}
-                if open&&!state.models.is_empty(){
-                    // A separate instance owns an independent scene. Native arguments, no shell.
-                    match std::env::current_exe().and_then(|exe|std::process::Command::new(exe).arg("--viewer").args(&paths).spawn()){
-                        Ok(_)=>state.status.clear(),
-                        Err(error)=>state.status=format!("Impossible d’ouvrir une nouvelle fenêtre : {error}")
-                    }
-                    return Task::none();
-                }
-                return load(state,paths);
-            }
-        },
+        Message::Open=>return pick(state,Picker::Open),
+        Message::Add=>return pick(state,Picker::Add),
         Message::Load(paths)=>return load(state,paths),
         Message::Loaded(id,result) if id==state.generation=>{
             state.loading=false;
@@ -316,12 +349,12 @@ fn models_panel(state:&Utility)->Element<'_,Message>{
 }
 fn view(state:&Utility)->Element<'_,Message>{
     let dark=state.dark;
+    let can_pick=!state.loading&&!state.texture_loading&&state.picker.is_none();
     let file_bar=row![
-        toolbar::icon("folder","Ouvrir une scène indépendante",dark,false,(!state.loading).then_some(Message::Open)),
+        toolbar::icon("folder","Ouvrir une scène indépendante",dark,false,can_pick.then_some(Message::Open)),
         text(format!("NovaViewer · {}",state.models.len())).size(15).width(Length::Fill),
-        toolbar::icon("list","Afficher les modèles",dark,state.models_open,(!state.loading&&!state.models.is_empty()).then_some(Message::ToggleModels)),
         toolbar::icon("settings","Options d’affichage",dark,state.settings_open,Some(Message::ToggleSettings)),
-        toolbar::icon("close","Fermer tous les modèles",dark,false,(!state.loading&&!state.models.is_empty()).then_some(Message::Clear))
+        toolbar::icon("close","Fermer tous les modèles",dark,false,(!state.loading&&state.picker.is_none()&&!state.models.is_empty()).then_some(Message::Clear))
     ].spacing(3).align_y(iced::Alignment::Center);
     let content:Element<'_,Message>=if state.loading{
         container(text("Chargement de la scène…")).center_x(Length::Fill).center_y(Length::Fill).into()
@@ -336,16 +369,27 @@ fn view(state:&Utility)->Element<'_,Message>{
         let view_label=if orientation=="Libre"{"Vue libre"}else{orientation};
         let projection_label=state.projection.to_string();
         let rotation_label=state.inspection.rotation.to_string();
-        let mut items=vec![
-            toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(state.models.len()<MAX_MODELS).then_some(Message::Add)),
+        let models_label=format!("Modèles ({})",state.models.len());
+        let scene_items=vec![
+            toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
+            toolbar::setting("list","Afficher / masquer les modèles",&models_label,dark,state.models_open,horizontal,Message::ToggleModels),
+        ];
+        let camera_items=vec![
             toolbar::setting("mesh_view","Choisir une vue",view_label,dark,state.dock_menu==Some(DockMenu::View),horizontal,Message::DockMenu(DockMenu::View)),
             toolbar::setting("mesh_projection","Changer de projection",&projection_label,dark,state.projection==Projection::Perspective,horizontal,Message::Projection(if state.projection==Projection::Orthographic{Projection::Perspective}else{Projection::Orthographic})),
             toolbar::setting("mesh_rotation","Choisir la rotation",&rotation_label,dark,state.dock_menu==Some(DockMenu::Rotation),horizontal,Message::DockMenu(DockMenu::Rotation)),
         ];
-        items.extend(toolbar::dock_items(tool_state).into_iter().map(|item|item.map(Message::Toolbar)));
+        let tools:Vec<Element<'_,Message>>=toolbar::dock_items(tool_state).into_iter().map(|item|item.map(Message::Toolbar)).collect();
         let dock:Element<'_,Message>=if horizontal{
-            container(crate::ui::horizontal(row(items).spacing(2).align_y(iced::Alignment::Center))).width(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
+            // Keep the three labelled camera controls together. Other tools
+            // have their own compact row, rather than scrolling camera labels
+            // out of sight when the window is narrow.
+            let scene_and_tools=scene_items.into_iter().chain(tools);
+            let camera=crate::ui::horizontal(row(camera_items).spacing(2).align_y(iced::Alignment::Center));
+            let actions=crate::ui::horizontal(row(scene_and_tools).spacing(2).align_y(iced::Alignment::Center));
+            container(column![camera,actions].spacing(2)).width(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
         }else{
+            let items=scene_items.into_iter().chain(camera_items).chain(tools);
             container(scrollable(column(items).spacing(2)).height(Length::Fill)).width(48).height(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
         };
         let options=toolbar::context(tool_state).map(Message::Toolbar);
@@ -383,7 +427,7 @@ fn view(state:&Utility)->Element<'_,Message>{
         }
         if state.inspection.axes||state.section.active()||state.measurement.enabled{panel=panel.push(options);}
         if state.models.len()==1&&mesh.uv().is_some(){
-            let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,(!state.texture_loading).then_some(Message::OpenTexture)),
+            let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,can_pick.then_some(Message::OpenTexture)),
                 text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : choisir PNG / JPEG"}else{state.texture_name.as_str()}).size(12)].spacing(4).align_y(iced::Alignment::Center);
             if state.texture.is_some(){
                 bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
@@ -414,7 +458,8 @@ fn view(state:&Utility)->Element<'_,Message>{
         ].spacing(6).align_y(iced::Alignment::Center));
     }
     panel=panel.push(content);
-    if !state.status.is_empty(){panel=panel.push(text(state.status.as_str()).size(13));}
+    if state.picker.is_some(){panel=panel.push(text("Sélection de fichiers…").size(12));}
+    else if !state.status.is_empty(){panel=panel.push(text(state.status.as_str()).size(13));}
     container(panel).padding(6).width(Length::Fill).height(Length::Fill).into()
 }
 pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
@@ -443,6 +488,16 @@ mod tests{
         LocalModel{path:PathBuf::from(format!("{x}.stl")),name:format!("{x}.stl"),
             mesh:Arc::new(Mesh::new(vec![[x,0.,0.],[x+1.,0.,0.],[x,1.,0.]],vec![[0,1,2]]).unwrap()),
             bytes:100,style:ModelStyle::default()}
+    }
+    #[test]fn cancelled_picker_preserves_existing_scene(){
+        let mut state=Utility{models:vec![model(0.)],picker:Some(Picker::Open),..Default::default()};
+        let _=update(&mut state,Message::Picked(Picker::Open,Vec::new()));
+        assert!(state.picker.is_none());assert_eq!(state.models.len(),1);
+    }
+    #[test]fn stale_picker_result_is_ignored(){
+        let mut state=Utility{picker:Some(Picker::Add),..Default::default()};
+        let _=update(&mut state,Message::Picked(Picker::Open,vec![PathBuf::from("other.stl")]));
+        assert_eq!(state.picker,Some(Picker::Add));assert!(!state.loading);
     }
     #[test]fn dock_labels_only_on_horizontal_edges(){
         assert!(DockPlacement::Bottom.horizontal()&&DockPlacement::Top.horizontal());
