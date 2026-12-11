@@ -7,6 +7,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub(crate) struct App {
     pub(crate) window_width:f32,
+    pub(crate) case:CaseState,
     pub(crate) dossier_dentist:Option<i64>,pub(crate) dossier_patient:Option<String>,
     pub(crate) cad_mapping:CadMappingEditor,
     pub(crate) cad_configuration:Option<crate::integrations::configuration_report::Report>,
@@ -112,6 +113,11 @@ pub(crate) struct App {
     pub(crate) search: String,
     pub(crate) list_extra:usize,
 }
+
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) struct CaseState { pub(crate) order:Option<i64>, pub(crate) restoration:Option<i64>, pub(crate) tab:CaseTab }
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum CaseTab { #[default] Summary, Prescription, Files, Production, Traceability, History }
 
 #[derive(Default)]
 pub(crate) struct BillingState {

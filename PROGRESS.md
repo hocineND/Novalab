@@ -1,5 +1,5 @@
 # Novalab — development checkpoint
-- Completed: R1 guarded case switching and direct digital dossier; administrators and technicians can now edit a reception-stage prescription inside Dossiers with the existing form, explicit save, discard confirmation and commercial-change checks. Refresh retains the selected prescription details.
-- Validation: Rust 1.100.1; Linux compilation and suite passed: 226 passed, 0 failed, 2 ignored (`cargo test --locked --features rfd/xdg-portal,rfd/async-std --no-fail-fast`). Windows UI acceptance remains pending.
-- Next: connect production, consumption, costs, delivery and history within the dossier; finish interactive solid 3D viewing. R1 remains incomplete.
-- Blockers: no tooling blocker. Changes committed locally on dev; no release published.
+- Completed: B0 records the shared-dossier architecture and source-only policy; B1 introduces a shared case identity with order, restoration and dossier-tab fields while retaining existing order state as adapters.
+- Validation: source-only; compilation, tests and runtime checks not run, as instructed.
+- Next: connect the shared case identity to the remaining order-selection entry points, then build the reusable dossier presentation from existing prescription and file components.
+- Blockers: no source-access blocker identified. Keep work on `dev`; no release or merge.

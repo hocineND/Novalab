@@ -1,14 +1,16 @@
-# Novalab — active roadmap
+# Novalab — incremental architecture roadmap
 
-Current priority: architectural refactoring. Freeze unrelated features.
+Current focus: shared dossier consolidation. Source-only work continues in small committed batches on `dev`; compile, tests, runtime checks and Actions require an explicit validation request.
 
-- R1 — Dossier maître: complete the central dentist/patient/order workspace. Reuse prescription editing, digital assets, direct interactive 3D viewing, photos, production, material consumption, costs, delivery and history. Preserve permissions and explicit saving. Use adaptive columns/cards and contextual toolbars. No duplicate storage or business logic.
-- R2 — Workflow: Commandes, Production and Livraisons become specialized queues opening the same dossier; Boîte numérique handles incoming unassigned assets.
-- R3 — Architecture: consolidate case state, navigation, shared components and business logic.
-- R4 — UI/UX: coherent French UI, responsive layouts, theme-aware SVG icons, contextual actions, conditional scrolling, consistent dialogs and feedback.
-- R5 — Optimization: remove obsolete paths and duplication; preserve native lightweight performance.
-- R6 — Validation: regression tests, Windows acceptance, migration and integration checks; merge validated dev into main.
+- B0 — Record the approved shared-dossier architecture and source-only workflow.
+- B1 — Add shared selected-case identity and tab semantics; keep existing order contexts as adapters while migrating.
+- B2 — Reuse one dossier presentation for identity, prescription, files and production without duplicating handlers.
+- B3 — Replace the bulky Dossiers browser with a searchable, expandable cabinet → patient → order tree and adaptive detail pane.
+- B4 — Make Commandes a focused reception queue opening the shared dossier.
+- B5 — Make Production a focused work queue using shared dossier actions, consumption, costing and history.
+- B6 — Connect À livrer and Historique to the same dossier while preserving delivery rules.
+- B7 — Consolidate linked files into the dossier Fichiers workspace with existing previews and revision protections.
+- B8 — Remove only code proven obsolete after migration and record honest remaining limitations.
+- V — Separate validation phase, started only at the user's explicit request. No merge or release unless explicitly requested.
 
-Detailed product roadmap: [docs/version-roadmap.md](docs/version-roadmap.md). Existing integration and release requirements remain applicable.
-
-Agents: read PROGRESS.md and ARCHITECTURE.md first. Work on the current phase only unless directed otherwise. Update PROGRESS.md after each coherent batch; change this roadmap only when scope or priorities change.
+Detailed product roadmap: [docs/version-roadmap.md](docs/version-roadmap.md).
