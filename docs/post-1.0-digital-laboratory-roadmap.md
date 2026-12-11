@@ -1,6 +1,6 @@
 # Post-1.0 roadmap — Digital Laboratory Workspace
 
-Agreed 2026-12-10; technical scope retained. The current [feature-first roadmap](../ROADMAP.md) supersedes the earlier freeze and scheduling. Complete functionality first, then refactor after accepted feature completion.
+Agreed 2026-12-10; technical scope retained. The current [roadmap](../ROADMAP.md) supersedes earlier freeze and scheduling. Shared dossier consolidation is active 1.4 functional work, not a separate refactoring phase. See [ARCHITECTURE.md](../ARCHITECTURE.md). Dossiers and Atelier reuse one case and file manager; NovaStock/NovaDoro stay in NovaLab. The original digital inbox is now called À classer and appears only with authorized pending files. Detailed acceptance evidence remains separate from source-only implementation.
 
 ## Design principles
 Native Windows Rust/Iced/WGPU; no WebView requirement. Reuse existing case_files.rs and structured working directories, extend to a shared digital asset registry across orders, dentists, production, personnel, stock/lot traceability, finance, invoicing, quality and delivery. Keep external CAD/CAM software responsible for design and fabrication. Files can have multiple authorized associations without unnecessary duplicate copies. Accept ordinary and technical files, unknown formats included as opaque assets; distinguish format recognition from parsing capability. Never infer patient identity, automatically create an order, change prices, execute a file or silently attach files based on names.

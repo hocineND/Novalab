@@ -1,5 +1,5 @@
 # Native 3D viewer — 1.4
-Active on cumulative dev; stable release acceptance remains separate. Current priority is functional completion, not broad refactoring.
+Active on cumulative dev; stable release acceptance remains separate. The active implementation order and validation status are in [ROADMAP.md](../ROADMAP.md) and [PROGRESS.md](../PROGRESS.md). Reuse NovaViewer from the shared dossier Fichiers tab and standalone utility mode, with explicit case authorization and operation owner IDs. No duplicate renderer or new executable/crate split for the dossier consolidation. Source-only development does not trigger builds or tests unless requested.
 
 ## Architecture decision
 Reuse Iced 0.14's shader widget and its re-exported wgpu backend. No independent GPU device, game engine, WebView or embedded Blender. A single on-demand viewer uses existing digital-file authorization and immutable stored payloads. Parsing runs off the UI thread; GPU upload and rendering remain inside Iced's rendering lifecycle. No continuous animation loop when idle.

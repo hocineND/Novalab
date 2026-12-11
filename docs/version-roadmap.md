@@ -1,24 +1,16 @@
-# Novalab — version roadmap
+# Novalab — historical version roadmap
 
-## Current development policy — 11 December 2026
+## Current policy — 12 December 2026
 
-[ROADMAP.md](../ROADMAP.md) is the authoritative feature-first plan. `dev` is the only cumulative development branch; `main` is the stable line. Prior feature/release branch names, branch merge procedures, feature-freeze instructions and refactoring-first instructions in the historical record below are no longer active. Do not execute them. Preserve their technical acceptance criteria and tested evidence.
+[ROADMAP.md](../ROADMAP.md) is the only active implementation sequence; [ARCHITECTURE.md](../ARCHITECTURE.md) defines the agreed structural/UI decisions, and [PROGRESS.md](../PROGRESS.md) is the restart checkpoint. No independent refactoring plan. dev is the only development branch; main is stable. All old branch names, freeze rules, release sequences and automatic build instructions below are historical and must not be executed.
 
-### 1.4 — Functional dental workspace and NovaViewer
-Finish the active native viewer, then the agreed reception/prescriptions, catalogue and stock, production-based cost estimation, digital files and reviewed external CAD handoffs, payments, printing, delivery, history, workflow and operator UI. Retain historical data, explicit saving, native lightweight behavior, verified registry access and adaptive layouts. Accept the actual Windows installer/updater, permissions, migration and laboratory workflow. DCM support is limited to verified decoder capabilities; no medical DICOM interpretation. No release without approval.
+1.4 now prioritizes incremental shared case consolidation: one Dossier maître from Dossiers or the Atelier queues, with shared context, prescription, file manager, production, traceability and history. Hybrid navigation and conditional À classer are source candidates; they are not Windows-validated. NovaStock and NovaDoro stay inside NovaLab; NovaViewer remains separately launchable with the same installer. Remaining functional scope and deferred 1.5/1.6 work are in the root roadmap.
 
-### 1.5 — Backup, recovery and portability
-Advanced backup of database and associated files, tested restore, safe CAD/CAM directory recovery, portable integration configuration and optional protected cloud backup. Never synchronize a live SQLite database.
-
-### 1.6 — Manufacturing ecosystem and local connectivity
-Verified machine/CAM/printer integrations, multi-order manufacturing and nesting, actual material/resource consumption and reviewed allocation, watched folders, authenticated local iPhone access and scoped photo upload. Validate against the laboratory's actual installed equipment and software.
-
-### Final cleanup — only after feature completion
-Architectural refactoring, obsolete path removal and maintainability consolidation are deferred until the agreed feature set is present and accepted. Fix functional defects and measured performance bottlenecks as needed during development. Do not insert a refactor-only milestone between 1.4, 1.5 and 1.6. Validate after cleanup; no implicit branch merge or publication.
+Agents perform source edits and commit coherent batches without compiling, testing, checking code through commands, running the program or dispatching CI unless the user explicitly requests validation. Do not read this history at each restart. Preserve useful subsystem acceptance criteria and dated evidence; do not treat historical completion claims as evidence of current builds.
 
 ## Historical implementation record
 
-The following dated notes are retained for evidence, feature requirements and provenance. Their old branch instructions and scheduling are superseded by the current policy above.
+The following dated notes are retained for evidence, feature requirements and provenance. Their old branch instructions, scheduling, architecture and validation claims are historical; current policy and checkpoint take precedence.
 
 ## Historical delivery plan — superseded; evidence only
 

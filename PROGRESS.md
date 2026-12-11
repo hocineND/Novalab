@@ -1,5 +1,5 @@
-# 1.4 — Feature-first completion / conditional shelf
-- Completed (source candidate): À classer appears under Dossiers only with pending files; shared notification badge, role-scoped unfiltered count on all pages, refresh after import, close on last association. Technician retains inbox access when needed. Hybrid navigation retained.
-- Validation: source checks and visibility tests added; last Windows pass #183 3437856 (48878932630); UI and viewer changes still uncompiled.
-- Next: Windows validation; check zero/one/many files, filtered inbox, cross-page import, dossier resume and technician access, sidebar sizes, stock categories and viewer runtime/shell acceptance.
-- Blockers: no Windows compiler/runtime or workflow dispatch; stock purchases/movements remain article/lot-scoped, shelf remains a drawer with individual association. No schema, merge or release.
+# 1.4 — Shared dossier consolidation
+- Completed: conditional À classer counter/drawer and hybrid navigation at dcc9883 (source candidate); active documentation aligned to shared dossier target and incremental source-only development. Shared case consolidation has not started.
+- Validation: documentation edits only in this checkpoint; latest verified Windows pass #183 at 3437856 (48878932630). Later viewer/navigation/shelf source changes remain uncompiled and untested.
+- Next: roadmap 1.4 A — consolidate selected order/prosthesis and lifecycle in existing code, preserve role/dirty-editor checks and explicit asynchronous owners; commit one coherent source-only batch, then continue B. Compile/test only if explicitly requested.
+- Blockers: no Windows runtime/compiler or workflow dispatch available in chat; actual installed UI, viewer freeze/shell registration and stock/dossier integration remain unverified. No schema change, merge or release.

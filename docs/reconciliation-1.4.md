@@ -1,5 +1,7 @@
 # 1.4 reconciliation record
 
+> Historical reconciliation record, not an active roadmap. Branch retirement decisions, current source status and work instructions are governed by [ROADMAP.md](../ROADMAP.md), [ARCHITECTURE.md](../ARCHITECTURE.md) and [PROGRESS.md](../PROGRESS.md). The table below describes the earlier reconciliation, not current UI or release acceptance. Later development introduced shared native viewer controls, conditional À classer and hybrid navigation; the shared case consolidation is still pending. The new-order UI registers one restoration at a time; historical grouped orders and the existing database API remain supported.
+
 ## Branch ancestry and source audit (11 December 2026)
 
 The remote heads at the start were `main` d1f8628, `feature/1.3` 8a6473b and `feature/1.4` 78cedae. Both feature heads shared the earlier 1.3 foundation but had diverged: 29 commits were unique to 1.3 and seven to 1.4. `release/1.1` was already deleted remotely; its historical commit f970e72 remains in Git history. `main` had nine unique workflow/version commits. The published `dev` merge dc5707f retains all three branch heads as ancestors; fd75ae8 fixes responsive layout handling. Branch deletion is deliberately deferred until remote archival tags and interactive acceptance exist.
@@ -26,4 +28,4 @@ Run 163 passed Windows `cargo check --all-targets` and automated tests on fd75ae
 
 The subsequent viewer-control change on `dev` is source code only until a later consolidated Windows validation and release. Build 164 does not contain its pan or file-axis controls.
 
-Keep `feature/1.3` and `feature/1.4` until each head is protected by a remote archival tag and interactive Windows acceptance has been performed. Keep historical Releases. `main` remains stable. Only after these gates, retire obsolete branches; never force-push `main` over development work.
+The original archival/branch-retirement instructions are superseded. Current policy is dev only for development and main for validated stable code. No branch creation, deletion, merge, force-push or release without explicit approval. Historical releases and evidence remain preserved.

@@ -5,13 +5,19 @@
 <p align="center">Conçu autour de votre travail, pensé pour simplifier votre quotidien.</p>
 <p align="center">Windows 10/11 x64 · Rust · Iced · SQLite · Développement 1.4</p>
 
-> La branche `main` conserve la version stable. La branche `dev` réunit le travail 1.4 en cours de validation. Utiliser des données fictives jusqu'à acceptation du nouveau paquet.
+> La branche `main` conserve la version stable. La branche `dev` réunit le travail 1.4 en développement. NovaLab n'est pas encore utilisé en production dans le laboratoire ; utiliser des données fictives jusqu'à validation et acceptation.
 
 ## Présentation
 
 Novalab est une application native de gestion de laboratoire de prothèses dentaires. Elle centralise les commandes, les prescriptions, les étapes de fabrication, les matériaux et la gestion financière dans un environnement local, sans serveur web ni dépendance à WampServer.
 
 [Notre philosophie produit](docs/product-philosophy.md)
+
+## Organisation de l'application
+
+Navigation hybride : Accueil, Dossiers, Atelier (Commandes, Production, À livrer, Historique) en haut ; Gestion, NovaStock, NovaDoro, Paramètres, Notifications et Mon compte en bas. À classer apparaît sous Dossiers lorsqu'il reste des fichiers à associer.
+
+La cible 1.4 est un dossier de travail unique, accessible depuis l'arborescence dentiste/patient ou les files opérationnelles de l'Atelier. Cette consolidation reste à implémenter. NovaStock et NovaDoro sont des espaces de NovaLab, pas des exécutables supplémentaires. NovaViewer conserve son lancement autonome avec le même installateur.
 
 ## Fonctionnalités
 
@@ -32,7 +38,7 @@ Les références historiques de coût ne constituent pas une tarification automa
 
 ## Installation
 
-Les installateurs et exécutables portables validés sont disponibles dans les [publications GitHub](https://github.com/hocineND/Novalab/releases). La publication 1.2.0 dépend de la validation du paquet Windows et du contrôle du brouillon.
+Les paquets Windows publiés sont disponibles dans les [publications GitHub](https://github.com/hocineND/Novalab/releases). La cible de distribution est un installateur Windows x64 ; aucun paquet portable supplémentaire n'est requis. Une compilation ou un commit ne signifie pas qu'une mise à jour est publiée.
 
 1. Télécharger l'installateur Windows x64 de la version souhaitée.
 2. Vérifier sa somme SHA-256 à l'aide du fichier SHA256SUMS.txt associé.
@@ -72,10 +78,14 @@ Le [workflow Windows](https://github.com/hocineND/Novalab/actions/workflows/wind
 
 ## Documentation
 
+**Instructions de développement actives :** [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md) et [PROGRESS.md](PROGRESS.md). Les documents de `docs/` complètent les exigences techniques et conservent les jalons historiques ; ils ne constituent pas une seconde feuille de route. Les anciens noms de branches et ordres de travail sont inactifs.
+
+Le développement assisté est réalisé par lots de modifications source sur `dev`, sans compilation ni exécution de tests par l'agent sauf demande explicite. Les commandes ci-dessus restent disponibles pour une validation manuelle.
+
 - [Notes de version 1.2.0](docs/release-1.2.0.md)
 - [Guide de travail 1.4](docs/operator-guide-1.4.md)
 - [État de la réconciliation 1.4](docs/reconciliation-1.4.md)
-- [Feuille de route cumulative](docs/version-roadmap.md)
+- [Historique des jalons](docs/version-roadmap.md)
 - [Notes de version 1.0.0](docs/release-1.0.0.md)
 - [Plan de stabilisation](docs/stabilization-v0.11.0.md)
 - [Historique du développement](docs/development-history.md)

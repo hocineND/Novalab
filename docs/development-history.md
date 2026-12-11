@@ -1,6 +1,6 @@
 # Historique du développement (archive)
 
-Ce document conserve le README historique avant la consolidation 1.0. Les descriptions et limitations anciennes ne sont pas la documentation actuelle.
+Ce document conserve le README historique avant la consolidation 1.0. Les descriptions, limitations, commandes et anciennes branches ne sont pas la documentation actuelle. Voir [ROADMAP.md](../ROADMAP.md), [ARCHITECTURE.md](../ARCHITECTURE.md) et [PROGRESS.md](../PROGRESS.md) pour les instructions actives. L'ancien plan de refactorisation v0.10.0 reste disponible dans l'historique Git, mais n'est plus un fichier actif.
 
 # Novalab
 
@@ -154,7 +154,7 @@ Réception : modification des dates, code patient et observations avant livraiso
 Schéma 22 : annulation/réactivation manuelle par administrateur, confirmation et audit, historique conservé. Commandes annulées exclues de la production et des livraisons ; déclencheurs SQLite bloquent les modifications de prothèses, la facturation et les nouveaux mouvements liés. Aucune suppression automatique. Annulation interdite après livraison partielle ou facturation. Les dossiers numériques restent consultables ; aucune restauration physique du stock automatique.
 
 ## Current development milestone: v0.10.0
-The tested v0.9.1 native baseline (Windows build 93, SQLite schema 22) is consolidated into main. All active UI/UX refactoring is on `refactor/v0.10.0`. Feature expansion is frozen until the refactor is validated. See [refactor plan](docs/refactor-v0.10.0.md). Old ProLab data is reference only; importing it is not required.
+The tested v0.9.1 native baseline (Windows build 93, SQLite schema 22) is consolidated into main. All active UI/UX refactoring is on `refactor/v0.10.0`. Feature expansion is frozen until the refactor is validated. See the historical refactoring plan (retained in Git history, no longer an active document). Old ProLab data is reference only; importing it is not required.
 
 ## Stabilisation v0.11.0
 

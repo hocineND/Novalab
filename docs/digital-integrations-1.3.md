@@ -1,6 +1,6 @@
 # Novalab 1.3 — Self-configuring digital integrations
 
-Status: expanded approved planning scope; isolated discovery/configuration foundations committed, not validated or wired. Application integration only after 1.2 passes validation and is integrated into main.
+Historical 1.3 technical specification. Current implementation sequence and validation status are in [ROADMAP.md](../ROADMAP.md) and [PROGRESS.md](../PROGRESS.md); earlier branch and acceptance sequencing is superseded. Preserve verified adapter boundaries. The shared dossier Fichiers tab should expose contextual reviewed CAD actions, while discovery/configuration stays in Paramètres → Intégrations. Do not infer direct DentalCAD interoperability from discovery or a technical JSON export.
 
 ## Goal
 A dental technician must not need to edit XML, write code, or know command-line parameters. Novalab detects compatible installed applications, proposes integration, explains required changes, obtains administrator approval and validates the result. Support exocad DentalDB/DentalCAD, smart optics dental Scan and Blender initially. Additional brands may be discovered dynamically from DentalDB configuration; functional integration requires documented, tested adapter profiles. See [ecosystem roadmap](dental-ecosystem-roadmap.md).
