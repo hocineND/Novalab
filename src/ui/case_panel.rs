@@ -1,15 +1,9 @@
 use crate::{App,Message,case_files::Folder};
-use iced::{Element,Length,widget::{button,column,container,row,text}};
+use iced::{Element,Length,widget::{column,container,row,text}};
 pub(crate) fn panel(a:&App,order:i64)->Element<'_,Message>{
     let mut panel=column![text("Anciens dossiers de travail — fichiers non enregistrés").size(16),text("Les fichiers existants restent accessibles. Ajoutez les nouveaux fichiers au dossier numérique principal.").size(12)].spacing(8);
-    for pair in Folder::ALL.chunks(3){
-        let mut line=row![].spacing(5);
-        for f in pair{
-            let active=a.documents.case_order==Some(order)&&a.documents.case_folder==Some(*f);
-            line=line.push(button(f.label()).style(if active{crate::ui::theme::primary}else{crate::ui::theme::secondary}).width(Length::Fill).on_press(Message::BrowseCase(order,*f)));
-        }
-        panel=panel.push(line);
-    }
+    panel=panel.push(row![text("Emplacement d’origine").size(14),
+        iced::widget::pick_list(Folder::ALL.to_vec(),a.documents.case_folder,move |f|Message::BrowseCase(order,f)).width(220).style(crate::ui::theme::dropdown)].spacing(8).align_y(iced::Alignment::Center));
     if a.documents.case_order==Some(order){
         if let Some(folder)=a.documents.case_folder{
             panel=panel.push(row![text(folder.label()).size(18).width(Length::Fill),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press(Message::RefreshCase),crate::ui::controls::action("Explorateur","open",a.dark,false).on_press(Message::OpenCaseFolder(order,folder)),crate::ui::controls::icon_action("Fermer le dossier","close",a.dark,Some(Message::CloseCase))].spacing(5));

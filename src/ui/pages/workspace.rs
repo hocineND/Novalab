@@ -824,8 +824,13 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
         for f in a.digital_linked.iter().filter(|f|f.category=="photo").chain(a.digital_linked.iter().filter(|f|f.category!="photo")){
             let target=match f.prosthesis{None=>"Commande entière".into(),Some(id)=>prostheses.iter().find(|p|p.id==id).map(|p|format!("{} · {}",p.kind,crate::dental_catalogue::format_fdi(&p.teeth))).unwrap_or_else(||format!("Prothèse #{id}"))};
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
-            let mut item=column![row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),column![text(&f.name).size(theme::BODY),text(format!("{category} · {target} · {:.1} Mio",f.bytes as f64/1048576.0)).size(theme::CAPTION)].spacing(3).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
-                row![controls::action_kind(if crate::integrations::blender::format(&f.name).is_some_and(|kind|kind!=crate::integrations::blender::Format::Blend){"Voir en 3D"}else{"Aperçu"},"open",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id))),controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE)].spacing(theme::SPACE);
+            let selected=a.digital_preview.as_ref().is_some_and(|(owner,id,_)|*owner==Some(order)&&*id==f.id);
+            let label=format!("{} · {category} · {target} · {:.1} Mio",f.name,f.bytes as f64/1048576.0);
+            let entry=row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),
+                controls::action_kind(label,"open",a.dark,if selected{ActionKind::Primary}else{ActionKind::Quiet}).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+            if !selected{content=content.push(entry);continue;}
+            let mut item=column![entry,
+                controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE);
             if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician))&&crate::integrations::blender::format(&f.name).is_some(){
                 if let Some(session)=a.blender_returns.iter().find(|s|s.order==order&&s.asset==f.id&&a.account.as_ref().is_some_and(|u|s.actor==u.id&&s.session_version==u.session_version)){
                     item=item.push(text("Examiner le retour Blender — choisissez le format envoyé").size(theme::CAPTION));

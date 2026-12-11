@@ -7,6 +7,9 @@ impl Folder{
     pub fn name(self)->&'static str{match self{Self::Root=>"",Self::Prescription=>"01_Prescription",Self::Scans=>"02_Scans",Self::DentalCad=>"03_DentalCAD",Self::Blender=>"04_Blender",Self::Fabrication=>"05_Fabrication",Self::Quality=>"06_Controle_qualite",Self::Delivery=>"07_Livraison"}}
     pub fn label(self)->&'static str{match self{Self::Root=>"Dossier complet",Self::Prescription=>"Prescription",Self::Scans=>"Scans",Self::DentalCad=>"DentalCAD",Self::Blender=>"Blender",Self::Fabrication=>"Fabrication",Self::Quality=>"Contrôle qualité",Self::Delivery=>"Livraison"}}
 }
+impl std::fmt::Display for Folder{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label())}
+}
 fn ensure_dir(path:&Path)->Result<(),String>{
     match std::fs::create_dir(path){Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.to_string())}
     let meta=std::fs::symlink_metadata(path).map_err(|e|e.to_string())?;
