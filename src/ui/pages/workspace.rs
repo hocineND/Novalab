@@ -626,7 +626,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                         .push(text("Motifs prédéfinis").size(theme::CAPTION));
                     for e in database::inspection_options(&a.catalog.dental_references,&p.kind,false){
                         let id=e.id;
-                        controls=controls.push(iced::widget::checkbox(&e.label,a.production.retouch_checks.contains(&id)).size(18).on_toggle(move|v|Message::RetouchCheck(id,v)));
+                        controls=controls.push(iced::widget::checkbox(a.production.retouch_checks.contains(&id)).label(&e.label).size(18).on_toggle(move|v|Message::RetouchCheck(id,v)));
                     }
                     controls=controls.push(crate::ui::controls::field("Autre motif / précisions",&a.production.reason).on_input(Message::Reason))
                         .push(crate::ui::controls::action("Confirmer la retouche","back",a.dark,true).on_press_maybe(a.production.rework_target.as_ref().filter(|_|!a.production.reason.trim().is_empty()||!a.production.retouch_checks.is_empty()).map(|to|Message::Rework(p.id,p.stage.clone(),to.clone()))));
@@ -848,7 +848,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 text("Les fichiers doivent partager les mêmes coordonnées et unités. Aucun recalage automatique.").size(theme::CAPTION)].spacing(4);
             for f in a.digital_linked.iter().filter(|f|crate::mesh_viewer::Format::from_name(&f.name).is_some()){
                 let id=f.id;
-                let check=iced::widget::checkbox(f.name.clone(),a.mesh_scene_selection.contains(&id))
+                let check=iced::widget::checkbox(a.mesh_scene_selection.contains(&id)).label(f.name.clone())
                     .on_toggle_maybe(a.digital_preview_job.is_none().then_some(move|selected|Message::MeshSceneSelect(order,id,selected)));
                 scene=scene.push(check);
             }

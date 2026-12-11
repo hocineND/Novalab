@@ -24,7 +24,7 @@ pub(crate) fn icon(kind:&str,dark:bool,size:u16)->Element<'static,Message>{
     let path=glyph(kind);
     let color=crate::ui::theme::art_color(dark);
     let svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><path d='{path}' fill='{color}' fill-opacity='0.07' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-    image(crate::raster_icons::handle(&svg,192,192)).width(size).height(size).into()
+    image(crate::raster_icons::handle(&svg,192,192)).width(u32::from(size)).height(u32::from(size)).into()
 }
 #[cfg(test)]
 mod tests{

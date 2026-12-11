@@ -1,18 +1,18 @@
 //! Shared visual tokens and semantic styles for the native application.
 use iced::{Color,Theme,Border,widget::{container,button}};
-pub const SPACE:u16=8;
-pub const SECTION:u16=12;
+pub const SPACE:f32=8.0;
+pub const SECTION:f32=12.0;
 pub const PAGE_PADDING:u16=16;
-pub const CAPTION:u16=12;
-pub const BODY:u16=14;
-pub const TITLE:u16=24;
-pub const HEADING:u16=18;
+pub const CAPTION:u32=12;
+pub const BODY:u32=14;
+pub const TITLE:u32=24;
+pub const HEADING:u32=18;
 pub const CONTROL_PADDING:[u16;2]=[9,12];
 pub const FIELD_PADDING:[u16;2]=[9,10];
 pub const CONTROL_HEIGHT:u16=36;
-pub const ICON_SIZE:u16=16;
-pub const ICON_TARGET:u16=40;
-pub const FIELD_GAP:u16=4;
+pub const ICON_SIZE:u32=16;
+pub const ICON_TARGET:u32=40;
+pub const FIELD_GAP:u32=4;
 pub const DIALOG_PADDING:u16=24;
 pub const RADIUS:f32=8.0;
 pub const CONTROL_RADIUS:f32=5.0;
@@ -47,7 +47,7 @@ pub fn palette(dark:bool,accent:&str)->Theme{
         iced::theme::Palette{background:rgb(250,250,251),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),warning:rgb(148,95,20),danger:rgb(174,49,49)}
     };
     p.primary=match accent{"blue"=>rgb(0,95,184),"purple"=>rgb(119,76,170),"green"=>rgb(35,126,91),"slate"=>rgb(80,100,120),_=>p.primary};
-    Theme::custom("Novalab".into(),p)
+    Theme::custom("Novalab",p)
 }
 pub fn panel(theme:&Theme)->container::Style{
     container::Style{background:Some(surface(theme).into()),border:Border{color:outline(theme),width:1.0,radius:RADIUS.into()},..Default::default()}

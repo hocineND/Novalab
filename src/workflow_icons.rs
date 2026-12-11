@@ -27,6 +27,6 @@ pub(crate) fn icon(stage:&str,dark:bool,active:bool,size:u16)->Element<'static,M
     let path=glyph(stage);
     let color=if active{crate::ui::theme::art_color(dark)}else{if dark{"#ADB3BE"}else{"#5A636F"}.to_owned()};
     let svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><path d='{path}' fill='{color}' fill-opacity='0.07' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-    image(crate::raster_icons::handle(&svg,192,192)).width(size).height(size).into()
+    image(crate::raster_icons::handle(&svg,192,192)).width(u32::from(size)).height(u32::from(size)).into()
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn configured_workflow_stages_have_glyphs(){for s in crate::database::OPTIONAL.iter(){assert_ne!(glyph(s.0),GENERIC);}for s in crate::database::STAGES{assert_ne!(glyph(s),GENERIC);}assert_eq!(glyph("unknown"),GENERIC);}}

@@ -217,9 +217,9 @@ fn production_plan_panel(a:&App)->iced::Element<'_,Message>{
     form=form.push(pick_list(choices,None::<Choice>,|c:Choice|Message::PlanAdd(c.0)).placeholder("Ajouter une ressource").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));
     form=form.push(text("Composantes renseignées").size(theme::HEADING))
         .push(text("Cocher signifie que toutes les ressources de cette catégorie sont prévues, ou qu’aucune n’est nécessaire. Sinon le coût reste inconnu.").size(theme::CAPTION))
-        .push(checkbox("Main-d’œuvre complète",e.labour_complete).on_toggle(|v|Message::PlanComplete("labour".into(),v)))
-        .push(checkbox("Machines complètes",e.machine_complete).on_toggle(|v|Message::PlanComplete("machine".into(),v)))
-        .push(checkbox("Charges indirectes complètes",e.overhead_complete).on_toggle(|v|Message::PlanComplete("overhead".into(),v)))
+        .push(checkbox(e.labour_complete).label("Main-d’œuvre complète").on_toggle(|v|Message::PlanComplete("labour".into(),v)))
+        .push(checkbox(e.machine_complete).label("Machines complètes").on_toggle(|v|Message::PlanComplete("machine".into(),v)))
+        .push(checkbox(e.overhead_complete).label("Charges indirectes complètes").on_toggle(|v|Message::PlanComplete("overhead".into(),v)))
         .push(controls::labelled("Minutes d’allocation fixes",controls::field("0",&e.overhead_fixed).on_input(|v|Message::PlanOverheadTime(false,v))))
         .push(controls::labelled("Minutes d’allocation par élément",controls::field("0",&e.overhead_element).on_input(|v|Message::PlanOverheadTime(true,v))))
         .push(text("La base d’allocation est définie par le laboratoire ; elle n’est pas la somme automatique des temps machine et personnel.").size(theme::CAPTION))
@@ -476,7 +476,7 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
             form=form.push(controls::labelled("Fournisseur connu",pick_list(i.suppliers.clone(),i.suppliers.iter().find(|s|*s==&i.receipt_supplier).cloned(),Message::ReceiptSupplier).placeholder("Choisir un fournisseur").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
         }
         form=form.push(controls::labelled("Fournisseur (facultatif)",controls::field("Nom du fournisseur",&i.receipt_supplier).on_input(Message::ReceiptSupplier)))
-            .push(iced::widget::checkbox("Réception par conditionnement",i.receipt_packages).on_toggle(Message::ReceiptPackages));
+            .push(iced::widget::checkbox(i.receipt_packages).label("Réception par conditionnement").on_toggle(Message::ReceiptPackages));
         let received=if i.receipt_packages{
             let size_field=controls::field(unit,&i.receipt_pack_size);
             let size_field=if found.package_quantity.is_some(){size_field}else{size_field.on_input(Message::ReceiptPackSize)};
@@ -730,7 +730,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             let status=c.blocker.as_deref().unwrap_or("Prête à facturer");
             let amount=c.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into());
             let checked=a.billing.invoice_selection.contains(&c.order);
-            group=group.push(row![iced::widget::checkbox("",checked).size(18).on_toggle_maybe((checked||(same&&c.blocker.is_none()&&a.billing.invoice_selection.len()<100)).then_some({let order=c.order;move |_|Message::ToggleInvoiceOrder(order)})),
+            group=group.push(row![iced::widget::checkbox(checked).label("").size(18).on_toggle_maybe((checked||(same&&c.blocker.is_none()&&a.billing.invoice_selection.len()<100)).then_some({let order=c.order;move |_|Message::ToggleInvoiceOrder(order)})),
                 column![text(c.reference.clone()).size(15),text(status).size(12)].spacing(3).width(Length::Fill),text(amount),
                 crate::ui::controls::icon_action("Détails de la commande","eye",a.dark,Some(Message::InvoiceOrder(c.order)))].spacing(8).align_y(iced::Alignment::Center));
         }
@@ -815,7 +815,7 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
         if plan.allocations.is_empty(){form=form.push(text("Aucune facture affectée — avance intégrale.").size(theme::BODY));}
         form=form.push(row![text("Total affecté").width(Length::Fill),text(money(plan.received-plan.advance)).size(theme::HEADING)]);
         if plan.advance>0{
-            form=form.push(container(column![text(format!("Excédent : {}",money(plan.advance))).size(theme::HEADING),text("Le montant reçu sera conservé intégralement. Cet excédent ne règle aucune facture.").size(theme::BODY),iced::widget::checkbox("Conserver cet excédent comme avance client",b.receipt_advance).on_toggle(Message::PaymentAllowAdvance)].spacing(8)).width(Length::Fill).padding(12).style(|t|theme::status_surface(t,theme::Tone::Warning)));
+            form=form.push(container(column![text(format!("Excédent : {}",money(plan.advance))).size(theme::HEADING),text("Le montant reçu sera conservé intégralement. Cet excédent ne règle aucune facture.").size(theme::BODY),iced::widget::checkbox(b.receipt_advance).label("Conserver cet excédent comme avance client").on_toggle(Message::PaymentAllowAdvance)].spacing(8)).width(Length::Fill).padding(12).style(|t|theme::status_surface(t,theme::Tone::Warning)));
         }
         return form.push(text("Aucune transaction n’a encore été enregistrée. Confirmez dans la barre d’action ci-dessous.").size(theme::CAPTION));
     }
@@ -824,7 +824,7 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     form=form.push(text(format!("Reste à régler : {}",money(remaining))).size(theme::HEADING));
     if b.cheque_action.is_empty()&&b.payment_customer.is_some()&&b.credit_available>0&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&b.payment_amount.trim().is_empty()&&b.payment_reference.trim().is_empty(){form=form.push(controls::action_kind("Rembourser une avance","wallet",a.dark,ActionKind::Secondary).on_press(Message::PaymentRefundMode));}
     if b.cheque_action.is_empty()&&(b.credit_available>0||b.use_credit){
-        form=form.push(container(column![text(format!("Avance disponible : {}",money(b.credit_available))).size(theme::HEADING),iced::widget::checkbox("Utiliser une avance déjà encaissée",b.use_credit).on_toggle(Message::PaymentUseCredit)].spacing(8)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Neutral)));
+        form=form.push(container(column![text(format!("Avance disponible : {}",money(b.credit_available))).size(theme::HEADING),iced::widget::checkbox(b.use_credit).label("Utiliser une avance déjà encaissée").on_toggle(Message::PaymentUseCredit)].spacing(8)).padding(10).width(Length::Fill).style(|t|theme::status_surface(t,theme::Tone::Neutral)));
     }
     if b.cheque_action=="cleared"{form=form.push(text(format!("Montant du chèque : {}",money(amount.unwrap_or(0)))).size(24)).push(controls::labelled("Date d’encaissement (AAAA-MM-JJ)",controls::field("AAAA-MM-JJ",&b.cheque_date).on_input(Message::ChequeDate)));}else{form=form.push(controls::labelled(if b.use_credit{"Montant à affecter (DA)"}else{"Montant reçu (DA)"},controls::field("Saisir le montant",&b.payment_amount).on_input(Message::PaymentAmount)));}
     if !b.payment_amount.trim().is_empty()&&amount.is_none_or(|v|v<=0){form=form.push(management_status("Saisissez un montant positif valide.",theme::Tone::Danger));}
@@ -853,7 +853,7 @@ fn payment_form(a:&App,remaining:i64)->Column<'_,Message>{
     }else if b.use_credit{form=form.push(text("Aucun nouvel encaissement : les fonds ont déjà été reçus.").size(theme::CAPTION));}
     if b.payment_customer.is_some()&&(b.payment_method!="Chèque"||b.cheque_action=="cleared"||b.use_credit){
         form=form.push(text("Factures à régler").size(theme::HEADING)).push(text("Affectation chronologique aux factures sélectionnées.").size(theme::CAPTION));
-        for part in &b.receipt_choices{form=form.push(iced::widget::checkbox(format!("{} · {}",part.number,money(part.due)),b.receipt_selection.contains(&part.invoice)).on_toggle(move |_|Message::PaymentSelectInvoice(part.invoice)));}
+        for part in &b.receipt_choices{form=form.push(iced::widget::checkbox(b.receipt_selection.contains(&part.invoice)).label(format!("{} · {}",part.number,money(part.due))).on_toggle(move |_|Message::PaymentSelectInvoice(part.invoice)));}
         if b.receipt_choices.is_empty(){form=form.push(text(if b.use_credit{"Aucune facture impayée à régler avec cette avance."}else{"Aucune facture impayée : versement intégral en avance."}).size(theme::CAPTION));}
         form=form.push(text(format!("Solde sélectionné : {}",money(selected_due))).size(theme::BODY));
     }

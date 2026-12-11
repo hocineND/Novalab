@@ -28,7 +28,7 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
         action("Ajuster à la largeur","fit_width",Some(Message::PdfFit(true))),
     ].spacing(2).align_y(iced::Alignment::Center);
     let horizontal=|r:iced::widget::Row<'a,Message>|crate::ui::controls::horizontal(r);
-    let mut bar=column![title,horizontal(tools),horizontal(row![navigation,zoom].spacing(10).align_y(iced::Alignment::Center)),checkbox("Imprimer à 100 % (taille réelle)",p.actual_size).size(16).text_size(12).on_toggle(Message::PdfActualSize)].spacing(4).padding(8);
+    let mut bar=column![title,horizontal(tools),horizontal(row![navigation,zoom].spacing(10).align_y(iced::Alignment::Center)),checkbox(p.actual_size).label("Imprimer à 100 % (taille réelle)").size(16).text_size(12).on_toggle(Message::PdfActualSize)].spacing(4).padding(8);
     if p.actual_size{bar=bar.push(text("Choisissez le format papier exact dans le dialogue Windows. Les marges matérielles peuvent rogner le document.").size(11));}
     if !p.io_status.is_empty(){bar=bar.push(text(&p.io_status).size(12));}
     let document:Element<'a,Message>=if let Some(bitmap)=&p.bitmap{

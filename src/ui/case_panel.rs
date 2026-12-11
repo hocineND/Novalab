@@ -11,7 +11,7 @@ pub(crate) fn panel(a:&App,order:i64)->Element<'_,Message>{
         if pdf{item=item.push(iced::widget::button(label).width(Length::Fill).style(crate::ui::theme::quiet).on_press_maybe(preview));}else{item=item.push(label);}
         // Migration is optional for existing generated PDFs. No Explorer launch.
         if !pdf{item=item.push(crate::ui::controls::action("Associer au travail","upload",a.dark,false).on_press_maybe(a.documents.case_job.is_none().then_some(Message::MigrateLegacy(entry.folder,entry.name.clone()))));}
-        list=list.push(item).push(iced::widget::horizontal_rule(1));
+        list=list.push(item).push(iced::widget::rule::horizontal(1));
     }
     let panel=column![row![text("Documents existants").size(16).width(Length::Fill),crate::ui::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::RefreshCase))].align_y(iced::Alignment::Center),
         text("Cliquez sur un PDF pour l’ouvrir ici. Les autres fichiers peuvent être associés au travail.").size(12),list].spacing(8);

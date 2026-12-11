@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (source candidate): V3D.5b shared two-point surface picking, source-coordinate distance, explicit per-model mm confirmation, surface markers, geometry tests; single-model solid/scan-color only.
-- Validation: source-only; Iced 0.14 / wgpu 27 migration and later viewer candidates uncompiled. Last successful Windows build 1a1817f.
-- Next: validate dev, then V3D.5c screenshot export, V3D.6 session restoration; installer integration later.
-- Blockers: no local compiler/Windows GPU or workflow dispatch; CPU pick latency and marker precision need real-scan tests. No release.
+- Completed (corrective source batch): Iced 0.14 numeric UI tokens, icon dimensions, labeled checkbox API, remaining rule/space calls and custom theme name. Existing viewer changes preserved.
+- Validation: run 48849185673 on b871f4f failed cargo check (854 diagnostics, overwhelmingly repeated u16 incompatibilities); tests skipped. Corrective batch addresses all reported diagnostic categories; revalidation required.
+- Next: rerun Windows validation on this new dev commit before continuing V3D.5 materials (Polyscope asset blobs imported but not attached), screenshot and V3D.6 session restoration.
+- Blockers: no local compiler or workflow dispatch; runtime GPU and measurement tests pending. No release.

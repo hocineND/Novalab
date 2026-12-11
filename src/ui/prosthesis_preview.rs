@@ -68,7 +68,7 @@ pub(crate) fn preview(p:&Prosthesis)->Element<'_,Message>{
         }
         chart=chart.push(cells);
     }
-    chart=chart.push(iced::widget::horizontal_rule(1)).push(text("2 · Aperçu de la restauration").size(theme::BODY));
+    chart=chart.push(iced::widget::rule::horizontal(1)).push(text("2 · Aperçu de la restauration").size(theme::BODY));
     // Draw only the affected span, preserving holes in the prescription.
     // Label cells and image use the same fixed width and aspect ratio.
     for (arch,teeth) in ARCHES.iter().enumerate(){

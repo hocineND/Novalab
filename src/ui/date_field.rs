@@ -10,7 +10,7 @@ pub(crate) fn field(a:&App,target:Target)->Element<'_,Message>{
         grid=grid.push(header);
         let offset=weekday(c.year,c.month) as i32;
         let weeks=(offset+days(c.year,c.month) as i32+6)/7;
-        for week in 0..weeks{let mut line=row![].spacing(3);for col in 0..7{let d=week*7+col-offset+1;if d<1||d>days(c.year,c.month) as i32{line=line.push(Space::new(Length::Fill,32));}else{let selected=c.date(d as u32).as_deref()==Some(value.as_str());line=line.push(button(container(text(d.to_string()).size(13)).center_x(Length::Fill).center_y(Length::Fill)).style(if selected{crate::ui::theme::primary}else{crate::ui::theme::quiet}).width(Length::Fill).height(32).padding(0).on_press(Message::CalendarDay(d as u32)));}}grid=grid.push(line);}
+        for week in 0..weeks{let mut line=row![].spacing(3);for col in 0..7{let d=week*7+col-offset+1;if d<1||d>days(c.year,c.month) as i32{line=line.push(Space::new().width(Length::Fill).height(32));}else{let selected=c.date(d as u32).as_deref()==Some(value.as_str());line=line.push(button(container(text(d.to_string()).size(13)).center_x(Length::Fill).center_y(Length::Fill)).style(if selected{crate::ui::theme::primary}else{crate::ui::theme::quiet}).width(Length::Fill).height(32).padding(0).on_press(Message::CalendarDay(d as u32)));}}grid=grid.push(line);}
         grid=grid.push(row![crate::ui::controls::action("Aujourd’hui","calendar",a.dark,false).on_press(Message::CalendarToday),crate::ui::controls::icon_action("Fermer le calendrier","close",a.dark,Some(Message::ToggleCalendar(target)))].spacing(6));
         body=body.push(container(grid).style(super::theme::panel).padding(10).width(Length::Fill));
     }

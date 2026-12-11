@@ -46,7 +46,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         for (i,id) in a.mesh_scene_ids.iter().copied().enumerate(){
             let Some(file)=a.digital_linked.iter().find(|f|f.id==id)else{continue;};
             let style=a.mesh_scene_styles.get(i).copied().unwrap_or_default();
-            let visible=iced::widget::checkbox(file.name.clone(),style.visible).on_toggle(move|v|Message::MeshVisible(id,v)).width(Length::Fill);
+            let visible=iced::widget::checkbox(style.visible).label(file.name.clone()).on_toggle(move|v|Message::MeshVisible(id,v)).width(Length::Fill);
             let tint=iced::widget::pick_list(Tint::ALL.to_vec(),Some(style.tint),move|v|Message::MeshTint(id,v));
             let opacity=iced::widget::slider(0..=100,style.opacity,move|v|Message::MeshOpacity(id,v)).step(5u8).width(Length::Fill);
             let isolate=controls::icon_action("Isoler ce modèle","expand",a.dark,Some(Message::MeshIsolate(id)));
@@ -77,7 +77,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             let mut item=column![row![file_icon(name_glyph(&name),a.dark),text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
                 iced::widget::pick_list(choices.clone(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE);
             if choices.is_empty(){item=item.push(text("Type de fichier interdit. Retirez cet élément.").size(theme::CAPTION));}
-            if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox("Importer une copie distincte",entry.allow_duplicate).on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
+            if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox(entry.allow_duplicate).label("Importer une copie distincte").on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
             files=files.push(item);
         }
         let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text(a.digital_drop_order.as_ref().map(|(_,reference)|format!("Destination : commande {reference}")).unwrap_or_else(||"Destination : boîte numérique · aucune commande associée".into())),crate::ui::controls::vertical(files).height(Length::Fill),text("Catégories proposées selon le format, modifiables selon le rôle du fichier. Les exécutables et types incompatibles sont refusés.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
@@ -167,7 +167,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if let Some(group)=super::shell::section(a.page){
         content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
     }
-    content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
+    content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,f32::from(theme::PAGE_PADDING)])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
     let prescription_open=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
     if prescription_open{
         if !a.rx.cancel_confirm{content=content.push(iced::widget::rule::horizontal(1)).push(super::prescription::save_bar(a));}
@@ -226,7 +226,7 @@ fn login_view(a:&App)->Element<'_,Message>{
     }
     form=form.push(controls::labelled("Mot de passe",controls::field("Votre mot de passe",&a.password).secure(true).on_input(Message::Password).on_submit(if a.setup{Message::FocusTab(false)}else{Message::Login})));
     if a.setup{form=form.push(controls::labelled("Confirmer le mot de passe",controls::field("Confirmer",&a.confirm).secure(true).on_input(Message::Confirm).on_submit(Message::Login)));}
-    if selected.is_none(){form=form.push(checkbox("Mémoriser mon compte sur cet appareil",a.remember_login).on_toggle(Message::RememberLogin));}
+    if selected.is_none(){form=form.push(checkbox(a.remember_login).label("Mémoriser mon compte sur cet appareil").on_toggle(Message::RememberLogin));}
     let ready=a.path.is_some()&&!a.login_name.trim().is_empty()&&!a.password.is_empty()&&(!a.setup||a.password==a.confirm);
     form=form.push(controls::action_kind(if a.setup{"Créer le compte"}else{"Se connecter"},"login",a.dark,ActionKind::Primary).width(Length::Fill).on_press_maybe(ready.then_some(Message::Login)));
     if let Some(i)=selected{
@@ -238,7 +238,7 @@ fn login_view(a:&App)->Element<'_,Message>{
 
 /// Theme-sensitive brand mark, cached by the shared vector renderer.
 pub(crate) fn brand_mark(dark:bool,size:u16)->Element<'static,Message>{
-    iced::widget::image(crate::raster_icons::handle(&crate::brand::svg(dark),192,192)).width(size).height(size).into()
+    iced::widget::image(crate::raster_icons::handle(&crate::brand::svg(dark),192,192)).width(u32::from(size)).height(u32::from(size)).into()
 }
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
