@@ -1,5 +1,5 @@
-# 1.4 — Feature-first completion / NovaViewer
-- Completed (source candidate): full-canvas viewer, floating one-line dock and model/settings/mesh report/camera choice popups, no permanent header/footer; transparent cube.
-- Validation: Windows development build #183 3437856 passed (48878932630); new overlay batch uncompiled. User screenshot confirms two models and independent branding.
-- Next: verify overlay hit testing, resize and Open/close on affected PC; shell smoke and opt-in acceptance remain pending.
-- Blockers: no local Windows runtime/compiler/dispatch; overlay layout/input and freeze resolution unverified; settings persistence pending. No new release.
+# 1.4 — Feature-first completion / NovaSuite sections
+- Completed (source candidate): expandable Gestion/NovaDoro, NovaStock entry, saved navigation preferences; settings master-detail with narrow selector and existing scoped cards.
+- Validation: source-level group/category mapping checks and role tests added; last Windows pass #183 3437856 (48878932630); floating viewer and current UI batch uncompiled.
+- Next: Windows validation and practical check of navigation, settings categories, narrow/compact layouts, viewer overlays and Open/close; then merge checkpoint if accepted.
+- Blockers: no local Windows compiler/runtime or workflow dispatch; shell smoke/registration and viewer freeze unverified. No release or merge. No database changes.

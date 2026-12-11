@@ -3,11 +3,13 @@ use iced::{Length,widget::{Column,button,row,text,column,container}};
 use super::super::{controls::{self,ActionKind},theme,components::management_panel};
 
 pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::auth::Account)->Column<'a,Message>{
-            body=body.push(row![super::super::view::brand_mark(a.dark,64),text("Novalab").size(34)].spacing(12).align_y(iced::Alignment::Center))
+            if a.settings_tab!=crate::app::SettingsTab::Updates{
+                return body.push(row![super::super::view::brand_mark(a.dark,64),text("Novalab").size(34)].spacing(12).align_y(iced::Alignment::Center))
                 .push(text(format!("Version {}",env!("CARGO_PKG_VERSION"))).size(20))
                 .push(text("Windows x64 • Rust • Iced • SQLite"))
                 .push(text("Prototype — données fictives uniquement"))
                 .push(crate::ui::controls::action("Consulter les versions GitHub","open",a.dark,false).on_press(Message::OpenReleases));
+            }
             if user.role==Role::Admin{
                 body=body.push(text("Mises à jour").size(23)).push(text(format!("Build installé : {}",crate::updates::BUILD)))
                     .push(iced::widget::toggler(a.update_dev).size(20).text_size(14).spacing(10).label("Recevoir les versions de développement").on_toggle_maybe((!a.update_busy).then_some(Message::UpdateChannel)))
@@ -157,7 +159,9 @@ impl std::fmt::Display for TechnicianChoice{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}
 }
 pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
-    let mode=match a.money_mode.as_str(){"centimes"=>MoneyDisplay::Centime,"both"=>MoneyDisplay::Both,_=>MoneyDisplay::Dinar};
+    use crate::app::SettingsTab;
+    match a.settings_tab{
+        SettingsTab::Integrations=>{
     let available=a.cad_discovery_job.is_none()&&a.dentaldb_review_job.is_none();
     let mut cad=column![
         controls::action_kind(if a.cad_discovery_job.is_some(){"Détection en cours…"}else{"Détecter les logiciels installés"},"refresh",a.dark,ActionKind::Primary).on_press_maybe(available.then_some(Message::DiscoverCadApps)),
@@ -256,36 +260,18 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     }
     if !m.error.is_empty(){mapping=mapping.push(text(&m.error).size(theme::CAPTION));}
     body=body.push(setting_card("Catalogue CAO / stock","Correspondances explicites, sans création d’article, modification des tarifs ni mouvement de stock. Une nouvelle révision du catalogue exige une nouvelle revue.",mapping));
-    body=body.push(text("Préférences du laboratoire").size(theme::HEADING))
-        .push(setting_card("Affichage monétaire","Les factures et la saisie restent en DA.",column![
-            iced::widget::pick_list(vec![MoneyDisplay::Dinar,MoneyDisplay::Centime,MoneyDisplay::Both],Some(mode),|v|Message::MoneyMode(v.key().into())).style(theme::dropdown),
-            text(database::money(1500000,&a.money_mode)).size(theme::HEADING)
-        ].spacing(theme::SPACE)))
-        .push(setting_card("Impression thermique — atelier","Configurez le pilote Windows avec le rouleau choisi.",column![
+        body
+        },
+        SettingsTab::Printing=>{
+    body=body.push(setting_card("Impression thermique — atelier","Configurez le pilote Windows avec le rouleau choisi.",column![
             row![iced::widget::radio("58 mm",58u16,Some(a.thermal.width),Message::ThermalWidth),iced::widget::radio("80 mm",80u16,Some(a.thermal.width),Message::ThermalWidth)].spacing(theme::SPACE),
             controls::labelled("Imprimante Windows",controls::field("Nom exact de l’imprimante",&a.thermal.printer).on_input(Message::ThermalPrinter)),
             controls::action_kind("Enregistrer l’imprimante","save",a.dark,ActionKind::Secondary).on_press(Message::SaveThermal)
-        ].spacing(theme::SPACE)))
-        .push(setting_card("Identité du laboratoire","Ces coordonnées figurent sur les nouvelles factures. Les anciennes restent inchangées.",column![
-            controls::labelled("Raison sociale",controls::field("Nom du laboratoire",&a.issuer.name).on_input(|v|Message::IssuerField(0,v))),
-            controls::labelled("Adresse",controls::field("Adresse",&a.issuer.address).on_input(|v|Message::IssuerField(1,v))),
-            controls::labelled("Contact",controls::field("Téléphone / e-mail",&a.issuer.contact).on_input(|v|Message::IssuerField(2,v))),
-            controls::labelled("Identifiants légaux et fiscaux",controls::field("Identifiants",&a.issuer.legal).on_input(|v|Message::IssuerField(3,v))),
-            controls::action_kind("Enregistrer l’identité","save",a.dark,ActionKind::Primary).on_press(Message::SaveIssuer)
         ].spacing(theme::SPACE)));
-    let mut organization=column![
-        iced::widget::radio("Affectation manuelle — équipe",false,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY),
-        iced::widget::radio("Affectation automatique — technicien habituel",true,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY)
-    ].spacing(theme::SPACE);
-    if a.organization.automatic{
-        let choices=a.personnel.iter().filter(|p|p.active).map(|p|TechnicianChoice{id:p.id,label:format!("{} · #{}",p.name,p.id)}).collect::<Vec<_>>();
-        let selected=choices.iter().find(|p|Some(p.id)==a.organization.default_person).cloned();
-        if choices.is_empty(){organization=organization.push(text("Créez d’abord un technicien actif.")).push(controls::action_kind("Ouvrir Personnel","users",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
-        else{organization=organization.push(iced::widget::pick_list(choices,selected,|v|Message::DefaultTechnician(v.id)).placeholder("Choisir un technicien").style(theme::dropdown));}
-    }
-    body=body.push(setting_card("Organisation du laboratoire","L’affectation automatique concerne uniquement les nouvelles prothèses sans choix explicite.",organization.push(controls::action_kind("Enregistrer l’organisation","save",a.dark,ActionKind::Primary).on_press_maybe((!a.organization.automatic||a.personnel.iter().any(|p|p.active&&Some(p.id)==a.organization.default_person)).then_some(Message::SaveOrganization)))))
-        .push(text("Données et sécurité").size(theme::HEADING))
-        .push(setting_card("Sauvegarde quotidienne","Copie automatique de la base SQLite uniquement.",
+        body
+        },
+        SettingsTab::Backup=>{
+    body=body.push(setting_card("Sauvegarde quotidienne","Copie automatique de la base SQLite uniquement.",
             iced::widget::toggler(a.daily_backup).size(20).text_size(theme::BODY).spacing(theme::SPACE).label("Activée").on_toggle(Message::DailyBackup)))
         .push(setting_card("Sauvegarde complète","Base SQLite, dossiers numériques et exports. Fermez les logiciels CAD/CAM et les autres instances.",column![
             controls::action_kind("Créer une sauvegarde complète","save",a.dark,ActionKind::Primary).on_press(Message::BackupNow),
@@ -306,6 +292,34 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         controls::labelled("Mot de passe administrateur",controls::field("Mot de passe",&a.backup_password).secure(true).on_input(Message::BackupPassword)),
         controls::action_kind("Restaurer la sauvegarde","upload",a.dark,ActionKind::Destructive).on_press_maybe(ready.then_some(Message::RestoreBackup))
     ].spacing(theme::SPACE)))
+        },
+        _=>{
+    let mode=match a.money_mode.as_str(){"centimes"=>MoneyDisplay::Centime,"both"=>MoneyDisplay::Both,_=>MoneyDisplay::Dinar};
+    body=body.push(setting_card("Affichage monétaire","Les factures et la saisie restent en DA.",column![
+            iced::widget::pick_list(vec![MoneyDisplay::Dinar,MoneyDisplay::Centime,MoneyDisplay::Both],Some(mode),|v|Message::MoneyMode(v.key().into())).style(theme::dropdown),
+            text(database::money(1500000,&a.money_mode)).size(theme::HEADING)
+        ].spacing(theme::SPACE)));
+    body=body.push(setting_card("Identité du laboratoire","Ces coordonnées figurent sur les nouvelles factures. Les anciennes restent inchangées.",column![
+            controls::labelled("Raison sociale",controls::field("Nom du laboratoire",&a.issuer.name).on_input(|v|Message::IssuerField(0,v))),
+            controls::labelled("Adresse",controls::field("Adresse",&a.issuer.address).on_input(|v|Message::IssuerField(1,v))),
+            controls::labelled("Contact",controls::field("Téléphone / e-mail",&a.issuer.contact).on_input(|v|Message::IssuerField(2,v))),
+            controls::labelled("Identifiants légaux et fiscaux",controls::field("Identifiants",&a.issuer.legal).on_input(|v|Message::IssuerField(3,v))),
+            controls::action_kind("Enregistrer l’identité","save",a.dark,ActionKind::Primary).on_press(Message::SaveIssuer)
+        ].spacing(theme::SPACE)));
+    let mut organization=column![
+        iced::widget::radio("Affectation manuelle — équipe",false,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY),
+        iced::widget::radio("Affectation automatique — technicien habituel",true,Some(a.organization.automatic),Message::OrganizationMode).size(18).text_size(theme::BODY)
+    ].spacing(theme::SPACE);
+    if a.organization.automatic{
+        let choices=a.personnel.iter().filter(|p|p.active).map(|p|TechnicianChoice{id:p.id,label:format!("{} · #{}",p.name,p.id)}).collect::<Vec<_>>();
+        let selected=choices.iter().find(|p|Some(p.id)==a.organization.default_person).cloned();
+        if choices.is_empty(){organization=organization.push(text("Créez d’abord un technicien actif.")).push(controls::action_kind("Ouvrir Personnel","users",a.dark,ActionKind::Secondary).on_press(Message::Navigate(crate::Page::Personnel)));}
+        else{organization=organization.push(iced::widget::pick_list(choices,selected,|v|Message::DefaultTechnician(v.id)).placeholder("Choisir un technicien").style(theme::dropdown));}
+    }
+    body=body.push(setting_card("Organisation du laboratoire","L’affectation automatique concerne uniquement les nouvelles prothèses sans choix explicite.",organization.push(controls::action_kind("Enregistrer l’organisation","save",a.dark,ActionKind::Primary).on_press_maybe((!a.organization.automatic||a.personnel.iter().any(|p|p.active&&Some(p.id)==a.organization.default_person)).then_some(Message::SaveOrganization)))));
+        body
+        }
+    }
 }
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]

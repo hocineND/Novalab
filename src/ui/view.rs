@@ -125,7 +125,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let details=if action.deletes(){"Suppression définitive. Les dossiers liés ou déjà utilisés sont protégés. Aucun fichier numérique ne sera supprimé."}else{"L’historique, les commandes et les factures sont conservés."};
         return super::controls::confirmation(action.label(),description,details,a.dark,action.deletes(),Message::CancelRecordAction,Message::ConfirmRecordAction);
     }
-    let nav_width=if a.compact_nav{64}else{184};
+    let nav_width=if a.compact_nav{64}else{208};
     let mut header=row![crate::ui::controls::icon_action("Afficher ou réduire la navigation","menu",a.dark,Some(Message::ToggleNavigation))].spacing(8).align_y(iced::Alignment::Center);
     if !a.compact_nav{header=header.push(text("Novalab").size(19));}
     let mut nav=column![].spacing(4).padding(8).width(Length::Fill);
@@ -137,7 +137,19 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
                     nav=nav.push(row![iced::widget::Space::new().width(if a.compact_nav{23}else{29}),container(iced::widget::Space::new().height(10)).width(2).style(|t:&iced::Theme|iced::widget::container::Style{background:Some(t.extended_palette().background.strong.color.into()),..Default::default()})]);
                 }
             }
-            nav=nav.push(super::controls::navigation(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,Message::Navigate(target)));
+            if let Some(kind)=super::shell::group_kind(*group){
+                let open=a.nav_expanded&kind.bit()!=0&&!a.compact_nav;
+                nav=nav.push(super::controls::navigation_group(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,open,Message::ToggleNavGroup(kind)));
+                if open{
+                    for &(page,icon,label) in group.pages{
+                        if crate::app::permissions::page_allowed(user.role,page){
+                            nav=nav.push(row![iced::widget::Space::new().width(14),super::controls::navigation(label,icon,a.dark,a.page==page,false,Message::Navigate(page))].width(Length::Fill));
+                        }
+                    }
+                }
+            }else{
+                nav=nav.push(super::controls::navigation(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,Message::Navigate(target)));
+            }
         }
     }
     let mut footer=column![iced::widget::rule::horizontal(1)].spacing(6).padding(8);
@@ -150,8 +162,9 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         footer=footer.push(iced::widget::rule::horizontal(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
     }
     let nav=container(column![container(header).padding(8),crate::ui::controls::vertical(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
-    let page_title=super::shell::page_title(a.page);
-    let workspace=||{
+    let settings_tab=crate::app::SettingsTab::current(a.page,a.settings_tab).filter(|tab|tab.allowed(user.role));
+    let page_title=settings_tab.map(|tab|tab.label()).unwrap_or_else(||super::shell::page_title(a.page));
+    let workspace=||->Element<'_,Message>{
     let page_header=super::controls::page_header(page_title,super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
     let mut body=column![].spacing(theme::SECTION);
     body=match a.page {
@@ -182,9 +195,8 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let contextual=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&(a.rx.editor.is_open()||a.order_metadata_edit.is_some());
     let mut content=column![].height(Length::Fill).width(Length::Fill);
     if !contextual{content=content.push(page_header);}
-    if let Some(group)=super::shell::section(a.page){
-        content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
-    }
+    let wide_settings=settings_tab.is_some()&&a.documents.pdf.is_none()&&(a.window_width-if a.compact_nav{64.0}else{208.0})>=760.0;
+    if let Some(tab)=settings_tab.filter(|_|!wide_settings){content=content.push(super::shell::settings_navigation(a,user.role,tab,false));}
     content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,f32::from(theme::PAGE_PADDING)])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
     let prescription_open=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
     if prescription_open{
@@ -195,7 +207,9 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         }
 
     }
-    content
+    if let Some(tab)=settings_tab.filter(|_|wide_settings){
+        row![super::shell::settings_navigation(a,user.role,tab,true),content].height(Length::Fill).width(Length::Fill).into()
+    }else{content.into()}
     };
     let main:Element<'_,Message>=if a.mesh_expanded&&a.digital_preview.as_ref().is_some_and(|(_,_,p)|p.mesh.is_some()){
         container(row![nav,container(mesh_controls(a)).padding(theme::PAGE_PADDING).width(Length::Fill).height(Length::Fill)].height(Length::Fill)).into()

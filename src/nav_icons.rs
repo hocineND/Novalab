@@ -55,6 +55,8 @@ fn glyph(key:&str)->&'static str{
         "eye"=>"M2 12Q12 -1 22 12Q12 25 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
         "chevron_up"=>"M6 15l6-6 6 6",
         "chevron_down"=>"M6 9l6 6 6-6",
+        "chevron_right"=>"M9 6l6 6-6 6",
+        "coins"=>"M9 3a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 10a6 6 0 1 1-6 8M9 6v6M7 9h4",
         "up"=>"M12 20V4M6 10l6-6 6 6",
         "down"=>"M12 4v16M6 14l6 6 6-6",
         "forward"=>"M4 12h16M14 6l6 6-6 6",

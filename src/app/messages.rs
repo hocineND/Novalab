@@ -2,6 +2,39 @@ use crate::auth::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum Page { #[default] Home, Dossiers, DigitalInbox, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Notifications, Agenda, About, Appearance }
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum NavGroup{Management,Finance}
+impl NavGroup{
+    pub(crate) fn bit(self)->u8{match self{Self::Management=>1,Self::Finance=>2}}
+    pub(crate) fn for_page(page:Page)->Option<Self>{match page{
+        Page::Dentists|Page::Catalogue|Page::Prices|Page::Personnel|Page::Agenda=>Some(Self::Management),
+        Page::Invoices|Page::Payments|Page::Expenses|Page::Statistics=>Some(Self::Finance),
+        _=>None,
+    }}
+}
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum SettingsTab{Appearance,#[default] Laboratory,Printing,Integrations,Backup,Accounts,MyAccount,Audit,Updates,About}
+impl SettingsTab{
+    pub(crate) const ALL:[Self;10]=[Self::Appearance,Self::Laboratory,Self::Accounts,Self::MyAccount,Self::Printing,Self::Integrations,Self::Backup,Self::Updates,Self::Audit,Self::About];
+    pub(crate) fn page(self)->Page{match self{
+        Self::Appearance=>Page::Appearance,Self::Accounts=>Page::Accounts,Self::MyAccount=>Page::MyAccount,Self::Audit=>Page::Audit,
+        Self::Updates|Self::About=>Page::About,_=>Page::Settings,
+    }}
+    pub(crate) fn allowed(self,role:Role)->bool{crate::app::permissions::page_allowed(role,self.page())&&(self!=Self::Updates||role==Role::Admin)}
+    pub(crate) fn current(page:Page,selected:Self)->Option<Self>{
+        if selected.page()==page{return Some(selected);}
+        match page{Page::Settings=>Some(Self::Laboratory),Page::About=>Some(Self::About),_=>Self::ALL.into_iter().find(|tab|tab.page()==page)}
+    }
+    pub(crate) fn label(self)->&'static str{match self{
+        Self::Appearance=>"Apparence",Self::Laboratory=>"Laboratoire",Self::Accounts=>"Comptes utilisateurs",Self::MyAccount=>"Mon compte",
+        Self::Printing=>"Impression",Self::Integrations=>"Intégrations",Self::Backup=>"Sauvegardes",Self::Updates=>"Mises à jour",Self::Audit=>"Journal d’audit",Self::About=>"À propos",
+    }}
+    pub(crate) fn icon(self)->&'static str{match self{
+        Self::Appearance=>"sun",Self::Laboratory=>"tooth",Self::Accounts=>"users",Self::MyAccount=>"user",Self::Printing=>"print",Self::Integrations=>"external",
+        Self::Backup=>"save",Self::Updates=>"refresh",Self::Audit=>"audit",Self::About=>"info",
+    }}
+}
+impl std::fmt::Display for SettingsTab{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label())}}
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
@@ -63,7 +96,7 @@ pub(crate) enum Message {
     OpenCaseFolder(i64,crate::case_files::Folder),
     MigrateLegacy(crate::case_files::Folder,String), LegacyMigrated(u64,i64,Result<bool,String>),
     BrowseCase(i64,crate::case_files::Folder), CaseSource(String), ImportCaseFile, RevealCaseFile(crate::case_files::Folder,String), CloseCase, RefreshCase,
-    ToggleNavigation, ClientQuery(String), CatalogueQuery(String),
+    ToggleNavigation, ToggleNavGroup(NavGroup), ChooseSettings(SettingsTab), ClientQuery(String), CatalogueQuery(String),
     OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     SelectLogin(i64), OtherLogin, ForgetLogin(i64), RememberLogin(bool), LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewPasswordConfirm(String), NewRole(Role), NewFirst(String), NewLast(String), NewFunction(Option<String>), NewCustomFunction(String), NewPersonnel(Option<i64>), CancelNewAccount, CreateAccount, AccountActive(i64,bool),

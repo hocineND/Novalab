@@ -64,6 +64,19 @@ pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:boo
     if compact{tooltip(item,text(label).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()}else{item.into()}
 }
 
+/// A single focusable disclosure control; activation changes only the menu.
+pub(crate) fn navigation_group<'a>(label:&'static str,icon:&str,dark:bool,selected:bool,compact:bool,open:bool,message:Message)->iced::Element<'a,Message>{
+    use iced::{Length,widget::{container,Space,tooltip}};
+    if compact{return navigation(label,icon,dark,selected,true,message);}
+    let indicator=container(Space::new().height(16)).width(3).style(move |t:&iced::Theme|container::Style{
+        background:if selected{Some(theme::focus_color(t).into())}else{None},
+        border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
+    });
+    let content=row![indicator,crate::nav_icons::icon(icon,dark,false),text(label).size(theme::BODY).width(Length::Fill),crate::nav_icons::icon(if open{"chevron_down"}else{"chevron_right"},dark,false)].spacing(6).align_y(Alignment::Center);
+    let item=button(content).padding([7,5]).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
+    tooltip(item,text(if open{"Réduire la section"}else{"Développer la section"}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
+}
+
 pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,details:&'a str,dark:bool,destructive:bool,cancel:Message,confirm:Message)->iced::Element<'a,Message>{
     use iced::{Length,widget::{column,container}};
     let actions=form_actions(dark,Some(("Annuler",Some(cancel))),None,if destructive{"Confirmer la suppression"}else{"Confirmer"},if destructive{"trash"}else{"check"},if destructive{ActionKind::Destructive}else{ActionKind::Primary},Some(confirm));

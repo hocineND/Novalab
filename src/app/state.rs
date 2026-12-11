@@ -53,7 +53,7 @@ pub(crate) struct App {
     pub(crate) thermal:crate::thermal::Settings,
     pub(crate) thermal_saved:crate::thermal::Settings,
 
-    pub(crate) compact_nav:bool, pub(crate) client_query:String, 
+    pub(crate) compact_nav:bool, pub(crate) nav_expanded:u8, pub(crate) settings_tab:super::SettingsTab, pub(crate) client_query:String, 
     pub(crate) update_advanced:bool,
     pub(crate) update_token:String,pub(crate) update_dev:bool,pub(crate) update_busy:bool,pub(crate) update_available:Option<crate::updates::Available>,pub(crate) update_downloaded:Option<crate::updates::Downloaded>,pub(crate) update_status:String,
     pub(crate) update_file:String, pub(crate) update_hash:String,

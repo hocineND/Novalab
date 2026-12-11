@@ -21,7 +21,29 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
 pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
     let before=a.message.clone();
+    let previous_page=a.page;
+    let previous_nav=(a.compact_nav,a.nav_expanded);
+    // Category changes use the existing permission-checked page transition.
+    // Subcategories sharing Page::Settings do not refresh or discard drafts.
+    let requested=if let Message::ChooseSettings(tab)=&msg{Some(*tab)}else{None};
+    let msg=if let Some(tab)=requested{
+        if !a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){return Task::none();}
+        Message::Navigate(tab.page())
+    }else{msg};
     let task=update_inner(a,msg);
+    if let Some(tab)=requested{
+        if a.page==tab.page()&&a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){
+            a.settings_tab=tab;
+        }
+    }else if previous_page!=a.page{
+        if let Some(tab)=super::SettingsTab::current(a.page,super::SettingsTab::Laboratory){a.settings_tab=tab;}
+    }
+    if previous_page!=a.page{
+        if let Some(group)=super::NavGroup::for_page(a.page){a.nav_expanded|=group.bit();}
+    }
+    if previous_nav!=(a.compact_nav,a.nav_expanded)&&a.account.is_some(){
+        if let Err(e)=appearance::save_navigation(a.path.as_deref(),a.compact_nav,a.nav_expanded){a.message=format!("Préférences de navigation : {e}");}
+    }
     if a.message!=before{
         a.feedback_token=crate::pdf_viewer::next_token();
         if transient_feedback(&a.message){
@@ -961,6 +983,13 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     match &msg {
         Message::WindowResized(width)=>{a.window_width=width.max(320.0);return;},
         Message::ToggleNavigation=>{a.compact_nav=!a.compact_nav;return;},
+        Message::ToggleNavGroup(group)=>{
+            if a.account.is_some(){
+                if a.compact_nav{a.compact_nav=false;a.nav_expanded|=group.bit();}
+                else{a.nav_expanded^=group.bit();}
+            }
+            return;
+        },
         Message::SelectLogin(id)=>{
             if a.account.is_none()&&!a.setup{if let Some(i)=a.remembered_accounts.iter().find(|i|i.id==*id){
                 a.selected_login=Some(i.id);a.login_name=i.username.clone();a.password.clear();a.confirm.clear();a.remember_login=true;a.message.clear();
