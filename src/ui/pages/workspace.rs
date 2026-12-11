@@ -389,12 +389,20 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     use iced::widget::{column,container};
     use super::super::{theme,controls::{self,ActionKind}};
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    use crate::app::state::CaseTab;
     let order_id=o.id;
     let mut job_header=row![text("Travail technique").size(theme::HEADING).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));
-    body=body.push(job_header);
+    if a.case.tab==CaseTab::Production{body=body.push(job_header);}
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
-    body=body.push(linked_panel(a,o.id,&a.production.prostheses));
+    let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{ActionKind::Primary}else{ActionKind::Secondary}).on_press(Message::DossierTab(tab));
+    body=body.push(row![tab_button("Atelier","tooth",CaseTab::Production),tab_button("Prescription","info",CaseTab::Prescription),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
+    if a.case.tab==CaseTab::Files{return body.push(linked_panel(a,o.id,&a.production.prostheses));}
+    if a.case.tab==CaseTab::Prescription{
+        for p in &a.production.prostheses{body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::BODY),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {} · {}",p.details.shade_system,p.shade,p.details.manufacturing_method)).size(theme::BODY),text(&p.details.instructions).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
+        if a.production.prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Les prothèses de la commande apparaîtront ici."));}
+        return body;
+    }
     for p in &a.production.prostheses{
         let current=p.workflow.iter().position(|s|s==&p.stage);
         let active_editor=a.production.editor.target()==Some(p.id);
@@ -827,7 +835,7 @@ impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Format
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    let embedded=matches!(a.page,crate::Page::Orders|crate::Page::Dossiers)&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
+    let embedded=matches!(a.page,crate::Page::Orders|crate::Page::Dossiers|crate::Page::Production)&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
     let open=a.digital_order==Some(order);
     let mut content=if embedded{column![].spacing(theme::SPACE)}else{column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE)};
     if open{
