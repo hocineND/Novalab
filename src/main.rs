@@ -34,9 +34,8 @@ pub fn main() -> iced::Result {
     if let Some(code)=pdf_viewer::print_worker_entry(){std::process::exit(code);}
     if let Some(code)=thermal::worker_entry(){std::process::exit(code);}
     // Utility mode uses the same executable/renderer and never starts App or opens a dossier.
-    let mut args=std::env::args_os().skip(1);
-    if args.next().is_some_and(|arg|arg=="--viewer"){
-        return viewer_utility::run(args.take(mesh_viewer::scene::MAX_MODELS+1).map(std::path::PathBuf::from).collect());
+    if let Some(paths)=viewer_arguments(std::env::args_os().skip(1)){
+        return viewer_utility::run(paths);
     }
     iced::application(boot, update, view)
         .title("Novalab")
@@ -52,6 +51,45 @@ pub fn main() -> iced::Result {
         .default_font(iced::Font::with_name("Segoe UI"))
         .theme(|a: &App| ui::theme::palette(a.dark,&a.accent))
         .run()
+}
+
+/// Both registered Shell commands and manually choosing novalab.exe in
+/// Windows Open with must bypass login/database startup for supported models.
+fn viewer_arguments(args:impl IntoIterator<Item=std::ffi::OsString>)->Option<Vec<std::path::PathBuf>>{
+    use std::path::PathBuf;
+    let mut args=args.into_iter();
+    let first=args.next()?;
+    let limit=mesh_viewer::scene::MAX_MODELS+1;
+    if first=="--viewer"{
+        return Some(args.take(limit).map(PathBuf::from).collect());
+    }
+    let path=PathBuf::from(first);
+    mesh_viewer::Format::from_name(path.to_str()?)?;
+    let mut paths=vec![path];
+    paths.extend(args.take(limit-1).map(PathBuf::from));
+    Some(paths)
+}
+#[cfg(test)]
+mod viewer_launch_tests{
+    use super::viewer_arguments;
+    use std::{ffi::OsString,path::PathBuf};
+    fn parse(args:&[&str])->Option<Vec<PathBuf>>{
+        viewer_arguments(args.iter().map(|arg|OsString::from(*arg)))
+    }
+    #[test]fn explicit_and_windows_open_with_launches(){
+        assert_eq!(parse(&["--viewer"]),Some(vec![]));
+        assert_eq!(parse(&["--viewer","Maxillaire.stl","Mandibule.ply"]),
+            Some(vec![PathBuf::from("Maxillaire.stl"),PathBuf::from("Mandibule.ply")]));
+        assert_eq!(parse(&["Scan A.OBJ"]),Some(vec![PathBuf::from("Scan A.OBJ")]));
+        assert_eq!(parse(&[]),None);
+        assert_eq!(parse(&["report.pdf"]),None);
+        assert_eq!(parse(&["--unrelated"]),None);
+    }
+    #[test]fn shell_input_count_is_bounded(){
+        let args=std::iter::once(OsString::from("--viewer")).chain(
+            (0..100).map(|i|OsString::from(format!("{i}.stl"))));
+        assert_eq!(viewer_arguments(args).unwrap().len(),crate::mesh_viewer::scene::MAX_MODELS+1);
+    }
 }
 
 fn boot()->(App,Task<Message>){

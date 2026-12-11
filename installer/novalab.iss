@@ -10,6 +10,7 @@ DefaultDirName={localappdata}\Programs\Novalab
 DefaultGroupName=Novalab
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+ChangesAssociations=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -32,7 +33,48 @@ Name: "desktopicon"; Description: "Créer un raccourci sur le Bureau"; Flags: un
 Source: "..\target\release\novalab.exe"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\Novalab"; Filename: "{app}\novalab.exe"
+Name: "{autoprograms}\NovaViewer"; Filename: "{app}\novalab.exe"; Parameters: "--viewer"; Comment: "Visionneuse 3D STL, PLY et OBJ"
 Name: "{autodesktop}\Novalab"; Filename: "{app}\novalab.exe"; Tasks: desktopicon
+[Registry]
+; Per-user registration only. Never change extension defaults or UserChoice.
+; The same executable opens a database-free local viewer with --viewer.
+Root: HKCU; Subkey: "Software\Classes\Applications\novalab.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "NovaViewer"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\novalab.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\Applications\novalab.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
+Root: HKCU; Subkey: "Software\Novalab\NovaViewer\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "NovaViewer"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Novalab\NovaViewer\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Visionneuse 3D légère pour les fichiers STL, PLY et OBJ."
+Root: HKCU; Subkey: "Software\Novalab\NovaViewer\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "NovaViewer"; ValueData: "Software\Novalab\NovaViewer\Capabilities"; Flags: uninsdeletevalue
+; STL — optional Open with candidate and classic context-menu verb.
+Root: HKCU; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "Novalab.NovaViewer.STL"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.STL"; ValueType: string; ValueName: ""; ValueData: "Modèle 3D STL (NovaViewer)"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.STL\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.STL\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\novalab.exe\SupportedTypes"; ValueType: string; ValueName: ".stl"; ValueData: ""
+Root: HKCU; Subkey: "Software\Novalab\NovaViewer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".stl"; ValueData: "Novalab.NovaViewer.STL"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.stl\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Ouvrir avec NovaViewer"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.stl\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.stl\shell\Novalab.NovaViewer\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
+; PLY — optional Open with candidate and classic context-menu verb.
+Root: HKCU; Subkey: "Software\Classes\.ply\OpenWithProgids"; ValueType: string; ValueName: "Novalab.NovaViewer.PLY"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.PLY"; ValueType: string; ValueName: ""; ValueData: "Modèle 3D PLY (NovaViewer)"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.PLY\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.PLY\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\novalab.exe\SupportedTypes"; ValueType: string; ValueName: ".ply"; ValueData: ""
+Root: HKCU; Subkey: "Software\Novalab\NovaViewer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ply"; ValueData: "Novalab.NovaViewer.PLY"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ply\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Ouvrir avec NovaViewer"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ply\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ply\shell\Novalab.NovaViewer\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
+; OBJ — optional Open with candidate and classic context-menu verb.
+Root: HKCU; Subkey: "Software\Classes\.obj\OpenWithProgids"; ValueType: string; ValueName: "Novalab.NovaViewer.OBJ"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.OBJ"; ValueType: string; ValueName: ""; ValueData: "Modèle 3D OBJ (NovaViewer)"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.OBJ\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\Novalab.NovaViewer.OBJ\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\novalab.exe\SupportedTypes"; ValueType: string; ValueName: ".obj"; ValueData: ""
+Root: HKCU; Subkey: "Software\Novalab\NovaViewer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".obj"; ValueData: "Novalab.NovaViewer.OBJ"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Ouvrir avec NovaViewer"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\novalab.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\Novalab.NovaViewer\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
 [Run]
 Filename: "{app}\novalab.exe"; Description: "Lancer Novalab"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\novalab.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: RestartAfterUpdate

@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (source candidate): NV.5 true 2D intersection contours, on-demand cached raster, raw-coordinate bounding dimensions and explicit unit confirmation; fixed shared toolbar horizontal helper typing.
-- Validation: df1bf53 Windows compile/tests passed (48850610745); NV.2–NV.5 require current-dev validation. Added contour/visibility/plane tests.
-- Next: validate current dev, then NV.6 investigate supported texture/curve formats and DCM; avoid extra graphics dependencies.
-- Blockers: no local compiler/workflow dispatch; GPU acceptance and first-contour latency on real scans unverified. No release.
+- Completed (source candidate): NV.8a Windows per-user NovaViewer shortcut, Open with/Default Apps candidates and classic context verb for STL/PLY/OBJ; safe direct-path launch. NV.2–NV.5 preserved.
+- Validation: df1bf53 Windows compile/tests passed (48850610745); newer source batches and Inno Setup registry changes untested. Added shell-launch tests.
+- Next: validate current dev and test installer/Explorer registration; then NV.6 supported texture and curve formats.
+- Blockers: no local Windows compiler or installer/dispatch; existing installed builds need an updated installer for registry changes. No release.
