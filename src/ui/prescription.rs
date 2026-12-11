@@ -27,8 +27,18 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
         text("Type de restauration").size(14),
         row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),custom_choice(kinds,&a.rx.kind,a.rx.rx_custom_kind,"Choisir un type","Précisez le type de restauration…","rx-custom-kind",Message::Kind,Message::CustomKindText,Message::CustomKind)].spacing(5),
         text("Matériau — suggestions, à confirmer selon le cas").size(14),
-        custom_choice(materials,&a.rx.material,a.rx.rx_custom_material,"Choisir un matériau","Précisez le matériau…","rx-custom-material",Message::Material,Message::CustomMaterialText,Message::CustomMaterial),
-        super::components::odontogram(a)].spacing(9);
+        custom_choice(materials,&a.rx.material,a.rx.rx_custom_material,"Choisir un matériau","Précisez le matériau…","rx-custom-material",Message::Material,Message::CustomMaterialText,Message::CustomMaterial)].spacing(9);
+    let details=&a.rx.prescription;
+    body=body.push(text("Fabrication").size(theme::HEADING));
+    for (label,values,value,write) in [
+        ("Structure",options(&["Monocouche","Multicouche"]),details.structure.as_str(),Message::MaterialStructure as fn(String)->Message),
+        ("Translucidité",crate::database::merge_reference(&a.catalog.dental_references,"Translucidité",&[]),details.translucency.as_str(),Message::Translucency),
+        ("Méthode",crate::database::merge_reference(&a.catalog.dental_references,"Méthode",&[]),details.method.as_str(),Message::ManufacturingMethod),
+    ]{
+        let custom=a.rx.custom_commercial.contains(label)||(!value.is_empty()&&!values.iter().any(|v|v==value));
+        body=body.push(controls::labelled(label,custom_choice(values,value,custom,"Choisir…","Précisez…",label,move |v|Message::CommercialChoice(label,Some(v)),write,Message::CommercialChoice(label,None))));
+    }
+    body=body.push(super::components::odontogram(a));
     if let Some(source)=&a.rx.external_reference{
         let mut reference=column![row![text(format!("Référence DentalDB — dossier #{}",source.case_id)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Masquer la référence","close",a.dark,Some(Message::DentalDbHideReference))].align_y(iced::Alignment::Center),
             text("Saisie manuelle : vérifiez le patient, le dentiste, la numérotation et les codes auprès du dossier source. Les lignes ci-dessous ne sont pas importées automatiquement.").size(theme::CAPTION)].spacing(theme::SPACE);
@@ -61,27 +71,19 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
     }else{body=body.push(crate::ui::controls::field("Teinte / référence personnalisée",&a.rx.shade).on_input(Message::Shade));}
     body=body.push(text("Les couleurs à l’écran sont indicatives. Utiliser un teintier physique.").size(theme::CAPTION)).push(controls::labelled("Instructions du dentiste",controls::field("Facultatif",&a.rx.prescription.instructions).on_input(Message::PrescriptionInstructions))).push(button(if a.rx.rx_units_open{"− Détails par dent"}else{"+ Détails par dent (facultatif)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleRxUnits));
     if a.rx.rx_units_open{body=body.push(unit_panel(a));}
-    body=body.push(button(if a.rx.rx_advanced{"− Détails techniques"}else{"+ Détails techniques (facultatif)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleRxAdvanced));
     if !a.rx.material.is_empty() {
         use crate::product_templates as catalogue;
         let details=&a.rx.prescription;
         let refs=&a.catalog.dental_references;
         let manufacturers=catalogue::manufacturers(&a.rx.material);
-        let mut translucency=crate::database::merge_reference(refs,"Translucidité",&[]);
-        translucency.retain(|v|!v.eq_ignore_ascii_case("Multicouche"));
-        let fields: [(&str,Vec<String>,&str,fn(String)->Message);7]=[
+        let fields: [(&str,Vec<String>,&str,fn(String)->Message);3]=[
             ("Fabricant",crate::database::merge_reference(refs,"Fabricant",&manufacturers.iter().map(String::as_str).collect::<Vec<_>>()),&details.manufacturer,Message::Manufacturer),
-            ("Marque",crate::database::merge_reference(refs,"Marque",&[]),&details.brand,Message::MaterialBrand),
             ("Gamme",catalogue::lines(&a.rx.material,&details.manufacturer),&details.line,Message::ProductRange),
             ("Série / variante",catalogue::series(&a.rx.material,&details.manufacturer,&details.line),&details.series,Message::ProductSeries),
-            ("Structure",options(&["Monocouche","Multicouche"]),&details.structure,Message::MaterialStructure),
-            ("Translucidité",translucency,&details.translucency,Message::Translucency),
-            ("Méthode",crate::database::merge_reference(refs,"Méthode",&[]),&details.method,Message::ManufacturingMethod),
         ];
         body=body.push(text("Produit commercial (facultatif)").size(theme::HEADING))
             .push(text("Suggestions du catalogue à vérifier sur l’étiquette ou la fiche fabricant. Le choix ne déduit aucun stock.").size(theme::CAPTION));
         for (label,values,value,write) in fields {
-            if !a.rx.rx_advanced&&!matches!(label,"Fabricant"|"Marque"|"Gamme"|"Série / variante"){continue;}
             let custom=a.rx.custom_commercial.contains(label)||(!value.is_empty()&&!values.iter().any(|v|v==value));
             let field=custom_choice(values,value,custom,"Choisir…","Précisez…",label,
                 move |v|Message::CommercialChoice(label,Some(v)),write,Message::CommercialChoice(label,None));
