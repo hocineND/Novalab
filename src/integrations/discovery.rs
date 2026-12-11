@@ -114,7 +114,7 @@ pub fn windows_vendor_roots() -> Vec<PathBuf> {
     for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
         if let Some(base) = std::env::var_os(var) {
             let base = PathBuf::from(base);
-            for vendor in ["exocad", "smart optics", "Blender Foundation"] {
+            for vendor in ["exocad", "smart optics", "Blender Foundation", "3Shape", "Amann Girrbach", "Anycubic", "Blender for Dental"] {
                 roots.insert(base.join(vendor));
             }
         }
@@ -144,4 +144,28 @@ mod tests {
         assert_eq!(report.candidates[0].product, Product::DentalDb);
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+/// Advisory pilot software identification, separate from verified launch profiles.
+/// Shortcut labels are hints only and never authorize execution.
+pub fn pilot_software_hint(label:&str)->Option<&'static str>{
+    let normalized=label.trim().to_ascii_lowercase();
+    let name=normalized.strip_suffix(".lnk").or_else(||normalized.strip_suffix(".exe")).unwrap_or(&normalized);
+    match name {
+        "3shape 3d viewer"|"3shape3dviewer"=>Some("3Shape 3D Viewer"),
+        "b4d"|"blender for dental"=>Some("B4D"),
+        "ceramill match 2"|"ceramillmatch2"=>Some("Ceramill Match 2"),
+        "ceramill motion"|"ceramillmotion"=>Some("Ceramill Motion"),
+        "anycubic photon workshop"|"photon workshop"|"photonworkshop"=>Some("Anycubic Photon Workshop"),
+        _=>None,
+    }
+}
+#[cfg(test)]
+#[test]fn pilot_hints_are_exact_and_advisory(){
+    assert_eq!(pilot_software_hint("3Shape 3D Viewer.lnk"),Some("3Shape 3D Viewer"));
+    assert_eq!(pilot_software_hint("B4D"),Some("B4D"));
+    assert_eq!(pilot_software_hint("Ceramill Match 2"),Some("Ceramill Match 2"));
+    assert_eq!(pilot_software_hint("Ceramill Motion"),Some("Ceramill Motion"));
+    assert_eq!(pilot_software_hint("PhotonWorkshop.exe"),Some("Anycubic Photon Workshop"));
+    assert_eq!(pilot_software_hint("fake Ceramill Motion.exe"),None);
 }
