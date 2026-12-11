@@ -17,6 +17,7 @@ Pour un fichier STL, PLY ou OBJ pris en charge, sélectionnez **Voir en 3D**. Le
 Depuis le dossier numérique, un administrateur ou technicien peut choisir **Préparer la référence technique (JSON)** pour créer une copie lisible des données de la prescription. Ce JSON Novalab n'est **pas** un fichier importable dans DentalCAD. Vérifiez le cas dans Novalab, préparez manuellement le projet dans l'installation DentalDB/DentalCAD du laboratoire, puis associez ses fichiers exportés à la commande avec **Ajouter des fichiers** ou **Comparer un fichier** pour une nouvelle révision. La lecture DentalDB et la copie sélective de champs sont accessibles depuis les paramètres et la réception, avec contrôle humain. Ne modifiez pas directement la base DentalDB en dehors du logiciel du fabricant.
 
 Une transmission directe vers DentalCAD reste en attente d'une interface documentée et d'un essai sur la version réellement installée (Elefsina 3.2 ou Galway 3.0). La détection d'un exécutable seule ne valide pas cette capacité.
+Un administrateur peut ouvrir **Vérifier les logiciels CAO installés** depuis le dossier de commande pour examiner la détection et la configuration locale. Cette vérification se fait normalement une fois, avant le travail quotidien.
 
 ## Blender
 
