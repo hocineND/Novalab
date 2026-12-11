@@ -19,6 +19,9 @@ pub(super) fn can_leave_editor(a:&mut App)->bool{
 pub(super) fn clear_case_selection(a:&mut App){
     a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
 }
+pub(super) fn select_case_order(a:&mut App,order:i64,tab:super::state::CaseTab){
+    a.case.order=Some(order);a.case.restoration=None;a.case.tab=tab;
+}
 pub(super) fn clear_dossier_selection(a:&mut App){
     a.case=Default::default();
     clear_case_selection(a);
@@ -27,6 +30,7 @@ pub(super) fn clear_dossier_selection(a:&mut App){
     a.revision_source=None;a.revision_comparison=None;a.documents.pdf=None;
 }
 pub(super) fn leave_workspace(a:&mut App){
+    a.case=Default::default();
     let catalogue_review=a.cad_mapping.review.take();
     a.cad_mapping=Default::default();
     a.cad_mapping.review=catalogue_review;

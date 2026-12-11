@@ -202,6 +202,7 @@ pub(super) fn handle_production(a:&mut App,msg:Message,role:Role){
             let due=a.orders.iter().find(|o|o.id==id).map(|o|crate::order_tools::display_date(&o.due)).unwrap_or_default();
             let search=if a.page==Page::Production{a.search.clone()}else{String::new()};
             leave_workspace(a);a.search=search;a.production.order=Some(id);a.production.revised_due=due;a.page=Page::Production;
+            super::navigation::select_case_order(a,id,super::state::CaseTab::Production);
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         action=>{
