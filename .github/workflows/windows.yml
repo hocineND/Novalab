@@ -26,10 +26,10 @@ on:
         description: What to check
         type: choice
         options:
-          - Standard
-          - Full
-          - Quick
-        default: Standard
+          - Compile + automated tests
+          - Compile + tests + code quality
+          - Compile only
+        default: Compile + automated tests
 
 jobs:
   build:
@@ -84,11 +84,11 @@ jobs:
       - name: Compile check
         run: cargo check --locked --all-targets
       - name: Clippy diagnostics
-        if: inputs.checks == 'Full'
+        if: inputs.checks == 'Compile + tests + code quality'
         run: cargo clippy --locked --all-targets
         continue-on-error: true
       - name: Test
-        if: inputs.checks != 'Quick' || inputs.build_type == 'Stable release'
+        if: inputs.checks != 'Compile only' || inputs.build_type == 'Stable release'
         run: cargo test --locked
       - name: Release build
         if: ${{ (inputs.build_type != 'Validation only') }}
