@@ -120,7 +120,12 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         body=body.push(management_panel(column![text("Créer un article").size(theme::HEADING),
             guided_product(a,false),
             controls::labelled("Seuil d’alerte",controls::field("Ex. 2,500",&a.inventory.stock_threshold).on_input(Message::StockThreshold)),
-            controls::action_kind("Créer l’article","add",a.dark,ActionKind::Primary).on_press_maybe((!a.inventory.stock_name.trim().is_empty()&&database::family(&a.inventory.product.family).is_some_and(|f|f.units.contains(&a.inventory.stock_unit.as_str()))&&crate::quantity(&a.inventory.stock_threshold).is_some()).then_some(Message::AddStockItem)),
+            text("Inventaire actuel (facultatif)").size(theme::HEADING),
+            text("Comptez ce que vous avez réellement. Laissez vide pour créer l’article sans stock. Un lot est nécessaire si vous saisissez une quantité.").size(theme::CAPTION),
+            controls::labelled("Quantité actuelle (dans l’unité choisie)",controls::field("Ex. 500 g ou 3 cartes",&a.inventory.initial_quantity).on_input(Message::InitialStockQuantity)),
+            controls::labelled("Numéro de lot ou repère d’inventaire",controls::field("Inscrit sur l’emballage ou repère local",&a.inventory.initial_batch).on_input(Message::InitialStockBatch)),
+            controls::labelled("Expiration (facultatif)",controls::field("AAAA-MM-JJ",&a.inventory.initial_expiry).on_input(Message::InitialStockExpiry)),
+            controls::action_kind("Enregistrer l’article et le stock","add",a.dark,ActionKind::Primary).on_press_maybe((!a.inventory.stock_name.trim().is_empty()&&database::family(&a.inventory.product.family).is_some_and(|f|f.units.contains(&a.inventory.stock_unit.as_str()))&&crate::quantity(&a.inventory.stock_threshold).is_some()&&(a.inventory.initial_quantity.trim().is_empty()||crate::quantity(&a.inventory.initial_quantity).is_some_and(|n|n>0)&&!a.inventory.initial_batch.trim().is_empty()&&crate::date_valid(&a.inventory.initial_expiry))).then_some(Message::AddStockItem)),
             controls::action("Annuler","close",a.dark,false).on_press(Message::ToggleStockCreate)]));
     }
     let mut entries:Vec<_>=stock.iter().filter(|i|{
@@ -160,7 +165,7 @@ fn stock_starter(a:&App)->iced::Element<'_,Message>{
         text("Choisissez les gammes réellement utilisées. Ces références du catalogue sont des exemples à vérifier sur l’emballage ; aucun article ni aucune quantité n’est créé sans validation.").size(theme::CAPTION),
     ].spacing(theme::SPACE);
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
-    for key in ["katana-yml","emax-cad","vivodent-dcl","palapress","formlabs-denture","vita-vm9","silky-rock","elite-double32"]{
+    for key in ["silky-rock","geo-classic","vivodent-dcl","palapress","elite-double32","katana-yml","emax-cad","vita-vm9","wiron99","formlabs-denture"]{
         if let Some(t)=crate::product_templates::get(key){
             let label=database::family(t.family).map(|f|f.label).unwrap_or("Matériau");
             let mut item=row![crate::material_icons::icon(t.name,a.dark,32),column![text(t.name).size(theme::BODY),text(format!("{} · {}",label,t.brand)).size(theme::CAPTION)].width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);

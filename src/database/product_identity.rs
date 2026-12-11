@@ -181,12 +181,20 @@ pub(super) fn insert_variant(tx:&Connection,actor:&Account,d:&ProductDraft<'_>)-
 }
 /// Create a distinct product and zero-balance local stock article atomically.
 pub fn create_structured_stock(path:&Path,actor:&Account,d:&ProductDraft<'_>,unit:&str,threshold:i64,template:Option<&str>)->Result<i64,String>{
+    create_structured_stock_with_initial(path,actor,d,unit,threshold,template,None)
+}
+/// A confirmed opening balance and its lot are committed with the new article.
+pub fn create_structured_stock_with_initial(path:&Path,actor:&Account,d:&ProductDraft<'_>,unit:&str,threshold:i64,template:Option<&str>,initial:Option<(i64,&str,&str)>)->Result<i64,String>{
     let err=|e:rusqlite::Error|e.to_string();
+    if let Some((quantity,batch,expiry))=initial{
+        if !validate_structured_quantity(d.family,unit,quantity)||batch.trim().is_empty()||batch.chars().count()>160||!crate::date_valid(expiry){return Err("Quantité, lot ou date d’expiration invalide.".into());}
+    }
     let mut c=super::open(path).map_err(err)?;
     let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
     admin(&tx,actor)?;
     let id=insert_structured_stock(&tx,actor,d,unit,threshold)?;
     if let Some(key)=template{record_template_source(&tx,id,d,key)?;}
+    if let Some((quantity,batch,expiry))=initial{super::inventory::initial_stock_tx(&tx,id,quantity,batch,expiry)?;}
     tx.commit().map_err(err)?;
     Ok(id)
 }
@@ -245,6 +253,24 @@ pub fn link_stock_variant(path:&Path,actor:&Account,item:i64,variant:i64)->Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn opening_inventory_is_atomic(){
+        let root=std::env::temp_dir().join(format!("novalab-opening-stock-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let path=root.join("novalab.db");
+        super::super::initialize(&path).unwrap();
+        crate::auth::create(&path,None,"admin","Test-only-password-123",Role::Admin).unwrap();
+        let admin=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        let draft=ProductDraft{family:"gypsum",name:"Plâtre du laboratoire",manufacturer:"",brand:"",line:"",reference:"",attributes:&[]};
+        assert!(create_structured_stock_with_initial(&path,&admin,&draft,"g",0,None,Some((2500,"", ""))).is_err());
+        assert!(super::super::stock_items(&path).unwrap().is_empty());
+        let id=create_structured_stock_with_initial(&path,&admin,&draft,"g",0,None,Some((2500,"INV-01",""))).unwrap();
+        assert_eq!(super::super::stock_items(&path).unwrap()[0].balance,2500);
+        let lot=super::super::stock_lots(&path,id).unwrap();
+        assert_eq!(lot.len(),1);
+        assert_eq!(super::super::stock_movements(&path,lot[0].id).unwrap()[0].reason,"Inventaire initial confirmé");
+        assert!(create_structured_stock_with_initial(&path,&admin,&draft,"g",0,None,Some((1000,"INV-02",""))).is_err());
+        assert_eq!(super::super::stock_items(&path).unwrap().len(),1);
+        let _=std::fs::remove_dir_all(root);
+    }
     #[test] fn profile_validation(){
         assert_eq!(FAMILIES.len(),16);
         assert!(validate_structured_quantity("cad_disc","disque",2000));

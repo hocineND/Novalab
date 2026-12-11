@@ -88,7 +88,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             }
         },
         Message::StockFilter(f)=>{if a.page==Page::Stock{a.inventory.filter=f;a.list_extra=0;}},
-        Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{let opening=!a.inventory.create_item_open;clear_scan(a);a.inventory.create_item_open=opening;a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold="0".into();}},
+        Message::ToggleStockCreate=>{if role==Role::Admin&&a.page==Page::Stock{let opening=!a.inventory.create_item_open;clear_scan(a);a.inventory.create_item_open=opening;a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold="0".into();a.inventory.initial_quantity.clear();a.inventory.initial_batch.clear();a.inventory.initial_expiry.clear();}},
         Message::CloseStockLot=>{if a.page==Page::Stock{a.inventory.stock_lot=None;a.inventory.movements.clear();a.inventory.lot_uses.clear();a.inventory.purchases.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},
         Message::ToggleStockScan=>{
             if a.page!=Page::Stock||role!=Role::Admin{return;}
@@ -123,6 +123,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             a.inventory.create_item_open=true;
             a.inventory.product=Default::default();
             a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold="0".into();
+            a.inventory.initial_quantity.clear();a.inventory.initial_batch.clear();a.inventory.initial_expiry.clear();
             let t=crate::product_templates::get(&key).unwrap();
             a.inventory.product.family=t.family.into();
             a.inventory.product.brand=t.brand.into();
@@ -182,10 +183,18 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::AddStockItem=>{
             if role!=Role::Admin||!a.inventory.create_item_open{return;}
             let Some(threshold)=quantity(&a.inventory.stock_threshold) else{a.message="Seuil invalide.".into();return;};
+            let initial=if a.inventory.initial_quantity.trim().is_empty(){None}else{
+                let Some(n)=quantity(&a.inventory.initial_quantity).filter(|n|*n>0) else{a.message="La quantité initiale doit être positive.".into();return;};
+                if a.inventory.initial_batch.trim().is_empty()||!date_valid(&a.inventory.initial_expiry){a.message="Renseignez le lot et vérifiez la date d’expiration.".into();return;}
+                Some((n,a.inventory.initial_batch.as_str(),a.inventory.initial_expiry.as_str()))
+            };
             let attrs=match a.inventory.product.values(){Ok(v)=>v,Err(e)=>{a.message=e;return;}};
             let d=database::ProductDraft{family:&a.inventory.product.family,name:&a.inventory.stock_name,manufacturer:&a.inventory.product.manufacturer,brand:&a.inventory.product.brand,line:&a.inventory.product.line,reference:&a.inventory.product.reference,attributes:&attrs};
-            match database::create_structured_stock(p,a.account.as_ref().unwrap(),&d,&a.inventory.stock_unit,threshold,a.inventory.product.template_key.as_deref()){Ok(id)=>{a.inventory.create_item_open=false;a.inventory.product=Default::default();a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_item=Some(id);a.inventory.stock_lot=None;a.message="Article créé, stock initial nul.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}
+            match database::create_structured_stock_with_initial(p,a.account.as_ref().unwrap(),&d,&a.inventory.stock_unit,threshold,a.inventory.product.template_key.as_deref(),initial){Ok(id)=>{a.inventory.create_item_open=false;a.inventory.product=Default::default();a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.initial_quantity.clear();a.inventory.initial_batch.clear();a.inventory.initial_expiry.clear();a.inventory.stock_item=Some(id);a.inventory.stock_lot=None;a.message="Article et inventaire initial enregistrés.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}
         },
+        Message::InitialStockQuantity(s)=>a.inventory.initial_quantity=s,
+        Message::InitialStockBatch(s)=>a.inventory.initial_batch=s,
+        Message::InitialStockExpiry(s)=>a.inventory.initial_expiry=s,
         Message::StockName(s)=>a.inventory.stock_name=s, Message::StockUnit(s)=>a.inventory.stock_unit=s, Message::StockThreshold(s)=>a.inventory.stock_threshold=s,
         Message::LotBatch(s)=>a.inventory.lot_batch=s, Message::LotExpiry(s)=>a.inventory.lot_expiry=s, Message::StockQuantity(s)=>a.inventory.stock_quantity=s, Message::StockReason(s)=>a.inventory.stock_reason=s, Message::StockProsthesis(s)=>a.inventory.stock_prosthesis=s,
         Message::CloseStockDetail=>{if a.page==Page::Stock{a.inventory.stock_item=None;a.inventory.stock_lot=None;a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.lot_uses.clear();a.inventory.purchases.clear();a.inventory.lot_batch.clear();a.inventory.lot_expiry.clear();a.inventory.lot_cost.clear();a.inventory.stock_quantity.clear();a.inventory.stock_reason.clear();a.inventory.stock_prosthesis.clear();}},

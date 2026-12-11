@@ -38,6 +38,11 @@ pub fn add_stock_lot(path:&Path,item:i64,batch:&str,expiry:&str)->SqlResult<()>{
     c.execute("INSERT INTO stock_lots(item_id,batch,expiry) VALUES(?1,?2,?3)",params![item,batch.trim(),expiry.trim()])?;
     Ok(())
 }
+pub(super) fn initial_stock_tx(tx:&rusqlite::Transaction<'_>,item:i64,quantity:i64,batch:&str,expiry:&str)->Result<(),String>{
+    tx.execute("INSERT INTO stock_lots(item_id,batch,expiry) VALUES(?1,?2,?3)",params![item,batch.trim(),expiry.trim()]).map_err(|e|e.to_string())?;
+    let lot=tx.last_insert_rowid();
+    move_stock_tx(tx,lot,quantity,"Inventaire initial confirmé",None).map_err(|e|e.to_string())
+}
 pub fn move_stock(path:&Path,lot:i64,delta:i64,reason:&str,prosthesis:Option<i64>)->SqlResult<()>{
     if delta==0 || reason.trim().is_empty() || (delta>0 && prosthesis.is_some()){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;
