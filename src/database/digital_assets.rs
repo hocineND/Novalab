@@ -1,5 +1,5 @@
 //! Central metadata registry. Physical storage/import UI will be added in subsequent 1.2 stages.
-use rusqlite::{Connection,params};
+use rusqlite::{Connection,OptionalExtension,params};
 use std::path::Path;
 pub(super) fn migrate(c:&Connection)->rusqlite::Result<()>{
     c.execute_batch("CREATE TABLE digital_assets(
@@ -208,6 +208,44 @@ pub(crate) fn link_order_import(db:&Path,actor:&crate::auth::Account,asset:i64,o
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Import direct commande',?2)",params![actor.username,format!("fichier #{asset}, commande #{order}")]).map_err(error)?;
     tx.commit().map_err(error)
 }
+/// Reuse an already verified inbox asset after a previous order-link failure.
+/// The update, order check, and association share one immediate transaction.
+pub(crate) fn link_existing_order_import(
+    db:&Path,
+    actor:&crate::auth::Account,
+    order:i64,
+    reference:&str,
+    bytes:u64,
+    digest:&str,
+    category:AssetCategory,
+)->Result<Option<i64>,String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    require_order_access(&tx,actor,order)?;
+    if !tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND reference=?2 AND cancelled=0)",
+        params![order,reference],|r|r.get::<_,bool>(0)
+    ).map_err(error)?{
+        return Err("Commande modifiée ou indisponible.".into());
+    }
+    let existing:Option<i64>=tx.query_row(
+        "SELECT id FROM digital_assets WHERE state='ready' AND imported_by=?1 AND bytes=?2 AND sha256=?3
+         AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=digital_assets.id)
+         ORDER BY id LIMIT 1",
+        params![actor.id,bytes as i64,digest],|r|r.get(0)
+    ).optional().map_err(error)?;
+    let Some(asset)=existing else {tx.commit().map_err(error)?;return Ok(None);};
+    tx.execute("UPDATE digital_assets SET category=?1 WHERE id=?2 AND state='ready'",
+        params![category.key(),asset]).map_err(error)?;
+    tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,linked_by) VALUES(?1,?2,?3)",
+        params![asset,order,actor.id]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Reprise import direct',?2)",
+        params![actor.username,format!("fichier #{asset}, commande #{order}")]).map_err(error)?;
+    tx.commit().map_err(error)?;
+    Ok(Some(asset))
+}
+
 pub(crate) fn order_import_duplicate(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,bytes:u64,digest:&str)->Result<bool,String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;require_order_access(&c,actor,order)?;
     if !c.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND reference=?2 AND cancelled=0)",params![order,reference],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande modifiée ou indisponible.".into());}

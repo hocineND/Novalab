@@ -86,7 +86,12 @@ fn import_with_origin(db:&Path,actor:&crate::auth::Account,source:&Path,category
 /// remains in the inbox, and its ID is reported; never silently discard it.
 pub(crate) fn import_for_order(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,source:&Path,category:crate::database::AssetCategory)->Result<(),String>{
     let approved=revision_identity(source)?;
-    if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{return Err("Ce contenu est déjà associé à la commande.".into());}
+    if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{
+        return Ok(());
+    }
+    if crate::database::link_existing_order_import(db,actor,order,reference,approved.1,&approved.2,category)?.is_some(){
+        return Ok(());
+    }
     let id=import_with_fingerprint(db,actor,source,category,false,Some(&approved))?;
     crate::database::link_order_import(db,actor,id,order,reference).map_err(|e|format!("{e} Copie vérifiée #{id} conservée dans la boîte numérique ; association à vérifier."))
 }
@@ -103,6 +108,35 @@ pub(crate) fn migrate_case_member(db:&Path,actor:&crate::auth::Account,order:i64
 pub(crate) fn max_items()->usize{MAX_ITEMS}
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]
+    fn direct_order_retry_reuses_verified_inbox_copy_and_is_idempotent(){
+        let root=std::env::temp_dir().join(format!("novalab-order-retry-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(root.join("lab/data")).unwrap();
+        let db=root.join("lab/data/novalab.db");
+        crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        crate::database::add_dentist(&db,"Dentiste test").unwrap();
+        let dentist=crate::database::load_dentists(&db).unwrap()[0].id;
+        let draft=crate::database::PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),..Default::default()};
+        let order=crate::database::register_order(&db,"RETRY-1",dentist,"2026-12-11","","","",&[draft]).unwrap();
+        let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
+        let source=root.join("scan.stl");std::fs::write(&source,b"verified fixture").unwrap();
+        let orphan=import_with_fingerprint(&db,&actor,&source,crate::database::AssetCategory::Scan,false,None).unwrap();
+        assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
+        import_for_order(&db,&actor,order,"RETRY-1",&source,crate::database::AssetCategory::Cad).unwrap();
+        import_for_order(&db,&actor,order,"RETRY-1",&source,crate::database::AssetCategory::Cad).unwrap();
+        assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),0);
+        let linked=crate::database::linked_assets(&db,&actor,order).unwrap();
+        assert_eq!(linked.len(),1);
+        assert_eq!(linked[0].id,orphan);
+        assert_eq!(linked[0].category,crate::database::AssetCategory::Cad.key());
+        let (key,name,bytes,digest)=crate::database::linked_payload(&db,&actor,order,orphan).unwrap();
+        assert_eq!(name,"scan.stl");
+        assert_eq!(bytes,b"verified fixture".len() as u64);
+        assert_eq!(std::fs::read(root.join("lab/digital").join(key).join("payload")).unwrap(),b"verified fixture");
+        assert_eq!(digest,format!("{:x}",Sha256::digest(b"verified fixture")));
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn imports_preserve_sources_and_distinct_identity(){
         let root=std::env::temp_dir().join(format!("novalab-digital-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("lab/data")).unwrap();
