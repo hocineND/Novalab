@@ -160,7 +160,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::ClearTexture=>{state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;},
         Message::Open=>{
             if let Some(paths)=rfd::FileDialog::new().set_title("Ajouter des modèles 3D")
-                .add_filter("Modèles 3D",&["stl","ply","obj"]).pick_files(){
+                .add_filter("Modèles 3D",&["stl","ply","obj","dcm"]).pick_files(){
                 return load(state,paths);
             }
         },
@@ -308,7 +308,7 @@ fn view(state:&Utility)->Element<'_,Message>{
             .push(text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13))
             .push(text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(12)).into()
     }else{
-        container(text("Ouvrez ou déposez un ou plusieurs fichiers STL, PLY ou OBJ."))
+        container(text("Ouvrez ou déposez un ou plusieurs fichiers STL, PLY, OBJ ou DCM dentaire."))
             .center_x(Length::Fill).center_y(Length::Fill).into()
     };
     let mut panel=column![file_bar,content].spacing(8).height(Length::Fill);

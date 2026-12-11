@@ -5,6 +5,7 @@ mod stl;
 mod ply;
 mod obj;
 mod spline;
+mod dcm;
 pub(crate) mod gpu;
 pub(crate) mod scene;
 pub(crate) mod section;
@@ -14,18 +15,18 @@ pub(crate) mod toolbar;
 pub(crate) mod texture;
 pub(crate) mod measurement;
 pub(crate) mod orientation_cube;
-pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),Format::Obj=>obj::parse(source.bytes())}}
+pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),Format::Obj=>obj::parse(source.bytes()),Format::Dcm=>dcm::parse(source.bytes())}}
 use std::sync::Arc;
 pub const MAX_SOURCE_BYTES:u64=128*1024*1024;
 pub const MAX_VERTICES:usize=2_000_000;
 pub const MAX_TRIANGLES:usize=2_000_000;
 pub(crate) const MAX_CURVE_SEGMENTS:usize=100_000;
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum Format{Stl,Ply,Obj}
+pub enum Format{Stl,Ply,Obj,Dcm}
 impl Format{
     pub fn from_name(name:&str)->Option<Self>{
         match std::path::Path::new(name).extension()?.to_str()?.to_ascii_lowercase().as_str(){
-            "stl"=>Some(Self::Stl),"ply"=>Some(Self::Ply),"obj"=>Some(Self::Obj),_=>None
+            "stl"=>Some(Self::Stl),"ply"=>Some(Self::Ply),"obj"=>Some(Self::Obj),"dcm"=>Some(Self::Dcm),_=>None
         }
     }
 }
@@ -50,7 +51,7 @@ impl Source{
         let limit=remaining.min(MAX_SOURCE_BYTES);
         use std::io::Read;
         let format=Format::from_name(path.to_str().ok_or("Nom de fichier invalide.")?)
-            .ok_or("Format non pris en charge (STL, PLY, OBJ).")?;
+            .ok_or("Format non pris en charge (STL, PLY, OBJ, DCM dentaire).")?;
         let file=std::fs::File::open(path).map_err(|_|"Impossible d’ouvrir le modèle.")?;
         let metadata=file.metadata().map_err(|_|"Impossible de lire le modèle.")?;
         if !metadata.is_file()||metadata.len()==0||metadata.len()>limit{
