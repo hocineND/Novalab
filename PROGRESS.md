@@ -1,5 +1,5 @@
 # 1.4 — Feature-first completion / NovaViewer
-- Completed (source candidate): NV.7a on-demand shared mesh topology diagnostics, SVG action, worker/lease and stale-result handling. No geometry modification.
-- Validation: added closed/open, winding, non-manifold, near-degenerate and stale-result tests; not compiled. Last verified Windows pass df1bf53; CA independent reference comparison passed.
-- Next: validate current dev, NV.8/9 real Windows viewer/installer/performance acceptance; CB and textured DCM sample acceptance when evidence is available.
-- Blockers: no local Windows compiler or dispatch; no hole-loop/self-intersection checks or repair, CB/CE unsupported; real scan validation pending. No release.
+- Completed: corrective pass for build #180; exposed only the shared horizontal UI helper and fixed reverse DCM UV corner iteration while preserving order. NV.7a and deferred refactoring roadmap preserved.
+- Validation: run 48865690090 failed compiling tests (four diagnostics, two root causes); both addressed in source. Revalidation pending; last verified Windows pass df1bf53.
+- Next: revalidate latest dev before adding features; if unsuccessful, stop and report. Then Windows viewer/installer/performance acceptance.
+- Blockers: no local Windows compiler or workflow dispatch; real scan/GPU acceptance, CB/CE and DCM sample coverage pending. No release.

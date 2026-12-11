@@ -125,8 +125,12 @@ fn texture_uv(data:&[u8],nv:usize,faces:&[[u32;3]])->Result<Vec<[[f32;2];3]>>{
     if faces.len()>texture::MAX_TEXTURE_TRIANGLES{return Err(invalid());}
     const END:u32=u32::MAX;
     let mut first=vec![END;nv];let mut next=vec![END;faces.len()*3];
-    for (corner,&v) in faces.iter().flatten().enumerate().rev(){
-        let v=v as usize;next[corner]=first[v];first[v]=corner as u32;
+    for (face_index,face) in faces.iter().enumerate().rev(){
+        for (local,&vertex) in face.iter().enumerate().rev(){
+            let corner=face_index*3+local;let v=vertex as usize;
+            if v>=nv{return Err(invalid());}
+            next[corner]=first[v];first[v]=corner as u32;
+        }
     }
     let mut uv=vec![[[0.;2];3];faces.len()];let mut reader=Reader{bytes:data,at:0};
     fn component(bits:u16)->f32{

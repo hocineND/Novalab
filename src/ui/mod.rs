@@ -14,6 +14,7 @@ mod date_field;
 mod prosthesis_preview;
 
 mod controls;
+pub(crate) use controls::horizontal;
 mod pdf_pane;
 
 mod shell;

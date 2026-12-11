@@ -54,7 +54,7 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
     let views=pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Event::Orient).placeholder("Vue libre");
     let projection=pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Event::Projection);
     let rotation=pick_list(inspection::Rotation::ALL.to_vec(),Some(o.rotation),|v|Event::Inspect(inspection::Event::Rotation(v)));
-    let mut panel=column![crate::ui::controls::horizontal(tools),crate::ui::controls::horizontal(row![views,projection,rotation].spacing(6).align_y(Alignment::Center))].spacing(4);
+    let mut panel=column![crate::ui::horizontal(tools),crate::ui::horizontal(row![views,projection,rotation].spacing(6).align_y(Alignment::Center))].spacing(4);
     if o.axes{panel=panel.push(text("X rouge · Y vert · Z bleu · centre de la boîte").size(12));}
     if state.section.active(){panel=panel.push(section::controls(state.section).map(Event::Section));}
     if state.can_measure&&state.measurement.enabled{panel=panel.push(measurement::controls(state.measurement,true).map(Event::Measure));}
