@@ -68,6 +68,7 @@ pub(crate) struct App {
     pub(crate) digital_selected:Option<i64>,
     pub(crate) digital_preview:Option<(Option<i64>,i64,crate::digital_storage::AssetPreview)>,
     pub(crate) mesh_expanded:bool,
+    pub(crate) mesh_mode:crate::mesh_viewer::gpu::DisplayMode,
     pub(crate) digital_preview_job:Option<(u64,Option<i64>,i64)>,
     pub(crate) digital_target_query:String,
     pub(crate) digital_targets:Vec<database::AssetTarget>,

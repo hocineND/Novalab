@@ -1,25 +1,40 @@
-// View-space lighting, depth testing and orthographic CAD-style projection.
-struct Camera { rotation: vec4<f32>, screen: vec4<f32>, reserved: vec4<f32> };
+// Native indexed mesh: smooth vertex normals, optional scan colors and line mode.
+struct Camera { rotation: vec4<f32>, screen: vec4<f32>, flags: vec4<f32> };
 @group(0) @binding(0) var<uniform> camera: Camera;
-struct Varying { @builtin(position) position: vec4<f32>, @location(0) view_position: vec3<f32> };
-@vertex fn vs_main(@location(0) p: vec3<f32>) -> Varying {
-    let r = camera.rotation;
-    let u = p.x*r.x - p.z*r.y;
-    let d = p.x*r.y + p.z*r.x;
-    let v = p.y*r.z - d*r.w;
-    let z = p.y*r.w + d*r.z;
-    var out: Varying;
-    out.view_position = vec3<f32>(u,v,z);
-    out.position = vec4<f32>(camera.screen.xy + vec2<f32>(u,v)*camera.screen.zw, 0.5-z*0.45, 1.0);
+struct Varying {
+    @builtin(position) position: vec4<f32>,
+    @location(0) view_position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+};
+fn rotate(p:vec3<f32>) -> vec3<f32> {
+    let r=camera.rotation;
+    let u=p.x*r.x-p.z*r.y;
+    let d=p.x*r.y+p.z*r.x;
+    return vec3<f32>(u,p.y*r.z-d*r.w,p.y*r.w+d*r.z);
+}
+@vertex fn vs_main(@location(0) p:vec3<f32>,@location(1) n:vec3<f32>,@location(2) color:vec4<f32>) -> Varying {
+    let v=rotate(p);
+    var out:Varying;
+    out.view_position=v;
+    out.normal=rotate(n);
+    out.color=color;
+    out.position=vec4<f32>(camera.screen.xy+v.xy*camera.screen.zw,0.5-v.z*0.45,1.0);
     return out;
 }
-@fragment fn fs_main(input: Varying) -> @location(0) vec4<f32> {
-    let normal = cross(dpdx(input.view_position), dpdy(input.view_position));
-    let n = normal / max(length(normal), 0.00000001);
-    let toward_view = select(-n,n,n.z >= 0.0);
-    let light = normalize(vec3<f32>(-0.4,0.6,1.0));
-    let diffuse = max(dot(toward_view,light),0.0);
-    let rim = pow(1.0 - clamp(toward_view.z,0.0,1.0),2.0);
-    let ivory = vec3<f32>(0.87,0.83,0.74);
-    return vec4<f32>(ivory*(0.30+0.65*diffuse)+vec3<f32>(0.07*rim),1.0);
+@fragment fn fs_main(input:Varying) -> @location(0) vec4<f32> {
+    let face=cross(dpdx(input.view_position),dpdy(input.view_position));
+    let raw=select(face,input.normal,length(input.normal)>0.00001);
+    let n=raw/max(length(raw),0.00000001);
+    let toward_view=select(-n,n,n.z>=0.0);
+    let light=normalize(vec3<f32>(-0.4,0.6,1.0));
+    let fill=normalize(vec3<f32>(0.6,-0.25,1.0));
+    let diffuse=max(dot(toward_view,light),0.0);
+    let secondary=max(dot(toward_view,fill),0.0);
+    let ivory=vec3<f32>(0.87,0.83,0.74);
+    let color=select(ivory,input.color.rgb,camera.flags.x>0.5);
+    return vec4<f32>(color*(0.38+0.48*diffuse+0.14*secondary),1.0);
+}
+@fragment fn fs_wire(input:Varying) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.53,0.77,0.83,1.0);
 }

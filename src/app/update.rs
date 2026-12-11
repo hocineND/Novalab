@@ -357,10 +357,10 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         match result{Ok(p)=>a.digital_preview=Some((*order,*id,p.clone())),Err(e)=>a.message=e.clone()}
         return Task::none();
     }
-    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.mesh_expanded=false;return Task::none();}
-    if let Message::MeshExpand|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
+    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();return Task::none();}
+    if let Message::MeshExpand|Message::MeshMode(_)|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
         if let Some((order,id,_))=&a.digital_preview{
-            if !preview_visible(a,*order,*id)||!pdf_session_valid(a){a.digital_preview=None;a.mesh_expanded=false;return Task::none();}
+            if !preview_visible(a,*order,*id)||!pdf_session_valid(a){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();return Task::none();}
             if let Message::MeshDrag(owner,asset,..)|Message::MeshWheel(owner,asset,..)=&msg{
                 if (order,id)!=(owner,asset){return Task::none();}
             }
@@ -369,6 +369,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if preview.mesh.is_some(){
                 match &msg{
                     Message::MeshExpand=>{a.mesh_expanded=!a.mesh_expanded;},
+                    Message::MeshMode(mode)=>{if *mode!=crate::mesh_viewer::gpu::DisplayMode::ScanColors||preview.mesh.as_ref().is_some_and(|m|m.colors().is_some()){a.mesh_mode=*mode;}},
                     Message::MeshDrag(_,_,dx,dy,pan) if dx.is_finite()&&dy.is_finite()=>{
                         if *pan{preview.pan[0]=(preview.pan[0]+*dx*0.002).clamp(-1.5,1.5);preview.pan[1]=(preview.pan[1]+*dy*0.002).clamp(-1.5,1.5);}
                         else{preview.yaw=(preview.yaw+*dx*0.008).rem_euclid(std::f32::consts::TAU);preview.pitch=(preview.pitch+*dy*0.008).rem_euclid(std::f32::consts::TAU);}
@@ -396,7 +397,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        a.digital_preview=None;a.mesh_expanded=false;
+        a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();
         let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{
             let result=match order{Some(order)=>crate::digital_storage::preview_linked(&db,&account,order,id),None=>crate::digital_storage::preview_inbox(&db,&account,id)};
             let _=tx.send(result);

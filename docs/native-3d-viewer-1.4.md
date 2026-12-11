@@ -40,3 +40,5 @@ Agreed reference: 3Shape 3D Viewer-style inspection, not CAD design. The existin
 - V3D.8 — Validation: Windows integrated GPU and real lab scans, memory/idle/resource lifetime tests, mouse/touch acceptance, regression suite. No release without explicit approval.
 
 Gate: compile and test the current single-model GPU and camera batch before adding multi-model rendering. Source implementation does not prove runtime rendering or vendor compatibility.
+
+V3D.2 candidate refinement: area-weighted vertex normals on original indexed geometry, two-light shading, optional stored vertex RGB (not calibrated), and lazy indexed line-list wireframe without optional polygon-mode GPU features. No external textures. GPU validation and smooth-shading visual acceptance remain required.

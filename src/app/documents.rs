@@ -28,7 +28,7 @@ pub(super) fn case_order_selected(a:&App,order:i64)->bool{
 }
 pub(super) fn close_linked_case(a:&mut App){
     a.revision_source=None;a.revision_comparison=None;
-    a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;
+    a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();
     a.digital_order=None;a.digital_linked.clear();
     super::navigation::clear_case_selection(a);
 }
