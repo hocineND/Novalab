@@ -32,7 +32,21 @@ pub(super) fn paint_teeth(a:&mut App,teeth:&[u8],add:bool){
     for n in teeth{if add{selected.insert(*n);}else{selected.remove(n);a.rx.prescription.units.remove(n);}}
     a.rx.teeth=selected.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
 }
-#[cfg(test)]mod drag_tests{use super::*;#[test]fn ranges(){assert_eq!(drag_range(13,22),vec![13,12,11,21,22]);assert_eq!(drag_range(34,42),vec![42,41,31,32,33,34]);assert_eq!(drag_range(11,31),vec![31]);assert!(drag_range(11,99).is_empty());}}
+fn dentaldb_prefill_values(row:&crate::integrations::dentaldb::TechnicalRow)->Option<(Option<String>,Option<String>,Option<u8>)>{
+    if row.reference{return None;}
+    let value=|s:&str|{let s=s.trim();(!s.is_empty()&&!s.eq_ignore_ascii_case("—")).then(||s.to_owned())};
+    let tooth=row.position.parse::<u8>().ok().filter(|n|crate::dental_catalogue::FDI_ARCHES.iter().flatten().any(|candidate|candidate==n));
+    Some((value(&row.work),value(&row.material),tooth))
+}
+#[cfg(test)]mod drag_tests{use super::*;#[test]fn ranges(){assert_eq!(drag_range(13,22),vec![13,12,11,21,22]);assert_eq!(drag_range(34,42),vec![42,41,31,32,33,34]);assert_eq!(drag_range(11,31),vec![31]);assert!(drag_range(11,99).is_empty());}
+#[test]fn dentaldb_prefill_keeps_raw_values_and_only_accepts_fdi_position(){
+    let row=crate::integrations::dentaldb::TechnicalRow{position:"11".into(),work:"Couronne".into(),material:"Zircone".into(),shades:"A2".into(),reference:false};
+    assert_eq!(dentaldb_prefill_values(&row),Some((Some("Couronne".into()),Some("Zircone".into()),Some(11))));
+    let invalid=crate::integrations::dentaldb::TechnicalRow{position:"99".into(),work:"—".into(),material:String::new(),shades:String::new(),reference:false};
+    assert_eq!(dentaldb_prefill_values(&invalid),Some((None,None,None)));
+    let reference=crate::integrations::dentaldb::TechnicalRow{position:"11".into(),work:"HealthyTooth".into(),material:"Healthy".into(),shades:String::new(),reference:true};
+    assert_eq!(dentaldb_prefill_values(&reference),None);
+}}
 
 pub(crate) fn changed_commercial_prescription(a:&App)->Option<&database::Prosthesis>{
     a.rx.editor.edit_id().and_then(|id|a.production.prostheses.iter().find(|p|p.id==id)).filter(|p|p.kind!=a.rx.kind.trim()||p.material!=a.rx.material.trim()||crate::dental_catalogue::selected_teeth(&p.teeth)!=crate::dental_catalogue::selected_teeth(&a.rx.teeth))
@@ -85,6 +99,32 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 clear_case_selection(a);
             }
             clear_rx(a);a.message.clear();a.rx.editor=PrescriptionEditor::Editing(if new_order{PrescriptionTask::NewOrder}else{PrescriptionTask::AddProsthesis});a.rx.prescription.shade_system="VITA Classical".into();
+        },
+        Message::DentalDbPrefill(index)=>{
+            if a.page!=Page::Orders||!a.rx.editor.is_new_order(){return;}
+            let Some(row)=a.rx.external_reference.as_ref().and_then(|source|source.rows.get(index)) else{return;};
+            let Some((kind,material,tooth))=dentaldb_prefill_values(row) else{return;};
+            let mut copied=Vec::new();
+            if a.rx.kind.trim().is_empty(){if let Some(value)=kind{
+                a.rx.kind=value;
+                let values=database::merge_reference(&a.catalog.dental_references,"Type de restauration",&[]);
+                a.rx.rx_custom_kind=!values.iter().any(|v|v.eq_ignore_ascii_case(&a.rx.kind));
+                copied.push("type");
+            }}
+            if a.rx.material.trim().is_empty(){if let Some(value)=material{
+                a.rx.material=value;
+                let values=database::merge_reference(&a.catalog.dental_references,"Matériau",&[]);
+                a.rx.rx_custom_material=!values.iter().any(|v|v.eq_ignore_ascii_case(&a.rx.material));
+                copied.push("matériau");
+            }}
+            if a.rx.teeth.trim().is_empty(){if let Some(value)=tooth{
+                a.rx.teeth=value.to_string();copied.push("position FDI");
+            }}
+            a.message=if copied.is_empty(){
+                "Aucun champ vide compatible à compléter. Les données source restent inchangées.".into()
+            }else{
+                format!("{} copié(s) en saisie. Vérifiez-les avant l’enregistrement ; la teinte reste à confirmer.",copied.join(", "))
+            };
         },
         Message::RepeatOrder(order,prosthesis)=>{
             if a.page!=Page::Orders || a.inspected_order!=Some(order) || a.rx.editor.is_open()

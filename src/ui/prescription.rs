@@ -30,9 +30,11 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     if let Some(source)=&a.rx.external_reference{
         let mut reference=column![row![text(format!("Référence DentalDB — dossier #{}",source.case_id)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Masquer la référence","close",a.dark,Some(Message::DentalDbHideReference))].align_y(iced::Alignment::Center),
             text("Saisie manuelle : vérifiez le patient, le dentiste, la numérotation et les codes auprès du dossier source. Les lignes ci-dessous ne sont pas importées automatiquement.").size(theme::CAPTION)].spacing(theme::SPACE);
-        for r in source.rows.iter().filter(|r|!r.reference){
-            reference=reference.push(text(format!("Position {} · {} · {} · {}",r.position,r.work,r.material,if r.shades.is_empty(){"Teinte non précisée"}else{r.shades.as_str()})).size(theme::CAPTION));
+        for (index,r) in source.rows.iter().enumerate().filter(|(_,r)|!r.reference){
+            reference=reference.push(column![text(format!("Position {} · {} · {} · {}",r.position,r.work,r.material,if r.shades.is_empty(){"Teinte non précisée"}else{r.shades.as_str()})).size(theme::CAPTION),
+                controls::action_kind("Compléter les champs vides avec cette ligne","check",a.dark,ActionKind::Secondary).on_press(Message::DentalDbPrefill(index))].spacing(4));
         }
+        reference=reference.push(text("La copie est un brouillon à vérifier. Seuls type, matériau et position FDI valide sont proposés dans les champs vides ; teinte, dentiste et identité du patient ne sont pas importés.").size(theme::CAPTION));
         body=column![container(reference).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill),body].spacing(theme::SECTION);
     }
     body=body.push(text("Système de teinte").size(16));

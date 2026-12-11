@@ -18,7 +18,7 @@ pub(crate) enum Message {
     DiscoverCadApps, ChooseCadExecutable, CadAppsDiscovered(u64,Result<(bool,Vec<crate::integrations::DetectedApplication>,bool,usize),String>), ClearCadApps,
     ReviewDentalDb, DentalDbReviewed(u64,Result<Option<(std::path::PathBuf,crate::integrations::dentaldb::Summary,Vec<i64>,Option<i64>)>,String>), ClearDentalDbReview,
     ExportTechnicalReference(i64), TechnicalReferenceExported(u64,Result<bool,String>),
-    DentalDbOpenOrder, DentalDbHideReference,
+    DentalDbOpenOrder, DentalDbHideReference, DentalDbPrefill(usize),
     DentalDbCase(i64), DentalDbCaseReviewed(u64,Result<crate::integrations::dentaldb::TechnicalReview,String>),
     DigitalRecoveryFinished(u64,Result<crate::digital_storage::RecoveryReport,String>),
     FocusTab(bool),
