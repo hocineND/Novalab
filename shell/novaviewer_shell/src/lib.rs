@@ -2,6 +2,7 @@
 //! Registration intentionally deferred until actual Windows acceptance.
 #![cfg(windows)]
 #![allow(non_snake_case)]
+mod preview;
 use std::{cell::RefCell,ffi::{c_void,OsString},io::{Read,Write},os::windows::{ffi::OsStringExt,process::CommandExt},path::PathBuf,process::{Command,Stdio},sync::{atomic::{AtomicUsize,Ordering},mpsc},time::{Duration,Instant}};
 use windows::{core::{implement,Error,GUID,HRESULT,Interface,IUnknown,PCWSTR,Result},Win32::{
     Foundation::{BOOL,HMODULE,HANDLE,E_FAIL,E_POINTER,E_UNEXPECTED,CLASS_E_CLASSNOTAVAILABLE,CLASS_E_NOAGGREGATION,S_FALSE,S_OK},
@@ -10,6 +11,7 @@ use windows::{core::{implement,Error,GUID,HRESULT,Interface,IUnknown,PCWSTR,Resu
     UI::Shell::{IThumbnailProvider,IThumbnailProvider_Impl,WTS_ALPHATYPE,WTSAT_ARGB,PropertiesSystem::{IInitializeWithStream,IInitializeWithStream_Impl}}
 }};
 const CLSID:GUID=GUID::from_u128(0xa6c0b7f9_8611_48f6_b7a1_6f5f8c617c42);
+const PREVIEW_CLSID:GUID=GUID::from_u128(0x9c41957e_6d28_4d31_9d86_8209d94129e1);
 const MAX_FILE:usize=32*1024*1024;
 const MAX_SIZE:u32=512;
 const TIMEOUT:Duration=Duration::from_secs(5);
@@ -23,10 +25,14 @@ impl Permit{
     }
 }
 impl Drop for Permit{fn drop(&mut self){ACTIVE.fetch_sub(1,Ordering::AcqRel);}}
+fn module_handle()->Result<HMODULE>{
+    let mut module=HMODULE::default();
+    unsafe{GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,PCWSTR(module_handle as *const () as *const u16),&mut module)?;}
+    Ok(module)
+}
 fn executable()->Result<PathBuf>{
     // Resolve beside this DLL, not Explorer's directory or an untrusted PATH.
-    let mut module=HMODULE::default();
-    unsafe{GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,PCWSTR(executable as *const () as *const u16),&mut module)?;}
+    let module=module_handle()?;
     let mut buf=vec![0u16;32768];
     let len=unsafe{GetModuleFileNameW(module,&mut buf)} as usize;
     if len==0||len>=buf.len(){return Err(fail());}
@@ -46,8 +52,9 @@ fn read_stream(stream:&IStream,deadline:Instant)->Result<Vec<u8>>{
     if bytes.is_empty(){return Err(fail());}
     Ok(bytes)
 }
-fn run_worker(bytes:Vec<u8>,size:u32,deadline:Instant)->Result<Vec<u8>>{
-    if Instant::now()>=deadline{return Err(fail());}
+fn run_worker(bytes:Vec<u8>,size:u32,deadline:Instant,cancel:Option<&std::sync::atomic::AtomicBool>)->Result<Vec<u8>>{
+    let cancelled=||cancel.is_some_and(|flag|flag.load(Ordering::Acquire));
+    if Instant::now()>=deadline||cancelled(){return Err(fail());}
     let expected=(size*size*4) as usize;
     let exe=executable()?;
     let mut child=Command::new(exe).arg("--viewer-preview-stream").arg(size.to_string())
@@ -68,10 +75,16 @@ fn run_worker(bytes:Vec<u8>,size:u32,deadline:Instant)->Result<Vec<u8>>{
             Ok(reader)=>reader,
             Err(_)=>{let _=child.kill();let _=child.wait();let _=writer.join();return Err(fail());}
         };
-        let result=rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        let result=loop{
+            if cancelled()||Instant::now()>=deadline{break Err(mpsc::RecvTimeoutError::Timeout);}
+            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(50))){
+                Err(mpsc::RecvTimeoutError::Timeout)=>continue,
+                result=>break result,
+            }
+        };
         let mut success=false;
         if result.is_ok(){
-            while Instant::now()<deadline{
+            while Instant::now()<deadline&&!cancelled(){
                 match child.try_wait(){Ok(Some(status))=>{success=status.success();break;},Ok(None)=>std::thread::sleep(Duration::from_millis(10)),Err(_)=>break}
             }
         }
@@ -120,21 +133,26 @@ impl IThumbnailProvider_Impl for Thumbnail_Impl{
         // larger than the requested size (small requests are not supported).
         if cx<32{return Err(fail());}
         let size=cx.min(MAX_SIZE);
-        let pixels=run_worker(data,size,deadline)?;
+        let pixels=run_worker(data,size,deadline,None)?;
         let handle=bitmap(size,&pixels)?;
         unsafe{*output=handle;*alpha=WTSAT_ARGB;}
         Ok(())
     }
 }
 #[implement(IClassFactory)]
-struct Factory;
+struct Factory{preview:bool}
 impl IClassFactory_Impl for Factory_Impl{
     fn CreateInstance(&self,outer:Option<&IUnknown>,iid:*const GUID,out:*mut *mut c_void)->Result<()>{
         if iid.is_null()||out.is_null(){return Err(Error::from_hresult(E_POINTER));}
         unsafe{*out=std::ptr::null_mut();}
         if outer.is_some(){return Err(Error::from_hresult(CLASS_E_NOAGGREGATION));}
-        let obj:IThumbnailProvider=Thumbnail{stream:RefCell::new(None)}.into();
-        unsafe{obj.query(iid,out).ok()}
+        if self.preview{
+            let obj:windows::Win32::UI::Shell::IPreviewHandler=preview::Preview::new().into();
+            unsafe{obj.query(iid,out).ok()}
+        }else{
+            let obj:IThumbnailProvider=Thumbnail{stream:RefCell::new(None)}.into();
+            unsafe{obj.query(iid,out).ok()}
+        }
     }
     fn LockServer(&self,_lock:BOOL)->Result<()>{Ok(())}
 }
@@ -142,8 +160,8 @@ impl IClassFactory_Impl for Factory_Impl{
 pub unsafe extern "system" fn DllGetClassObject(clsid:*const GUID,iid:*const GUID,out:*mut *mut c_void)->HRESULT{
     if out.is_null()||iid.is_null()||clsid.is_null(){return E_POINTER;}
     *out=std::ptr::null_mut();
-    if *clsid!=CLSID{return CLASS_E_CLASSNOTAVAILABLE;}
-    let factory:IClassFactory=Factory.into();
+    if *clsid!=CLSID&&*clsid!=PREVIEW_CLSID{return CLASS_E_CLASSNOTAVAILABLE;}
+    let factory:IClassFactory=Factory{preview:*clsid==PREVIEW_CLSID}.into();
     factory.query(iid,out)
 }
 /// The isolated surrogate owns DLL lifetime; never unload while pipe
