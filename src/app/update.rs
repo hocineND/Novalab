@@ -244,7 +244,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::TechnicalReferenceExported(token,result)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
-        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|matches!(u.role,Role::Admin|Role::Technician)&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
         match result{Ok(true)=>a.message="Référence technique Novalab exportée (format neutre, non importable dans exocad).".into(),Ok(false)=>{},Err(e)=>a.message=e.clone()}
         return Task::none();
     }
@@ -253,7 +253,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
         if selected!=Some(*order){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
-        if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
+        if !matches!(account.role,Role::Admin|Role::Technician)||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
         let order=*order;let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
         let worker=std::thread::Builder::new().name("novalab-technical-export".into()).spawn(move||{
             let result=(||->Result<bool,String>{
