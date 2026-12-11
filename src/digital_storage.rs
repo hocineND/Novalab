@@ -219,8 +219,8 @@ fn preview_with_mesh(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i
     if preview.glyph==crate::integrations::file_recognition::FileGlyph::Mesh{
         match load_mesh_source(db,actor,order,id).and_then(|source|crate::mesh_viewer::parse(&source)){
             Ok(mesh)=>{
-                let (width,height,rgba)=crate::mesh_viewer::render_preview(&mesh,0.65,0.38,1.0,[0.0,0.0]);
-                preview.image=Some(iced::widget::image::Handle::from_rgba(width,height,rgba));
+                // The native shader owns rendering; do not generate a fixed-size CPU image.
+                preview.image=None;
                 preview.detail.push_str(&format!(" · {} sommets · {} triangles · unités inconnues · vue indicative",mesh.positions().len(),mesh.triangles().len()));
                 preview.mesh=Some(std::sync::Arc::new(mesh));
             },

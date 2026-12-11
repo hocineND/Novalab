@@ -357,23 +357,32 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         match result{Ok(p)=>a.digital_preview=Some((*order,*id,p.clone())),Err(e)=>a.message=e.clone()}
         return Task::none();
     }
-    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;return Task::none();}
-    if let Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
+    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.mesh_expanded=false;return Task::none();}
+    if let Message::MeshExpand|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
         if let Some((order,id,_))=&a.digital_preview{
-            if !preview_visible(a,*order,*id){a.digital_preview=None;return Task::none();}
+            if !preview_visible(a,*order,*id)||!pdf_session_valid(a){a.digital_preview=None;a.mesh_expanded=false;return Task::none();}
+            if let Message::MeshDrag(owner,asset,..)|Message::MeshWheel(owner,asset,..)=&msg{
+                if (order,id)!=(owner,asset){return Task::none();}
+            }
         }
         if let Some((_,_,preview))=&mut a.digital_preview{
-            if let Some(mesh)=&preview.mesh{
+            if preview.mesh.is_some(){
                 match &msg{
+                    Message::MeshExpand=>{a.mesh_expanded=!a.mesh_expanded;},
+                    Message::MeshDrag(_,_,dx,dy,pan) if dx.is_finite()&&dy.is_finite()=>{
+                        if *pan{preview.pan[0]=(preview.pan[0]+*dx*0.002).clamp(-1.5,1.5);preview.pan[1]=(preview.pan[1]+*dy*0.002).clamp(-1.5,1.5);}
+                        else{preview.yaw=(preview.yaw+*dx*0.008).rem_euclid(std::f32::consts::TAU);preview.pitch=(preview.pitch+*dy*0.008).rem_euclid(std::f32::consts::TAU);}
+                    },
+                    Message::MeshWheel(_,_,steps) if steps.is_finite()=>preview.zoom=(preview.zoom*1.12f32.powf(*steps)).clamp(0.25,8.0),
+                    Message::MeshDrag(..)|Message::MeshWheel(..)=>{},
                     Message::RotateMesh(step)=>preview.yaw=(preview.yaw+*step as f32*0.35).rem_euclid(std::f32::consts::TAU),
-                    Message::ZoomMesh(step)=>preview.zoom=(preview.zoom+*step as f32*0.2).clamp(0.6,2.0),
+                    Message::ZoomMesh(step)=>preview.zoom=(preview.zoom*1.2f32.powi(*step as i32)).clamp(0.25,8.0),
                     Message::PanMesh(x,y)=>{preview.pan[0]=(preview.pan[0]+*x as f32*0.08).clamp(-0.4,0.4);preview.pan[1]=(preview.pan[1]+*y as f32*0.08).clamp(-0.4,0.4);},
                     Message::OrientMesh(axis)=>{let (yaw,pitch)=match *axis{"Face"=>(0.0,0.0),"Côté"=>(std::f32::consts::FRAC_PI_2,0.0),"Dessus"=>(0.0,std::f32::consts::FRAC_PI_2),_=>unreachable!()};preview.yaw=yaw;preview.pitch=pitch;preview.pan=[0.0,0.0];},
                     Message::ResetMesh=>{preview.yaw=0.65;preview.pitch=0.38;preview.zoom=1.0;preview.pan=[0.0,0.0];},
                     _=>unreachable!(),
                 }
-                let (width,height,rgba)=crate::mesh_viewer::render_preview(mesh,preview.yaw,preview.pitch,preview.zoom,preview.pan);
-                preview.image=Some(iced::widget::image::Handle::from_rgba(width,height,rgba));
+                // Camera-only updates; the shader reuses the uploaded indexed geometry.
             }
         }
         return Task::none();
@@ -387,7 +396,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        a.digital_preview=None;
+        a.digital_preview=None;a.mesh_expanded=false;
         let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{
             let result=match order{Some(order)=>crate::digital_storage::preview_linked(&db,&account,order,id),None=>crate::digital_storage::preview_inbox(&db,&account,id)};
             let _=tx.send(result);

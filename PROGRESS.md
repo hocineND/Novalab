@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (candidate): two-column case workspace, job-reference-first navigation with optional patient, session-local case/preview restoration; clearer existing-file handling and larger linked mesh preview.
-- Validation: previous corrective build #170 succeeded; new batch requires Windows compilation and interaction testing.
-- Next: validate this batch, then provide a real interactive 3D viewer and integrate existing production, consumption, costing and delivery actions.
-- Blockers: no local Rust compiler; existing 3D is a wireframe preview only, not a fully interactive viewer. Managed PDFs still need full internal viewer integration; do not mark R1 complete.
+- Completed (candidate): two-column workspace and session restoration; native wgpu indexed shaded surface/depth renderer for STL/PLY/OBJ, mouse orbit/pan/wheel zoom and expandable viewport.
+- Validation: previous build #170 succeeded; two-column and GPU candidate not compiled locally. Validate latest dev once via Windows workflow; verify actual GPU rendering and gestures on Windows.
+- Next: validate GPU and dossier behavior, then integrate existing production, consumption, costing and delivery actions. Multi-model, touch/pinch, measurements and managed PDF viewing remain pending.
+- Blockers: no local Rust compiler or Windows GPU; shader/API reviewed against Iced 0.13.1/wgpu 0.19 but runtime unverified. R1 incomplete; no release requested.

@@ -4,6 +4,7 @@ use sha2::{Digest,Sha256};
 mod stl;
 mod ply;
 mod obj;
+pub(crate) mod gpu;
 pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),Format::Obj=>obj::parse(source.bytes())}}
 use std::sync::Arc;
 pub const MAX_SOURCE_BYTES:u64=128*1024*1024;

@@ -3,25 +3,25 @@ use iced::{Element,Length};
 use iced::widget::{column,container,row,text};
 use super::{pages,theme,controls};
 
-/// Shared preview controls for both the order dossier and the digital inbox.
-/// Axis names describe the file coordinates; they are not clinical orientations.
+/// Shared native mesh viewport for the dossier and inbox.
 pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
-    use controls::ActionKind::Secondary;
-    column![
-        row![controls::action_kind("Face (axes fichier)","open",a.dark,Secondary).on_press(Message::OrientMesh("Face")),
-            controls::action_kind("Côté","open",a.dark,Secondary).on_press(Message::OrientMesh("Côté")),
-            controls::action_kind("Dessus","open",a.dark,Secondary).on_press(Message::OrientMesh("Dessus"))].spacing(theme::SPACE),
-        row![controls::action_kind("Tourner à gauche","back",a.dark,Secondary).on_press(Message::RotateMesh(-1)),
-            controls::action_kind("Tourner à droite","forward",a.dark,Secondary).on_press(Message::RotateMesh(1)),
-            controls::action_kind("Réduire","minus",a.dark,Secondary).on_press(Message::ZoomMesh(-1)),
-            controls::action_kind("Agrandir","plus",a.dark,Secondary).on_press(Message::ZoomMesh(1))].spacing(theme::SPACE),
-        row![controls::action_kind("Déplacer à gauche","back",a.dark,Secondary).on_press(Message::PanMesh(-1,0)),
-            controls::action_kind("Déplacer à droite","forward",a.dark,Secondary).on_press(Message::PanMesh(1,0)),
-            controls::action_kind("Déplacer en haut","up",a.dark,Secondary).on_press(Message::PanMesh(0,-1)),
-            controls::action_kind("Déplacer en bas","down",a.dark,Secondary).on_press(Message::PanMesh(0,1)),
-            controls::action_kind("Ajuster à la vue","refresh",a.dark,Secondary).on_press(Message::ResetMesh)].spacing(theme::SPACE),
-        text("Vue indicative. Les axes et unités du fichier ne sont pas validés cliniquement.").size(theme::CAPTION)
-    ].spacing(theme::SPACE).into()
+    use crate::mesh_viewer::gpu::{Camera,ModelView};
+    let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
+    let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
+    let surface=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded})
+        .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)});
+    let orientation=iced::widget::pick_list(vec!["Face","Côté","Dessus"],None::<&str>,Message::OrientMesh).placeholder("Vue");
+    let toolbar=row![
+        controls::icon_action("Réduire","minus",a.dark,Some(Message::ZoomMesh(-1))),
+        controls::icon_action("Agrandir","plus",a.dark,Some(Message::ZoomMesh(1))),
+        controls::icon_action("Ajuster à la vue (F)","refresh",a.dark,Some(Message::ResetMesh)),
+        orientation,
+        iced::widget::Space::with_width(Length::Fill),
+        controls::icon_action(if a.mesh_expanded{"Réduire la visionneuse"}else{"Agrandir la visionneuse"},"expand",a.dark,Some(Message::MeshExpand)),
+        controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))
+    ].spacing(4).align_y(iced::Alignment::Center);
+    let viewport=container(surface).width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
+    column![toolbar,viewport,text("Glisser : rotation · Clic droit ou molette + glisser : déplacement · Molette : zoom").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink}).into()
 }
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
@@ -145,7 +145,9 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     }
     content
     };
-    let main:Element<'_,Message>=if let Some(pdf)=&a.documents.pdf{
+    let main:Element<'_,Message>=if a.mesh_expanded&&a.digital_preview.as_ref().is_some_and(|(_,_,p)|p.mesh.is_some()){
+        container(row![nav,container(mesh_controls(a)).padding(theme::PAGE_PADDING).width(Length::Fill).height(Length::Fill)].height(Length::Fill)).into()
+    }else if let Some(pdf)=&a.documents.pdf{
         let right=||super::pdf_pane::pane(a,pdf);
         if pdf.expanded{
             container(row![nav,right()].height(Length::Fill)).into()
