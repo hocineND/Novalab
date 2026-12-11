@@ -16,5 +16,6 @@ Native Windows application: Rust, Iced, SQLite. French operator UI. Keep depende
 Adaptive cards and columns on wide screens; compact layouts on smaller screens. Contextual grouped actions, theme-aware SVG icons, scrollbars only when needed. Direct file opening and interactive 3D controls. Consistent dialogs and status feedback. Preserve accessibility and keyboard/touch use.
 
 ## Development
+Feature-first policy: complete the functional 1.4–1.6 scope before any broad architecture refactoring. Local fixes or minimal structural changes needed to deliver working functionality are allowed; do not make refactoring a prerequisite for feature delivery. ROADMAP.md is the authoritative current sequence.
 Use dev for development and main for validated stable code. No parallel feature branches or force pushes. Inspect only relevant files, reuse existing logic, batch related changes, and avoid unnecessary intermediate CI runs. Run targeted checks when needed and full validation before merging. Never claim tests passed without evidence. Do not publish a release implicitly.
 Read ROADMAP.md and PROGRESS.md at session start. Update the checkpoint after each batch; update this file only for durable decisions. Detailed design documents under docs/ remain authoritative for their specific subsystems; reconcile conflicts explicitly.

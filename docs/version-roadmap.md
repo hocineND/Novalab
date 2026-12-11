@@ -2,23 +2,25 @@
 
 ## Current development policy — 11 December 2026
 
-`main` is the stable line; `dev` is the single cumulative development line. The former feature branches are historical inputs to the 1.4 reconciliation. The detailed notes below record earlier work and decisions; their branch-specific delivery instructions are superseded by this section. No 1.5 or 1.6 implementation begins until the 1.4 acceptance criteria pass.
+[ROADMAP.md](../ROADMAP.md) is the authoritative feature-first plan. `dev` is the only cumulative development branch; `main` is the stable line. Prior feature/release branch names, branch merge procedures, feature-freeze instructions and refactoring-first instructions in the historical record below are no longer active. Do not execute them. Preserve their technical acceptance criteria and tested evidence.
 
-### 1.4 — Branch reconciliation, functional completeness and UX consolidation
-
-Acceptance requires: relevant 1.3 work preserved in `dev`; the sourced commercial catalogue and saved prescription fields usable; multi-prosthesis orders retained; three-column reception on desktop with compact layouts for smaller windows; one order-centered digital dossier and visible STL/PLY/OBJ preview; accurate manual exocad handoff guidance and contextual external Blender workflow; discoverable integration setup; cost estimates accessible; schema 58 migration and permissions validated; a successful installer release from `dev`; and the updater verified against its published asset. Installed DentalCAD/Blender compatibility needs a laboratory test before any direct-transfer claim.
+### 1.4 — Functional dental workspace and NovaViewer
+Finish the active native viewer, then the agreed reception/prescriptions, catalogue and stock, production-based cost estimation, digital files and reviewed external CAD handoffs, payments, printing, delivery, history, workflow and operator UI. Retain historical data, explicit saving, native lightweight behavior, verified registry access and adaptive layouts. Accept the actual Windows installer/updater, permissions, migration and laboratory workflow. DCM support is limited to verified decoder capabilities; no medical DICOM interpretation. No release without approval.
 
 ### 1.5 — Backup, recovery and portability
-
-Advanced backup, verified restore, portable configuration and optional protected cloud backup. Never synchronize a live SQLite database. This is future work on `dev`.
+Advanced backup of database and associated files, tested restore, safe CAD/CAM directory recovery, portable integration configuration and optional protected cloud backup. Never synchronize a live SQLite database.
 
 ### 1.6 — Manufacturing ecosystem and local connectivity
+Verified machine/CAM/printer integrations, multi-order manufacturing and nesting, actual material/resource consumption and reviewed allocation, watched folders, authenticated local iPhone access and scoped photo upload. Validate against the laboratory's actual installed equipment and software.
 
-Verified CAM/exocam/exoprint and printer integrations, nesting, multi-order manufacturing, confirmed consumption and cost allocation, watched folders, secure local network access and a lightweight iPhone view. This is future work on `dev` and depends on real installed-software validation.
+### Final cleanup — only after feature completion
+Architectural refactoring, obsolete path removal and maintainability consolidation are deferred until the agreed feature set is present and accepted. Fix functional defects and measured performance bottlenecks as needed during development. Do not insert a refactor-only milestone between 1.4, 1.5 and 1.6. Validate after cleanup; no implicit branch merge or publication.
 
-See [reconciliation status](reconciliation-1.4.md) and [laboratory guide](operator-guide-1.4.md).
+## Historical implementation record
 
-## Active delivery plan — supersedes subdivided implementation notes
+The following dated notes are retained for evidence, feature requirements and provenance. Their old branch instructions and scheduling are superseded by the current policy above.
+
+## Historical delivery plan — superseded; evidence only
 
 Audit 2026-12-10: feature/1.3 has 55 commits ahead and 29 behind main, 49 added Rust source files (5,233 added lines), 59 changed documentation files. Integration modules are not loaded by the application entry point. Existing historical checkpoint notes describe foundations, not accepted features.
 

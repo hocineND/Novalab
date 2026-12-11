@@ -20,7 +20,7 @@ pub fn compatible(name:&str,category:C)->bool{
     match category{
         C::Unclassified|C::Other=>true,
         C::Prescription=>document(e)||photo(e)||e=="dentalproject",
-        C::Scan=>mesh(e),
+        C::Scan=>mesh(e)||e=="dcm",
         C::Cad=>cad(e)||archive(e),
         C::Cam=>mesh(e)||matches!(e,"constructioninfo"|"gcode"|"nc"|"3mf"),
         C::Photo=>photo(e),C::Document=>document(e),C::Archive=>archive(e),
@@ -38,6 +38,7 @@ pub fn validate_file(path:&Path,name:&str,category:C)->Result<(),String>{
     let mut prefix=Vec::new();(&mut file).take(file_recognition::PREFIX_LIMIT as u64).read_to_end(&mut prefix).map_err(|_|"Lecture impossible.")?;
     let e=ext(name);
     let r=file_recognition::inspect(&e,&prefix,size).map_err(|_|"Signature invalide.")?;
+    if e=="dcm"&&category==C::Scan&&r.signature!=file_recognition::Signature::HpsXmlHint{return Err("DCM dentaire HPS non reconnu ; conservez le fichier sans classification.".into());}
     if r.confidence==Confidence::BlockedExecutable{return Err("Fichier exécutable interdit.".into());}
     // Unknown formats can have vendor-specific container signatures; do not
     // mistake an OOXML/3MF ZIP container for a mislabeled known format.
@@ -59,6 +60,8 @@ mod tests{
     use super::*;
     #[test]fn contextual_suggestions_and_restrictions(){
         assert_eq!(suggested("upper.STL"),C::Scan);
+        assert_eq!(suggested("scan.dcm"),C::Unclassified);
+        assert!(compatible("scan.dcm",C::Scan));assert!(!compatible("scan.dcm",C::Cam));
         assert_eq!(suggested("design.dentalCAD"),C::Cad);
         assert_eq!(suggested("case.blend"),C::Cad);
         assert_eq!(suggested("job.dentalProject"),C::Prescription);
@@ -74,6 +77,11 @@ mod tests{
         std::fs::write(&path,b"%PDF-1.7").unwrap();
         assert!(validate_file(&path,"model.stl",C::Scan).is_err());
         assert!(validate_file(&path,"prescription.pdf",C::Prescription).is_ok());
+        std::fs::write(&path,b"<HPS version=\"1.1\">").unwrap();
+        assert!(validate_file(&path,"model.dcm",C::Scan).is_ok());
+        std::fs::write(&path,b"not HPS").unwrap();
+        assert!(validate_file(&path,"model.dcm",C::Scan).is_err());
+        assert!(validate_file(&path,"model.dcm",C::Unclassified).is_ok());
         std::fs::remove_file(path).unwrap();
     }
 }

@@ -1,6 +1,6 @@
 # Post-1.0 roadmap — Digital Laboratory Workspace
 
-Agreed 2026-12-10. Deferred until stable Novalab 1.0; feature freeze remains active. Planning only.
+Agreed 2026-12-10; technical scope retained. The current [feature-first roadmap](../ROADMAP.md) supersedes the earlier freeze and scheduling. Complete functionality first, then refactor after accepted feature completion.
 
 ## Design principles
 Native Windows Rust/Iced/WGPU; no WebView requirement. Reuse existing case_files.rs and structured working directories, extend to a shared digital asset registry across orders, dentists, production, personnel, stock/lot traceability, finance, invoicing, quality and delivery. Keep external CAD/CAM software responsible for design and fabrication. Files can have multiple authorized associations without unnecessary duplicate copies. Accept ordinary and technical files, unknown formats included as opaque assets; distinguish format recognition from parsing capability. Never infer patient identity, automatically create an order, change prices, execute a file or silently attach files based on names.
@@ -27,4 +27,4 @@ Compatibility priorities: DentalCAD 3.0 Galway and 3.2 Elefsina (original and FR
 Expanded D6 scope: configuration-driven ecosystem discovery, dynamic technical catalogues, status evidence and reviewed stock/cost recipe mapping. D5 includes semantic object rendering independent of clinical shade; D7 includes verified printer/nesting workflows and actual consumption. See [ecosystem roadmap](dental-ecosystem-roadmap.md) for updated sequence and evidence boundaries.
 
 ## Pilot-specific viewer and manufacturing priorities — 2026-12-11
-D5: native Rust/Iced/wgpu STL/PLY/OBJ viewer remains primary; one-click opening from dossier, orbit/pan/zoom, fit, multi-object visibility and opacity. Investigate optional installed 3Shape 3D Viewer launch and supported formats; DCM remains opaque until verified. D7: prioritize Ceramill Match 2/Motion 2 and Anycubic M7 Pro batch workflows; record P310 firing cycles as production resources. See [pilot profile](pilot-laboratory-equipment.md).
+D5: native Rust/Iced/wgpu STL/PLY/OBJ viewer remains primary; one-click opening from dossier, orbit/pan/zoom, fit, multi-object visibility and opacity. Investigate optional installed 3Shape 3D Viewer launch and supported formats; Dental HPS CA/CC decoder is source-coded; full Windows validation remains pending. Medical DICOM and unsupported HPS variants remain opaque. D7: prioritize Ceramill Match 2/Motion 2 and Anycubic M7 Pro batch workflows; record P310 firing cycles as production resources. See [pilot profile](pilot-laboratory-equipment.md).

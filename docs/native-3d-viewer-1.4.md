@@ -1,11 +1,11 @@
 # Native 3D viewer — 1.4
-Branch derived from 1.3 source checkpoint c914ed4; stable release acceptance remains separate.
+Active on cumulative dev; stable release acceptance remains separate. Current priority is functional completion, not broad refactoring.
 
 ## Architecture decision
-Reuse Iced 0.13's shader widget and its re-exported wgpu backend. No independent GPU device, game engine, WebView or embedded Blender. A single on-demand viewer uses existing digital-file authorization and immutable stored payloads. Parsing runs off the UI thread; GPU upload and rendering remain inside Iced's rendering lifecycle. No continuous animation loop when idle.
+Reuse Iced 0.14's shader widget and its re-exported wgpu backend. No independent GPU device, game engine, WebView or embedded Blender. A single on-demand viewer uses existing digital-file authorization and immutable stored payloads. Parsing runs off the UI thread; GPU upload and rendering remain inside Iced's rendering lifecycle. No continuous animation loop when idle.
 
 ## Geometry contract
-STL, PLY and OBJ only; BLEND remains external. Bounded input 128 MiB, 2 million vertices and 2 million triangles initially, subject to Windows benchmarks. Parser-specific limits must be enforced before allocation, including text length, header counts and polygon triangulation expansion. No external material/texture paths, network or scripts. Keep source coordinates in f64, derive normalized f32 display buffers and preserve original files. No implicit millimetre assumption; measurements require explicit verified units. No geometry equivalence inferred from identical filenames or displayed alignment.
+STL, PLY, OBJ and supported unencrypted dental HPS DCM variants; BLEND remains external. Medical DICOM is not dental HPS. Bounded input 128 MiB, 2 million vertices and 2 million triangles initially, subject to Windows benchmarks. Parser-specific limits must be enforced before allocation, including text length, header counts and polygon triangulation expansion. No external material/texture paths, network or scripts. Keep source coordinates in f64, derive normalized f32 display buffers and preserve original files. No implicit millimetre assumption; measurements require explicit verified units. No geometry equivalence inferred from identical filenames or displayed alignment.
 
 ## Delivery sequence
 1.4.1 verified input, bounded geometry contract and architecture (source foundation).
@@ -94,3 +94,10 @@ NV.6d candidate: native unencrypted HPS XML CA/CC DCM geometry decoding, adapted
 
 
 NV.6e candidate: decode complete HPS per-face-corner UVs via the reference compressed coordinate scheme and accept a single unencrypted embedded PNG/JPEG texture with BGR-to-RGB conversion. Reuse bounded image decoder and lazy GPU texture pipeline; show/hide integrated texture in both hosts, preserve source geometry. For multiple models, keep geometry and report omitted embedded textures. Read HPS XML/packed spline control points and closed flag; display explicitly labelled control polygons, not vendor-exact splines. Missing/ambiguous/malformed optional data warn, no external sidecars or encrypted schema support. CB remains pending. Added synthetic UV/control-point tests; real textured DCM acceptance and compilation pending. Medical DICOM/CBCT is deferred; see [future medical imaging](future-medical-imaging.md). Broad architectural refactoring suspended by user; focus on working viewer and validation.
+
+
+## Current viewer completion order
+- NV.6f: recognize dental HPS DCM by its XML root in the verified registry and inbox. DCM extension alone is ambiguous; medical DICOM stays opaque and is not classified as a mesh. Explicit Scan category requires HPS prefix evidence, with full decoder validation at preview. No Blender/CAD/CAM handoff expansion or Windows DCM association.
+- Remaining NV.6: CB support only after a real unencrypted sample and reference decoding agree; actual texture and control-polygon acceptance. No fabricated CB support or CE decryption.
+- NV.7: on-demand mesh integrity diagnostics (boundary/non-manifold edges, degenerate faces), not automatic repair.
+- NV.8/9: validate installation choices, opening, updates, GPU rendering, multi-model and real scan performance. Complete R1/1.4 features before progressing to 1.5 and 1.6. Broad refactoring only after product feature completion.

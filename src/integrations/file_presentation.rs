@@ -45,11 +45,12 @@ pub fn select<'a>(recognition:&Recognition,digest:[u8;32],context:Option<&'a Rev
     if digest==[0;32]||digest!=c.asset_digest{p.context_status=ContextStatus::DigestMismatch;return p;}
     let image=matches!(recognition.format,Format::Png|Format::Jpeg|Format::Heif);
     let mesh=matches!(recognition.format,Format::Stl|Format::Obj|Format::Ply);
+    let scan=mesh||recognition.format==Format::Dcm;
     let model=mesh||recognition.format==Format::Blend;
     let valid=match c.stage{
         WorkflowStage::ClinicalPhoto=>image,
-        WorkflowStage::RawScan=>mesh||matches!(recognition.format,Format::Raw|Format::Unknown),
-        WorkflowStage::ProcessedScan=>mesh,
+        WorkflowStage::RawScan=>scan||matches!(recognition.format,Format::Raw|Format::Unknown),
+        WorkflowStage::ProcessedScan=>scan,
         WorkflowStage::CadDesign=>model||recognition.format==Format::ConstructionInfo,
         WorkflowStage::ManufacturingInput|WorkflowStage::ManufacturingOutput|WorkflowStage::FinalRestoration=>model,
         WorkflowStage::Unknown=>true,
