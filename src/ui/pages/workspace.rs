@@ -921,6 +921,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
 pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,container,pick_list};
     use super::super::{theme,controls};
+    if a.rx.editor.is_open(){return body.push(super::super::prescription::panel(a));}
     #[derive(Debug,Clone,PartialEq,Eq)]
     struct Cabinet(i64,String);
     impl std::fmt::Display for Cabinet{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.1)}}
@@ -950,6 +951,7 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         details=details.push(text(&o.reference).size(theme::TITLE)).push(text(format!("{} · {}",o.dentist,o.patient_ref))).push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION));
         for p in &a.inspected_prostheses{
+            if p.stage=="reception"&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){details=details.push(controls::action("Modifier la prescription","edit",a.dark,false).on_press(Message::EditPrescription(p.id)));}
             details=details.push(management_panel(column![text(&p.kind).size(theme::HEADING),text(format!("{} · FDI {}",p.material,p.teeth)),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {}",p.shade)),text(database::stage_label(&p.stage)).size(theme::BODY)].spacing(theme::SPACE)));
         }
         details=details.push(linked_panel(a,o.id,&a.inspected_prostheses));

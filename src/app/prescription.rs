@@ -62,7 +62,7 @@ fn dentaldb_catalogue_labels(bytes:&[u8],work:&str,material:&str)->Option<(Strin
 }}
 
 pub(crate) fn changed_commercial_prescription(a:&App)->Option<&database::Prosthesis>{
-    a.rx.editor.edit_id().and_then(|id|a.production.prostheses.iter().find(|p|p.id==id)).filter(|p|p.kind!=a.rx.kind.trim()||p.material!=a.rx.material.trim()||crate::dental_catalogue::selected_teeth(&p.teeth)!=crate::dental_catalogue::selected_teeth(&a.rx.teeth))
+    a.rx.editor.edit_id().and_then(|id|(if a.page==Page::Dossiers{&a.inspected_prostheses}else{&a.production.prostheses}).iter().find(|p|p.id==id)).filter(|p|p.kind!=a.rx.kind.trim()||p.material!=a.rx.material.trim()||crate::dental_catalogue::selected_teeth(&p.teeth)!=crate::dental_catalogue::selected_teeth(&a.rx.teeth))
 }
 pub(crate) fn commercial_prescription_changed(a:&App)->bool{changed_commercial_prescription(a).is_some()}
 pub(crate) fn current_prescription(a:&App)->database::PrescriptionDraft{database::PrescriptionDraft{kind:a.rx.kind.clone(),material:a.rx.material.clone(),teeth:a.rx.teeth.clone(),shade:a.rx.shade.clone(),technician:a.rx.technician.clone(),personnel_id:a.rx.rx_personnel_id,details:a.rx.prescription.clone(),agreed_price:database::parse_price(&a.rx.agreed_price)}}
@@ -167,8 +167,8 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             a.message="Vérifiez la prescription reprise, le délai et le prix avant d’enregistrer.".into();
         },
         Message::EditPrescription(id)=>{
-            if a.page!=Page::Production||a.rx.editor.is_open(){return;}
-            if let Some(item)=a.production.prostheses.iter().find(|x|x.id==id&&x.stage=="reception").cloned(){
+            if !matches!(a.page,Page::Production|Page::Dossiers)||role==Role::Secretary||a.rx.editor.is_open()||a.documents.case_job.is_some(){return;}
+            if let Some(item)=(if a.page==Page::Dossiers{&a.inspected_prostheses}else{&a.production.prostheses}).iter().find(|x|x.id==id&&x.stage=="reception").cloned(){
                 clear_rx(a);a.message.clear();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::EditProsthesis(id));a.rx.kind=item.kind;a.rx.material=item.material;a.rx.teeth=item.teeth;a.rx.shade=item.shade;a.rx.technician=item.technician;a.rx.rx_personnel_id=item.personnel_id;a.rx.prescription=item.details;
                 a.rx.rx_custom_kind=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Type de restauration"&&e.label==a.rx.kind);
                 a.rx.rx_custom_material=!a.catalog.dental_references.iter().any(|e|e.active&&e.category=="Matériau"&&e.label==a.rx.material);
@@ -180,7 +180,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         Message::ClosePrescription=>{if a.rx.editor.is_open(){a.rx.cancel_confirm=true;}},
         Message::KeepEditingPrescription=>a.rx.cancel_confirm=false,
         Message::ConfirmCancelPrescription=>{
-            if !matches!(a.page,Page::Orders|Page::Production)||!a.rx.editor.is_open()||!a.rx.cancel_confirm{return;}
+            if !matches!(a.page,Page::Orders|Page::Production|Page::Dossiers)||!a.rx.editor.is_open()||!a.rx.cancel_confirm{return;}
             clear_rx(a);a.calendar=None;a.message="Saisie annulée.".into();
         },
         Message::ToggleRxUnits=>a.rx.rx_units_open=!a.rx.rx_units_open,
@@ -190,11 +190,11 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         Message::CustomKindText(s)=>{if a.rx.editor.is_open()&&a.rx.rx_custom_kind&&a.rx.kind!=s{a.rx.kind=s;a.rx.material.clear();a.rx.rx_custom_material=false;}},
         Message::CustomMaterialText(s)=>{if a.rx.editor.is_open()&&a.rx.rx_custom_material{a.rx.material=s;}},
         Message::SavePrescription=>{
-            if !a.rx.editor.is_open()||a.rx.cancel_confirm||(a.rx.editor.is_new_order()&&a.page!=Page::Orders)||(!a.rx.editor.is_new_order()&&!matches!(a.page,Page::Orders|Page::Production)){return;}
+            if !a.rx.editor.is_open()||a.rx.cancel_confirm||(a.rx.editor.is_new_order()&&a.page!=Page::Orders)||(!a.rx.editor.is_new_order()&&!matches!(a.page,Page::Orders|Page::Production|Page::Dossiers)){return;}
             if !prescription_save_ready(a){a.message="Complétez la prescription avant enregistrement.".into();return;}
             if role==Role::Technician&&!a.rx.agreed_price.trim().is_empty(){a.message="Prix réservé au personnel administratif.".into();return;}
             let current=current_prescription(a);
-            if (a.page==Page::Orders&&role==Role::Technician)||(a.page==Page::Production&&role==Role::Secretary)||(a.page==Page::Orders&&a.rx.editor.edit_id().is_some()){return;}
+            if (a.page==Page::Orders&&role==Role::Technician)||(matches!(a.page,Page::Production|Page::Dossiers)&&role==Role::Secretary)||(a.page==Page::Orders&&a.rx.editor.edit_id().is_some()){return;}
             let result=(||->rusqlite::Result<i64>{
                 if a.rx.editor.is_new_order(){
                     let dentist=a.rx.dentist.ok_or(rusqlite::Error::InvalidQuery)?;
@@ -203,7 +203,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                     let received=crate::order_tools::iso_date(&a.rx.received).ok_or(rusqlite::Error::InvalidQuery)?;
                     database::register_order(p,&a.rx.reference,dentist,&received,&due,&a.rx.patient_ref,&a.rx.notes,std::slice::from_ref(&current))
                 }else{
-                    let order=(if a.page==Page::Orders{a.inspected_order}else{a.production.order}).ok_or(rusqlite::Error::InvalidQuery)?;
+                    let order=(if matches!(a.page,Page::Orders|Page::Dossiers){a.inspected_order}else{a.production.order}).ok_or(rusqlite::Error::InvalidQuery)?;
                     if let Some(id)=a.rx.editor.edit_id(){
                         let changed=commercial_prescription_changed(a);
                         let confirmed=if changed{

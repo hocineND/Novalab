@@ -31,21 +31,21 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     }
     a.money_mode=database::get_money_mode(p)?;
     if page==Page::Catalogue{a.catalog.workflows=database::templates(p)?;}else{a.catalog.workflows.clear();}
-    if (matches!(page,Page::Catalogue|Page::Production|Page::Orders|Page::Prices|Page::Personnel|Page::Accounts|Page::Stock)||a.rx.editor.is_open()){a.catalog.dental_references=database::reference_entries(p)?;}else{a.catalog.dental_references.clear();}
+    if (matches!(page,Page::Catalogue|Page::Dossiers|Page::Production|Page::Orders|Page::Prices|Page::Personnel|Page::Accounts|Page::Stock)||a.rx.editor.is_open()){a.catalog.dental_references=database::reference_entries(p)?;}else{a.catalog.dental_references.clear();}
     if matches!(page,Page::Home|Page::Dossiers|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dossiers|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
-    if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Orders|Page::Dentists|Page::Home){a.catalog.catalogue=database::load_catalogue(p)?;}else{a.catalog.catalogue.clear();}
+    if matches!(page,Page::Catalogue|Page::Dossiers|Page::Production|Page::Prices|Page::Orders|Page::Dentists|Page::Home){a.catalog.catalogue=database::load_catalogue(p)?;}else{a.catalog.catalogue.clear();}
     a.registry_prostheses=if matches!(page,Page::Home|Page::Dossiers|Page::Orders|Page::Deliveries|Page::Production){database::registry_prostheses(p)?}else{Default::default()};
     a.inspected_step=None;a.inspected_history.clear();
-    a.inspected_prostheses=if matches!(page,Page::Orders|Page::Deliveries){match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
+    a.inspected_prostheses=if matches!(page,Page::Dossiers|Page::Orders|Page::Deliveries){match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
     if page==Page::Production{
         a.production.prostheses=match a.production.order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]};
         a.production.history=match a.production.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};
         a.production.assignments=match a.production.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
     }else{a.production.prostheses.clear();a.production.history.clear();a.production.assignments.clear();}
-    a.production.cost_history=if role==Some(Role::Admin)&&matches!(page,Page::Orders|Page::Production){database::historical_costs(p)?}else{vec![]};
+    a.production.cost_history=if role==Some(Role::Admin)&&matches!(page,Page::Dossiers|Page::Orders|Page::Production){database::historical_costs(p)?}else{vec![]};
     if page==Page::Production&&role==Some(Role::Admin)&&a.production.costing_id.is_some_and(|id|a.production.prostheses.iter().any(|p|p.id==id)){a.production.costing=database::recorded_cost(p,a.production.costing_id.unwrap())?;}else{a.production.reset_cost_workspace();}
-    if matches!(page,Page::Personnel|Page::Accounts|Page::Production|Page::Orders|Page::Settings|Page::Home)||a.account.as_ref().is_some_and(|u|u.personnel_id.is_some()){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
+    if matches!(page,Page::Dossiers|Page::Personnel|Page::Accounts|Page::Production|Page::Orders|Page::Settings|Page::Home)||a.account.as_ref().is_some_and(|u|u.personnel_id.is_some()){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
     a.resources=if role==Some(Role::Admin)&&matches!(page,Page::Personnel|Page::Production|Page::Stock){database::cost_resources(p)?}else{vec![]};
     a.staff_workload=if page==Page::Personnel&&role==Some(Role::Admin){database::staff_workload(p)?}else{vec![]};
     if page==Page::Stock||(page==Page::Home&&matches!(role,Some(Role::Admin|Role::Technician))){
@@ -64,7 +64,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     }else{a.billing.invoices.clear();a.billing.invoice_lines.clear();a.billing.payments.clear();}
     a.billing.cheques=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Home|Page::Payments){database::cheques(p)?}else{vec![]};
     a.billing.customer_balances=if matches!(role,Some(Role::Admin|Role::Secretary))&&matches!(page,Page::Dentists|Page::Invoices|Page::Payments){database::customer_balances(p)?}else{vec![]};
-    a.billing.invoiced_order_ids=if matches!(page,Page::Orders|Page::Production)&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
+    a.billing.invoiced_order_ids=if matches!(page,Page::Dossiers|Page::Orders|Page::Production)&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoiced_order_ids(p)?}else{vec![]};
     a.billing.invoice_candidates=if matches!(page,Page::Home|Page::Invoices)&&matches!(role,Some(Role::Admin|Role::Secretary)){database::invoice_candidates(p)?}else{vec![]};
     // Never silently change a selected invoice group when a candidate disappears.
     if page!=Page::Invoices{a.billing.invoice_selection.clear();a.billing.invoice_order=None;a.billing.invoice_number.clear();a.billing.invoice_discount.clear();}

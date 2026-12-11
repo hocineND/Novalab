@@ -114,7 +114,7 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
         }
     }
     if current_valid&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
-        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
+        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if matches!(a.page,crate::Page::Orders|crate::Page::Dossiers){a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
         let e=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price));
         if let Some(cost)=e.cost{context=context.push(text(format!("Coût estimé : {}",crate::database::money(cost,&a.money_mode))).size(14));}
         if let Some(margin)=e.sale.zip(e.cost).and_then(|(s,c)|s.checked_sub(c)){context=context.push(text(format!("Marge brute estimée : {}",crate::database::money(margin,&a.money_mode))).size(14));}
@@ -197,12 +197,12 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
             left=left.push(row![text(name.into_owned()).width(Length::Fill),
                 controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveReceptionFile(i)))].spacing(theme::SPACE));
         }
-    }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})){
+    }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==(if matches!(a.page,crate::Page::Orders|crate::Page::Dossiers){a.inspected_order}else{a.production.order})){
         left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Référence patient : {}",o.patient_ref))).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }
     if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){
         left=left.push(iced::widget::horizontal_rule(1)).push(text("Tarification prévisionnelle").size(18));
-        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
+        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if matches!(a.page,crate::Page::Orders|crate::Page::Dossiers){a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
         if let Some(item)=a.catalog.catalogue.iter().find(|c|c.kind==a.rx.kind&&c.material==a.rx.material){
             let custom=a.catalog.prices.iter().find(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id);
             let amount=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price)).sale;
