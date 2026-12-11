@@ -294,6 +294,15 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         d.series.clear();
         d.structure.clear();
         d.translucency.clear();
+        if a.rx.editor.is_new_order() && a.rx.material=="Zircone" {
+            if let Some(t)=database::preferred_zirconia(&a.catalog.dental_references){
+                let identity=t.identity();
+                d.manufacturer=identity.manufacturer.into();
+                d.brand=t.brand.into();
+                d.line=identity.line.into();
+                d.series=identity.series.into();
+            }
+        }
     }
 }
 

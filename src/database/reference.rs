@@ -6,9 +6,10 @@ use super::open;
 pub struct ReferenceEntry{pub id:i64,pub category:String,pub label:String,pub active:bool}
 pub const STAFF_FUNCTION_CATEGORY:&str="Fonction professionnelle";
 pub const STAFF_FUNCTIONS:&[&str]=&["Prothésiste dentaire","Céramiste","Technicien CFAO / CAD-CAM","Technicien polyvalent","Responsable de laboratoire","Secrétaire","Assistant de laboratoire"];
-pub const CATEGORIES:&[&str]=&[STAFF_FUNCTION_CATEGORY,"Type de restauration","Matériau","Marque","Fabricant","Translucidité","Méthode","Qualité · Général","Qualité · Fixe","Qualité · Amovible","Qualité · Gouttière","Qualité · Implant","Retouche · Général","Retouche · Fixe","Retouche · Amovible","Retouche · Gouttière","Retouche · Implant"];
+pub const DEFAULT_ZIRCONIA_CATEGORY:&str="Zircone par défaut (clé catalogue)";
+pub const CATEGORIES:&[&str]=&[DEFAULT_ZIRCONIA_CATEGORY,STAFF_FUNCTION_CATEGORY,"Type de restauration","Matériau","Marque","Fabricant","Translucidité","Méthode","Qualité · Général","Qualité · Fixe","Qualité · Amovible","Qualité · Gouttière","Qualité · Implant","Retouche · Général","Retouche · Fixe","Retouche · Amovible","Retouche · Gouttière","Retouche · Implant"];
 fn validate(category:&str,label:&str)->bool{
-    CATEGORIES.contains(&category)&&!label.trim().is_empty()&&label.chars().count()<=120&&!label.chars().any(char::is_control)
+    (category!=DEFAULT_ZIRCONIA_CATEGORY||crate::product_templates::get(label.trim()).is_some_and(|t|t.identity().material=="Zircone"))&&CATEGORIES.contains(&category)&&!label.trim().is_empty()&&label.chars().count()<=120&&!label.chars().any(char::is_control)
 }
 pub fn reference_entries(path:&Path)->SqlResult<Vec<ReferenceEntry>>{
     let c=open(path)?;
@@ -79,4 +80,21 @@ pub fn inspection_category_applies(category:&str,kind:&str,quality:bool)->bool{
 }
 pub fn inspection_options<'a>(entries:&'a [ReferenceEntry],kind:&str,quality:bool)->Vec<&'a ReferenceEntry>{
     entries.iter().filter(|e|e.active&&inspection_category_applies(&e.category,kind,quality)).collect()
+}
+
+/// Exactly one active preference is required; ambiguity never selects a product.
+pub fn preferred_zirconia(entries:&[ReferenceEntry])->Option<&'static crate::product_templates::Template>{
+    let mut active=entries.iter().filter(|e|e.active&&e.category==DEFAULT_ZIRCONIA_CATEGORY);
+    let entry=active.next()?;
+    if active.next().is_some(){return None;}
+    crate::product_templates::get(&entry.label).filter(|t|t.identity().material=="Zircone")
+}
+#[cfg(test)]
+#[test]fn zirconia_preference_is_explicit_and_unambiguous(){
+    let mut entries=vec![ReferenceEntry{id:1,category:DEFAULT_ZIRCONIA_CATEGORY.into(),label:"seed-195".into(),active:true}];
+    assert_eq!(preferred_zirconia(&entries).unwrap().identity().series,"Bion");
+    entries.push(ReferenceEntry{id:2,category:DEFAULT_ZIRCONIA_CATEGORY.into(),label:"katana-yml".into(),active:true});
+    assert!(preferred_zirconia(&entries).is_none());
+    entries[1].active=false;assert!(preferred_zirconia(&entries).is_some());
+    entries[0].active=false;assert!(preferred_zirconia(&entries).is_none());
 }
