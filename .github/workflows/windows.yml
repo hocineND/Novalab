@@ -21,7 +21,7 @@ on:
         options:
           - Local PC
           - GitHub Cloud
-        default: Local PC
+        default: GitHub Cloud
       checks:
         description: What to check
         type: choice
@@ -32,7 +32,33 @@ on:
         default: Compile + automated tests
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate branch and version
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          python3 - <<'PY'
+          import os, re, tomllib
+          mode = os.environ["BUILD_TYPE"]
+          ref = os.environ["GITHUB_REF"]
+          with open("Cargo.toml", "rb") as f:
+              version = tomllib.load(f)["package"]["version"]
+          if not re.fullmatch(r"\d+\.\d+\.\d+(?:-.*)?", version):
+              raise SystemExit("Invalid package version")
+          if mode == "Stable release" and ref != "refs/heads/main":
+              raise SystemExit("Select main for stable releases")
+          if mode == "Development release" and not (ref == "refs/heads/main" or ref.startswith("refs/heads/feature/")):
+              raise SystemExit("Select main or a feature branch")
+          PY
   build:
+    needs: preflight
     runs-on: ${{ fromJSON(!(inputs.build_location == 'GitHub Cloud') && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: read
@@ -42,12 +68,6 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Check selected options
-        shell: pwsh
-        env:
-          OFFICIAL_RELEASE: ${{ (inputs.build_type == 'Stable release') }}
-        run: |
-          if ($env:OFFICIAL_RELEASE -eq 'true' -and $env:GITHUB_REF -ne 'refs/heads/main') { throw "Select main for a stable release." }
       - name: Install Rust on hosted runner
         if: (inputs.build_location == 'GitHub Cloud')
         uses: dtolnay/rust-toolchain@stable
@@ -90,23 +110,17 @@ jobs:
       - name: Generate dependency lockfile
         run: cargo generate-lockfile
       - name: Compile check
+        if: inputs.build_type == 'Validation only'
         run: cargo check --locked --all-targets
       - name: Clippy diagnostics
-        if: inputs.checks == 'Compile + tests + code quality'
+        if: inputs.checks == 'Compile + tests + code quality' || inputs.build_type == 'Stable release'
         run: cargo clippy --locked --all-targets
-        continue-on-error: true
       - name: Test
         if: inputs.checks != 'Compile only' || inputs.build_type == 'Stable release'
         run: cargo test --locked
       - name: Release build
         if: ${{ (inputs.build_type != 'Validation only') }}
         run: cargo build --release --locked
-      - name: Upload portable executable
-        if: ${{ (inputs.build_type != 'Validation only') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Novalab-v${{ steps.version.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-portable-x64
-          path: target/release/novalab.exe
       - name: Prepare installer icon
         if: ${{ (inputs.build_type != 'Validation only') }}
         shell: pwsh
@@ -146,8 +160,7 @@ jobs:
         if: ${{ (inputs.build_type != 'Validation only') }}
         shell: pwsh
         run: |
-          Copy-Item target/release/novalab.exe dist/novalab.exe -Force
-          Get-ChildItem dist/*.exe | ForEach-Object {
+          Get-ChildItem dist/Novalab-Setup-*.exe | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)" 
           } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
@@ -156,12 +169,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Novalab-v${{ steps.version.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
-          path: dist/*
+          path: |
+            dist/Novalab-Setup-*.exe
+            dist/SHA256SUMS.txt
+          retention-days: 3
           if-no-files-found: error
-  development:
-    if: inputs.build_type == 'Development release' && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
+  publish:
     needs: build
-    runs-on: ${{ fromJSON(!(inputs.build_location == 'GitHub Cloud') && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    if: inputs.build_type != 'Validation only'
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -172,58 +188,33 @@ jobs:
         with:
           name: Novalab-v${{ needs.build.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
           path: dist
-      - name: Publish successful development build
+      - name: Verify installer checksum
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(Novalab-Setup-*.exe)
+          test "${#installers[@]}" -eq 1
+          sha256sum --check --strict SHA256SUMS.txt
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: pwsh
+          VERSION: ${{ needs.build.outputs.version }}
+          BUILD_TYPE: ${{ inputs.build_type }}
         run: |
-          $tag = "dev-build-$env:GITHUB_RUN_NUMBER"
-          $setup = (Get-ChildItem dist/Novalab-Setup-*.exe | Select-Object -First 1).FullName
-          if (!$setup) { throw "Installer missing" }
-          $version = '${{ needs.build.outputs.version }}'
-          $baseVersion = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value.Split('-')[0]
-          $notes = "docs/release-$baseVersion.md"
-          $notesArgs = @('--notes', "Development build $env:GITHUB_RUN_NUMBER; test data only.")
-          if (Test-Path $notes) {
-            $devNotes = Join-Path $env:RUNNER_TEMP "novalab-release-notes-$env:GITHUB_RUN_NUMBER.md"
-            @("Version de développement — données fictives uniquement.", "", (Get-Content $notes -Raw)) | Set-Content $devNotes -Encoding utf8
-            $notesArgs = @('--notes-file', $devNotes)
-          }
-          gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab v$version — Development build $env:GITHUB_RUN_NUMBER" @notesArgs
-          if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
-  release:
-    if: (inputs.build_type != 'Validation only') && (inputs.build_type == 'Stable release') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ${{ fromJSON(!(inputs.build_location == 'GitHub Cloud') && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: Novalab-v${{ needs.build.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
-          path: dist
-      - name: Verify release version and publish draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $version = '${{ needs.build.outputs.version }}'
-          $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
-          if ($env:GITHUB_REF -eq 'refs/heads/publish/1.1') {
-            if ($version -ne '1.1.0') { throw "Pilot publication branch requires version 1.1.0" }
-            $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
-            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --latest --title "Novalab 1.1.0 — Version pilote" --notes-file docs/release-1.1.0.md
-          } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
-            if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Stable semantic version required" }
-            $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
-            $baseVersion = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
-            $notes = "docs/release-$baseVersion.md"
-            $notesArgs = @('--notes', "Novalab $version")
-            if (Test-Path $notes) { $notesArgs = @('--notes-file', $notes) }
-            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab v$version — Build $env:GITHUB_RUN_NUMBER" @notesArgs
-          } else {
-            if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Release tag does not match Cargo version" }
-            gh release create "$env:GITHUB_REF_NAME" @assets --repo "$env:GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Novalab $version" --notes "Prototype Windows x64. Données fictives uniquement."
-          }
-          if ($LASTEXITCODE -ne 0) { throw "Draft release failed" }
+          set -euo pipefail
+          base=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"].split("-")[0])')
+          notes="docs/release-$base.md"
+          if [[ "$BUILD_TYPE" == "Development release" ]]; then
+            tag="dev-build-$GITHUB_RUN_NUMBER"
+            title="Novalab v$VERSION — Development build $GITHUB_RUN_NUMBER"
+            flags=(--prerelease --latest=false)
+            printf 'Version de développement — données fictives uniquement.\n\n' > "$RUNNER_TEMP/notes.md"
+          else
+            tag="v$VERSION-build-$GITHUB_RUN_NUMBER"
+            title="Novalab v$VERSION — Build $GITHUB_RUN_NUMBER"
+            flags=(--draft)
+            printf 'Novalab %s\n\n' "$VERSION" > "$RUNNER_TEMP/notes.md"
+          fi
+          if [[ -f "$notes" ]]; then cat "$notes" >> "$RUNNER_TEMP/notes.md"; fi
+          gh release create "$tag" dist/Novalab-Setup-*.exe dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
