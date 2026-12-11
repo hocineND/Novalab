@@ -1,0 +1,67 @@
+//! One compact SVG toolbar for the integrated and local viewers.
+//! Uses the application's finite, lazily rasterized themed icon cache.
+use iced::{Alignment,Element,Length};
+use iced::widget::{button,column,container,image,pick_list,row,text,tooltip};
+use super::{gpu::{self,Camera,DisplayMode,Projection},inspection,section,measurement};
+use crate::ui::theme;
+
+#[derive(Debug,Clone,Copy)]
+pub(crate) enum Event{
+    Fit,Zoom(i8),Orient(&'static str),Mode(DisplayMode),Projection(Projection),
+    Inspect(inspection::Event),Section(section::Event),Measure(measurement::Event),
+}
+#[derive(Clone,Copy)]
+pub(crate) struct State{
+    pub camera:Camera,pub mode:DisplayMode,pub projection:Projection,
+    pub inspection:inspection::Options,pub section:section::Section,
+    pub measurement:measurement::Measurement,pub can_measure:bool,pub has_colors:bool,pub dark:bool,
+}
+pub(crate) fn icon<'a,M:Clone+'a>(key:&str,label:&'static str,dark:bool,active:bool,event:Option<M>)->Element<'a,M>{
+    let color=if event.is_none(){if dark{"#777777"}else{"#999999"}}
+        else if dark{"#e6e6e6"}else{"#323232"};
+    let glyph=image(crate::nav_icons::handle(key,color)).width(20).height(20);
+    let control=button(container(glyph).center_x(Length::Fill).center_y(Length::Fill))
+        .width(36).height(36).padding(0)
+        .style(move|t,s|theme::nav_button(t,s,active)).on_press_maybe(event);
+    tooltip(control,text(label).size(theme::CAPTION),tooltip::Position::Top)
+        .style(theme::panel).padding(6).into()
+}
+pub(crate) fn controls(state:State)->Element<'static,Event>{
+    let o=state.inspection;
+    let wire=state.mode==DisplayMode::Wireframe;
+    let colors=state.mode==DisplayMode::ScanColors;
+    let d=state.dark;
+    let tools=row![
+        icon("mesh_fit","Ajuster à la vue (F)",d,false,Some(Event::Fit)),
+        icon("minus","Réduire",d,false,Some(Event::Zoom(-1))),
+        icon("plus","Agrandir",d,false,Some(Event::Zoom(1))),
+        icon("mesh_bounds","Boîte englobante",d,o.bounds,Some(Event::Inspect(inspection::Event::Bounds(!o.bounds)))),
+        icon("mesh_axes","Axes XYZ",d,o.axes,Some(Event::Inspect(inspection::Event::Axes(!o.axes)))),
+        icon("mesh_backfaces","Afficher les faces arrière",d,o.backfaces&&!wire,(!wire).then_some(Event::Inspect(inspection::Event::Backfaces(!o.backfaces)))),
+        icon("mesh_wire","Mode filaire",d,wire,Some(Event::Mode(if wire{DisplayMode::Solid}else{DisplayMode::Wireframe}))),
+        icon("mesh_colors","Couleurs du scan",d,colors,state.has_colors.then_some(Event::Mode(if colors{DisplayMode::Solid}else{DisplayMode::ScanColors}))),
+        icon("mesh_section","Coupe 3D",d,state.section.active(),Some(Event::Section(state.section.toggle_event()))),
+        icon("mesh_measure","Mesurer (modèle unique et opaque)",d,state.measurement.enabled,state.can_measure.then_some(Event::Measure(measurement::Event::Toggle)))
+    ].spacing(2).align_y(Alignment::Center);
+    let current=gpu::current_orientation(state.camera.yaw,state.camera.pitch);
+    let views=pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Event::Orient).placeholder("Vue libre");
+    let projection=pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Event::Projection);
+    let rotation=pick_list(inspection::Rotation::ALL.to_vec(),Some(o.rotation),|v|Event::Inspect(inspection::Event::Rotation(v)));
+    let mut panel=column![crate::ui::controls::horizontal(tools),crate::ui::controls::horizontal(row![views,projection,rotation].spacing(6).align_y(Alignment::Center))].spacing(4);
+    if o.axes{panel=panel.push(text("X rouge · Y vert · Z bleu · centre de la boîte").size(12));}
+    if state.section.active(){panel=panel.push(section::controls(state.section).map(Event::Section));}
+    if state.can_measure&&state.measurement.enabled{panel=panel.push(measurement::controls(state.measurement,true).map(Event::Measure));}
+    panel.into()
+}
+pub(crate) fn cube(camera:Camera)->Element<'static,Event>{
+    let widget:Element<'static,&'static str>=super::orientation_cube::Cube::new(camera.yaw,camera.pitch).into();
+    widget.map(Event::Orient)
+}
+#[cfg(test)]
+mod tests{
+    #[test]fn section_button_toggles_a_real_plane(){
+        let mut section=super::section::Section::default();
+        assert!(!section.active());section.update(section.toggle_event());assert!(section.active());
+        section.update(section.toggle_event());assert!(!section.active());
+    }
+}

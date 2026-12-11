@@ -1,12 +1,10 @@
 //! Small optional visual guides; independent of source geometry and database.
-use iced::{Alignment,Element};
-use iced::widget::{checkbox,column,pick_list,row,text};
 use super::Mesh;
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
 pub(crate) enum Rotation{#[default] Free,Horizontal,Vertical}
 impl Rotation{
-    const ALL:[Self;3]=[Self::Free,Self::Horizontal,Self::Vertical];
+    pub(crate) const ALL:[Self;3]=[Self::Free,Self::Horizontal,Self::Vertical];
     pub(crate) fn restrict(self,dx:f32,dy:f32,pan:bool)->(f32,f32){
         if pan{return (dx,dy);}
         match self{Self::Free=>(dx,dy),Self::Horizontal=>(dx,0.),Self::Vertical=>(0.,dy)}
@@ -28,16 +26,6 @@ impl Options{
     pub(crate) fn update(&mut self,event:Event){
         match event{Event::Bounds(v)=>self.bounds=v,Event::Axes(v)=>self.axes=v,Event::Backfaces(v)=>self.backfaces=v,Event::Rotation(v)=>self.rotation=v}
     }
-}
-pub(crate) fn controls(options:Options,wireframe:bool)->Element<'static,Event>{
-    let mut bar=row![
-        checkbox(options.bounds).label("Boîte englobante").on_toggle(Event::Bounds),
-        checkbox(options.axes).label("Axes XYZ").on_toggle(Event::Axes)
-    ].spacing(8).align_y(Alignment::Center);
-    if !wireframe{bar=bar.push(checkbox(options.backfaces).label("Faces arrière").on_toggle(Event::Backfaces));}
-    let mut panel=column![bar,pick_list(Rotation::ALL.to_vec(),Some(options.rotation),Event::Rotation)].spacing(4);
-    if options.axes{panel=panel.push(text("X rouge · Y vert · Z bleu · centre de la boîte").size(12));}
-    panel.into()
 }
 pub(crate) const BOX_VERTICES:u32=24;
 pub(crate) const GUIDE_VERTICES:u32=30;

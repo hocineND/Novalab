@@ -5,10 +5,11 @@ use super::{pages,theme,controls};
 
 /// Shared native mesh viewport for the dossier and inbox.
 pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
-    use crate::mesh_viewer::gpu::{Camera,ModelView,DisplayMode,Projection,ViewerEvent};
+    use crate::mesh_viewer::{gpu::{Camera,ModelView,DisplayMode,ViewerEvent},toolbar};
     let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
-    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section,measurement:a.mesh_measurement,inspection:a.mesh_inspection})
+    let camera=Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan};
+    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera,owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section,measurement:a.mesh_measurement,inspection:a.mesh_inspection})
         .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}).into();
     let surface=surface.map(|event|match event{
         ViewerEvent::Drag(owner,asset,dx,dy,pan)=>Message::MeshDrag(owner,asset,dx,dy,pan),
@@ -18,27 +19,33 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         ViewerEvent::ToggleExpanded=>Message::MeshExpand,
         ViewerEvent::Reset=>Message::ResetMesh,
     });
-    let selected_view=crate::mesh_viewer::gpu::current_orientation(p.yaw,p.pitch);
-    let orientation=iced::widget::pick_list(crate::mesh_viewer::gpu::VIEWS.to_vec(),(selected_view!="Libre").then_some(selected_view),Message::OrientMesh).placeholder("Libre");
-    let mut modes=vec![DisplayMode::Solid,DisplayMode::Wireframe];
-    if mesh.colors().is_some(){modes.insert(1,DisplayMode::ScanColors);}
-    let display=iced::widget::pick_list(modes,Some(a.mesh_mode),Message::MeshMode);
-    let toolbar=row![
-        controls::icon_action("Réduire","minus",a.dark,Some(Message::ZoomMesh(-1))),
-        controls::icon_action("Agrandir","plus",a.dark,Some(Message::ZoomMesh(1))),
-        controls::icon_action("Ajuster à la vue (F)","refresh",a.dark,Some(Message::ResetMesh)),
-        orientation,
-        display,
-        iced::widget::Space::new().width(Length::Fill),
-        controls::icon_action(if a.mesh_expanded{"Réduire la visionneuse"}else{"Agrandir la visionneuse"},"expand",a.dark,Some(Message::MeshExpand)),
-        controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))
+    fn tool(event:toolbar::Event)->Message{
+        match event{
+            toolbar::Event::Fit=>Message::ResetMesh,
+            toolbar::Event::Zoom(v)=>Message::ZoomMesh(v),
+            toolbar::Event::Orient(v)=>Message::OrientMesh(v),
+            toolbar::Event::Mode(v)=>Message::MeshMode(v),
+            toolbar::Event::Projection(v)=>Message::MeshProjection(v),
+            toolbar::Event::Inspect(v)=>Message::MeshInspect(v),
+            toolbar::Event::Section(v)=>Message::MeshSection(v),
+            toolbar::Event::Measure(v)=>Message::MeshMeasure(v),
+        }
+    }
+    let tools=toolbar::controls(toolbar::State{
+        camera,mode:a.mesh_mode,projection:a.mesh_projection,inspection:a.mesh_inspection,
+        section:a.mesh_section,measurement:a.mesh_measurement,has_colors:mesh.colors().is_some(),
+        can_measure:mesh.members.is_empty()&&a.mesh_mode!=DisplayMode::Wireframe,dark:a.dark,
+    }).map(tool);
+    let header=row![
+        text("Visionneuse 3D").size(theme::HEADING).width(Length::Fill),
+        toolbar::icon("expand",if a.mesh_expanded{"Réduire la visionneuse"}else{"Agrandir la visionneuse"},a.dark,a.mesh_expanded,Some(Message::MeshExpand)),
+        toolbar::icon("close","Fermer l’aperçu",a.dark,false,Some(Message::CloseDigitalPreview))
     ].spacing(4).align_y(iced::Alignment::Center);
-    let cube=crate::mesh_viewer::orientation_cube::Cube::new(p.yaw,p.pitch);
+    let cube=toolbar::cube(camera).map(tool);
     let viewport=container(row![surface,cube].align_y(iced::Alignment::Start)
         .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
         .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
-    let projection=iced::widget::pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(a.mesh_projection),Message::MeshProjection);
-    let mut panel=column![toolbar,row![projection,iced::widget::Space::new().width(Length::Fill)].align_y(iced::Alignment::Center),crate::mesh_viewer::inspection::controls(a.mesh_inspection,a.mesh_mode==DisplayMode::Wireframe).map(Message::MeshInspect),crate::mesh_viewer::section::controls(a.mesh_section).map(Message::MeshSection),crate::mesh_viewer::measurement::controls(a.mesh_measurement,mesh.members.is_empty()&&a.mesh_mode!=DisplayMode::Wireframe).map(Message::MeshMeasure),viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    let mut panel=column![header,tools,viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
     if !a.mesh_scene_ids.is_empty(){
         use crate::mesh_viewer::scene::Tint;
         let mut models=column![row![text("Modèles").size(theme::HEADING).width(Length::Fill),

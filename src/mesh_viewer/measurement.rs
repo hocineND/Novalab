@@ -46,10 +46,9 @@ impl Measurement{
 }
 pub(crate) fn controls(m:Measurement,available:bool)->Element<'static,Event>{
     if !available{return text("Mesure : disponible sur un modèle unique en affichage solide.").size(12).into();}
-    let mut bar=row![button(if m.enabled{"Quitter la mesure"}else{"Mesurer"}).on_press(Event::Toggle)].spacing(8).align_y(Alignment::Center);
-    if !m.enabled{return bar.into();}
-    bar=bar.push(checkbox(m.millimetres).label("Le fichier est en mm (confirmé)").on_toggle(Event::Millimetres))
-        .push(button("Effacer").on_press(Event::Clear));
+    if !m.enabled{return iced::widget::Space::new().height(0).into();}
+    let bar=row![checkbox(m.millimetres).label("Le fichier est en mm (confirmé)").on_toggle(Event::Millimetres),
+        button("Effacer").on_press(Event::Clear)].spacing(8).align_y(Alignment::Center);
     let label=if m.missed{"Aucune surface à cet endroit. Cliquez de nouveau.".to_owned()}
         else if let Some(d)=m.distance(){
             if m.millimetres{format!("A–B : {d:.2} mm · unités confirmées par l’utilisateur")}

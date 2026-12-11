@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (source candidate): NV.3 standalone multi-model loading, shared bounded assembly, independent visibility/opacity/tint/isolation/removal, background rebuild and multi-file launch. NV.2 preserved.
-- Validation: df1bf53 Windows compile/tests passed (48850610745); NV.2 and NV.3 not yet compiled. Added local assembly/measurement regression tests.
-- Next: validate current dev, then NV.4 compact shared viewer toolbar and orientation cube, NV.5 2D sections/dimensions.
-- Blockers: no local compiler/workflow dispatch, real GPU and multi-model memory benchmarks pending. No release.
+- Completed (source candidate): NV.4 shared themed SVG inspection toolbar, context-only section/measurement details, host-neutral clickable cube in both viewers, compact file/model actions.
+- Validation: df1bf53 Windows compile/tests passed (48850610745); NV.2–NV.4 require current-dev compilation and visual acceptance. Added section toggle test.
+- Next: validate current dev, then NV.5 true 2D sections and model dimensions; preserve lightweight scope.
+- Blockers: no local compiler/workflow dispatch, Windows GPU and responsive UI tests pending. No release.

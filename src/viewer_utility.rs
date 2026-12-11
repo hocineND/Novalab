@@ -2,9 +2,9 @@
 //! No application database, dossier access, network service or model writes.
 use std::{path::PathBuf,sync::Arc};
 use iced::{Element,Length,Task};
-use iced::widget::{button,checkbox,column,container,pick_list,row,scrollable,slider,text};
-use crate::mesh_viewer::{self,Mesh,Source,gpu::{self,Camera,DisplayMode,ModelView,Projection,ViewerEvent},
-    scene::{self,Assembly,ModelStyle,Tint,MAX_MODELS},MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES};
+use iced::widget::{checkbox,column,container,pick_list,row,scrollable,slider,text};
+use crate::mesh_viewer::{self,Mesh,Source,gpu::{Camera,DisplayMode,ModelView,Projection,ViewerEvent},
+    scene::{self,Assembly,ModelStyle,Tint,MAX_MODELS},toolbar,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES};
 
 #[derive(Debug,Clone)]
 struct LocalModel{path:PathBuf,name:String,mesh:Arc<Mesh>,bytes:u64,style:ModelStyle}
@@ -45,6 +45,8 @@ enum Message{
     Isolate(usize),
     ShowAll,
     Input(ViewerEvent),
+    Toolbar(toolbar::Event),
+    Zoom(i8),
     Mode(DisplayMode),
     Projection(Projection),
     Orient(&'static str),
@@ -182,6 +184,17 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
                 }
             }
         },
+        Message::Toolbar(event)=>return update(state,match event{
+            toolbar::Event::Fit=>Message::Reset,
+            toolbar::Event::Zoom(v)=>Message::Zoom(v),
+            toolbar::Event::Orient(v)=>Message::Orient(v),
+            toolbar::Event::Mode(v)=>Message::Mode(v),
+            toolbar::Event::Projection(v)=>Message::Projection(v),
+            toolbar::Event::Inspect(v)=>Message::Inspect(v),
+            toolbar::Event::Section(v)=>Message::Section(v),
+            toolbar::Event::Measure(v)=>Message::Measure(v),
+        }),
+        Message::Zoom(v)=>state.camera.zoom=(state.camera.zoom*1.2f32.powi(v as i32)).clamp(0.25,8.0),
         Message::Mode(mode)=>{
             if mode!=DisplayMode::ScanColors||state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){
                 state.mode=mode;state.reset_measurement_if_needed();
@@ -198,13 +211,13 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
 }
 fn models_panel(state:&Utility)->Element<'_,Message>{
     let mut list=column![row![text(format!("Modèles ({}/{})",state.models.len(),MAX_MODELS)).width(Length::Fill),
-        button("Tout afficher").on_press(Message::ShowAll)].align_y(iced::Alignment::Center)].spacing(8);
+        toolbar::icon("eye","Tout afficher",true,false,Some(Message::ShowAll))].align_y(iced::Alignment::Center)].spacing(8);
     for (i,model) in state.models.iter().enumerate(){
         let style=model.style;
         list=list.push(iced::widget::rule::horizontal(1))
             .push(checkbox(style.visible).label(model.name.clone()).on_toggle(move|v|Message::Visible(i,v)).width(Length::Fill))
             .push(row![pick_list(Tint::ALL.to_vec(),Some(style.tint),move|v|Message::Tint(i,v)).width(Length::Fill),
-                button("Isoler").on_press(Message::Isolate(i)),button("×").on_press(Message::Remove(i))].spacing(4))
+                toolbar::icon("mesh_isolate","Isoler ce modèle",true,false,Some(Message::Isolate(i))),toolbar::icon("close","Retirer de la scène",true,false,Some(Message::Remove(i)))].spacing(4))
             .push(row![slider(0..=100,style.opacity,move|v|Message::Opacity(i,v)).step(5u8).width(Length::Fill),
                 text(format!("{} %",style.opacity)).size(12)].spacing(6).align_y(iced::Alignment::Center));
     }
@@ -214,30 +227,28 @@ fn models_panel(state:&Utility)->Element<'_,Message>{
     container(scrollable(list).height(Length::Fill)).width(255).height(Length::Fill).padding(6).into()
 }
 fn view(state:&Utility)->Element<'_,Message>{
-    let mut toolbar=row![button("Ouvrir / Ajouter…").on_press_maybe((!state.loading&&state.models.len()<MAX_MODELS).then_some(Message::Open)),
-        button("Fermer tout").on_press_maybe((!state.loading&&!state.models.is_empty()).then_some(Message::Clear))].spacing(8).align_y(iced::Alignment::Center);
+    let file_bar=row![toolbar::icon("folder","Ouvrir / Ajouter des modèles",true,false,(!state.loading&&state.models.len()<MAX_MODELS).then_some(Message::Open)),
+        text("NovaViewer").size(18).width(Length::Fill),
+        toolbar::icon("close","Fermer tous les modèles",true,false,(!state.loading&&!state.models.is_empty()).then_some(Message::Clear))].spacing(4).align_y(iced::Alignment::Center);
     let content:Element<'_,Message>=if state.loading{
         container(text("Chargement de la scène…")).center_x(Length::Fill).center_y(Length::Fill).into()
     }else if let Some(mesh)=&state.mesh{
-        let mut modes=vec![DisplayMode::Solid,DisplayMode::Wireframe];
-        if mesh.colors().is_some(){modes.insert(1,DisplayMode::ScanColors);}
-        let current=gpu::current_orientation(state.camera.yaw,state.camera.pitch);
-        toolbar=toolbar.push(button("Ajuster (F)").on_press(Message::Reset))
-            .push(pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Message::Orient).placeholder("Libre"))
-            .push(pick_list(modes,Some(state.mode),Message::Mode))
-            .push(pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Message::Projection));
+        let tools=toolbar::controls(toolbar::State{
+            camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
+            section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
+            has_colors:mesh.colors().is_some(),dark:true,
+        }).map(Message::Toolbar);
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
             mode:state.mode,styles:state.models.iter().map(|m|m.style).collect(),projection:state.projection,
             section:state.section,measurement:state.measurement,inspection:state.inspection,
         }).width(Length::Fill).height(Length::Fill).into();
-        let viewport=container(surface.map(Message::Input)).width(Length::Fill).height(Length::Fill)
+        let viewport=container(row![surface.map(Message::Input),toolbar::cube(state.camera).map(Message::Toolbar)]
+            .align_y(iced::Alignment::Start).height(Length::Fill)).width(Length::Fill).height(Length::Fill)
             .style(|_:&iced::Theme|iced::widget::container::Style{
                 background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()
             });
-        column![mesh_viewer::inspection::controls(state.inspection,state.mode==DisplayMode::Wireframe).map(Message::Inspect),
-            mesh_viewer::section::controls(state.section).map(Message::Section),
-            mesh_viewer::measurement::controls(state.measurement,state.measurement_available()).map(Message::Measure),
+        column![tools,
             row![viewport,models_panel(state)].spacing(8).height(Length::Fill),
             text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13),
             text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom · Unités non confirmées").size(12)]
@@ -246,7 +257,7 @@ fn view(state:&Utility)->Element<'_,Message>{
         container(text("Ouvrez ou déposez un ou plusieurs fichiers STL, PLY ou OBJ."))
             .center_x(Length::Fill).center_y(Length::Fill).into()
     };
-    let mut panel=column![toolbar,content].spacing(8).height(Length::Fill);
+    let mut panel=column![file_bar,content].spacing(8).height(Length::Fill);
     if !state.status.is_empty(){panel=panel.push(text(state.status.as_str()).size(13));}
     container(panel).padding(12).width(Length::Fill).height(Length::Fill).into()
 }

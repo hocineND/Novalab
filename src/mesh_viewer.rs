@@ -8,6 +8,7 @@ pub(crate) mod gpu;
 pub(crate) mod scene;
 pub(crate) mod section;
 pub(crate) mod inspection;
+pub(crate) mod toolbar;
 pub(crate) mod measurement;
 pub(crate) mod orientation_cube;
 pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),Format::Obj=>obj::parse(source.bytes())}}

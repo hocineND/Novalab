@@ -21,6 +21,8 @@ pub(crate) struct Section{axis:Axis,offset:i32,flipped:bool}
 #[derive(Debug,Clone,Copy)]
 pub(crate) enum Event{Axis(Axis),Offset(i32),Flip,Reset}
 impl Section{
+    pub(crate) fn active(self)->bool{self.axis!=Axis::Off}
+    pub(crate) fn toggle_event(self)->Event{if self.active(){Event::Reset}else{Event::Axis(Axis::Z)}}
     pub(crate) fn update(&mut self,event:Event){
         match event{
             Event::Axis(axis)=>self.axis=axis,

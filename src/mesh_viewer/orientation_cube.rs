@@ -1,12 +1,11 @@
 //! Small, read-only orientation cube. Uses exactly the existing mesh camera
-//! convention and OrientMesh messages; never modifies scene geometry.
+//! convention and host-neutral orientation events; never modifies scene geometry.
 use std::cell::RefCell;
 use iced::{Color,Element,Event,Length,Point,Rectangle,Size};
 use iced::advanced::{layout,Layout,widget::{self,Widget},renderer,Clipboard,Shell};
 use iced::advanced::image::{self,Renderer as _};
 use iced::advanced::text::{self,Renderer as _};
 use iced::{mouse,touch};
-use crate::Message;
 
 const SIDE:f32=104.0;
 const PIXELS:u32=208;
@@ -92,7 +91,7 @@ impl Cube{
         hit(&faces(self.yaw,self.pitch),local(bounds,p)?)
     }
 }
-impl Widget<Message,iced::Theme,iced::Renderer> for Cube{
+impl Widget<&'static str,iced::Theme,iced::Renderer> for Cube{
     fn tag(&self)->widget::tree::Tag{widget::tree::Tag::of::<RefCell<Cache>>()}
     fn state(&self)->widget::tree::State{widget::tree::State::new(RefCell::new(Cache::default()))}
     fn size(&self)->Size<Length>{Size::new(Length::Fixed(SIDE),Length::Fixed(SIDE))}
@@ -121,13 +120,13 @@ impl Widget<Message,iced::Theme,iced::Renderer> for Cube{
                 shaping:text::Shaping::Basic,wrapping:text::Wrapping::None},position,Color::WHITE,clip);
         }
     }
-    fn update(&mut self,tree:&mut widget::Tree,event:&Event,layout:Layout<'_>,cursor:mouse::Cursor,_:&iced::Renderer,_:&mut dyn Clipboard,shell:&mut Shell<'_,Message>,_:&Rectangle){
+    fn update(&mut self,tree:&mut widget::Tree,event:&Event,layout:Layout<'_>,cursor:mouse::Cursor,_:&iced::Renderer,_:&mut dyn Clipboard,shell:&mut Shell<'_,&'static str>,_:&Rectangle){
         let bounds=layout.bounds();
         let mut cache=tree.state.downcast_ref::<RefCell<Cache>>().borrow_mut();
         match event.clone(){
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))=>{
                 if let Some(view)=cursor.position().and_then(|p|self.hit(bounds,p)){
-                    shell.publish(Message::OrientMesh(view));shell.capture_event();return;
+                    shell.publish(view);shell.capture_event();return;
                 }
             },
             Event::Touch(touch::Event::FingerPressed{id,position})=>{
@@ -135,7 +134,7 @@ impl Widget<Message,iced::Theme,iced::Renderer> for Cube{
             },
             Event::Touch(touch::Event::FingerLifted{id,position})=>{
                 if let Some((finger,view))=cache.finger{
-                    if id==finger{cache.finger=None;if self.hit(bounds,position)==Some(view){shell.publish(Message::OrientMesh(view));}shell.capture_event();return;}
+                    if id==finger{cache.finger=None;if self.hit(bounds,position)==Some(view){shell.publish(view);}shell.capture_event();return;}
                 }
             },
             Event::Touch(touch::Event::FingerLost{id,..})=>{
@@ -148,7 +147,7 @@ impl Widget<Message,iced::Theme,iced::Renderer> for Cube{
         if cursor.position().and_then(|p|self.hit(layout.bounds(),p)).is_some(){mouse::Interaction::Pointer}else{mouse::Interaction::default()}
     }
 }
-impl From<Cube> for Element<'static,Message>{
+impl From<Cube> for Element<'static,&'static str>{
     fn from(cube:Cube)->Self{Element::new(cube)}
 }
 #[cfg(test)]
