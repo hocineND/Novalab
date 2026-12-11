@@ -101,13 +101,9 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
     }
     let current_valid=current_prescription_valid(a);
     let left=administrative(a);
-    let mut context=column![text("Composition et coût").size(theme::HEADING),
-        text(format!("Restauration : {}",if a.rx.kind.is_empty(){"À choisir"}else{&a.rx.kind})).size(theme::BODY),
-        text(format!("Matériau : {}",if a.rx.material.is_empty(){"À choisir"}else{&a.rx.material})).size(theme::BODY),
-        text(format!("Dents : {}",if a.rx.teeth.is_empty(){"À sélectionner"}else{&a.rx.teeth})).size(theme::BODY),
-        text("Le produit commercial précise la prescription ; le stock et la consommation restent à confirmer séparément.").size(theme::CAPTION)].spacing(theme::SPACE);
-    if !a.rx.prescription.line.is_empty(){context=context.push(text(format!("Gamme : {}",a.rx.prescription.line)).size(theme::BODY));}
-    if !a.rx.prescription.series.is_empty(){context=context.push(text(format!("Série : {}",a.rx.prescription.series)).size(theme::BODY));}
+    let mut context=column![text("Composition de la commande").size(theme::HEADING),
+        text(if a.rx.editor.is_new_order(){"Première prothèse · non enregistrée"}else{"Prothèse en cours · non enregistrée"}).size(theme::BODY),
+        text("La prothèse sera ajoutée uniquement avec le bouton Enregistrer. Vous pourrez en ajouter d’autres ensuite.").size(theme::CAPTION)].spacing(theme::SPACE);
     if current_valid&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
         if let Some(b)=crate::database::cost_benchmark(&a.production.cost_history,&a.rx.kind,&a.rx.material,&a.rx.teeth,None){
             let money=|v|crate::database::money(v,&a.money_mode);
@@ -120,9 +116,10 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
     if current_valid&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
         let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
         let e=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price));
-        context=context.push(text(format!("Coût estimé : {}",e.cost.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))).size(14)).push(text(format!("Marge brute estimée : {}",e.sale.zip(e.cost).and_then(|(s,c)|s.checked_sub(c)).map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"—".into()))).size(14));
+        if let Some(cost)=e.cost{context=context.push(text(format!("Coût estimé : {}",crate::database::money(cost,&a.money_mode))).size(14));}
+        if let Some(margin)=e.sale.zip(e.cost).and_then(|(s,c)|s.checked_sub(c)){context=context.push(text(format!("Marge brute estimée : {}",crate::database::money(margin,&a.money_mode))).size(14));}
     }
-    if a.rx.editor.edit_id().is_none()&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){body=body.push(controls::labelled("Prix convenu (DA) — facultatif",controls::field("Tarif automatique si vide",&a.rx.agreed_price).on_input(Message::AgreedPrice)));}
+    if a.rx.editor.edit_id().is_none()&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){context=context.push(controls::labelled("Prix convenu (DA) — facultatif",controls::field("Tarif automatique si vide",&a.rx.agreed_price).on_input(Message::AgreedPrice)));}
     // The shell renders the save bar outside its scrolling body.
     let admin=container(left).style(theme::panel).padding(theme::SECTION);
     let technical=container(body).style(theme::panel).padding(theme::SECTION);
