@@ -1,5 +1,5 @@
 # 1.4 — Feature-first completion / NovaViewer
-- Completed (source candidate): static Explorer IPreviewHandler class, native child bitmap pane, asynchronous worker/cancellation, cached resize and Unload cleanup; thumbnail class retained.
-- Validation: last verified Windows pass #181 cfea408 (48866994782); current viewer/shell batches uncompiled. Added preview lifecycle and rectangle tests.
-- Next: validate workspace, isolated Windows thumbnail/preview smoke tests, then opt-in installer registration; interactive rotation only after static acceptance.
-- Blockers: no local Windows runtime/compiler/dispatch; no shell activation, external COM stream I/O may block; Open freeze fix unverified. No release.
+- Completed (source candidate): package shell DLL; gated, unchecked test-only Explorer registration on own ProgIDs; unregistered synthetic COM smoke script.
+- Validation: last verified Windows pass #181 cfea408 (48866994782); current viewer/shell batches uncompiled; smoke/installer tests not run.
+- Next: Windows compile/tests, disposable smoke and experimental installer acceptance; interactive rotation only after static acceptance.
+- Blockers: no local Windows runtime/compiler/dispatch; standard installer does not activate handlers; experimental test requires NovaViewer default, uninstall before ordinary upgrade. Open freeze unverified. No release.

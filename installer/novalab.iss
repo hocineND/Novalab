@@ -1,6 +1,11 @@
 #ifndef MyAppVersion
 #define MyAppVersion "1.0.0"
 #endif
+#ifndef EnableExperimentalExplorer
+#define EnableExperimentalExplorer 0
+#endif
+#define NovaThumbnailCLSID "{{A6C0B7F9-8611-48F6-B7A1-6F5F8C617C42}"
+#define NovaPreviewCLSID "{{9C41957E-6D28-4D31-9D86-8209D94129E1}"
 [Setup]
 AppId=Novalab.DentalLab.Windows
 AppName=Novalab
@@ -31,9 +36,13 @@ UsePreviousAppDir=yes
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Créer un raccourci sur le Bureau"; Flags: unchecked
+#if EnableExperimentalExplorer == 1
+Name: "explorerpreview"; Description: "Activer les miniatures et aperçus 3D expérimentaux (NovaViewer doit être l’application par défaut)"; Flags: unchecked
+#endif
 [Files]
 Source: "..\target\release\novalab.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "novaviewer.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\novaviewer_shell.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 [Icons]
 Name: "{autoprograms}\Novalab"; Filename: "{app}\novalab.exe"
 Name: "{autoprograms}\NovaViewer"; Filename: "{app}\novalab.exe"; Parameters: "--viewer"; IconFilename: "{app}\novaviewer.ico"; AppUserModelID: "Novalab.NovaViewer"; Comment: "Visionneuse 3D dentaire"
@@ -79,6 +88,24 @@ Root: HKA; Subkey: "Software\Novalab\NovaViewer\Capabilities\FileAssociations"; 
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Ouvrir avec NovaViewer"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\Novalab.NovaViewer"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\novaviewer.ico"",0"
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\Novalab.NovaViewer\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
+#if EnableExperimentalExplorer == 1
+; Only our own ProgIDs, never third-party associations or UserChoice.
+; Default Windows stream isolation remains enabled.
+Root: HKA; Subkey: "Software\Classes\CLSID\{#NovaThumbnailCLSID}"; ValueType: string; ValueName: ""; ValueData: "NovaViewer Thumbnail Provider"; Flags: uninsdeletekey; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\CLSID\{#NovaThumbnailCLSID}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\novaviewer_shell.dll"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\CLSID\{#NovaThumbnailCLSID}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\CLSID\{#NovaPreviewCLSID}"; ValueType: string; ValueName: ""; ValueData: "NovaViewer Preview Handler"; Flags: uninsdeletekey; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\CLSID\{#NovaPreviewCLSID}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\novaviewer_shell.dll"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\CLSID\{#NovaPreviewCLSID}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\CLSID\{#NovaPreviewCLSID}"; ValueType: string; ValueName: "AppID"; ValueData: "{{6D2B5079-2F0B-48DD-AB7F-97CEC514D30B}"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\PreviewHandlers"; ValueType: string; ValueName: "{#NovaPreviewCLSID}"; ValueData: "NovaViewer Preview Handler"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\Novalab.NovaViewer.STL\shellex\{{E357FCCD-A995-4576-B01F-234630154E96}"; ValueType: string; ValueName: ""; ValueData: "{#NovaThumbnailCLSID}"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\Novalab.NovaViewer.STL\shellex\{{8895B1C6-B41F-4C1C-A562-0D564250836F}"; ValueType: string; ValueName: ""; ValueData: "{#NovaPreviewCLSID}"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\Novalab.NovaViewer.PLY\shellex\{{E357FCCD-A995-4576-B01F-234630154E96}"; ValueType: string; ValueName: ""; ValueData: "{#NovaThumbnailCLSID}"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\Novalab.NovaViewer.PLY\shellex\{{8895B1C6-B41F-4C1C-A562-0D564250836F}"; ValueType: string; ValueName: ""; ValueData: "{#NovaPreviewCLSID}"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\Novalab.NovaViewer.OBJ\shellex\{{E357FCCD-A995-4576-B01F-234630154E96}"; ValueType: string; ValueName: ""; ValueData: "{#NovaThumbnailCLSID}"; Flags: uninsdeletevalue; Tasks: explorerpreview
+Root: HKA; Subkey: "Software\Classes\Novalab.NovaViewer.OBJ\shellex\{{8895B1C6-B41F-4C1C-A562-0D564250836F}"; ValueType: string; ValueName: ""; ValueData: "{#NovaPreviewCLSID}"; Flags: uninsdeletevalue; Tasks: explorerpreview
+#endif
 [Run]
 Filename: "{app}\novalab.exe"; Description: "Lancer Novalab"; Flags: nowait postinstall skipifsilent runasoriginaluser
 Filename: "{app}\novalab.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: RestartAfterUpdate
