@@ -129,7 +129,12 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         })
     }).collect();
     entries.sort_by_key(|i|(i.balance!=0,i.balance>i.threshold,i.expired_lots==0,i.expiring_lots==0));
-    if entries.is_empty(){return body.push(controls::empty_state("Aucun matériau correspondant","Modifiez votre recherche ou le filtre."));}
+    if entries.is_empty(){
+        if stock.is_empty()&&a.search.trim().is_empty()&&a.inventory.filter==StockFilter::All{
+            return body.push(stock_starter(a));
+        }
+        return body.push(controls::empty_state("Aucun matériau correspondant","Modifiez votre recherche ou le filtre."));
+    }
     let (entries,total)=crate::ui::controls::record_window(entries,a.list_extra,|item|Some(item.id)==a.inventory.stock_item);
     let shown=entries.len();
     for i in entries{
@@ -145,6 +150,25 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
     body.push(crate::ui::controls::more_records(shown,total,a.dark))
+}
+
+fn stock_starter(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls};
+    let mut start=column![
+        text("Préparer le stock du laboratoire").size(theme::HEADING),
+        text("Choisissez les gammes réellement utilisées. Ces références du catalogue sont des exemples à vérifier sur l’emballage ; aucun article ni aucune quantité n’est créé sans validation.").size(theme::CAPTION),
+    ].spacing(theme::SPACE);
+    let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    for key in ["katana-yml","emax-cad","vivodent-dcl","palapress","formlabs-denture","vita-vm9","silky-rock","elite-double32"]{
+        if let Some(t)=crate::product_templates::get(key){
+            let label=database::family(t.family).map(|f|f.label).unwrap_or("Matériau");
+            let mut item=row![crate::material_icons::icon(t.name,a.dark,32),column![text(t.name).size(theme::BODY),text(format!("{} · {}",label,t.brand)).size(theme::CAPTION)].width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+            if admin{item=item.push(controls::action("Préparer l’article","add",a.dark,false).on_press(Message::StartStockTemplate(key.into())));}
+            start=start.push(container(item).style(theme::panel).padding(theme::SPACE).width(Length::Fill));
+        }
+    }
+    start.into()
 }
 
 fn production_plan_panel(a:&App)->iced::Element<'_,Message>{

@@ -254,13 +254,26 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
     let mut detail=Some(detail);
     let (visible,total)=crate::ui::controls::record_window(visible,a.list_extra,|item|Some(item.id)==a.inspected_order);
     let shown=visible.len();
+    let columns=order_columns(a);
+    let mut cards=row![].spacing(theme::SPACE).width(Length::Fill);
+    let mut count=0;
     for o in visible{
         let expanded=a.inspected_order==Some(o.id);
+        if expanded&&count>0{body=body.push(cards);cards=row![].spacing(theme::SPACE).width(Length::Fill);count=0;}
         let mut card=registry_card(a,o,true);
         if expanded{if let Some(content)=detail.take(){card=card.push(content);}}
-        body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+        let panel=container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill);
+        if expanded{body=body.push(panel);continue;}
+        cards=cards.push(panel);count+=1;
+        if count==columns{body=body.push(cards);cards=row![].spacing(theme::SPACE).width(Length::Fill);count=0;}
     }
+    if count>0{body=body.push(cards);}
     body.push(crate::ui::controls::more_records(shown,total,a.dark))
+}
+
+fn order_columns(a:&App)->usize{
+    let available=a.window_width-if a.compact_nav{80.0}else{200.0};
+    if available>=1460.0{3}else if available>=900.0{2}else{1}
 }
 
 fn registry_card<'a>(a:&'a App,o:&'a database::Order,interactive:bool)->Column<'a,Message>{
@@ -352,11 +365,20 @@ pub(crate) fn production<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     if visible.is_empty(){return body.push(controls::empty_state("Aucun travail en cours","Les commandes prêtes et livrées sont disponibles dans Livraisons."));}
     let (visible,total)=crate::ui::controls::record_window(visible,a.list_extra,|item|Some(item.id)==a.production.order);
     let shown=visible.len();
+    let columns=order_columns(a);
+    let mut cards=row![].spacing(theme::SPACE).width(Length::Fill);
+    let mut count=0;
     for o in visible{
+        let expanded=a.production.order==Some(o.id);
+        if expanded&&count>0{body=body.push(cards);cards=row![].spacing(theme::SPACE).width(Length::Fill);count=0;}
         let mut card=registry_card(a,o,false);
-        if a.production.order==Some(o.id){card=card.push(production_detail(a,o,column![].spacing(theme::SECTION)));}
-        body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+        if expanded{card=card.push(production_detail(a,o,column![].spacing(theme::SECTION)));}
+        let panel=container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill);
+        if expanded{body=body.push(panel);continue;}
+        cards=cards.push(panel);count+=1;
+        if count==columns{body=body.push(cards);cards=row![].spacing(theme::SPACE).width(Length::Fill);count=0;}
     }
+    if count>0{body=body.push(cards);}
     body.push(crate::ui::controls::more_records(shown,total,a.dark))
 }
 

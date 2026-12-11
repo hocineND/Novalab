@@ -15,7 +15,7 @@ pub(super) fn clear_scan(a:&mut App){
 // All events arrive after central authorization.
 pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};let p=db.as_path();
-    if a.inventory.recipe.open && matches!(&msg,Message::ToggleStockScan|Message::ToggleStockCreate){a.message="Fermez le modèle avant une réception ou création d’article.".into();return;}
+    if a.inventory.recipe.open && matches!(&msg,Message::ToggleStockScan|Message::ToggleStockCreate|Message::StartStockTemplate(_)){a.message="Fermez le modèle avant une réception ou création d’article.".into();return;}
     match msg{
         Message::ToggleRecipe=>{
             if role!=Role::Admin||a.page!=Page::Stock{return;}
@@ -117,6 +117,21 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             }
         },
         Message::ProductTemplateQuery(v)=>{if role==Role::Admin&&(a.inventory.create_item_open||a.inventory.receipt_new){a.inventory.product.template_query=v;}},
+        Message::StartStockTemplate(key)=>{
+            if role!=Role::Admin||a.page!=Page::Stock||crate::product_templates::get(&key).is_none(){return;}
+            clear_scan(a);
+            a.inventory.create_item_open=true;
+            a.inventory.product=Default::default();
+            a.inventory.stock_name.clear();a.inventory.stock_unit.clear();a.inventory.stock_threshold="0".into();
+            let t=crate::product_templates::get(&key).unwrap();
+            a.inventory.product.family=t.family.into();
+            a.inventory.product.brand=t.brand.into();
+            a.inventory.product.manufacturer=t.brand.into();
+            a.inventory.product.line=t.name.into();
+            a.inventory.product.template_key=Some(key);
+            a.inventory.stock_name=t.name.into();
+            a.message="Vérifiez la référence, l’unité et l’emballage avant de créer l’article. Aucun stock n’est ajouté automatiquement.".into();
+        },
         Message::UseProductTemplate(key)=>{
             if role!=Role::Admin||!(a.inventory.create_item_open||a.inventory.receipt_new){return;}
             let Some(t)=crate::product_templates::get(&key) else{return;};
