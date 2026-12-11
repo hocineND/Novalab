@@ -36,7 +36,7 @@ pub const BUILD:&str=env!("NOVALAB_BUILD");
 fn channel_file(db:Option<&Path>)->Option<std::path::PathBuf>{Some(db?.parent()?.parent()?.join("update-channel.txt"))}
 fn parse_channel(raw:&str,default:bool)->bool{match raw.trim(){"development"=>true,"stable"=>false,_=>default}}
 pub fn development_channel(db:Option<&Path>)->bool{
-    let default=env!("CARGO_PKG_VERSION").ends_with("-dev");
+    let default=env!("NOVALAB_CHANNEL")=="development";
     channel_file(db).and_then(|p|std::fs::read_to_string(p).ok()).map_or(default,|raw|parse_channel(&raw,default))
 }
 pub fn save_channel(db:Option<&Path>,dev:bool)->Result<(),String>{
@@ -116,6 +116,12 @@ fn choose(releases:&serde_json::Value,current:u64,development:bool)->Option<Avai
         let checksums=assets.iter().find(|a|a["name"].as_str()==Some("SHA256SUMS.txt"));
         if let (Some(s),Some(c))=(setup,checksums){
             if let (Some(installer),Some(checksums),Some(name),Some(size))=(s["id"].as_u64(),c["id"].as_u64(),s["name"].as_str(),s["size"].as_u64()){
+                // Versioned stable tags must agree with the installer filename.
+                if let Some((version,_))=tag.rsplit_once("-build-"){
+                    if version.starts_with('v') && name!=format!("Novalab-Setup-{}-x64.exe",&version[1..]){continue;}
+                }
+                // New stamped installers use the workflow number as patch.
+                // Legacy releases remain eligible by their existing build tags.
                 if size>0&&size<=300*1024*1024{best=Some(Available{build,tag:tag.into(),name:name.into(),installer,checksums,size});}
             }
         }
@@ -259,5 +265,20 @@ mod inclusive_channel_tests{
         assert_eq!(public_asset_url("dev-build-130","SHA256SUMS.txt").unwrap(),"https://github.com/hocineND/Novalab/releases/download/dev-build-130/SHA256SUMS.txt");
         assert!(public_asset_url("../bad","SHA256SUMS.txt").is_err());
         assert!(public_asset_url("dev-build-130","../../bad").is_err());
+    }
+}
+
+#[cfg(test)]
+mod stamped_version_tests {
+    use super::*;
+    #[test] fn stamped_releases_and_legacy_tags() {
+        let releases=serde_json::json!([
+            {"draft":false,"prerelease":true,"tag_name":"dev-build-161","assets":[{"id":1,"name":"Novalab-Setup-1.3.161-x64.exe","size":100},{"id":2,"name":"SHA256SUMS.txt"}]},
+            {"draft":false,"prerelease":false,"tag_name":"v1.3.160-build-160","assets":[{"id":3,"name":"Novalab-Setup-1.3.160-x64.exe","size":100},{"id":4,"name":"SHA256SUMS.txt"}]},
+            {"draft":false,"prerelease":false,"tag_name":"v1.3.162-build-162","assets":[{"id":5,"name":"Novalab-Setup-1.3.159-x64.exe","size":100},{"id":6,"name":"SHA256SUMS.txt"}]}
+        ]);
+        assert_eq!(choose(&releases,159,true).unwrap().build,161);
+        assert_eq!(choose(&releases,159,false).unwrap().build,160);
+        assert!(choose(&releases,161,true).is_none());
     }
 }

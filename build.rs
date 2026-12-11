@@ -2,6 +2,9 @@
 #[path="src/icon_file.rs"] mod icon_file;
 fn main(){
     println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
+    println!("cargo:rerun-if-env-changed=NOVALAB_CHANNEL");
+    let channel=std::env::var("NOVALAB_CHANNEL").unwrap_or_else(|_|if env!("CARGO_PKG_VERSION").ends_with("-dev"){"development".into()}else{"stable".into()});
+    println!("cargo:rustc-env=NOVALAB_CHANNEL={channel}");
     println!("cargo:rustc-env=NOVALAB_BUILD={}",std::env::var("GITHUB_RUN_NUMBER").unwrap_or_else(|_|"0".into()));
     println!("cargo:rerun-if-changed=src/brand.rs");
     println!("cargo:rerun-if-changed=src/icon_file.rs");
