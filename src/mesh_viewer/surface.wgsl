@@ -21,7 +21,10 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
     let style=camera.styles[min(member,7u)];
     let base=select(vec3<f32>(0.87,0.83,0.74),color.rgb,camera.flags.x>0.5);
     out.color=vec4<f32>(select(base,style.rgb,style.x>=0.0),style.a);
-    out.position=vec4<f32>(camera.screen.xy+v.xy*camera.screen.zw,0.5-v.z*0.45,1.0);
+    // A fixed perspective eye distance preserves the center-plane scale.
+    // Homogeneous coordinates keep depth testing and clipping consistent.
+    let w=select(1.0,1.0-0.4*v.z,camera.flags.y>0.5);
+    out.position=vec4<f32>(camera.screen.xy*w+v.xy*camera.screen.zw,0.5-v.z*0.45,w);
     return out;
 }
 @fragment fn fs_main(input:Varying) -> @location(0) vec4<f32> {

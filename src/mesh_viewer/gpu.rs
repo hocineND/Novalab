@@ -43,9 +43,32 @@ impl std::fmt::Display for DisplayMode{
         f.write_str(match self{Self::Solid=>"Solide",Self::ScanColors=>"Couleurs du scan",Self::Wireframe=>"Filaire"})
     }
 }
-pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>}
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
+pub(crate) enum Projection{#[default] Orthographic,Perspective}
+impl std::fmt::Display for Projection{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        f.write_str(match self{Self::Orthographic=>"Orthographique",Self::Perspective=>"Perspective"})
+    }
+}
+pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>,pub projection:Projection}
 #[derive(Default)]
-pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option<i64>,i64)>}
+pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option<i64>,i64)>,touches:Vec<(iced::touch::Finger,Point)>}
+#[derive(Debug,Clone,Copy)]
+struct Gesture{dx:f32,dy:f32,ratio:f32,pan:bool}
+fn gesture(before:&[Point],after:&[Point])->Option<Gesture>{
+    if before.len()!=after.len(){return None;}
+    if !before.iter().chain(after).all(|p|p.x.is_finite()&&p.y.is_finite()){return None;}
+    match (before,after){
+        ([a],[b])=>Some(Gesture{dx:(b.x-a.x).clamp(-100.0,100.0),dy:(b.y-a.y).clamp(-100.0,100.0),ratio:1.0,pan:false}),
+        ([a,b],[c,d])=>{
+            let old=(a.x-b.x).hypot(a.y-b.y);let new=(c.x-d.x).hypot(c.y-d.y);
+            let ratio=if old>=8.0&&new>=8.0{(new/old).clamp(0.5,2.0)}else{1.0};
+            Some(Gesture{dx:((c.x+d.x-a.x-b.x)*0.5).clamp(-100.0,100.0),
+                dy:((c.y+d.y-a.y-b.y)*0.5).clamp(-100.0,100.0),ratio,pan:true})
+        },
+        _=>None,
+    }
+}
 
 impl shader::Program<Message> for ModelView{
     type State=Input;
@@ -54,9 +77,29 @@ impl shader::Program<Message> for ModelView{
         use mouse::{Button,Event,ScrollDelta};
         use iced::event::Status::{Captured,Ignored};
         let model=(self.owner,self.asset);
-        if s.model!=Some(model){s.model=Some(model);s.drag=None;}
+        if s.model!=Some(model){s.model=Some(model);s.drag=None;s.touches.clear();}
         let over=cursor.is_over(bounds);
         match event{
+            shader::Event::Touch(iced::touch::Event::FingerPressed{id,position})=>{
+                if bounds.contains(position)&&s.touches.len()<2&&!s.touches.iter().any(|(finger,_)|*finger==id){
+                    s.drag=None;s.touches.push((id,position));return (Captured,None);
+                }
+            },
+            shader::Event::Touch(iced::touch::Event::FingerMoved{id,position})=>{
+                if let Some(i)=s.touches.iter().position(|(finger,_)|*finger==id){
+                    let before:Vec<_>=s.touches.iter().map(|(_,p)|*p).collect();
+                    s.touches[i].1=position;
+                    let after:Vec<_>=s.touches.iter().map(|(_,p)|*p).collect();
+                    if let Some(g)=gesture(&before,&after){
+                        return (Captured,Some(Message::MeshGesture(self.owner,self.asset,g.dx,g.dy,g.ratio,g.pan)));
+                    }
+                    return (Captured,None);
+                }
+            },
+            shader::Event::Touch(iced::touch::Event::FingerLifted{id,..}|iced::touch::Event::FingerLost{id,..})=>{
+                if let Some(i)=s.touches.iter().position(|(finger,_)|*finger==id){s.touches.remove(i);return (Captured,None);}
+            },
+            shader::Event::Mouse(_) if !s.touches.is_empty()=>return (Captured,None),
             shader::Event::Mouse(Event::ButtonPressed(button @ (Button::Left|Button::Right|Button::Middle))) if over=>{
                 if let Some(p)=cursor.position(){s.drag=Some((button,p));return (Captured,None);}
             },
@@ -86,14 +129,14 @@ impl shader::Program<Message> for ModelView{
         (Ignored,None)
     }
     fn draw(&self,_:&Input,_:mouse::Cursor,_:Rectangle)->Surface{
-        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone()}
+        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection}
     }
     fn mouse_interaction(&self,s:&Input,bounds:Rectangle,cursor:mouse::Cursor)->mouse::Interaction{
         if s.drag.is_some(){mouse::Interaction::Grabbing}else if cursor.is_over(bounds){mouse::Interaction::Grab}else{mouse::Interaction::default()}
     }
 }
 #[derive(Debug)]
-pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>}
+pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection}
 struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>}
 struct Gpu{
     format:wgpu::TextureFormat,pipeline:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
@@ -216,7 +259,7 @@ impl shader::Primitive for Surface{
         let c=self.camera;
         let values=[c.yaw.cos(),c.yaw.sin(),c.pitch.cos(),c.pitch.sin(),
             center_x+2.0*c.pan[0]*w/size.width as f32,center_y-2.0*c.pan[1]*h/size.height as f32,
-            span/size.width as f32,span/size.height as f32,if self.mode==DisplayMode::ScanColors{1.0}else{0.0},0.0,0.0,0.0];
+            span/size.width as f32,span/size.height as f32,if self.mode==DisplayMode::ScanColors{1.0}else{0.0},if self.projection==Projection::Perspective{1.0}else{0.0},0.0,0.0];
         let mut values=values.to_vec();
         for index in 0..MAX_MODELS{
             values.extend_from_slice(&self.styles.get(index).copied().unwrap_or_default().uniform());
@@ -266,6 +309,21 @@ mod tests{
         assert_eq!(orientation("Dessus"),Some((0.0,FRAC_PI_2)));
         assert_eq!(orientation("Dessous"),Some((0.0,-FRAC_PI_2)));
         assert_eq!(orientation("invalid"),None);
+    }
+    #[test]fn touch_gesture_orbit_pan_and_pinch(){
+        let one=gesture(&[Point::new(10.,20.)],&[Point::new(15.,17.)]).unwrap();
+        assert!(!one.pan);assert_eq!((one.dx,one.dy,one.ratio),(5.,-3.,1.));
+        let pinch=gesture(&[Point::new(0.,0.),Point::new(20.,0.)],&[Point::new(-5.,3.),Point::new(35.,3.)]).unwrap();
+        assert!(pinch.pan);assert_eq!((pinch.dx,pinch.dy,pinch.ratio),(5.,3.,2.));
+        assert!(gesture(&[],&[Point::new(0.,0.)]).is_none());
+        let near=gesture(&[Point::new(1.,1.),Point::new(2.,2.)],&[Point::new(1.,1.),Point::new(10.,10.)]).unwrap();
+        assert_eq!(near.ratio,1.);
+    }
+    #[test]fn perspective_clip_volume_is_safe_for_normalized_bounds(){
+        for z in [-0.8661f32,0.,0.8661]{
+            let w=1.0-0.4*z;let depth=0.5-0.45*z;
+            assert!(w>0.0&&depth>=0.0&&depth<=w);
+        }
     }
     #[test]fn orientation_label_follows_camera(){
         use std::f32::consts::{TAU,FRAC_PI_2};

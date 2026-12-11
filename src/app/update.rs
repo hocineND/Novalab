@@ -393,11 +393,11 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         match result{Ok(p)=>a.digital_preview=Some((*order,*id,p.clone())),Err(e)=>a.message=e.clone()}
         return Task::none();
     }
-    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
-    if let Message::MeshExpand|Message::MeshMode(_)|Message::MeshVisible(..)|Message::MeshOpacity(..)|Message::MeshTint(..)|Message::MeshIsolate(_)|Message::MeshShowAll|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
+    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
+    if let Message::MeshExpand|Message::MeshProjection(_)|Message::MeshGesture(..)|Message::MeshMode(_)|Message::MeshVisible(..)|Message::MeshOpacity(..)|Message::MeshTint(..)|Message::MeshIsolate(_)|Message::MeshShowAll|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
         if let Some((order,id,_))=&a.digital_preview{
-            if !preview_visible(a,*order,*id)||!pdf_session_valid(a)||!a.mesh_scene_ids.iter().all(|id|preview_visible(a,*order,*id)){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
-            if let Message::MeshDrag(owner,asset,..)|Message::MeshWheel(owner,asset,..)=&msg{
+            if !preview_visible(a,*order,*id)||!pdf_session_valid(a)||!a.mesh_scene_ids.iter().all(|id|preview_visible(a,*order,*id)){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
+            if let Message::MeshDrag(owner,asset,..)|Message::MeshWheel(owner,asset,..)|Message::MeshGesture(owner,asset,..)=&msg{
                 if (order,id)!=(owner,asset){return Task::none();}
             }
         }
@@ -405,6 +405,18 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if preview.mesh.is_some(){
                 match &msg{
                     Message::MeshExpand=>{a.mesh_expanded=!a.mesh_expanded;},
+                    Message::MeshProjection(projection)=>{a.mesh_projection=*projection;},
+                    Message::MeshGesture(_,_,dx,dy,ratio,pan) if dx.is_finite()&&dy.is_finite()&&ratio.is_finite()=>{
+                        if *pan{
+                            preview.pan[0]=(preview.pan[0]+*dx*0.002).clamp(-1.5,1.5);
+                            preview.pan[1]=(preview.pan[1]+*dy*0.002).clamp(-1.5,1.5);
+                            preview.zoom=(preview.zoom*ratio.clamp(0.5,2.0)).clamp(0.25,8.0);
+                        }else{
+                            preview.yaw=(preview.yaw+*dx*0.008).rem_euclid(std::f32::consts::TAU);
+                            preview.pitch=(preview.pitch+*dy*0.008).rem_euclid(std::f32::consts::TAU);
+                        }
+                    },
+                    Message::MeshGesture(..)=>{},
                     Message::MeshVisible(id,value)=>{if let Some(i)=a.mesh_scene_ids.iter().position(|v|v==id){if let Some(s)=a.mesh_scene_styles.get_mut(i){s.visible=*value;}}},
                     Message::MeshOpacity(id,value)=>{if let Some(i)=a.mesh_scene_ids.iter().position(|v|v==id){if let Some(s)=a.mesh_scene_styles.get_mut(i){s.opacity=(*value).min(100);}}},
                     Message::MeshTint(id,value)=>{if let Some(i)=a.mesh_scene_ids.iter().position(|v|v==id){if let Some(s)=a.mesh_scene_styles.get_mut(i){s.tint=*value;}}},
@@ -438,7 +450,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
+        a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
         let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{
             let result=match order{Some(order)=>crate::digital_storage::preview_linked(&db,&account,order,id),None=>crate::digital_storage::preview_inbox(&db,&account,id)};
             let _=tx.send(result);

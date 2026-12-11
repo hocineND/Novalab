@@ -5,10 +5,10 @@ use super::{pages,theme,controls};
 
 /// Shared native mesh viewport for the dossier and inbox.
 pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
-    use crate::mesh_viewer::gpu::{Camera,ModelView,DisplayMode};
+    use crate::mesh_viewer::gpu::{Camera,ModelView,DisplayMode,Projection};
     let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
-    let surface=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone()})
+    let surface=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection})
         .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)});
     let selected_view=crate::mesh_viewer::gpu::current_orientation(p.yaw,p.pitch);
     let orientation=iced::widget::pick_list(crate::mesh_viewer::gpu::VIEWS.to_vec(),(selected_view!="Libre").then_some(selected_view),Message::OrientMesh).placeholder("Libre");
@@ -26,7 +26,8 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))
     ].spacing(4).align_y(iced::Alignment::Center);
     let viewport=container(surface).width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
-    let mut panel=column![toolbar,viewport,text("Clic droit + glisser : rotation · Clic gauche ou molette + glisser : déplacement · Molette : zoom").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    let projection=iced::widget::pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(a.mesh_projection),Message::MeshProjection);
+    let mut panel=column![toolbar,row![projection,iced::widget::Space::with_width(Length::Fill)].align_y(iced::Alignment::Center),viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
     if !a.mesh_scene_ids.is_empty(){
         use crate::mesh_viewer::scene::Tint;
         let mut models=column![row![text("Modèles").size(theme::HEADING).width(Length::Fill),

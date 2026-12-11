@@ -69,6 +69,7 @@ pub(crate) struct App {
     pub(crate) digital_preview:Option<(Option<i64>,i64,crate::digital_storage::AssetPreview)>,
     pub(crate) mesh_expanded:bool,
     pub(crate) mesh_mode:crate::mesh_viewer::gpu::DisplayMode,
+    pub(crate) mesh_projection:crate::mesh_viewer::gpu::Projection,
     pub(crate) mesh_scene_selection:Vec<i64>,
     pub(crate) mesh_scene_ids:Vec<i64>,
     pub(crate) mesh_scene_styles:Vec<crate::mesh_viewer::scene::ModelStyle>,
