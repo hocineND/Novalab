@@ -95,7 +95,7 @@ pub fn render_preview(mesh:&Mesh,yaw:f32,zoom:f32)->(u32,u32,Vec<u8>){
     };
     let stride=(mesh.triangles.len().saturating_mul(3).saturating_add(MAX_EDGES-1)/MAX_EDGES).max(1);
     for face in mesh.triangles.iter().step_by(stride){
-        let points=face.map(|&i|project(mesh.positions[i as usize]));
+        let points=face.map(|i|project(mesh.positions[i as usize]));
         for edge in 0..3{
             let (mut x,mut y)=points[edge];let (tx,ty)=points[(edge+1)%3];
             let dx=(tx-x).abs();let dy=-(ty-y).abs();let sx=if x<tx{1}else{-1};let sy=if y<ty{1}else{-1};let mut error=dx+dy;
