@@ -349,3 +349,31 @@ mod direct_order_tests{
         assert!(prescription_save_ready(&a));
     }
 }
+#[cfg(test)]
+mod dentaldb_workflow_tests{
+    use super::*;
+    const XML:&[u8]=br#"<WorkParameterDB><Name>Test</Name><Materials><MaterialProperties/><MaterialList><Material><ShortName>ZI</ShortName></Material></MaterialList></Materials><WorkTypes><NumericParameters/><TextualParameters/><WorkTypeList><WorkType><ShortName>AnatomicCrown</ShortName><MaterialList><Material Id="ZI"/></MaterialList></WorkType></WorkTypeList></WorkTypes></WorkParameterDB>"#;
+    fn app(work:&str,material:&str,position:&str)->App{
+        let mut a=App::default();a.path=Some(std::path::PathBuf::from("novalab.db"));a.page=Page::Orders;
+        a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);
+        a.rx.external_reference=Some(crate::integrations::dentaldb::TechnicalReview{case_id:7,rows:vec![crate::integrations::dentaldb::TechnicalRow{position:position.into(),work:work.into(),material:material.into(),shades:"A2".into(),reference:false}],truncated:false});
+        a.cad_mapping.review=Some(crate::integrations::catalogue::inventory_mapping::CatalogueReview{bytes:std::sync::Arc::new(XML.to_vec()),name:"Reviewed fixture".into(),digest:"0123456789abcdef".repeat(4),works:vec!["AnatomicCrown".into()],materials:vec![("AnatomicCrown".into(),"ZI".into())]});
+        a
+    }
+    #[test]fn explicit_dentaldb_action_prefills_reviewed_blank_fields_only(){
+        let mut a=app("AnatomicCrown","ZI","11");
+        handle_prescription(&mut a,Message::DentalDbPrefill(0),Role::Admin);
+        assert_eq!(a.rx.kind,"Couronne anatomique");assert_eq!(a.rx.material,"Zircone");assert_eq!(a.rx.teeth,"11");
+        assert!(a.rx.shade.is_empty());assert!(a.rx.dentist.is_none());assert!(a.rx.patient_ref.is_empty());
+        assert!(a.message.contains("paire déclarée"));
+        a.rx.kind="Type choisi par l’opérateur".into();a.rx.teeth="21".into();
+        handle_prescription(&mut a,Message::DentalDbPrefill(0),Role::Admin);
+        assert_eq!(a.rx.kind,"Type choisi par l’opérateur");assert_eq!(a.rx.teeth,"21");
+    }
+    #[test]fn undeclared_catalogue_pair_keeps_source_codes_as_editable_values(){
+        let mut a=app("AnatomicCrown","NOT_DECLARED","11");
+        handle_prescription(&mut a,Message::DentalDbPrefill(0),Role::Admin);
+        assert_eq!(a.rx.kind,"AnatomicCrown");assert_eq!(a.rx.material,"NOT_DECLARED");
+        assert!(a.rx.rx_custom_kind&&a.rx.rx_custom_material);assert!(!a.message.contains("paire déclarée"));
+    }
+}
