@@ -824,8 +824,9 @@ impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Format
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    let open=a.digital_order==Some(order);
-    let mut content=column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
+    let embedded=a.page==crate::Page::Dossiers&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
+    let open=embedded||a.digital_order==Some(order);
+    let mut content=if embedded{column![].spacing(theme::SPACE)}else{column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE)};
     if open{
         content=content.push(controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)));
         if a.documents.case_order==Some(order)&&!a.documents.case_entries.is_empty(){content=content.push(super::super::case_panel::panel(a,order));}
@@ -947,14 +948,32 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         jobs=jobs.push(button(column![text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::BODY),
             text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref})).size(theme::CAPTION),order_status(o)].spacing(4)).width(Length::Fill).style(if a.inspected_order==Some(o.id){theme::primary}else{theme::secondary}).on_press(Message::DossierOrder(o.id)));
     }
-    let mut details=column![text("Détail du travail").size(theme::HEADING)].spacing(theme::SPACE);
+    let mut details=column![text("Dossier du travail").size(theme::HEADING)].spacing(theme::SPACE);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
-        details=details.push(text(&o.reference).size(theme::TITLE)).push(text(format!("{} · {}",o.dentist,o.patient_ref))).push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION));
-        for p in &a.inspected_prostheses{
-            if p.stage=="reception"&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){details=details.push(controls::action("Modifier la prescription","edit",a.dark,false).on_press(Message::EditPrescription(p.id)));}
-            details=details.push(management_panel(column![text(&p.kind).size(theme::HEADING),text(format!("{} · FDI {}",p.material,p.teeth)),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {}",p.shade)),text(database::stage_label(&p.stage)).size(theme::BODY)].spacing(theme::SPACE)));
+        use crate::app::state::CaseTab;
+        let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{controls::ActionKind::Primary}else{controls::ActionKind::Secondary}).on_press(Message::DossierTab(tab));
+        details=details.push(row![text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].align_y(iced::Alignment::Center))
+            .push(text(format!("{} · Patient : {}",o.dentist,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::BODY))
+            .push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION))
+            .push(row![tab_button("Résumé","info",CaseTab::Summary),tab_button("Prescription","tooth",CaseTab::Prescription),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
+        match a.case.tab{
+            CaseTab::Summary=>{
+                let ready=a.inspected_prostheses.iter().filter(|p|p.stage=="prete").count();
+                details=details.push(text(format!("{} prothèse(s) · {} prête(s) · {} livrée(s)",a.inspected_prostheses.len(),ready,o.delivered)).size(theme::BODY));
+                if !o.notes.trim().is_empty(){details=details.push(text(format!("Observation : {}",o.notes)).size(theme::CAPTION));}
+                for p in &a.inspected_prostheses{details=details.push(management_panel(row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(4).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)));}
+            },
+            CaseTab::Prescription=>{
+                for p in &a.inspected_prostheses{
+                    let mut card=column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {}",p.details.shade_system,p.shade)).size(theme::BODY)].spacing(theme::SPACE);
+                    if p.stage=="reception"&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){card=card.push(controls::action("Modifier la prescription","edit",a.dark,false).on_press(Message::EditPrescription(p.id)));}
+                    details=details.push(management_panel(card));
+                }
+                if a.inspected_prostheses.is_empty(){details=details.push(controls::empty_state("Aucune prescription","Les prothèses de cette commande apparaîtront ici."));}
+            },
+            CaseTab::Files=>details=details.push(linked_panel(a,o.id,&a.inspected_prostheses)),
+            _=>details=details.push(text("Cette vue sera disponible dans le dossier partagé.").size(theme::CAPTION)),
         }
-        details=details.push(linked_panel(a,o.id,&a.inspected_prostheses));
     }else{details=details.push(text("Sélectionnez un travail pour afficher sa prescription.").size(theme::CAPTION));}
     let left=container(patients).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(2));
     let middle=container(jobs).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(3));

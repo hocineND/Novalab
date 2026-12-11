@@ -1,5 +1,5 @@
 # Novalab — development checkpoint
-- Completed: B0 records the shared-dossier architecture and source-only policy; B1 now synchronizes shared case identity across dossier, order, delivery, production, barcode and stock-lot entry points.
+- Completed: B0 records the shared-dossier architecture and source-only policy; B1 synchronizes case identity across order entry points; B2 adds Summary, Prescription and Files tabs to the selected dossier.
 - Validation: source-only; compilation, tests and runtime checks not run, as instructed.
-- Next: build the reusable dossier presentation from existing prescription and file components, then connect it to the shared case tabs.
+- Next: B3 will organize dossiers by cabinet, patient and order while keeping one selected case and its files together.
 - Blockers: no source-access blocker identified. Keep work on `dev`; no release or merge.
