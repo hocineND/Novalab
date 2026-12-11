@@ -37,6 +37,8 @@ pub(crate) enum Message {
     EditOrderMetadata(i64),SaveOrderMetadata,CancelOrderMetadata,
     Received(String),PatientRef(String),AgreedPrice(String),DismissFeedback(u64),
     ConfirmCancelPrescription,KeepEditingPrescription,
+    RepeatOrder(i64,i64),
+    PickReceptionFiles, ReceptionFilesPicked(u64,Vec<std::path::PathBuf>), RemoveReceptionFile(usize),
     ToggleRxUnits,
     WorkflowKind(String),WorkflowToggle(String),WorkflowMove(usize,bool),WorkflowReset,SaveWorkflow,
     ToothRole(u8,String),ToothShade(u8,String),ToothNotes(u8,String),

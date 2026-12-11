@@ -538,10 +538,39 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     }
     // Capture the active order at first drop; never infer a destination at confirmation.
     match &msg{
+        Message::PickReceptionFiles=>{
+            if a.page!=Page::Orders || !a.rx.editor.is_new_order() || a.rx.cancel_confirm || a.rx.file_picker.is_some() || !pdf_session_valid(a){return Task::none();}
+            let token=crate::pdf_viewer::next_token();
+            let (sender,receiver)=futures_channel::oneshot::channel();
+            let picker=std::thread::Builder::new().name("novalab-reception-files".into()).spawn(move||{
+                let paths=rfd::FileDialog::new().set_title("Joindre des fichiers à la commande").pick_files().unwrap_or_default();
+                let _=sender.send(paths);
+            });
+            if let Err(e)=picker{a.message=e.to_string();return Task::none();}
+            a.rx.file_picker=Some(token);
+            return Task::perform(async move{receiver.await.unwrap_or_default()},move|paths|Message::ReceptionFilesPicked(token,paths));
+        },
+        Message::ReceptionFilesPicked(token,paths)=>{
+            if a.rx.file_picker==Some(*token) {
+                a.rx.file_picker=None;
+                if pdf_session_valid(a){super::prescription::stage_files(a,paths.iter().cloned());}
+            }
+            return Task::none();
+        },
+        Message::RemoveReceptionFile(index)=>{
+            if a.page==Page::Orders && a.rx.editor.is_new_order() && !a.rx.cancel_confirm && *index<a.rx.staged_files.len(){
+                a.rx.staged_files.remove(*index);
+            }
+            return Task::none();
+        },
         Message::DroppedCaseFile(path)=>{
             if a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
             if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+            if a.page==Page::Orders && a.rx.editor.is_new_order(){
+                super::prescription::stage_files(a,std::iter::once(path.clone()));
+                return Task::none();
+            }
             if a.rx.editor.is_open()||a.production.editor.is_open(){a.message="Terminez la saisie avant d’importer des fichiers.".into();return Task::none();}
             if a.digital_drop.is_empty(){
                 let order=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
@@ -898,7 +927,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     };
     if target.is_some_and(|id|!a.production.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
-        Message::DismissFeedback(_)|Message::OpenPrintChooser(..)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>{},
+        Message::PickReceptionFiles|Message::ReceptionFilesPicked(..)|Message::RemoveReceptionFile(_)|Message::DismissFeedback(_)|Message::OpenPrintChooser(..)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>{},
         Message::PdfClose=>a.documents.pdf=None,
         Message::PdfExpand=>{if let Some(v)=&mut a.documents.pdf{v.expanded=!v.expanded;}},
         Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.20,0.80));}},
@@ -1013,7 +1042,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 match result{Ok(())=>{a.order_metadata_edit=None;a.rx.received.clear();a.rx.due.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.calendar=None;a.message="Commande modifiée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Modification impossible (commande livrée, facturée ou données invalides) : {e}")}
             }
         },
-        action @ (Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
+        action @ (Message::RepeatOrder(..)|Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},

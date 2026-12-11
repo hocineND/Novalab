@@ -201,6 +201,9 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             .push(controls::icon_action("Modifier la commande","edit",a.dark,(editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
             .push(controls::icon_action("Impression","print",a.dark,(!busy&&o.status!="cancelled"&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,None))));
         let mut more=Vec::<ProductionAction>::new();
+        if !busy && a.inspected_prostheses.len()==1 {
+            more.push(ProductionAction{label:"Reprendre la prescription…",message:Message::RepeatOrder(o.id,a.inspected_prostheses[0].id)});
+        }
         if admin&&(o.status=="cancelled"||editable)&&!busy{
             more.push(ProductionAction{label:if o.status=="cancelled"{"Réactiver la commande…"}else{"Annuler la commande…"},message:Message::RequestRecordAction(if o.status=="cancelled"{database::RecordAction::RecoverOrder(o.id)}else{database::RecordAction::CancelOrder(o.id)})});
         }
@@ -230,6 +233,10 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
                 super::super::prosthesis_preview::position(p),
                 text(format!("Prix : {}",p.agreed_price.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))).size(theme::BODY)
             ].spacing(6);
+            if !busy && a.inspected_prostheses.len()>1 {
+                prescription=prescription.push(controls::action_kind("Reprendre cette prescription…","add",a.dark,ActionKind::Secondary)
+                    .on_press(Message::RepeatOrder(o.id,p.id)));
+            }
             if !p.details.instructions.trim().is_empty(){prescription=prescription.push(text(&p.details.instructions).size(theme::BODY));}
             detail=detail.push(container(prescription).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
         }

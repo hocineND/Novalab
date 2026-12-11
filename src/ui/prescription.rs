@@ -161,6 +161,16 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
             .push(super::date_field::field(a,crate::calendar::Target::Order))
             .push(controls::labelled("Observations administratives",controls::field("Facultatif",&a.rx.notes).on_input(Message::Notes)))
             .push(controls::labelled("Référence de commande",row![controls::field("Référence",&a.rx.reference).on_input(Message::Reference),controls::icon_action("Générer une référence","refresh",a.dark,Some(Message::GenerateReference))].spacing(theme::SPACE)));
+        left=left.push(controls::action_kind("Joindre des fichiers…","folder",a.dark,ActionKind::Secondary)
+            .on_press_maybe(a.rx.file_picker.is_none().then_some(Message::PickReceptionFiles)));
+        if !a.rx.staged_files.is_empty(){
+            left=left.push(text("Après l’enregistrement, vérifiez le classement puis confirmez l’import.").size(theme::CAPTION));
+        }
+        for (i,file) in a.rx.staged_files.iter().enumerate(){
+            let name=file.path.file_name().unwrap_or(file.path.as_os_str()).to_string_lossy();
+            left=left.push(row![text(name.into_owned()).width(Length::Fill),
+                controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveReceptionFile(i)))].spacing(theme::SPACE));
+        }
     }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==(if a.page==crate::Page::Orders{a.inspected_order}else{a.production.order})){
         left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Référence patient : {}",o.patient_ref))).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }

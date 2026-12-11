@@ -24,7 +24,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::EditOrderMetadata(_)|Message::SaveOrderMetadata|Message::CancelOrderMetadata|Message::Received(_)|Message::PatientRef(_)|Message::AgreedPrice(_)=>role==Role::Secretary,
         Message::RxPersonnel(_)=>matches!(role,Role::Secretary|Role::Technician),
         Message::ConfirmCancelPrescription|Message::KeepEditingPrescription=>true,
-        Message::OpenPrescription(true)=>role==Role::Secretary,
+        Message::RepeatOrder(..)|Message::OpenPrescription(true)=>role==Role::Secretary,
         Message::OpenPrescription(false)=>matches!(role,Role::Secretary|Role::Technician),
         Message::EditPrescription(_)=>role==Role::Technician,
         Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::ToothDragEnd|Message::SelectArch(_)=>true,
@@ -57,6 +57,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
         Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>matches!(page,Page::Orders|Page::Production),
         Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)=>page==Page::DigitalInbox,
+        Message::RepeatOrder(..)=>page==Page::Orders,
         Message::ShowMoreRecords=>matches!(page,Page::Orders|Page::Production|Page::Deliveries|Page::Stock|Page::Invoices|Page::Payments),
         Message::HomeNewOrder|Message::HomeOpenOrder(_,_,_)|Message::HomeStock(_)|Message::HomeInvoice(_)=>page==Page::Home,
         Message::ToggleRegistry(_)=>matches!(page,Page::Dentists|Page::Personnel|Page::Accounts|Page::Catalogue),

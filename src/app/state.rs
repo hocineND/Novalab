@@ -187,6 +187,8 @@ pub(crate) struct ReceptionState {
     pub(crate) rx_advanced:bool,
     pub(crate) rx_custom_kind:bool,
     pub(crate) rx_custom_material:bool,
+    pub(crate) staged_files:Vec<crate::digital_storage::ImportEntry>,
+    pub(crate) file_picker:Option<u64>,
     pub(crate) custom_commercial:std::collections::BTreeSet<&'static str>,
     pub(crate) reference:String,
     pub(crate) due:String,
