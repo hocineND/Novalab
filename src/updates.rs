@@ -205,30 +205,37 @@ fn validate_install(db:&Path,download:&Downloaded)->Result<(),String>{
 pub fn launch_prepared(db:&Path,download:&Downloaded)->Result<(),String>{
     validate_install(db,download)?;
     #[cfg(windows)]{
-        // Inno Setup remembers the registered installation directory, including custom paths.
-        // Never install into an arbitrary portable executable directory.
-        // Only use silent update mode when the running executable matches the
-        // registered per-user Inno Setup installation. Portable copies retain the wizard.
+        // Match the exact registered executable in either Inno Setup scope.
+        // Never silently switch scope or use an arbitrary portable directory.
         let current=std::env::current_exe().map_err(|e|e.to_string())?;
-        let registered=std::process::Command::new("reg.exe")
-            .args(["query",r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Novalab.DentalLab.Windows_is1","/v","InstallLocation","/reg:64"])
-            .output().ok().filter(|o|o.status.success())
-            .and_then(|o|{
-                let raw=String::from_utf8_lossy(&o.stdout);
-                raw.lines().find_map(|line|{
-                    let (name,value)=line.trim().split_once("REG_SZ")?;
-                    (name.trim()=="InstallLocation").then(||std::path::PathBuf::from(value.trim()).join("novalab.exe"))
-                })
-            });
-        let installed=registered.and_then(|p|std::fs::canonicalize(p).ok())
-            .zip(std::fs::canonicalize(&current).ok())
-            .is_some_and(|(a,b)|a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()));
+        let current=std::fs::canonicalize(current).ok();
+        let matches_install=|key:&str|{
+            let registered=std::process::Command::new("reg.exe")
+                .args(["query",key,"/v","InstallLocation","/reg:64"])
+                .output().ok().filter(|o|o.status.success())
+                .and_then(|o|{
+                    let raw=String::from_utf8_lossy(&o.stdout);
+                    raw.lines().find_map(|line|{
+                        let (name,value)=line.trim().split_once("REG_SZ")?;
+                        (name.trim()=="InstallLocation").then(||std::path::PathBuf::from(value.trim()).join("novalab.exe"))
+                    })
+                });
+            registered.and_then(|p|std::fs::canonicalize(p).ok())
+                .zip(current.as_ref())
+                .is_some_and(|(a,b)|a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()))
+        };
+        let user=matches_install(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Novalab.DentalLab.Windows_is1");
+        let machine=matches_install(r"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Novalab.DentalLab.Windows_is1");
         let mut command=std::process::Command::new(&download.path);
         command.arg("/NORESTART");
-        if installed{
+        if user&&!machine{
             let log=download.path.with_extension("install.log");
-            command.args(["/VERYSILENT","/SUPPRESSMSGBOXES","/NOVALABUPDATE=1"])
+            command.args(["/CURRENTUSER","/VERYSILENT","/SUPPRESSMSGBOXES","/NOVALABUPDATE=1"])
                 .arg(format!("/LOG={}",log.display()));
+        }else if machine&&!user{
+            // A shared installation is machine-wide; allow the normal wizard
+            // and UAC prompt rather than silently elevating a downloaded setup.
+            command.arg("/ALLUSERS");
         }
         command.spawn().map_err(|e|e.to_string())?;
         Ok(())
