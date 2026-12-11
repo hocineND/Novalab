@@ -136,7 +136,7 @@ impl shader::Program<ViewerEvent> for ModelView{
                 if let Some(i)=s.touches.iter().position(|(finger,_)|*finger==id){s.touches.remove(i);return Some(shader::Action::capture());}
             },
             iced::Event::Mouse(_) if !s.touches.is_empty()=>return Some(shader::Action::capture()),
-            iced::Event::Mouse(Event::ButtonPressed(Button::Left)) if over&&self.measurement.enabled&&self.mode!=DisplayMode::Wireframe&&self.mesh.members.is_empty()=>{
+            iced::Event::Mouse(Event::ButtonPressed(Button::Left)) if over&&self.measurement.enabled&&self.mode!=DisplayMode::Wireframe&&self.mesh.members.is_empty()&&self.styles.first().copied().unwrap_or_default().uniform()[3]>=1.0=>{
                 s.drag=None;
                 if let Some(p)=cursor.position(){
                     let hit=super::measurement::pick(&self.mesh,self.camera,self.projection,self.section,bounds,p,self.inspection.backfaces);
@@ -192,7 +192,10 @@ const CAMERA_BYTES:u64=(96+MAX_MODELS*16) as u64;
 #[derive(Debug,Clone,Copy)]
 struct Draw{index:u32,first:u32,end:u32,alpha:f32,depth:f32}
 fn draw_ranges(mesh:&Mesh,camera:Camera,styles:&[ModelStyle])->Vec<Draw>{
-    if mesh.members.is_empty(){return vec![Draw{index:0,first:0,end:(mesh.triangles().len()*3) as u32,alpha:1.0,depth:0.0}];}
+    if mesh.members.is_empty(){
+        let alpha=styles.first().copied().unwrap_or_default().uniform()[3];
+        return if alpha>0.0{vec![Draw{index:0,first:0,end:(mesh.triangles().len()*3) as u32,alpha,depth:0.0}]}else{Vec::new()};
+    }
     let mut draws:Vec<_>=mesh.members.iter().enumerate().filter_map(|(i,m)|{
         let style=styles.get(i).copied().unwrap_or_default();
         let alpha=style.uniform()[3];

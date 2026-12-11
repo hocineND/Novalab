@@ -36,7 +36,7 @@ pub fn main() -> iced::Result {
     // Utility mode uses the same executable/renderer and never starts App or opens a dossier.
     let mut args=std::env::args_os().skip(1);
     if args.next().is_some_and(|arg|arg=="--viewer"){
-        return viewer_utility::run(args.next().map(std::path::PathBuf::from));
+        return viewer_utility::run(args.take(mesh_viewer::scene::MAX_MODELS+1).map(std::path::PathBuf::from).collect());
     }
     iced::application(boot, update, view)
         .title("Novalab")

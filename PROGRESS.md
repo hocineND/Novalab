@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (source candidate): NV.2 shared bounding box, centered XYZ guides, backface toggle with matching picking, rotation lock; lightweight 840-byte optional line buffer, no new dependencies. Ceramic/wax skipped.
-- Validation: df1bf53 passed Windows compile and automated tests (run 48850610745); this new batch has not yet been compiled. Added guide, lock and backface regression tests.
-- Next: validate NV.2, then NV.3 standalone multi-model management using existing scene logic; compact toolbar and 2D sections afterward.
-- Blockers: no local compiler/workflow dispatch, Windows GPU runtime and real scans not yet tested. No release.
+- Completed (source candidate): NV.3 standalone multi-model loading, shared bounded assembly, independent visibility/opacity/tint/isolation/removal, background rebuild and multi-file launch. NV.2 preserved.
+- Validation: df1bf53 Windows compile/tests passed (48850610745); NV.2 and NV.3 not yet compiled. Added local assembly/measurement regression tests.
+- Next: validate current dev, then NV.4 compact shared viewer toolbar and orientation cube, NV.5 2D sections/dimensions.
+- Blockers: no local compiler/workflow dispatch, real GPU and multi-model memory benchmarks pending. No release.

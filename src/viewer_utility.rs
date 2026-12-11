@@ -1,14 +1,18 @@
-//! Small local inspection mode, launched with novalab.exe --viewer [model].
-//! No application database, dossier access, network, or writes to model files.
+//! Local inspection mode: novalab.exe --viewer [model ...].
+//! No application database, dossier access, network service or model writes.
 use std::{path::PathBuf,sync::Arc};
 use iced::{Element,Length,Task};
-use iced::widget::{button,column,container,pick_list,row,text};
-use crate::mesh_viewer::{self,Mesh,Source,gpu::{self,Camera,DisplayMode,ModelView,Projection,ViewerEvent}};
+use iced::widget::{button,checkbox,column,container,pick_list,row,scrollable,slider,text};
+use crate::mesh_viewer::{self,Mesh,Source,gpu::{self,Camera,DisplayMode,ModelView,Projection,ViewerEvent},
+    scene::{self,Assembly,ModelStyle,Tint,MAX_MODELS},MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES};
 
+#[derive(Debug,Clone)]
+struct LocalModel{path:PathBuf,name:String,mesh:Arc<Mesh>,bytes:u64,style:ModelStyle}
+type SceneResult=Result<(Vec<LocalModel>,Option<Arc<Mesh>>),String>;
 #[derive(Default)]
 struct Utility{
+    models:Vec<LocalModel>,
     mesh:Option<Arc<Mesh>>,
-    name:String,
     status:String,
     camera:Camera,
     mode:DisplayMode,
@@ -18,12 +22,28 @@ struct Utility{
     inspection:mesh_viewer::inspection::Options,
     generation:i64,
     loading:bool,
+    pending:Vec<PathBuf>,
+}
+impl Utility{
+    fn measurement_available(&self)->bool{
+        self.models.len()==1&&self.mode!=DisplayMode::Wireframe&&self.models[0].style.uniform()[3]>=1.0
+    }
+    fn reset_measurement_if_needed(&mut self){
+        if !self.measurement_available(){self.measurement.disable();}
+    }
 }
 #[derive(Debug,Clone)]
 enum Message{
     Open,
-    Load(PathBuf),
-    Loaded(i64,String,Result<Arc<Mesh>,String>),
+    Load(Vec<PathBuf>),
+    Loaded(i64,SceneResult),
+    Remove(usize),
+    Clear,
+    Visible(usize,bool),
+    Opacity(usize,u8),
+    Tint(usize,Tint),
+    Isolate(usize),
+    ShowAll,
     Input(ViewerEvent),
     Mode(DisplayMode),
     Projection(Projection),
@@ -33,75 +53,172 @@ enum Message{
     Inspect(mesh_viewer::inspection::Event),
     Reset,
 }
-fn load(state:&mut Utility,path:PathBuf)->Task<Message>{
+fn assemble(models:Vec<LocalModel>)->SceneResult{
+    let mesh=match models.len(){
+        0=>None,
+        1=>Some(models[0].mesh.clone()),
+        _=>{
+            let mut assembly=Assembly::default();
+            for model in &models{assembly.push(&model.mesh)?;}
+            Some(Arc::new(assembly.finish()?))
+        }
+    };
+    Ok((models,mesh))
+}
+fn append(mut models:Vec<LocalModel>,paths:Vec<PathBuf>)->SceneResult{
+    let mut bytes:u64=models.iter().map(|m|m.bytes).sum();
+    let mut vertices:usize=models.iter().map(|m|m.mesh.positions().len()).sum();
+    let mut triangles:usize=models.iter().map(|m|m.mesh.triangles().len()).sum();
+    for path in paths{
+        let path=std::fs::canonicalize(&path).map_err(|_|format!("Impossible d’ouvrir : {}",path.display()))?;
+        if models.iter().any(|m|m.path==path){continue;}
+        if models.len()>=MAX_MODELS{return Err(format!("Limite de {MAX_MODELS} modèles par scène."));}
+        let name=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+        let source=Source::read_local(&path,MAX_SOURCE_BYTES.saturating_sub(bytes)).map_err(|e|format!("{name} : {e}"))?;
+        let source_bytes=source.bytes().len() as u64;
+        let mesh=Arc::new(mesh_viewer::parse(&source).map_err(|e|format!("{name} : {e}"))?);
+        drop(source);
+        vertices=vertices.saturating_add(mesh.positions().len());
+        triangles=triangles.saturating_add(mesh.triangles().len());
+        if vertices>MAX_VERTICES||triangles>MAX_TRIANGLES{return Err("Scène trop volumineuse : limite globale de sommets ou de faces.".into());}
+        bytes=bytes.saturating_add(source_bytes);
+        models.push(LocalModel{path,name,mesh,bytes:source_bytes,style:ModelStyle::default()});
+    }
+    assemble(models)
+}
+fn job(state:&mut Utility,work:impl FnOnce(Vec<LocalModel>)->SceneResult+Send+'static)->Task<Message>{
     state.generation=state.generation.wrapping_add(1);
     let id=state.generation;
-    let name=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-    state.mesh=None;
-    state.section=Default::default();
-    state.measurement=Default::default();
-    state.inspection=Default::default();
-    state.name.clear();
+    let models=state.models.clone();
     state.loading=true;
-    state.status="Chargement du modèle…".into();
+    state.status="Chargement de la scène…".into();
     let (tx,rx)=futures_channel::oneshot::channel();
-    if std::thread::Builder::new().name("novaviewer-local".into()).spawn(move||{
-        let result=Source::read_local(&path).and_then(|source|mesh_viewer::parse(&source)).map(Arc::new);
-        let _=tx.send(result);
+    if std::thread::Builder::new().name("novaviewer-scene".into()).spawn(move||{
+        let _=tx.send(work(models));
     }).is_err(){
         state.loading=false;state.status="Chargement indisponible.".into();
         return Task::none();
     }
     Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Chargement interrompu.".into()))},
-        move|result|Message::Loaded(id,name.clone(),result))
+        move|result|Message::Loaded(id,result))
+}
+fn load(state:&mut Utility,paths:Vec<PathBuf>)->Task<Message>{
+    if paths.is_empty(){return Task::none();}
+    if state.loading{
+        for path in paths.into_iter().take(MAX_MODELS+1){
+            if state.pending.len()>=MAX_MODELS+1{break;}
+            if !state.pending.contains(&path){state.pending.push(path);}
+        }
+        return Task::none();
+    }
+    if paths.len()>MAX_MODELS{
+        state.status=format!("Sélectionnez au maximum {MAX_MODELS} fichiers.");
+        return Task::none();
+    }
+    job(state,move|models|append(models,paths))
 }
 fn update(state:&mut Utility,message:Message)->Task<Message>{
+    if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)){return Task::none();}
     match message{
         Message::Open=>{
-            if let Some(path)=rfd::FileDialog::new().set_title("Ouvrir un modèle 3D")
-                .add_filter("Modèles 3D",&["stl","ply","obj"]).pick_file(){
-                return load(state,path);
+            if let Some(paths)=rfd::FileDialog::new().set_title("Ajouter des modèles 3D")
+                .add_filter("Modèles 3D",&["stl","ply","obj"]).pick_files(){
+                return load(state,paths);
             }
         },
-        Message::Load(path)=>return load(state,path),
-        Message::Loaded(id,name,result) if id==state.generation=>{
+        Message::Load(paths)=>return load(state,paths),
+        Message::Loaded(id,result) if id==state.generation=>{
             state.loading=false;
             match result{
-                Ok(mesh)=>{
-                    state.name=name;state.mesh=Some(mesh);state.camera=Camera::default();
-                    state.mode=DisplayMode::Solid;state.status.clear();
+                Ok((models,mesh))=>{
+                    state.models=models;state.mesh=mesh;state.camera=Camera::default();
+                    state.section=Default::default();state.measurement=Default::default();
+                    state.mode=if state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){DisplayMode::ScanColors}else{DisplayMode::Solid};
+                    state.status.clear();
                 },
                 Err(error)=>state.status=error,
             }
+            if !state.pending.is_empty(){
+                let paths=std::mem::take(&mut state.pending);
+                return load(state,paths);
+            }
         },
         Message::Loaded(..)=>{},
+        Message::Remove(index)=>{
+            if index<state.models.len(){return job(state,move|mut models|{models.remove(index);assemble(models)});}
+        },
+        Message::Clear=>{
+            state.models.clear();state.mesh=None;state.pending.clear();state.status.clear();
+            state.generation=state.generation.wrapping_add(1);
+            state.camera=Camera::default();state.measurement=Default::default();state.section=Default::default();
+        },
+        Message::Visible(index,value)=>{
+            if let Some(model)=state.models.get_mut(index){model.style.visible=value;}
+            state.reset_measurement_if_needed();
+        },
+        Message::Opacity(index,value)=>{
+            if let Some(model)=state.models.get_mut(index){model.style.opacity=value.min(100);}
+            state.reset_measurement_if_needed();
+        },
+        Message::Tint(index,tint)=>{if let Some(model)=state.models.get_mut(index){model.style.tint=tint;}},
+        Message::Isolate(index)=>{
+            let mut styles:Vec<_>=state.models.iter().map(|m|m.style).collect();
+            scene::isolate(&mut styles,index);
+            for (model,style) in state.models.iter_mut().zip(styles){model.style=style;}
+            state.reset_measurement_if_needed();
+        },
+        Message::ShowAll=>{
+            for model in &mut state.models{model.style.visible=true;}
+        },
         Message::Input(event)=>{
             if state.mesh.is_some(){
                 match event{
                     ViewerEvent::Drag(None,id,dx,dy,pan) if id==state.generation=>state.camera.drag(dx,dy,pan),
                     ViewerEvent::Gesture(None,id,dx,dy,ratio,pan) if id==state.generation=>state.camera.gesture(dx,dy,ratio,pan),
                     ViewerEvent::Wheel(None,id,steps) if id==state.generation=>state.camera.wheel(steps),
-                    ViewerEvent::Pick(None,id,hit) if id==state.generation&&state.mode!=DisplayMode::Wireframe=>state.measurement.pick(hit),
+                    ViewerEvent::Pick(None,id,hit) if id==state.generation&&state.measurement_available()=>state.measurement.pick(hit),
                     ViewerEvent::Reset=>state.camera=Camera::default(),
                     _=>{},
                 }
             }
         },
         Message::Mode(mode)=>{
-            if mode!=DisplayMode::ScanColors||state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){state.mode=mode;if mode==DisplayMode::Wireframe{state.measurement.disable();}}
+            if mode!=DisplayMode::ScanColors||state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){
+                state.mode=mode;state.reset_measurement_if_needed();
+            }
         },
         Message::Projection(projection)=>state.projection=projection,
         Message::Section(event)=>{state.section.update(event);state.measurement.clear();},
-        Message::Measure(event)=>{if state.mesh.is_some()&&state.mode!=DisplayMode::Wireframe{state.measurement.update(event);}},
+        Message::Measure(event)=>{if state.measurement_available(){state.measurement.update(event);}},
         Message::Inspect(event)=>{if let mesh_viewer::inspection::Event::Backfaces(_)=event{state.measurement.clear();}state.inspection.update(event);},
         Message::Orient(name)=>state.camera.orient(name),
         Message::Reset=>state.camera=Camera::default(),
     }
     Task::none()
 }
+fn models_panel(state:&Utility)->Element<'_,Message>{
+    let mut list=column![row![text(format!("Modèles ({}/{})",state.models.len(),MAX_MODELS)).width(Length::Fill),
+        button("Tout afficher").on_press(Message::ShowAll)].align_y(iced::Alignment::Center)].spacing(8);
+    for (i,model) in state.models.iter().enumerate(){
+        let style=model.style;
+        list=list.push(iced::widget::rule::horizontal(1))
+            .push(checkbox(style.visible).label(model.name.clone()).on_toggle(move|v|Message::Visible(i,v)).width(Length::Fill))
+            .push(row![pick_list(Tint::ALL.to_vec(),Some(style.tint),move|v|Message::Tint(i,v)).width(Length::Fill),
+                button("Isoler").on_press(Message::Isolate(i)),button("×").on_press(Message::Remove(i))].spacing(4))
+            .push(row![slider(0..=100,style.opacity,move|v|Message::Opacity(i,v)).step(5u8).width(Length::Fill),
+                text(format!("{} %",style.opacity)).size(12)].spacing(6).align_y(iced::Alignment::Center));
+    }
+    if state.models.len()>1{
+        list=list.push(text("Repère commun supposé · alignement non vérifié · transparence indicative").size(12));
+    }
+    container(scrollable(list).height(Length::Fill)).width(255).height(Length::Fill).padding(6).into()
+}
 fn view(state:&Utility)->Element<'_,Message>{
-    let mut toolbar=row![button("Ouvrir…").on_press(Message::Open)].spacing(8).align_y(iced::Alignment::Center);
-    let content:Element<'_,Message>=if let Some(mesh)=&state.mesh{
+    let mut toolbar=row![button("Ouvrir / Ajouter…").on_press_maybe((!state.loading&&state.models.len()<MAX_MODELS).then_some(Message::Open)),
+        button("Fermer tout").on_press_maybe((!state.loading&&!state.models.is_empty()).then_some(Message::Clear))].spacing(8).align_y(iced::Alignment::Center);
+    let content:Element<'_,Message>=if state.loading{
+        container(text("Chargement de la scène…")).center_x(Length::Fill).center_y(Length::Fill).into()
+    }else if let Some(mesh)=&state.mesh{
         let mut modes=vec![DisplayMode::Solid,DisplayMode::Wireframe];
         if mesh.colors().is_some(){modes.insert(1,DisplayMode::ScanColors);}
         let current=gpu::current_orientation(state.camera.yaw,state.camera.pitch);
@@ -111,34 +228,72 @@ fn view(state:&Utility)->Element<'_,Message>{
             .push(pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Message::Projection));
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
-            mode:state.mode,styles:Vec::new(),projection:state.projection,section:state.section,measurement:state.measurement,inspection:state.inspection,
+            mode:state.mode,styles:state.models.iter().map(|m|m.style).collect(),projection:state.projection,
+            section:state.section,measurement:state.measurement,inspection:state.inspection,
         }).width(Length::Fill).height(Length::Fill).into();
         let viewport=container(surface.map(Message::Input)).width(Length::Fill).height(Length::Fill)
             .style(|_:&iced::Theme|iced::widget::container::Style{
                 background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()
             });
-        column![mesh_viewer::inspection::controls(state.inspection,state.mode==DisplayMode::Wireframe).map(Message::Inspect),mesh_viewer::section::controls(state.section).map(Message::Section),mesh_viewer::measurement::controls(state.measurement,state.mode!=DisplayMode::Wireframe).map(Message::Measure),viewport,text(format!("{} · {} sommets · {} faces",state.name,mesh.positions().len(),mesh.triangles().len())).size(13),
+        column![mesh_viewer::inspection::controls(state.inspection,state.mode==DisplayMode::Wireframe).map(Message::Inspect),
+            mesh_viewer::section::controls(state.section).map(Message::Section),
+            mesh_viewer::measurement::controls(state.measurement,state.measurement_available()).map(Message::Measure),
+            row![viewport,models_panel(state)].spacing(8).height(Length::Fill),
+            text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13),
             text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom · Unités non confirmées").size(12)]
             .spacing(4).height(Length::Fill).into()
     }else{
-        container(text(if state.loading{"Chargement…"}else if state.status.is_empty(){"Ouvrez ou déposez un fichier STL, PLY ou OBJ."}else{&state.status}))
+        container(text("Ouvrez ou déposez un ou plusieurs fichiers STL, PLY ou OBJ."))
             .center_x(Length::Fill).center_y(Length::Fill).into()
     };
-    container(column![toolbar,content].spacing(8).height(Length::Fill)).padding(12)
-        .width(Length::Fill).height(Length::Fill).into()
+    let mut panel=column![toolbar,content].spacing(8).height(Length::Fill);
+    if !state.status.is_empty(){panel=panel.push(text(state.status.as_str()).size(13));}
+    container(panel).padding(12).width(Length::Fill).height(Length::Fill).into()
 }
-pub(crate) fn run(path:Option<PathBuf>)->iced::Result{
+pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
     iced::application(move||{
         let mut state=Utility::default();
-        let task=path.clone().map_or_else(Task::none,|path|load(&mut state,path));
+        let task=load(&mut state,paths.clone());
         (state,task)
     },update,view)
         .title("NovaViewer — Novalab")
         .default_font(iced::Font::with_name("Segoe UI"))
         .theme(|_:&Utility|iced::Theme::Dark)
         .subscription(|_:&Utility|iced::event::listen_with(|event,_,_|match event{
-            iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::Load(path)),
+            iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::Load(vec![path])),
             _=>None,
         }))
         .run()
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn model(x:f64)->LocalModel{
+        LocalModel{path:PathBuf::from(format!("{x}.stl")),name:format!("{x}.stl"),
+            mesh:Arc::new(Mesh::new(vec![[x,0.,0.],[x+1.,0.,0.],[x,1.,0.]],vec![[0,1,2]]).unwrap()),
+            bytes:100,style:ModelStyle::default()}
+    }
+    #[test]fn local_assembly_preserves_frame_and_reuses_single_mesh(){
+        let a=model(0.);let b=model(20.);
+        let (_,single)=assemble(vec![a.clone()]).unwrap();
+        assert!(Arc::ptr_eq(&a.mesh,&single.unwrap()));
+        let (mut models,scene)=assemble(vec![a,b]).unwrap();
+        let scene=scene.unwrap();
+        assert_eq!(scene.members.len(),2);
+        assert_eq!(scene.positions()[3],[20.,0.,0.]);
+        models.remove(0);
+        let (_,single)=assemble(models).unwrap();
+        assert_eq!(single.unwrap().bounds().min,[20.,0.,0.]);
+    }
+    #[test]fn picking_requires_one_visible_opaque_model(){
+        let mut state=Utility::default();state.models.push(model(0.));
+        assert!(state.measurement_available());
+        state.models[0].style.opacity=50;assert!(!state.measurement_available());
+        state.models[0].style.opacity=100;state.models.push(model(2.));assert!(!state.measurement_available());
+    }
+    #[test]fn failed_add_does_not_change_live_scene(){
+        let state=Utility{models:vec![model(0.)],..Default::default()};
+        assert!(append(state.models.clone(),vec![PathBuf::from("nonexistent-novaviewer-test.stl")]).is_err());
+        assert_eq!(state.models.len(),1);
+    }
 }
