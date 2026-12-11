@@ -102,6 +102,12 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     use super::super::{theme::{self,Tone},controls::{self,ActionKind}};
     use crate::app::StockFilter;
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    use crate::app::StockTab;
+    if a.stock_tab==StockTab::Suppliers&&admin{
+        if a.inventory.suppliers.is_empty(){return body.push(controls::empty_state("Aucun fournisseur","Les fournisseurs saisis lors d’une réception apparaîtront ici."));}
+        for name in &a.inventory.suppliers{body=body.push(management_panel(column![text(name).size(theme::BODY)]));}
+        return body;
+    }
     let stock=&a.inventory.stock;
     let low=stock.iter().filter(|i|i.balance>0&&i.balance<=i.threshold).count();
     let empty=stock.iter().filter(|i|i.balance==0).count();
@@ -109,10 +115,12 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     body=body.push(column![text(format!("{} matériaux · {} stock(s) bas · {} rupture(s)",stock.len(),low,empty)).size(theme::HEADING),
         text(format!("{expiry} article(s) avec des lots expirés ou à échéance sous 30 jours.")).size(theme::CAPTION)].spacing(4));
     let mut toolbar=row![crate::nav_icons::icon("search",a.dark,false),controls::field("Matériau, fabricant ou unité…",&a.search).on_input(Message::Search).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    if a.stock_tab==StockTab::Receipts&&admin&&!a.inventory.scan_open{body=body.push(controls::action_kind("Réceptionner un achat","barcode",a.dark,ActionKind::Primary).on_press(Message::ToggleStockScan)).push(text("Sélectionnez un article puis un lot pour consulter ses achats enregistrés.").size(theme::CAPTION));}
+    if matches!(a.stock_tab,StockTab::Lots|StockTab::Movements){body=body.push(text("Sélectionnez un article, puis un lot pour consulter sa traçabilité et ses mouvements.").size(theme::CAPTION));}
     if admin{toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate)));}
     if admin&&a.plan_editor.open{return body.push(controls::action("Retour au stock","close",a.dark,false).on_press(Message::ToggleProductionPlan)).push(production_plan_panel(a));}
-    if admin&&!a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open{body=body.push(controls::action("Modèles de production et charges","edit",a.dark,false).on_press(Message::ToggleProductionPlan));}
-    if admin{body=body.push(controls::action(if a.inventory.recipe.open{"Fermer les modèles"}else{"Modèles de consommation"},"edit",a.dark,false).on_press(Message::ToggleRecipe));}
+    if admin&&a.stock_tab==StockTab::Products&&!a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open{body=body.push(controls::action("Modèles de production et charges","edit",a.dark,false).on_press(Message::ToggleProductionPlan));}
+    if admin&&(a.stock_tab==StockTab::Products||a.inventory.recipe.open){body=body.push(controls::action(if a.inventory.recipe.open{"Fermer les modèles"}else{"Modèles de consommation"},"edit",a.dark,false).on_press(Message::ToggleRecipe));}
     if admin&&a.inventory.recipe.open{return body.push(recipe_panel(a));}
     body=body.push(toolbar).push(controls::labelled("État du stock",pick_list(vec![StockFilter::All,StockFilter::Low,StockFilter::Empty,StockFilter::Expiring,StockFilter::Expired],Some(a.inventory.filter),Message::StockFilter).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
     if admin&&a.inventory.scan_open{body=body.push(stock_receipt(a));}
@@ -960,10 +968,13 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         return body.push(row![controls::icon_action("Retour aux règlements","back",a.dark,Some(Message::CloseBillingDetail)),column![text(&i.number).size(theme::TITLE),text(&i.client).size(theme::BODY)]].align_y(iced::Alignment::Center))
             .push(management_panel(payment_form(a,i.total-i.paid)));
     }
-    body=body.push(controls::labelled("Rechercher",controls::field("Dentiste ou numéro de facture",&a.search).on_input(Message::Search)))
-        .push(text("Chèques").size(theme::HEADING));
+    body=body.push(controls::labelled("Rechercher",controls::field("Dentiste ou numéro de facture",&a.search).on_input(Message::Search)));
+    if a.cheques_only{
+        if a.billing.cheques.is_empty(){return body.push(controls::empty_state("Aucun chèque","Les chèques enregistrés lors des règlements apparaîtront ici."));}
     for q in a.billing.cheques.iter().filter(|q|matches_query(&a.search,&[&q.client,&q.number,&q.institution])){
         body=body.push(registry_panel(registry_header(row![column![text(format!("CHQ-{:06} · {}",q.id,q.client)),text(format!("{} · {}",q.institution,q.label())).size(theme::CAPTION)].width(Length::Fill),text(database::money(q.amount,&a.money_mode))],false,a.dark,Some(Message::ChequeOpen(q.id)))));
+    }
+        return body;
     }
     body=body.push(text("Encaisser un règlement client").size(theme::HEADING));
     let mut count=0;
@@ -1003,11 +1014,6 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,pick_list};
     use super::super::theme::{self,Tone};
-    let mut tabs=row![].spacing(6);
-    for (tab,label) in [(0,"Prestations et tarifs"),(1,"Circuits"),(2,"Référentiels et qualité")]{
-        tabs=tabs.push(button(label).style(if a.catalog.catalogue_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::CatalogueTab(tab)));
-    }
-    body=body.push(tabs);
     if a.catalog.catalogue_tab==0{return history_panel(a,standard_prices(a,body));}
     let mut workflow=column![text("Circuits de production").size(18),
         text("Un circuit par type de restauration. Les nouvelles prescriptions utilisent une copie du circuit ; les anciennes restent inchangées.").size(theme::CAPTION),

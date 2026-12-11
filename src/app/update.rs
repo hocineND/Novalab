@@ -30,7 +30,14 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
         if !a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){return Task::none();}
         Message::Navigate(tab.page())
     }else{msg};
-    let task=update_inner(a,msg);
+    let task=if let Message::ChooseWorkspace(tab)=&msg{
+        let tab=*tab;
+        if !a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){return Task::none();}
+        if a.page!=tab.page(){
+            let navigation=update_inner(a,Message::Navigate(tab.page()));
+            if a.page==tab.page(){Task::batch([navigation,update_inner(a,Message::ChooseWorkspace(tab))])}else{navigation}
+        }else{update_inner(a,msg)}
+    }else{update_inner(a,msg)};
     if let Some(tab)=requested{
         if a.page==tab.page()&&a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){
             a.settings_tab=tab;
@@ -40,6 +47,8 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     }
     if previous_page!=a.page{
         if let Some(group)=super::NavGroup::for_page(a.page){a.nav_expanded|=group.bit();}
+        if a.page!=Page::Stock{a.stock_tab=Default::default();}
+        if a.page!=Page::Payments{a.cheques_only=false;}
     }
     if previous_nav!=(a.compact_nav,a.nav_expanded)&&a.account.is_some(){
         if let Err(e)=appearance::save_navigation(a.path.as_deref(),a.compact_nav,a.nav_expanded){a.message=format!("Préférences de navigation : {e}");}
@@ -513,7 +522,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             a.message=format!("{count} élément(s) associé(s) à la commande. {} échec(s).",failures.len());
         }else{a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());}
         if failures.is_empty(){a.digital_drop_order=None;}
-        if a.page==Page::DigitalInbox{if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
+        if matches!(a.page,Page::DigitalInbox|Page::Dossiers){if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
         return Task::none();
     }
     if let Message::LinkedExportFinished(token,result)=&msg{
@@ -1451,12 +1460,44 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::DigitalInboxFilter(value)=>{a.digital_filter=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::DigitalInboxPage(next)=>{if next{if a.digital_offset.saturating_add(50)<a.digital_total{a.digital_offset+=50;}}else{a.digital_offset=a.digital_offset.saturating_sub(50);}if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::ClassifyInboxAsset(asset,category)=>{if let Some(account)=a.account.as_ref(){match database::classify_inbox_asset(p,account,asset,category){Ok(())=>{a.message="Classement enregistré.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}}},
+        Message::ChooseWorkspace(tab)=>{
+            use super::{WorkspaceTab,StockTab};
+            if a.page!=tab.page()||!tab.allowed(role){return;}
+            match tab{
+                WorkspaceTab::Catalogue(n) if a.catalog.catalogue_tab!=n=>{
+                    super::catalogue::handle(a,Message::CatalogueTab(n),role);
+                },
+                WorkspaceTab::Stock(next) if a.stock_tab!=next=>{
+                    if !can_leave_editor(a){return;}
+                    if a.inventory.scan_open||a.inventory.create_item_open||a.inventory.recipe.open||a.plan_editor.open{
+                        a.message="Terminez ou fermez le formulaire du stock avant de changer de section.".into();return;
+                    }
+                    a.stock_tab=next;
+                    a.list_extra=0;a.search.clear();
+                },
+                WorkspaceTab::Cheques|WorkspaceTab::Page(Page::Payments)=>{
+                    let next=matches!(tab,WorkspaceTab::Cheques);
+                    if next!=a.cheques_only{
+                        if !can_leave_editor(a){return;}
+                        super::commercial::clear_receipt(a);a.billing.payment_customer=None;a.billing.invoice_id=None;
+                        a.cheques_only=next;a.search.clear();a.list_extra=0;
+                    }
+                },
+                WorkspaceTab::Deliveries(history)=>{
+                    let filter=if history{super::OrderFilter::Delivered}else{super::OrderFilter::Ready};
+                    if !can_leave_editor(a){return;}
+                    a.filter=filter;a.list_extra=0;a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.documents.pdf=None;super::navigation::clear_case_selection(a);
+                },
+                _=>{}
+            }
+        },
         Message::Navigate(page)=>{
             if a.page==page{
                 return;
             }
             if !can_leave_editor(a){return;}
             leave_workspace(a);a.page=page;
+            if page==Page::Payments{a.cheques_only=false;}if page==Page::Stock{a.stock_tab=Default::default();}
             if page==Page::Deliveries{a.filter=super::OrderFilter::Ready;}else if page==Page::Orders{a.filter=super::OrderFilter::All;}
             if let Err(e)=refresh(a){a.message=e.to_string();}
             else if page==Page::Dossiers{super::navigation::restore_dossier(a);}

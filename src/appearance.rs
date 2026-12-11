@@ -21,9 +21,12 @@ fn navigation_file(db:Option<&Path>)->Option<PathBuf>{db?.parent()?.parent().map
 pub(crate) fn navigation(db:Option<&Path>)->(bool,u8){
     let raw=navigation_file(db).and_then(|p|std::fs::read_to_string(p).ok()).unwrap_or_default();
     let mut lines=raw.lines();
-    (lines.next()==Some("compact"),lines.next().and_then(|v|v.parse::<u8>().ok()).unwrap_or(0)&3)
+    let compact=lines.next()==Some("compact");
+    let expanded=lines.next().and_then(|v|v.parse::<u8>().ok()).unwrap_or(0);
+    // Old preference files used bits 0/1 for Gestion and Finance. Version 2 uses Atelier only.
+    (compact,if lines.next()==Some("v2"){expanded&4}else{4})
 }
 pub(crate) fn save_navigation(db:Option<&Path>,compact:bool,expanded:u8)->Result<(),String>{
     let p=navigation_file(db).ok_or("Dossier indisponible")?;
-    std::fs::write(p,format!("{}\n{}\n",if compact{"compact"}else{"full"},expanded&3)).map_err(|e|e.to_string())
+    std::fs::write(p,format!("{}\n{}\nv2\n",if compact{"compact"}else{"full"},expanded&4)).map_err(|e|e.to_string())
 }

@@ -3,25 +3,52 @@ use crate::auth::Role;
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum Page { #[default] Home, Dossiers, DigitalInbox, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Notifications, Agenda, About, Appearance }
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub(crate) enum NavGroup{Management,Finance}
+pub(crate) enum NavGroup{Atelier}
 impl NavGroup{
-    pub(crate) fn bit(self)->u8{match self{Self::Management=>1,Self::Finance=>2}}
-    pub(crate) fn for_page(page:Page)->Option<Self>{match page{
-        Page::Dentists|Page::Catalogue|Page::Prices|Page::Personnel|Page::Agenda=>Some(Self::Management),
-        Page::Invoices|Page::Payments|Page::Expenses|Page::Statistics=>Some(Self::Finance),
-        _=>None,
+    pub(crate) fn bit(self)->u8{4}
+    pub(crate) fn for_page(page:Page)->Option<Self>{matches!(page,Page::Orders|Page::Production|Page::Deliveries).then_some(Self::Atelier)}
+}
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum StockTab{#[default] Products,Lots,Receipts,Suppliers,Movements}
+#[derive(Debug,Clone,Copy,PartialEq)]
+pub(crate) enum WorkspaceTab{Page(Page),Catalogue(u8),Stock(StockTab),Cheques,Deliveries(bool)}
+impl WorkspaceTab{
+    pub(crate) fn page(self)->Page{match self{Self::Page(p)=>p,Self::Catalogue(_)=>Page::Catalogue,Self::Stock(_)=>Page::Stock,Self::Cheques=>Page::Payments,Self::Deliveries(_)=>Page::Deliveries}}
+    pub(crate) fn allowed(self,role:Role)->bool{
+        crate::app::permissions::page_allowed(role,self.page())&&match self{
+            Self::Stock(StockTab::Receipts|StockTab::Suppliers)=>role==Role::Admin,
+            Self::Catalogue(n)=>n<=2,
+            _=>true,
+        }
+    }
+    pub(crate) fn label(self)->&'static str{match self{
+        Self::Page(Page::Dentists)=>"Dentistes",Self::Page(Page::Prices)=>"Tarifs clients",Self::Page(Page::Personnel)=>"Équipe",Self::Page(Page::Agenda)=>"Agenda",
+        Self::Page(Page::Invoices)=>"Factures",Self::Page(Page::Payments)=>"Règlements",Self::Page(Page::Expenses)=>"Dépenses",Self::Page(Page::Statistics)=>"Statistiques",
+        Self::Catalogue(0)=>"Catalogue",Self::Catalogue(1)=>"Circuits",Self::Catalogue(_)=>"Référentiels et qualité",
+        Self::Stock(StockTab::Products)=>"Produits",Self::Stock(StockTab::Lots)=>"Lots",Self::Stock(StockTab::Receipts)=>"Achats et réception",
+        Self::Stock(StockTab::Suppliers)=>"Fournisseurs",Self::Stock(StockTab::Movements)=>"Mouvements",
+        Self::Cheques=>"Chèques",Self::Deliveries(false)=>"À livrer",Self::Deliveries(true)=>"Historique",_=>"Ouvrir",
+    }}
+    pub(crate) fn icon(self)->&'static str{match self{
+        Self::Page(Page::Dentists|Page::Personnel)=>"users",Self::Page(Page::Prices)=>"price",Self::Page(Page::Agenda)=>"calendar",
+        Self::Page(Page::Invoices)=>"invoice",Self::Page(Page::Payments)=>"wallet",Self::Page(Page::Expenses)=>"expense",Self::Page(Page::Statistics)=>"chart",
+        Self::Catalogue(0)=>"catalogue",Self::Catalogue(1)=>"workflow",Self::Catalogue(_)=>"check",Self::Stock(StockTab::Products)=>"stock",
+        Self::Stock(StockTab::Lots)=>"layers",Self::Stock(StockTab::Receipts)=>"truck",Self::Stock(StockTab::Suppliers)=>"users",
+        Self::Stock(StockTab::Movements)=>"movement",Self::Cheques=>"cheque",Self::Deliveries(false)=>"truck",Self::Deliveries(true)=>"history",_=>"open",
     }}
 }
+impl std::fmt::Display for WorkspaceTab{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label())}}
 #[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum SettingsTab{Appearance,#[default] Laboratory,Printing,Integrations,Backup,Accounts,MyAccount,Audit,Updates,About}
 impl SettingsTab{
-    pub(crate) const ALL:[Self;10]=[Self::Appearance,Self::Laboratory,Self::Accounts,Self::MyAccount,Self::Printing,Self::Integrations,Self::Backup,Self::Updates,Self::Audit,Self::About];
+    pub(crate) const ALL:[Self;9]=[Self::Appearance,Self::Laboratory,Self::Accounts,Self::Printing,Self::Integrations,Self::Backup,Self::Updates,Self::Audit,Self::About];
     pub(crate) fn page(self)->Page{match self{
         Self::Appearance=>Page::Appearance,Self::Accounts=>Page::Accounts,Self::MyAccount=>Page::MyAccount,Self::Audit=>Page::Audit,
         Self::Updates|Self::About=>Page::About,_=>Page::Settings,
     }}
     pub(crate) fn allowed(self,role:Role)->bool{crate::app::permissions::page_allowed(role,self.page())&&(self!=Self::Updates||role==Role::Admin)}
     pub(crate) fn current(page:Page,selected:Self)->Option<Self>{
+        if page==Page::MyAccount{return None;}
         if selected.page()==page{return Some(selected);}
         match page{Page::Settings=>Some(Self::Laboratory),Page::About=>Some(Self::About),_=>Self::ALL.into_iter().find(|tab|tab.page()==page)}
     }
@@ -96,7 +123,7 @@ pub(crate) enum Message {
     OpenCaseFolder(i64,crate::case_files::Folder),
     MigrateLegacy(crate::case_files::Folder,String), LegacyMigrated(u64,i64,Result<bool,String>),
     BrowseCase(i64,crate::case_files::Folder), CaseSource(String), ImportCaseFile, RevealCaseFile(crate::case_files::Folder,String), CloseCase, RefreshCase,
-    ToggleNavigation, ToggleNavGroup(NavGroup), ChooseSettings(SettingsTab), ClientQuery(String), CatalogueQuery(String),
+    ToggleNavigation, ToggleNavGroup(NavGroup), ChooseWorkspace(WorkspaceTab), ChooseSettings(SettingsTab), ClientQuery(String), CatalogueQuery(String),
     OpenReleases, UpdateFile(String), UpdateHash(String), VerifyUpdate,
     AgendaTitle(String), AgendaDate(String), AgendaTime(String), AddAgenda, CompleteAgenda(i64,bool),
     SelectLogin(i64), OtherLogin, ForgetLogin(i64), RememberLogin(bool), LoginName(String), Password(String), Confirm(String), Login, Logout, NewName(String), NewPassword(String), NewPasswordConfirm(String), NewRole(Role), NewFirst(String), NewLast(String), NewFunction(Option<String>), NewCustomFunction(String), NewPersonnel(Option<i64>), CancelNewAccount, CreateAccount, AccountActive(i64,bool),

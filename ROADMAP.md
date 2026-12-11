@@ -8,6 +8,7 @@ Current focus: finish the native NovaViewer in 1.4 on dev, then complete the rem
 - Complete usable catalogue/stock/material consumption, production-based cost estimation and price suggestions, payment and document/printing workflows. Never infer actual consumption, change agreed prices or create arbitrary standard tariffs.
 - Complete useful DentalCAD/DentalDB/scanner discovery and reviewed handoff; keep Blender external and optional. Verify actual installed versions before claiming integration. No speculative CAD writes.
 - Keep NovaStock and NovaDoro as dedicated sections in NovaLab for Phase 1; reuse existing inventory/financial functionality, one database and login. NovaViewer remains the separately launchable utility. No four-executable split or new shared-crate restructuring now.
+- Hybrid UI: Accueil, Dossiers (with À classer), Atelier (Commandes, Production, À livrer, Historique) at top; Gestion, NovaStock, NovaDoro, Paramètres, Notifications and Mon compte at bottom. Secondary workspace navigation for management/settings; reuse existing master-detail dossiers. Keep permission checks, save guards and existing workflow data.
 - Finish remaining operator-facing UI/UX corrections, responsive layouts, SVG consistency, conditional scrolling, and real laboratory acceptance. Validate migration, installer, updater and permissions.
 
 ## 1.5 — Backup, recovery and portability

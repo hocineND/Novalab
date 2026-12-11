@@ -98,7 +98,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox(entry.allow_duplicate).label("Importer une copie distincte").on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
             files=files.push(item);
         }
-        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text(a.digital_drop_order.as_ref().map(|(_,reference)|format!("Destination : commande {reference}")).unwrap_or_else(||"Destination : boîte numérique · aucune commande associée".into())),crate::ui::controls::vertical(files).height(Length::Fill),text("Catégories proposées selon le format, modifiables selon le rôle du fichier. Les exécutables et types incompatibles sont refusés.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text(a.digital_drop_order.as_ref().map(|(_,reference)|format!("Destination : commande {reference}")).unwrap_or_else(||"Destination : À classer · aucune commande associée".into())),crate::ui::controls::vertical(files).height(Length::Fill),text("Catégories proposées selon le format, modifiables selon le rôle du fichier. Les exécutables et types incompatibles sont refusés.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
         if !a.digital_error.is_empty(){panel=panel.push(crate::ui::controls::vertical(text(&a.digital_error).size(theme::CAPTION)).height(100));}
         let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind("Importer","upload",a.dark,controls::ActionKind::Primary).on_press(Message::ConfirmDigitalImport)].spacing(theme::SPACE));
         return container(container(panel).max_width(600).height(Length::Fill).style(theme::panel)).padding(theme::PAGE_PADDING).center_x(Length::Fill).center_y(Length::Fill).into();
@@ -129,31 +129,34 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let mut header=row![crate::ui::controls::icon_action("Afficher ou réduire la navigation","menu",a.dark,Some(Message::ToggleNavigation))].spacing(8).align_y(iced::Alignment::Center);
     if !a.compact_nav{header=header.push(text("Novalab").size(19));}
     let mut nav=column![].spacing(4).padding(8).width(Length::Fill);
-    for group in super::shell::MAIN {
+    for group in super::shell::TOP{
         if let Some(target)=group.destination(user.role,a.page){
-            if matches!(target,Page::Production|Page::Deliveries) {
-                let previous=if target==Page::Production{Page::Orders}else{Page::Production};
-                if crate::app::permissions::page_allowed(user.role,previous){
-                    nav=nav.push(row![iced::widget::Space::new().width(if a.compact_nav{23}else{29}),container(iced::widget::Space::new().height(10)).width(2).style(|t:&iced::Theme|iced::widget::container::Style{background:Some(t.extended_palette().background.strong.color.into()),..Default::default()})]);
-                }
-            }
-            if let Some(kind)=super::shell::group_kind(*group){
+            if group.label=="Atelier"{
+                let kind=crate::app::NavGroup::Atelier;
                 let open=a.nav_expanded&kind.bit()!=0&&!a.compact_nav;
                 nav=nav.push(super::controls::navigation_group(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,open,Message::ToggleNavGroup(kind)));
                 if open{
                     for &(page,icon,label) in group.pages{
                         if crate::app::permissions::page_allowed(user.role,page){
-                            nav=nav.push(row![iced::widget::Space::new().width(14),super::controls::navigation(label,icon,a.dark,a.page==page,false,Message::Navigate(page))].width(Length::Fill));
+                            let (selected,message)=if page==Page::Deliveries{(a.page==page&&a.filter!=crate::app::OrderFilter::Delivered,Message::ChooseWorkspace(crate::app::WorkspaceTab::Deliveries(false)))}else{(a.page==page,Message::Navigate(page))};
+                            nav=nav.push(row![iced::widget::Space::new().width(14),super::controls::navigation(label,icon,a.dark,selected,false,message)].width(Length::Fill));
+                            if page==Page::Deliveries{
+                                nav=nav.push(row![iced::widget::Space::new().width(14),super::controls::navigation("Historique","history",a.dark,a.page==page&&a.filter==crate::app::OrderFilter::Delivered,false,Message::ChooseWorkspace(crate::app::WorkspaceTab::Deliveries(true)))].width(Length::Fill));
+                            }
                         }
                     }
                 }
             }else{
+                let target=if group.label=="Dossiers"&&crate::app::permissions::page_allowed(user.role,Page::Dossiers){Page::Dossiers}else{target};
                 nav=nav.push(super::controls::navigation(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,Message::Navigate(target)));
             }
         }
     }
-    let mut footer=column![iced::widget::rule::horizontal(1)].spacing(6).padding(8);
-    footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)));
+    let mut footer=column![].spacing(4).padding(8);
+    for group in super::shell::BOTTOM{
+        if let Some(target)=group.destination(user.role,a.page){footer=footer.push(super::controls::navigation(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,Message::Navigate(target)));}
+    }
+    footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)));
     footer=footer.push(super::controls::notification_navigation(a.dark,a.page==Page::Notifications,a.compact_nav,a.unread_notices));
     let profession=a.personnel.iter().find(|p|Some(p.id)==user.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
     let profile=iced::widget::tooltip(iced::widget::button(crate::profiles::avatar(a.profile_photo.as_ref(),profession,user.role.key(),a.dark,28)).width(theme::ICON_TARGET).height(theme::ICON_TARGET).padding(4).style(theme::quiet).on_press(Message::Navigate(Page::MyAccount)),text("Mon compte").size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel);
@@ -161,11 +164,17 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if a.compact_nav{footer=footer.push(profile).push(logout);}else{
         footer=footer.push(iced::widget::rule::horizontal(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
     }
-    let nav=container(column![container(header).padding(8),crate::ui::controls::vertical(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
+    let nav=container(column![container(header).padding(8),crate::ui::controls::vertical(nav).height(Length::FillPortion(1)),container(controls::vertical(footer).height(Length::Shrink)).max_height(380).height(Length::Shrink)].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
+    let choices=super::shell::workspace_choices(a,user.role);
     let settings_tab=crate::app::SettingsTab::current(a.page,a.settings_tab).filter(|tab|tab.allowed(user.role));
-    let page_title=settings_tab.map(|tab|tab.label()).unwrap_or_else(||super::shell::page_title(a.page));
+    let page_title=if a.page==Page::Deliveries&&a.filter==crate::app::OrderFilter::Delivered{"Historique"}else{settings_tab.map(|tab|tab.label()).or_else(||choices.as_ref().map(|(_,_,tab)|tab.label())).unwrap_or_else(||super::shell::page_title(a.page))};
     let workspace=||->Element<'_,Message>{
-    let page_header=super::controls::page_header(page_title,super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
+    let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+    if a.page==Page::Dossiers{
+        actions=actions.push(controls::action_kind(format!("À classer ({})",a.shelf_pending),"inbox",a.dark,controls::ActionKind::Secondary).on_press(Message::Navigate(Page::DigitalInbox)));
+    }
+    actions=actions.push(super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
+    let page_header=super::controls::page_header(page_title,actions);
     let mut body=column![].spacing(theme::SECTION);
     body=match a.page {
         Page::Dossiers=>pages::workspace::dossiers(a,body),
@@ -194,9 +203,17 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     };
     let contextual=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&(a.rx.editor.is_open()||a.order_metadata_edit.is_some());
     let mut content=column![].height(Length::Fill).width(Length::Fill);
+    if a.page==Page::DigitalInbox{
+        let destination=if crate::app::permissions::page_allowed(user.role,Page::Dossiers){Page::Dossiers}else{Page::Home};
+        let shelf=column![row![crate::nav_icons::icon("inbox",a.dark,false),text(format!("À classer · {}",a.shelf_pending)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer le tiroir","close",a.dark,Some(Message::Navigate(destination)))].spacing(theme::SPACE).align_y(iced::Alignment::Center),controls::vertical(body.padding(theme::SPACE)).spacing(theme::SPACE).height(Length::Fill)].spacing(theme::SPACE).padding(theme::PAGE_PADDING);
+        let drawer=container(shelf).width(Length::Fill).max_width(640).height(Length::Fill).style(theme::panel);
+        return container(drawer).padding(theme::PAGE_PADDING).align_x(iced::alignment::Horizontal::Right).width(Length::Fill).height(Length::Fill).into();
+    }
     if !contextual{content=content.push(page_header);}
     let wide_settings=settings_tab.is_some()&&a.documents.pdf.is_none()&&(a.window_width-if a.compact_nav{64.0}else{208.0})>=760.0;
+    let wide_workspace=choices.is_some()&&a.documents.pdf.is_none()&&(a.window_width-if a.compact_nav{64.0}else{208.0})>=760.0;
     if let Some(tab)=settings_tab.filter(|_|!wide_settings){content=content.push(super::shell::settings_navigation(a,user.role,tab,false));}
+    if let Some((label,tabs,current))=choices.as_ref().filter(|_|!wide_workspace){content=content.push(super::shell::workspace_navigation(a,*label,tabs.clone(),*current,false));}
     content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,f32::from(theme::PAGE_PADDING)])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
     let prescription_open=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
     if prescription_open{
@@ -207,7 +224,9 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         }
 
     }
-    if let Some(tab)=settings_tab.filter(|_|wide_settings){
+    if let Some((label,tabs,current))=choices.as_ref().filter(|_|wide_workspace){
+        row![super::shell::workspace_navigation(a,*label,tabs.clone(),*current,true),content].height(Length::Fill).width(Length::Fill).into()
+    }else if let Some(tab)=settings_tab.filter(|_|wide_settings){
         row![super::shell::settings_navigation(a,user.role,tab,true),content].height(Length::Fill).width(Length::Fill).into()
     }else{content.into()}
     };
@@ -291,7 +310,7 @@ pub(super) fn name_glyph(name:&str)->crate::integrations::file_recognition::File
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{
     use crate::database::AssetCategory;
     let mut filters=vec![InboxFilter(None)];filters.extend(AssetCategory::ALL.into_iter().map(|c|InboxFilter(Some(c))));
-    body=body.push(text(if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){"Tous les fichiers importés en attente d’association."}else{"Vos fichiers importés en attente d’association."}).size(theme::BODY))
+    body=body.push(text(if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){"Déposez ici les fichiers à classer. Tous les fichiers importés en attente d’association."}else{"Déposez ici vos fichiers à classer. Vos fichiers importés en attente d’association."}).size(theme::BODY))
         .push(controls::field("Rechercher par nom de fichier",&a.digital_query).on_input(Message::DigitalInboxSearch))
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));

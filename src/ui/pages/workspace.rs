@@ -981,7 +981,7 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     }else{details=details.push(text("Sélectionnez un travail pour afficher sa prescription.").size(theme::CAPTION));}
     patients=patients.push(jobs);
     // When the PDF pane is present the usable workspace is narrower than the window.
-    let available=(a.window_width-if a.compact_nav{64.0}else{184.0})*if a.documents.pdf.is_some(){0.55}else{1.0};
+    let available=(a.window_width-if a.compact_nav{64.0}else{208.0})*if a.documents.pdf.is_some(){0.55}else{1.0};
     if available>=800.0{
         let left=container(patients).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(2));
         let right=container(details).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(5));

@@ -10,6 +10,7 @@ pub(crate) fn page_allowed(role:Role,page:Page)->bool {
 }
 pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     if let Message::Navigate(page)=msg{return page_allowed(role,*page);}
+    if let Message::ChooseWorkspace(tab)=msg{return tab.allowed(role);}
     if role==Role::Admin{return true;}
     match msg {
         Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)|Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>true,

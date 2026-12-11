@@ -5,7 +5,8 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     let Some(p)=&a.path else{return Ok(());};
     let page=a.page;
     let role=a.account.as_ref().map(|u|u.role);
-    a.digital_assets.clear();a.digital_total=0;
+    a.digital_assets.clear();a.digital_total=0;a.shelf_pending=0;
+    if matches!(page,Page::Dossiers|Page::DigitalInbox){if let Some(account)=a.account.as_ref(){a.shelf_pending=database::digital_inbox_page(p,account,"",None,0,1).map_err(|_|rusqlite::Error::InvalidQuery)?.1;}}
     if page==Page::DigitalInbox&&role.is_some(){
         let account=a.account.as_ref().unwrap();
         let (mut rows,total)=database::digital_inbox_page(p,account,&a.digital_query,a.digital_filter,a.digital_offset,50).map_err(|_|rusqlite::Error::InvalidQuery)?;
