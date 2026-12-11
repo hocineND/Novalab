@@ -805,8 +805,8 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
     let open=a.digital_order==Some(order);
     let mut content=column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
     if open{
-        content=content.push(row![controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)),controls::action_kind("Anciens dossiers de travail","folder",a.dark,ActionKind::Secondary).on_press(if a.documents.case_order==Some(order){Message::CloseCase}else{Message::BrowseCase(order,crate::case_files::Folder::Scans)})].spacing(theme::SPACE));
-        if a.documents.case_order==Some(order){content=content.push(super::super::case_panel::panel(a,order));}
+        content=content.push(controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)));
+        if a.documents.case_order==Some(order)&&!a.documents.case_entries.is_empty(){content=content.push(super::super::case_panel::panel(a,order));}
         if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){
             content=content.push(text("Préparer pour exocad : vérifiez la prescription, exportez une référence technique Novalab, puis créez le cas dans DentalDB/DentalCAD et importez ici les fichiers résultants. Le JSON n’est pas un import exocad ; aucune donnée DentalDB n’est modifiée.").size(theme::CAPTION))
                 .push(controls::action_kind("Préparer la référence technique (JSON)…","download",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&!prostheses.is_empty()).then_some(Message::ExportTechnicalReference(order))));

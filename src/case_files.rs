@@ -39,7 +39,7 @@ pub fn open(db:&Path,id:i64,reference:&str,folder:Folder)->Result<(),String>{
 }
 
 #[derive(Debug,Clone)]
-pub struct CaseEntry{pub name:String,pub bytes:u64,pub directory:bool}
+pub struct CaseEntry{pub folder:Folder,pub name:String,pub bytes:u64,pub directory:bool}
 fn safe_meta(path:&Path)->Result<std::fs::Metadata,String>{
     let m=std::fs::symlink_metadata(path).map_err(|e|e.to_string())?;
     if m.file_type().is_symlink(){return Err("Lien symbolique refusé".into());}
@@ -61,11 +61,20 @@ pub fn list(db:&Path,id:i64,reference:&str,folder:Folder)->Result<Vec<CaseEntry>
         let Ok(m)=safe_meta(&entry.path()) else{continue};
         if !m.is_file()&&!m.is_dir(){continue;}
         let Ok(name)=entry.file_name().into_string() else{continue};
-        result.push(CaseEntry{name,bytes:m.len(),directory:m.is_dir()});
+        result.push(CaseEntry{folder,name,bytes:m.len(),directory:m.is_dir()});
         if result.len()>5000{return Err("Plus de 5 000 éléments : utilisez l’Explorateur.".into());}
     }
     result.sort_by(|a,b|b.directory.cmp(&a.directory).then_with(||a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(result)
+}
+pub fn list_all(db:&Path,id:i64,reference:&str)->Result<Vec<CaseEntry>,String>{
+    let mut entries=Vec::new();
+    for folder in Folder::ALL{
+        entries.extend(list(db,id,reference,folder)?);
+        if entries.len()>5000{return Err("Plus de 5 000 éléments : utilisez l’Explorateur.".into());}
+    }
+    entries.sort_by(|a,b|a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(||a.folder.name().cmp(b.folder.name())));
+    Ok(entries)
 }
 fn valid_name(name:&str)->bool{
     !name.is_empty()&&name!="."&&name!=".."&&!name.ends_with(['.',' '])&&!name.chars().any(|c|c.is_control()||"<>:\\/\"|?*".contains(c))&&

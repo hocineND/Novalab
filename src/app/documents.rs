@@ -10,9 +10,8 @@ pub(super) fn reload_case(a:&mut App){
     let result=(||->Result<Vec<crate::case_files::CaseEntry>,String>{
         let p=a.path.as_ref().ok_or("Base indisponible")?;
         let order=a.documents.case_order.ok_or("Commande non sélectionnée")?;
-        let folder=a.documents.case_folder.ok_or("Catégorie non sélectionnée")?;
         let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
-        crate::case_files::list(p,order,&reference,folder)
+        crate::case_files::list_all(p,order,&reference)
     })();
     match result{Ok(entries)=>a.documents.case_entries=entries,Err(e)=>a.message=e}
 }
@@ -40,11 +39,11 @@ pub(super) fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Messag
     Task::perform(async move{rx.await.unwrap_or_default()},move|paths|Message::CaseFilesPicked(token,order,reference.clone(),paths))
 }
 
-pub(super) fn migrate_legacy(a:&mut App,name:String)->Task<Message>{
+pub(super) fn migrate_legacy(a:&mut App,folder:crate::case_files::Folder,name:String)->Task<Message>{
     if a.documents.case_job.is_some()||a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||a.rx.editor.is_open()||a.production.editor.is_open(){return Task::none();}
     let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
-    let Some((order,folder))=a.documents.case_order.zip(a.documents.case_folder)else{return Task::none();};
-    if a.digital_order!=Some(order)||!case_order_selected(a,order)||!a.documents.case_entries.iter().any(|e|e.name==name){return Task::none();}
+    let Some(order)=a.documents.case_order else{return Task::none();};
+    if a.digital_order!=Some(order)||!case_order_selected(a,order)||!a.documents.case_entries.iter().any(|e|e.name==name&&e.folder==folder){return Task::none();}
     if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role&&allowed(new.role,&Message::ImportCaseFile)){return Task::none();}
     let Ok(reference)=database::order_reference(&db,order)else{return Task::none();};
     let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();

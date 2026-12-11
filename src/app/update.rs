@@ -775,7 +775,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         },
         Message::UpdatesChecked(result)=>{a.update_busy=false;match result{Ok(Some(v))=>{a.update_status=format!("Build {} disponible",v.build);a.update_available=Some(v);},Ok(None)=>a.update_status="Aucune mise à jour disponible sur ce canal.".into(),Err(e)=>a.update_status=e}return Task::none();},
         Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
-        Message::MigrateLegacy(name)=>return super::documents::migrate_legacy(a,name),
+        Message::MigrateLegacy(folder,name)=>return super::documents::migrate_legacy(a,folder,name),
         Message::LegacyMigrated(token,order,result)=>{
             if a.documents.case_job!=Some(token){return Task::none();}
             a.documents.case_job=None;
@@ -804,7 +804,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             a.documents.case_job=None;
             let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&allowed(new.role,&Message::ImportCaseFile)));
             if !authorized{*a=start();return Task::none();}
-            if a.documents.case_order==Some(order)&&a.documents.case_folder==Some(folder){reload_case(a);}
+            if a.documents.case_order==Some(order){reload_case(a);}
             if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
             a.message=match result{
                 Ok((0,errors)) if errors.is_empty()=>"Import annulé.".into(),
@@ -1136,11 +1136,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             reload_case(a);
         },
         Message::RefreshCase=>reload_case(a),
-        Message::RevealCaseFile(name)=>{
+        Message::RevealCaseFile(folder,name)=>{
             let result=(||->Result<Option<PathBuf>,String>{
                 let order=a.documents.case_order.ok_or("Commande non sélectionnée")?;
                 if !case_order_selected(a,order){return Err("Commande non sélectionnée".into());}
-                let folder=a.documents.case_folder.ok_or("Catégorie non sélectionnée")?;
                 let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
                 if name.to_lowercase().ends_with(".pdf"){return crate::case_files::pdf_path(p,order,&reference,folder,&name).map(Some);}
                 crate::case_files::reveal(p,order,&reference,folder,&name).map(|_|None)
@@ -1315,7 +1314,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::ShowLinkedAssets(order)=>{
             a.revision_source=None;a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;
             let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
-            if selected==Some(order){if let Some(account)=a.account.as_ref(){match database::linked_assets(p,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(e)=>{a.digital_order=None;a.digital_linked.clear();a.message=e;}}}}
+            if selected==Some(order){if let Some(account)=a.account.as_ref(){match database::linked_assets(p,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(e)=>{a.digital_order=None;a.digital_linked.clear();a.message=e;}}}if a.digital_order==Some(order){a.documents.case_order=Some(order);reload_case(a);}}
         },
         Message::CloseLinkedAssets=>{a.revision_source=None;a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;a.digital_linked.clear();},
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
