@@ -6,6 +6,13 @@ use iced::widget::{image,pane_grid};
 #[derive(Debug,Clone)]
 pub(crate) struct Rendered{pub page:u32,pub count:u32,pub width:f32,pub height:f32,pub png:Vec<u8>}
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum PrintFormat{Ticket,A4,Barcode}
+impl PrintFormat{
+    pub(crate) const ALL:[Self;3]=[Self::Ticket,Self::A4,Self::Barcode];
+    pub(crate) fn key(self)->&'static str{match self{Self::Ticket=>"ticket",Self::A4=>"a4",Self::Barcode=>"barcode"}}
+    pub(crate) fn label(self)->&'static str{match self{Self::Ticket=>"Fiche navette individuelle (rouleau)",Self::A4=>"Fiche navette — A4",Self::Barcode=>"Étiquette code-barres"}}
+}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum Fit{Page,Width,Zoom}
 pub(crate) struct Viewer{
     pub path:PathBuf,pub layout:pane_grid::State<bool>,pub expanded:bool,
@@ -14,8 +21,12 @@ pub(crate) struct Viewer{
     pub pending:bool,pub token:u64,pub status:String,pub io_status:String,pub error:bool,
 }
 pub(crate) fn next_token()->u64{static NEXT:AtomicU64=AtomicU64::new(1);NEXT.fetch_add(1,Ordering::Relaxed)}
+pub(crate) fn document_format(path:&Path)->&'static str{
+    let name=path.file_name().and_then(|v|v.to_str()).unwrap_or("").to_lowercase();
+    if name.starts_with("etiquette-"){"barcode"}else if name.starts_with("ticket-"){"ticket"}else if name.starts_with("fiche-navette-"){"a4"}else{"document"}
+}
 pub(crate) fn is_label(path:&Path)->bool{
-    path.file_name().and_then(|v|v.to_str()).is_some_and(|n|n.to_lowercase().starts_with("etiquette-"))
+    matches!(document_format(path),"barcode"|"ticket"|"a4")
 }
 impl Viewer{
     pub fn new(path:PathBuf)->Self{
@@ -102,7 +113,7 @@ mod native{
     }
     struct Printer{dc:HDC}
     impl Drop for Printer{fn drop(&mut self){unsafe{let _=DeleteDC(self.dc);}}}
-    pub(super) fn print(path:&Path,actual:bool,named:Option<(&str,u16)>)->Result<String,String>{
+    pub(super) fn print(path:&Path,actual:bool,named:Option<(&str,u16)>,preferences:Option<&Path>)->Result<String,String>{
         let _apartment=Apartment::enter().map_err(|e|e.to_string())?;
         let doc=document(path)?;let count=doc.PageCount().map_err(|e|e.to_string())?;
         if count==0||count>500{return Err("Impression limitée à 500 pages par document.".into());}
@@ -113,6 +124,8 @@ mod native{
         let owner=unsafe{let window=GetForegroundWindow();let mut pid=0u32;GetWindowThreadProcessId(window,Some(&mut pid));if pid==std::process::id(){window}else{HWND::default()}};
         let mut dlg=PRINTDLGW{hwndOwner:owner,lStructSize:std::mem::size_of::<PRINTDLGW>() as u32,
             Flags:PD_RETURNDC|PD_NOSELECTION|PD_NOPAGENUMS|PD_USEDEVMODECOPIESANDCOLLATE|PD_DISABLEPRINTTOFILE|PD_HIDEPRINTTOFILE,nCopies:1,nMinPage:1,nMaxPage:count as u16,..Default::default()};
+        // Driver settings are owned by Windows. Store the selected printer name
+        // and paper geometry for diagnostics; always reopen the native dialog.
         let accepted=unsafe{PrintDlgW(&mut dlg).as_bool()};
         let dialog_error=if accepted{0}else{unsafe{CommDlgExtendedError().0}};
         unsafe{if !dlg.hDevMode.0.is_null(){let _=GlobalFree(dlg.hDevMode);}if !dlg.hDevNames.0.is_null(){let _=GlobalFree(dlg.hDevNames);}}
@@ -122,6 +135,10 @@ mod native{
         let printer=Printer{dc};let dc=printer.dc;
         let (dpi_x,dpi_y,area_w,area_h,off_x,off_y,physical_w,physical_h)=unsafe{(GetDeviceCaps(dc,LOGPIXELSX),GetDeviceCaps(dc,LOGPIXELSY),GetDeviceCaps(dc,HORZRES),GetDeviceCaps(dc,VERTRES),GetDeviceCaps(dc,PHYSICALOFFSETX),GetDeviceCaps(dc,PHYSICALOFFSETY),GetDeviceCaps(dc,PHYSICALWIDTH),GetDeviceCaps(dc,PHYSICALHEIGHT))};
         if dpi_x<=0||dpi_y<=0||area_w<=0||area_h<=0{return Err("Dimensions de l’imprimante indisponibles.".into());}
+        if let Some(file)=preferences{
+            let value=serde_json::json!({"width_mm":f64::from(physical_w)*25.4/f64::from(dpi_x),"height_mm":f64::from(physical_h)*25.4/f64::from(dpi_y),"dpi_x":dpi_x,"dpi_y":dpi_y});
+            let _=std::fs::write(file,value.to_string());
+        }
         if let Some((_,width))=named{
             let physical_mm=f64::from(physical_w)*25.4/f64::from(dpi_x);
             if (physical_mm-f64::from(width)).abs()>3.0{return Err(format!("Format du pilote : {physical_mm:.0} mm. Configurez le rouleau {width} mm dans Windows."));}
@@ -144,8 +161,8 @@ mod native{
         let result=(||->Result<(),String>{
             for (index,(w,h,x,y,dw,dh)) in sizes.into_iter().enumerate(){
                 let page=doc.GetPage(index as u32).map_err(|e|e.to_string())?;
-                // Up to 300 dpi, bounded memory, with no change to physical output size.
-                let scale=(300.0f32/96.0).min(4200.0/w.max(h));
+                // Up to printer resolution or 600 dpi, bounded memory; preserve physical size.
+                let scale=((dpi_x.max(dpi_y) as f32).min(600.0)/96.0).min(4200.0/w.max(h));
                 let stream=render_stream(&page,(w*scale).round().max(1.0) as u32,(h*scale).round().max(1.0) as u32).map_err(|e|e.to_string())?;
                 let decoder=BitmapDecoder::CreateAsync(&stream).and_then(|op|op.get()).map_err(|e|e.to_string())?;
                 let sw=decoder.PixelWidth().map_err(|e|e.to_string())?;let sh=decoder.PixelHeight().map_err(|e|e.to_string())?;
@@ -165,24 +182,55 @@ mod native{
         })();
         if result.is_err(){unsafe{AbortDoc(dc);}}
         result?;
-        Ok(format!("{count} page(s) envoyée(s) à l’imprimante."))
+        Ok(format!("{count} page(s) transmise(s) au spouleur Windows. Vérifiez la file pour le résultat final."))
     }
+}
+fn preference_file(db:&Path)->Option<PathBuf>{Some(db.parent()?.parent()?.join("print-preferences.json"))}
+pub(crate) fn saved_actual(db:&Path,path:&Path)->bool{
+    preference_file(db).and_then(|p|std::fs::read_to_string(p).ok()).and_then(|s|serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v|v[document_format(path)].as_bool()).unwrap_or_else(||is_label(path))
+}
+pub(crate) fn save_actual(db:&Path,path:&Path,actual:bool)->Result<(),String>{
+    let file=preference_file(db).ok_or("Dossier local indisponible.")?;
+    let mut v=std::fs::read_to_string(&file).ok().and_then(|s|serde_json::from_str::<serde_json::Value>(&s).ok()).filter(|v|v.is_object()).unwrap_or_else(||serde_json::json!({}));
+    v[document_format(path)]=serde_json::Value::Bool(actual);
+    std::fs::write(file,v.to_string()).map_err(|e|e.to_string())
 }
 pub(crate) fn render(path:&Path,page:u32)->Result<Rendered,String>{
     #[cfg(windows)]{native::render(path,page)}
     #[cfg(not(windows))]{let _=(path,page);Err("Aperçu PDF disponible sous Windows.".into())}
 }
-pub(crate) fn print(path:&Path,actual:bool)->Result<String,String>{
+pub(crate) fn print(path:&Path,actual:bool,db:Option<&Path>)->Result<String,String>{
     #[cfg(windows)]{
-        // Temporary crash containment: printer drivers and the native print dialog
-        // must not run inside Novalab until the Windows failure is reproduced.
-        native::open(path)?;
-        Ok(if actual{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer → Taille réelle (100 %), sans ajustement."}else{"PDF ouvert. Dans le lecteur PDF, choisissez Imprimer (Ctrl+P). "}.trim().into())
+        // Reuse the same executable as an isolated print worker. A defective
+        // native printer driver cannot crash the main application's process.
+        let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+        let mut command=std::process::Command::new(exe);
+        command.arg("--novalab-native-print").arg(path).arg(if actual{"actual"}else{"fit"});
+        if let Some(dir)=db.and_then(|p|p.parent()).and_then(|p|p.parent()){command.arg(dir.join(format!("print-paper-{}.json",document_format(path))));}
+        let output=command.output().map_err(|e|format!("Processus d’impression indisponible : {e}"))?;
+        let status=String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if output.status.success(){if status.is_empty(){Err("Résultat d’impression inconnu ; vérifiez la file Windows avant de réimprimer.".into())}else{Ok(status)}}
+        else{Err(if status.is_empty(){"Le processus d’impression a échoué. Vérifiez le pilote et la file Windows avant de réimprimer.".into()}else{status})}
     }
-    #[cfg(not(windows))]{let _=(path,actual);Err("Impression disponible sous Windows.".into())}
+    #[cfg(not(windows))]{let _=(path,actual,db);Err("Impression disponible sous Windows.".into())}
+}
+/// Entry point before Iced or the database is initialized.
+pub(crate) fn print_worker_entry()->Option<i32>{
+    let mut args=std::env::args_os().skip(1);
+    if args.next()?.to_str()!=Some("--novalab-native-print"){return None;}
+    let result=(||->Result<String,String>{
+        let path=PathBuf::from(args.next().ok_or("PDF absent.")?);
+        let actual=match args.next().as_deref().and_then(std::ffi::OsStr::to_str){Some("actual")=>true,Some("fit")=>false,_=>return Err("Mode d’impression invalide.".into())};
+        let preferences=args.next().map(PathBuf::from);
+        if args.next().is_some(){return Err("Paramètres d’impression invalides.".into());}
+        if preferences.as_ref().is_some_and(|p|p.file_name().and_then(|n|n.to_str())!=Some(format!("print-paper-{}.json",document_format(&path)).as_str())){return Err("Fichier de préférences invalide.".into());}
+        #[cfg(windows)]{native::print(&path,actual,None,preferences.as_deref())}
+        #[cfg(not(windows))]{let _=(path,actual,preferences);Err("Impression disponible sous Windows.".into())}
+    })();
+    Some(match result{Ok(s)=>{println!("{s}");0},Err(e)=>{println!("{e}");1}})
 }
 pub(crate) fn print_thermal(path:&Path,printer:&str,width:u16)->Result<String,String>{
-    #[cfg(windows)]{native::print(path,true,Some((printer,width)))}
+    #[cfg(windows)]{native::print(path,true,Some((printer,width)),None)}
     #[cfg(not(windows))]{let _=(path,printer,width);Err("Impression thermique disponible sous Windows.".into())}
 }
 pub(crate) fn open(path:&Path)->Result<String,String>{

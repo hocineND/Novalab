@@ -1,5 +1,5 @@
 //! Central metadata registry. Physical storage/import UI will be added in subsequent 1.2 stages.
-use rusqlite::{Connection,params};
+use rusqlite::{Connection,OptionalExtension,params};
 use std::path::Path;
 pub(super) fn migrate(c:&Connection)->rusqlite::Result<()>{
     c.execute_batch("CREATE TABLE digital_assets(
@@ -65,12 +65,8 @@ impl AssetCategory{
     pub fn key(self)->&'static str{match self{
         Self::Unclassified=>"unclassified",Self::Prescription=>"prescription",Self::Scan=>"scan",Self::Cad=>"cad",Self::Cam=>"cam",Self::Photo=>"photo",Self::Document=>"document",Self::Archive=>"archive",Self::Quality=>"quality",Self::Delivery=>"delivery",Self::Certificate=>"certificate",Self::Other=>"other"}}
     pub const ALL:[Self;12]=[Self::Unclassified,Self::Prescription,Self::Scan,Self::Cad,Self::Cam,Self::Photo,Self::Document,Self::Archive,Self::Quality,Self::Delivery,Self::Certificate,Self::Other];
-    /// Suggestions only; STL/OBJ/PLY do not imply scan versus fabrication.
-    pub fn suggested(name:&str)->Self{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
-        "pdf"|"txt"|"doc"|"docx"=>Self::Document,
-        "png"|"jpg"|"jpeg"|"heic"|"heif"=>Self::Photo,
-        "zip"|"7z"|"rar"=>Self::Archive,
-        _=>Self::Unclassified}}
+    /// Editable format-based suggestions, not proof of clinical role.
+    pub fn suggested(name:&str)->Self{crate::integrations::import_policy::suggested(name)}
 }
 #[derive(Debug,Clone)]
 pub struct DigitalAsset{pub id:i64,pub storage_key:String,pub original_name:String,pub bytes:i64,pub sha256:String,pub category:String,pub state:String,pub imported_at:String}
@@ -138,7 +134,7 @@ pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&st
         assert!(c.execute("UPDATE digital_asset_revisions SET parent_link_id=2 WHERE child_link_id=3",[]).is_err());
         assert!(c.execute("DELETE FROM digital_asset_revisions WHERE child_link_id=3",[]).is_err());
         assert!(c.execute("DELETE FROM digital_asset_links WHERE id=1",[]).is_err());
-        assert_eq!(AssetCategory::suggested("model.STL"),AssetCategory::Unclassified);
+        assert_eq!(AssetCategory::suggested("model.STL"),AssetCategory::Scan);
         assert_eq!(AssetCategory::suggested("invoice.PDF"),AssetCategory::Document);
     }
 }
@@ -177,11 +173,15 @@ pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Re
     let rows=q.query_map([query.trim().to_lowercase()],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
     let mut result=Vec::new();
     for (order,reference,dentist) in rows{
-        result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · Commande entière")});
         let mut ps=c.prepare("SELECT id,kind,tooth_numbers FROM prostheses WHERE order_id=?1 ORDER BY id").map_err(error)?;
-        for row in ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?{
-            let (id,kind,teeth)=row.map_err(error)?;
-            result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {dentist} · {kind} · {} · #{id}",crate::dental_catalogue::format_fdi(&teeth))});
+        let items=ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+        match items.as_slice(){
+            [(_,kind,teeth)]=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · {kind} · {}",crate::dental_catalogue::format_fdi(teeth))}),
+            []=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist}")}),
+            _=>{
+                result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · Fichier commun (ancien dossier)")});
+                for (id,kind,teeth) in items{result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {kind} · {}",crate::dental_catalogue::format_fdi(&teeth))});}
+            }
         }
     }
     Ok(result)
@@ -195,6 +195,61 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)
+}
+/// Direct import binds a newly verified asset to the exact selected order.
+pub(crate) fn link_order_import(db:&Path,actor:&crate::auth::Account,asset:i64,order:i64,reference:&str)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;require_order_access(&tx,actor,order)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND reference=?2 AND cancelled=0)",params![order,reference],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande modifiée ou indisponible.".into());}
+    let (size,digest):(i64,String)=tx.query_row("SELECT bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND imported_by=?2 AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=a.id)",params![asset,actor.id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(error)?;
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' AND a.bytes=?2 AND a.sha256=?3)",params![order,size,digest],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Ce contenu est déjà associé à la commande.".into());}
+    tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,linked_by) VALUES(?1,?2,?3)",params![asset,order,actor.id]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Import direct commande',?2)",params![actor.username,format!("fichier #{asset}, commande #{order}")]).map_err(error)?;
+    tx.commit().map_err(error)
+}
+/// Reuse an already verified inbox asset after a previous order-link failure.
+/// The update, order check, and association share one immediate transaction.
+pub(crate) fn link_existing_order_import(
+    db:&Path,
+    actor:&crate::auth::Account,
+    order:i64,
+    reference:&str,
+    bytes:u64,
+    digest:&str,
+    category:AssetCategory,
+)->Result<Option<i64>,String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    require_order_access(&tx,actor,order)?;
+    if !tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND reference=?2 AND cancelled=0)",
+        params![order,reference],|r|r.get::<_,bool>(0)
+    ).map_err(error)?{
+        return Err("Commande modifiée ou indisponible.".into());
+    }
+    let existing:Option<i64>=tx.query_row(
+        "SELECT id FROM digital_assets WHERE state='ready' AND imported_by=?1 AND bytes=?2 AND sha256=?3
+         AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=digital_assets.id)
+         ORDER BY id LIMIT 1",
+        params![actor.id,bytes as i64,digest],|r|r.get(0)
+    ).optional().map_err(error)?;
+    let Some(asset)=existing else {tx.commit().map_err(error)?;return Ok(None);};
+    tx.execute("UPDATE digital_assets SET category=?1 WHERE id=?2 AND state='ready'",
+        params![category.key(),asset]).map_err(error)?;
+    tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,linked_by) VALUES(?1,?2,?3)",
+        params![asset,order,actor.id]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Reprise import direct',?2)",
+        params![actor.username,format!("fichier #{asset}, commande #{order}")]).map_err(error)?;
+    tx.commit().map_err(error)?;
+    Ok(Some(asset))
+}
+
+pub(crate) fn order_import_duplicate(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,bytes:u64,digest:&str)->Result<bool,String>{
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;require_order_access(&c,actor,order)?;
+    if !c.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND reference=?2 AND cancelled=0)",params![order,reference],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande modifiée ou indisponible.".into());}
+    c.query_row("SELECT EXISTS(SELECT 1 FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND a.state='ready' AND a.bytes=?2 AND a.sha256=?3)",params![order,bytes as i64,digest],|r|r.get(0)).map_err(error)
 }
 /// Snapshot the exact direct descendants of an unambiguous association.
 fn revision_children(c:&Connection,order:i64,asset:i64)->Result<Vec<i64>,String>{

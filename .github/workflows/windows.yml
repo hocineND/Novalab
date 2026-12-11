@@ -54,8 +54,8 @@ jobs:
               raise SystemExit("Invalid package version")
           if mode == "Stable release" and ref != "refs/heads/main":
               raise SystemExit("Select main for stable releases")
-          if mode == "Development release" and not (ref == "refs/heads/main" or ref.startswith("refs/heads/feature/")):
-              raise SystemExit("Select main or a feature branch")
+          if mode == "Development release" and ref != "refs/heads/dev":
+              raise SystemExit("Select dev for development releases")
           PY
   build:
     needs: preflight
@@ -67,6 +67,7 @@ jobs:
       NOVALAB_CHANNEL: ${{ (inputs.build_type != 'Validation only') && !(inputs.build_type == 'Stable release') && 'development' || 'stable' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
     steps:
       - name: Install Rust on hosted runner
         if: (inputs.build_location == 'GitHub Cloud')
@@ -91,18 +92,13 @@ jobs:
           $version = ([regex]::Match($manifest, $pattern)).Groups[1].Value
           if ('${{ inputs.build_type }}' -ne 'Validation only') {
             if ($version -notmatch '^(\d+)\.(\d+)\.\d+(?:-.*)?$') { throw "Invalid Cargo version" }
-            $major = $Matches[1]
-            $minor = $Matches[2]
-            if ('${{ inputs.build_type }}' -eq 'Development release' -and $env:GITHUB_REF_NAME -match '^feature/(\d+)\.(\d+)$') {
-              $major = $Matches[1]
-              $minor = $Matches[2]
-            }
-            $version = "$major.$minor.$env:GITHUB_RUN_NUMBER"
+            $version = "$($Matches[1]).$($Matches[2]).$env:GITHUB_RUN_NUMBER"
             $manifest = ([regex]::new($pattern)).Replace($manifest, ('version = "' + $version + '"'), 1)
             [IO.File]::WriteAllText((Join-Path (Get-Location) 'Cargo.toml'), $manifest)
           }
           if (!$version) { throw "Cargo package version missing" }
           "version=$version" | Add-Content $env:GITHUB_OUTPUT
+          "artifact_name=Novalab-v$version-build$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT-installer-x64" | Add-Content $env:GITHUB_OUTPUT
           "### Novalab v$version — Build $env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT" | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Restore hosted Rust cache
         if: (inputs.build_location == 'GitHub Cloud')
@@ -168,7 +164,7 @@ jobs:
         if: ${{ (inputs.build_type != 'Validation only') }}
         uses: actions/upload-artifact@v4
         with:
-          name: Novalab-v${{ steps.version.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
+          name: ${{ steps.version.outputs.artifact_name }}
           path: |
             dist/Novalab-Setup-*.exe
             dist/SHA256SUMS.txt
@@ -186,7 +182,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Novalab-v${{ needs.build.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
+          name: ${{ needs.build.outputs.artifact_name }}
           path: dist
       - name: Verify installer checksum
         working-directory: dist

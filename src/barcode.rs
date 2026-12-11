@@ -9,13 +9,25 @@ pub fn symbols(s:&str)->Result<Vec<usize>,String>{
     for (i,b) in s.bytes().enumerate(){let n=(b-32) as usize;result.push(n);sum+=(i+1)*n;}
     result.push(sum%103);result.push(106);Ok(result)
 }
-fn stream(reference:&str)->Result<String,String>{
+const LABEL_WIDTH: f64 = 226.77;
+const MIN_MODULE: f64 = 0.70866;
+
+fn label_geometry(reference: &str) -> Result<(Vec<usize>,usize,f64),String> {
     let symbols=symbols(reference)?;
-    let modules:usize=symbols.iter().map(|&i|PATTERNS[i].bytes().map(|b|(b-b'0') as usize).sum::<usize>()).sum();
-    let width=226.77;let height=99.21;let module=((width-12.0)/(modules+20) as f64).min(1.42);
-    if module<0.70866{return Err("Référence trop longue pour une étiquette 80 × 35 mm.".into());}
-    let x0=36.0;let y0=700.0;let mut s=String::new();
-    writeln!(s,"0 G 0.3 w {x0} {y0} {width} {height} re S").unwrap();
+    let modules=symbols.iter().map(|&i|PATTERNS[i].bytes().map(|b|usize::from(b-b'0')).sum::<usize>()).sum::<usize>();
+    let module=((LABEL_WIDTH-12.0)/(modules+20) as f64).min(1.42);
+    if module < MIN_MODULE {return Err("Référence trop longue pour une étiquette 80 × 35 mm.".into());}
+    Ok((symbols,modules,module))
+}
+
+pub(crate) fn label_reference_valid(reference:&str)->bool {
+    label_geometry(reference.trim()).is_ok()
+}
+
+fn stream(reference:&str)->Result<String,String>{
+    let (symbols,modules,module)=label_geometry(reference)?;
+    let width=LABEL_WIDTH;
+    let x0=0.0;let y0=0.0;let mut s=String::new();
     let mut x=x0+(width-(modules+20) as f64*module)/2.0+10.0*module;
     s.push_str("0 g\n");
     for i in symbols{for (j,b) in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(s,"{x:.4} {:.4} {w:.4} 41 re f",y0+27.0).unwrap();}x+=w;}}
@@ -28,7 +40,7 @@ pub fn pdf(reference:&str)->Result<Vec<u8>,String>{
     let objects=vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 226.77 99.21] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".into(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
         format!("<< /Length {} >>\nstream\n{}endstream",content.len(),content)
     ];
@@ -111,11 +123,33 @@ fn navette_card(out:&mut String,o:&crate::database::Order,p:Option<&crate::datab
     Ok(())
 }
 pub fn navette_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis])->Result<Vec<u8>,String>{
-    let count=items.len().max(1);let mut pages=Vec::new();
-    for index in 0..count{
-        if index%6==0{pages.push(String::new());}
-        let pos=index%6;
-        navette_card(pages.last_mut().unwrap(),o,items.get(index),23+(pos%2) as i32*280,842-26-CARD_H-(pos/2) as i32*(CARD_H+10))?;
+    let mut pages=Vec::new();
+    for index in 0..items.len().max(1){
+        let mut t=Ticket::new(539);
+        t.page_limit=Some(750);
+        t.line(&format!("FICHE NAVETTE — {}",o.reference),15,true)?;
+        t.dates(&o.received,&o.due,true)?;
+        t.line(&format!("Dr : {}",o.dentist),11,false)?;
+        t.line(&format!("Patient : {}",o.patient_ref),11,false)?;
+        if let Some(p)=items.get(index){
+            t.line(&format!("{} / {}",p.kind,p.material),13,true)?;
+            t.line(&format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth)),11,true)?;
+            t.line(&format!("Teinte : {} {}",p.details.shade_system,p.shade),11,false)?;
+            for (label,value) in p.details.technical_fields() {
+                if !value.is_empty(){t.line(&format!("{label} : {value}"),11,false)?;}
+            }
+            if !p.details.instructions.is_empty(){t.line(&format!("Instructions : {}",p.details.instructions),11,false)?;}
+            for (n,u) in &p.details.units{t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),11,false)?;}
+        }else{t.line("Prescription à compléter",11,true)?;}
+        if !o.notes.is_empty(){t.line(&format!("Observations : {}",o.notes),11,false)?;}
+        t.finish_page();
+        let count=t.pages.len();
+        for (i,stream) in t.pages.into_iter().enumerate(){
+            let mut page=format!("q 1 0 0 1 28 812 cm\n{stream}Q\n");
+            crate::invoice_pdf::line(&mut page,28,30,9,false,&format!("{} — {}/{}",o.reference,i+1,count)).map_err(|e|e.to_string())?;
+            compact_barcode(&mut page,&o.reference,300,22)?;
+            pages.push(page);
+        }
     }
     crate::invoice_pdf::encode_pages(pages).map_err(|e|e.to_string())
 }
@@ -174,13 +208,15 @@ fn wrap_words(s:&str,size:i32,bold:bool,width:i32)->Vec<String>{
 fn fit_size(value:&str,preferred:i32,min:i32,width:i32,bold:bool)->Result<i32,String>{
     (min..=preferred).rev().find(|&size|text_width(value,size,bold)<=f64::from(width)).ok_or_else(||"Référence trop longue pour une lecture sur ce rouleau. Utilisez le format A4.".into())
 }
-struct Ticket{stream:String,y:i32,width:i32,margin:i32}
+struct Ticket{stream:String,y:i32,width:i32,margin:i32,page_limit:Option<i32>,pages:Vec<String>}
 impl Ticket{
-    fn new(width:i32)->Self{Self{stream:"0 g\n".into(),y:0,width,margin:17}}
+    fn new(width:i32)->Self{Self{stream:"0 g\n".into(),y:0,width,margin:17,page_limit:None,pages:Vec::new()}}
+    fn finish_page(&mut self){if self.y<0{self.pages.push(std::mem::replace(&mut self.stream,"0 g\n".into()));self.y=0;}}
     fn usable(&self)->i32{self.width-2*self.margin}
     fn emit(&mut self,x:i32,y:i32,size:i32,bold:bool,value:&str)->Result<(),String>{crate::invoice_pdf::line(&mut self.stream,x,y,size,bold,value).map_err(|e|e.to_string())}
     fn line(&mut self,value:&str,size:i32,bold:bool)->Result<(),String>{
         for line in wrap_words(value,size,bold,self.usable()){
+            if self.page_limit.is_some_and(|limit|-self.y+size+3>limit){self.finish_page();}
             self.y-=size+3;self.emit(self.margin,self.y,size,bold,&line)?;
         }Ok(())
     }
@@ -283,6 +319,7 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
             for (shade,teeth) in &groups{t.fdi_grid(shade,teeth,width==80)?;}
         }
         if !p.details.shade_system.is_empty()&&(!p.shade.is_empty()||p.details.units.values().any(|u|!u.shade.is_empty())){t.line(&p.details.shade_system,8,false)?;}
+        for (label,value) in p.details.technical_fields(){if !value.is_empty(){t.line(&format!("{label} : {value}"),9,false)?;}}
         if !p.details.instructions.is_empty(){t.line(&format!("Rem. : {}",p.details.instructions),9,false)?;}
         for (n,u) in &p.details.units{
             if !u.shade.is_empty()||!u.notes.is_empty()||(!u.role.is_empty()&&u.role!="Non précisé"){t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),9,false)?;}
@@ -300,7 +337,7 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
         for i in symbols{for(j,b)in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(t.stream,"{x:.4} {} {w:.4} 24 re f",t.y).unwrap();}x+=w;}}
     }else{t.center("Code-barres indisponible",8,false)?;}
     let height=-t.y+12;
-    if height>2800{return Err("Ticket trop long pour le rouleau ; utilisez le bon de travail PDF.".into());}
+    if height>2800{return Err("Ticket trop long : consultez les instructions complètes dans la prescription enregistrée.".into());}
     Ok((page_w,height,format!("q 1 0 0 1 0 {height} cm\n{}Q\n",t.stream)))
 }
 pub fn thermal_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis],width:u16)->Result<Vec<u8>,String>{
@@ -343,6 +380,28 @@ pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database
         assert_eq!(wrap_words("VITA Classical A2",9,true,130),vec!["VITA Classical A2"]);
         assert_eq!(wrap_words("Bridge sur implants",11,true,193),vec!["Bridge sur implants"]);
         assert!(wrap_words("Un mot particulièrement long",9,false,60).iter().all(|l|text_width(l,9,false)<=60.));
+    }
+    #[test]
+    fn long_a4_navette_keeps_every_line_above_the_footer() {
+        let order=crate::database::Order{id:1,reference:"TEST-1".into(),dentist:"Test".into(),dentist_id:1,
+            received:"2026-12-09".into(),due:String::new(),notes:"Exemple ".repeat(1200)+"FIN",
+            patient_ref:String::new(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};
+        let bytes=navette_pdf(&order,&[]).unwrap();
+        let pdf=String::from_utf8_lossy(&bytes);
+        let pages:Vec<_>=pdf.split("q 1 0 0 1 28 812 cm").skip(1).collect();
+        assert!(pages.len()>1);
+        let mut words=0;
+        for page in &pages {
+            let (body,footer)=page.split_once("Q\n").unwrap();
+            for line in body.lines().filter(|l|l.starts_with("BT ")) {
+                let baseline:i32=line.split_whitespace().nth(9).unwrap().parse().unwrap();
+                assert!((-750..0).contains(&baseline));
+            }
+            words+=body.matches(r"\105\170\145\155\160\154\145").count();
+            assert!(footer.contains("21 re f"));
+        }
+        assert_eq!(words,1200);
+        assert!(pages.last().unwrap().contains(r"\106\111\116"));
     }
     #[test]fn roll_geometry_and_dates(){
         let o=crate::database::Order{id:42,reference:"CMD-0042".into(),dentist:"Dr Exemple".into(),dentist_id:1,received:"2026-12-09".into(),due:"2026-12-16".into(),notes:"".into(),patient_ref:"PAT-012".into(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};

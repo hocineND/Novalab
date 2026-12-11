@@ -3,9 +3,9 @@
 <h1 align="center">Novalab</h1>
 <p align="center"><strong>Le logiciel s’adapte à votre métier. Pas l’inverse.</strong></p>
 <p align="center">Conçu autour de votre travail, pensé pour simplifier votre quotidien.</p>
-<p align="center">Windows 10/11 x64 · Rust · Iced · SQLite · Version source 1.2.0</p>
+<p align="center">Windows 10/11 x64 · Rust · Iced · SQLite · Développement 1.4</p>
 
-> Version 1.2.0 : validation automatisée de la branche fonctionnelle réussie ; empaquetage et acceptation pilote à vérifier. Données fictives uniquement jusqu’à acceptation.
+> La branche `main` conserve la version stable. La branche `dev` réunit le travail 1.4 en cours de validation. Utiliser des données fictives jusqu'à acceptation du nouveau paquet.
 
 ## Présentation
 
@@ -44,7 +44,7 @@ L'installation par utilisateur utilise normalement `%LOCALAPPDATA%/Programs/Nova
 ## Architecture
 
 - **Rust et Iced** : interface native, sans WebView2.
-- **SQLite et rusqlite** : persistance locale ; schéma source 57.
+- **SQLite et rusqlite** : persistance locale ; migrations jusqu'au schéma 58 sur `dev`.
 - **wgpu et tiny-skia** : rendu graphique.
 - **SVG et resvg** : illustrations et identité visuelle Workflow Matrix.
 - **Argon2id** : hachage des mots de passe locaux.
@@ -68,11 +68,14 @@ cargo test
 cargo build --release
 ```
 
-Le [workflow Windows](https://github.com/hocineND/Novalab/actions/workflows/windows.yml) est déclenché manuellement, sur un runner Windows local ou hébergé. L'option de préparation de publication sur main crée un brouillon après réussite des tests et de la compilation.
+Le [workflow Windows](https://github.com/hocineND/Novalab/actions/workflows/windows.yml) est déclenché manuellement. Choisir `dev` pour une publication de développement, `main` pour une publication stable, ou « Validation only » pour vérifier sans créer d'installateur. GitHub Cloud est le choix par défaut ; le PC local reste facultatif. Les numéros de paquet utilisent la version source majeure/mineure et le numéro du run.
 
 ## Documentation
 
 - [Notes de version 1.2.0](docs/release-1.2.0.md)
+- [Guide de travail 1.4](docs/operator-guide-1.4.md)
+- [État de la réconciliation 1.4](docs/reconciliation-1.4.md)
+- [Feuille de route cumulative](docs/version-roadmap.md)
 - [Notes de version 1.0.0](docs/release-1.0.0.md)
 - [Plan de stabilisation](docs/stabilization-v0.11.0.md)
 - [Historique du développement](docs/development-history.md)

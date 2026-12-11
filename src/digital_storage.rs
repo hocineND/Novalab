@@ -33,6 +33,9 @@ fn import_reviewed(db:&Path,actor:&crate::auth::Account,source:&Path,category:cr
     import_with_fingerprint(db,actor,source,category,allow_duplicate,None)
 }
 fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>)->Result<i64,String>{
+    import_with_origin(db,actor,source,category,allow_duplicate,approved,None)
+}
+fn import_with_origin(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>,legacy:Option<(i64,&str,crate::case_files::Folder,&str)>)->Result<i64,String>{
     let _lock=storage_lock(db)?;
     let current=crate::auth::current(db,actor.id)?;
     if current.session_version!=actor.session_version||current.role!=actor.role{return Err("Session indisponible.".into());}
@@ -40,7 +43,16 @@ fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,cat
     let base=db.parent().and_then(Path::parent).ok_or("Dossier Novalab indisponible.")?;
     let canonical_base=base.canonicalize().map_err(|e|e.to_string())?;
     let canonical_source=source.canonicalize().map_err(|e|e.to_string())?;
-    if canonical_source.starts_with(&canonical_base)||canonical_base.starts_with(&canonical_source){return Err("Choisissez une source extérieure aux données actives.".into());}
+    if let Some((order,reference,folder,name))=legacy{
+        if crate::database::order_reference(db,order).ok().as_deref()!=Some(reference){return Err("Commande modifiée.".into());}
+        let exact=crate::case_files::migration_source(db,order,reference,folder,name)?;
+        if exact!=source||exact.canonicalize().map_err(|e|e.to_string())?!=canonical_source||!canonical_source.starts_with(canonical_base.join("cases")){
+            return Err("Source historique non autorisée.".into());
+        }
+        let expected=crate::integrations::import_policy::folder_category(folder).ok_or("Catégorie historique invalide.")?;
+        if expected!=category{return Err("Catégorie historique invalide.".into());}
+        if m.is_file(){crate::integrations::import_policy::validate_folder_file(source,name,folder)?;}
+    }else if canonical_source.starts_with(&canonical_base)||canonical_base.starts_with(&canonical_source){return Err("Choisissez une source extérieure aux données actives.".into());}
     if approved.is_some_and(|f| f.0!=m.is_dir()){return Err(REVISION_CHANGED.into());}
     if m.is_dir(){return import_project(db,actor,source,category,allow_duplicate,approved);}
     if !m.is_file()||m.len()>MAX_BYTES{return Err("Fichier ordinaire de 8 Gio maximum requis.".into());}
@@ -62,6 +74,7 @@ fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,cat
     let digest=format!("{:x}",digest.finalize());
     if size!=m.len()||hash(source)?!=(size,digest.clone())||hash(&payload)?!=(size,digest.clone()){return Err("Fichier modifié pendant la copie.".into());}
     verify_approved(approved,false,size,&digest)?;
+    crate::integrations::import_policy::validate_file(&payload,name,category)?;
     let id=crate::database::stage_asset(db,actor,&key,name,size,&digest,category,allow_duplicate)?;
     // Once metadata exists, preserve the payload if the final transaction fails.
     // Reconciliation will handle interrupted staged rows/orphan directories.
@@ -69,9 +82,74 @@ fn import_with_fingerprint(db:&Path,actor:&crate::auth::Account,source:&Path,cat
     crate::database::finish_asset(db,actor,id,&key)?;
     Ok(id)
 }
+/// Explicit direct order import. On a late link failure the verified copy
+/// remains in the inbox, and its ID is reported; never silently discard it.
+pub(crate) fn import_for_order(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,source:&Path,category:crate::database::AssetCategory)->Result<(),String>{
+    let approved=revision_identity(source)?;
+    if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{
+        return Ok(());
+    }
+    if crate::database::link_existing_order_import(db,actor,order,reference,approved.1,&approved.2,category)?.is_some(){
+        return Ok(());
+    }
+    let id=import_with_fingerprint(db,actor,source,category,false,Some(&approved))?;
+    crate::database::link_order_import(db,actor,id,order,reference).map_err(|e|format!("{e} Copie vérifiée #{id} conservée dans la boîte numérique ; association à vérifier."))
+}
+/// Migrate one explicitly selected old case member without moving/deleting it.
+pub(crate) fn migrate_case_member(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,folder:crate::case_files::Folder,name:&str)->Result<bool,String>{
+    let source=crate::case_files::migration_source(db,order,reference,folder,name)?;
+    let category=crate::integrations::import_policy::folder_category(folder).ok_or("Catégorie historique invalide.")?;
+    let approved=revision_identity(&source)?;
+    if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{return Ok(false);}
+    if crate::database::link_existing_order_import(db,actor,order,reference,approved.1,&approved.2,category)?.is_some(){return Ok(true);}
+    let id=import_with_origin(db,actor,&source,category,false,Some(&approved),Some((order,reference,folder,name)))?;
+    crate::database::link_order_import(db,actor,id,order,reference).map_err(|e|format!("{e} Copie vérifiée #{id} conservée dans la boîte numérique."))?;
+    Ok(true)
+}
 pub(crate) fn max_items()->usize{MAX_ITEMS}
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]
+    fn direct_order_retry_reuses_verified_inbox_copy_and_is_idempotent(){
+        let root=std::env::temp_dir().join(format!("novalab-order-retry-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(root.join("lab/data")).unwrap();
+        let db=root.join("lab/data/novalab.db");
+        crate::database::initialize(&db).unwrap();
+        crate::auth::create(&db,None,"testadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        crate::database::add_dentist(&db,"Dentiste test").unwrap();
+        let dentist=crate::database::load_dentists(&db).unwrap()[0].id;
+        let draft=crate::database::PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),..Default::default()};
+        let order=crate::database::register_order(&db,"RETRY-1",dentist,"2026-12-11","","","",&[draft]).unwrap();
+        let actor=crate::auth::login(&db,"testadmin","Test-only-password-123").unwrap();
+        let source=root.join("scan.stl");std::fs::write(&source,b"verified fixture").unwrap();
+        let orphan=import_with_fingerprint(&db,&actor,&source,crate::database::AssetCategory::Scan,false,None).unwrap();
+        assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
+        import_for_order(&db,&actor,order,"RETRY-1",&source,crate::database::AssetCategory::Cad).unwrap();
+        import_for_order(&db,&actor,order,"RETRY-1",&source,crate::database::AssetCategory::Cad).unwrap();
+        assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),0);
+        let linked=crate::database::linked_assets(&db,&actor,order).unwrap();
+        assert_eq!(linked.len(),1);
+        assert_eq!(linked[0].id,orphan);
+        assert_eq!(linked[0].category,crate::database::AssetCategory::Cad.key());
+        let (key,name,bytes,digest)=crate::database::linked_payload(&db,&actor,order,orphan).unwrap();
+        assert_eq!(name,"scan.stl");
+        assert_eq!(bytes,b"verified fixture".len() as u64);
+        assert_eq!(std::fs::read(root.join("lab/digital").join(key).join("payload")).unwrap(),b"verified fixture");
+        assert_eq!(digest,format!("{:x}",Sha256::digest(b"verified fixture")));
+        let second=crate::database::register_order(&db,"RETRY-2",dentist,"2026-12-11","","","",&[crate::database::PrescriptionDraft{
+            kind:"Couronne".into(),material:"Zircone".into(),teeth:"12".into(),..Default::default()
+        }]).unwrap();
+        let legacy=crate::case_files::ensure(&db,second,"RETRY-2").unwrap()
+            .join(crate::case_files::Folder::Scans.name()).join("legacy.stl");
+        std::fs::write(&legacy,b"legacy fixture").unwrap();
+        let legacy_source=root.join("legacy.stl");
+        std::fs::write(&legacy_source,b"legacy fixture").unwrap();
+        let legacy_copy=import_with_fingerprint(&db,&actor,&legacy_source,crate::database::AssetCategory::Scan,false,None).unwrap();
+        assert!(migrate_case_member(&db,&actor,second,"RETRY-2",crate::case_files::Folder::Scans,"legacy.stl").unwrap());
+        assert_eq!(crate::database::linked_assets(&db,&actor,second).unwrap()[0].id,legacy_copy);
+        assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn imports_preserve_sources_and_distinct_identity(){
         let root=std::env::temp_dir().join(format!("novalab-digital-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("lab/data")).unwrap();
@@ -100,6 +178,14 @@ impl ImportEntry{
     pub fn new(path:PathBuf)->Self{
         let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category,allow_duplicate:false,duplicate_detected:false}
     }
+}
+/// Destination is captured at selection time and revalidated by import_for_order.
+pub(crate) fn import_order_batch(db:&Path,actor:&crate::auth::Account,order:i64,reference:&str,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
+    let mut count=0;let mut failures=Vec::new();
+    for mut entry in entries{
+        match import_for_order(db,actor,order,reference,&entry.path,entry.category){Ok(())=>count+=1,Err(e)=>{entry.allow_duplicate=false;entry.duplicate_detected=false;failures.push((entry,e));}}
+    }
+    (count,failures)
 }
 /// Each file is independently committed; failures remain visible and retryable.
 pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
@@ -388,6 +474,7 @@ fn copy_tree(source:&Path,target:&Path,entries:&[TreeEntry])->Result<(),String>{
 }
 fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:crate::database::AssetCategory,allow_duplicate:bool,approved:Option<&RevisionFingerprint>)->Result<i64,String>{
     let name=source.file_name().and_then(|n|n.to_str()).filter(|n|safe_component(n)).ok_or("Nom du projet invalide.")?;
+    if !matches!(category,crate::database::AssetCategory::Cad|crate::database::AssetCategory::Unclassified|crate::database::AssetCategory::Scan|crate::database::AssetCategory::Cam|crate::database::AssetCategory::Other){return Err("Catégorie incompatible avec un dossier de projet.".into());}
     let manifest=tree_manifest(source)?;let (bytes,digest)=manifest_identity(&manifest);
     verify_approved(approved,true,bytes,&digest)?;
     if !allow_duplicate{crate::database::check_duplicate(db,actor,bytes,&digest)?;}
@@ -399,6 +486,7 @@ fn import_project(db:&Path,actor:&crate::auth::Account,source:&Path,category:cra
     std::fs::create_dir(&payload).map_err(|e|e.to_string())?;
     copy_tree(source,&payload,&manifest)?;
     if tree_manifest(source)?!=manifest||tree_manifest(&payload)?!=manifest{return Err("Projet modifié pendant la copie.".into());}
+    for item in manifest.iter().filter(|e|!e.directory){let name=item.relative.file_name().and_then(|n|n.to_str()).ok_or("Nom de fichier invalide.")?;crate::integrations::import_policy::validate_file(&payload.join(&item.relative),name,crate::database::AssetCategory::Unclassified)?;}
     let id=crate::database::stage_asset(db,actor,&key,name,bytes,&digest,category,allow_duplicate)?;
     guard.0=None;crate::database::finish_asset(db,actor,id,&key)?;Ok(id)
 }

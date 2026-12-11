@@ -74,6 +74,7 @@ pub(crate) struct App {
     pub(crate) digital_offset:usize,
     pub(crate) digital_total:usize,
     pub(crate) digital_drop:Vec<crate::digital_storage::ImportEntry>,
+    pub(crate) digital_drop_order:Option<(i64,String)>,
     pub(crate) digital_job:Option<u64>,
     pub(crate) digital_error:String,
     pub(crate) profile_photo_job:Option<u64>,
@@ -83,7 +84,7 @@ pub(crate) struct App {
     pub(crate) remembered_accounts:Vec<crate::login_memory::Identity>, pub(crate) selected_login:Option<i64>, pub(crate) remember_login:bool,
     pub(crate) account:Option<auth::Account>, pub(crate) setup:bool, pub(crate) login_name:String, pub(crate) password:String, pub(crate) confirm:String, pub(crate) new_first:String,pub(crate) new_last:String,pub(crate) new_function:String,pub(crate) new_function_custom:bool,pub(crate) new_personnel:Option<i64>,pub(crate) new_password_confirm:String,pub(crate) new_name:String, pub(crate) new_password:String, pub(crate) new_role:Option<Role>, pub(crate) accounts:Vec<auth::Account>, pub(crate) failed_until:Option<std::time::Instant>,
     pub(crate) path: Option<PathBuf>, pub(crate) dentists: Vec<Dentist>, pub(crate) orders: Vec<Order>,
-     pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,
+     pub(crate) page: Page, pub(crate) dark: bool, pub(crate) message: String,pub(crate) feedback_token:u64,
     pub(crate) name: String,   
      
     
@@ -163,6 +164,7 @@ pub(crate) struct BillingState {
 #[derive(Default)]
 pub(crate) struct DocumentState {
     pub(crate) pdf:Option<crate::pdf_viewer::Viewer>,
+    pub(crate) print_choice:Option<(i64,Option<i64>,crate::pdf_viewer::PrintFormat)>,
     pub(crate) pdf_render_job:Option<u64>,
     pub(crate) pdf_io_job:Option<u64>,
     pub(crate) case_job:Option<u64>,
@@ -185,6 +187,9 @@ pub(crate) struct ReceptionState {
     pub(crate) rx_advanced:bool,
     pub(crate) rx_custom_kind:bool,
     pub(crate) rx_custom_material:bool,
+    pub(crate) staged_files:Vec<crate::digital_storage::ImportEntry>,
+    pub(crate) file_picker:Option<u64>,
+    pub(crate) custom_commercial:std::collections::BTreeSet<&'static str>,
     pub(crate) reference:String,
     pub(crate) due:String,
     pub(crate) notes:String,

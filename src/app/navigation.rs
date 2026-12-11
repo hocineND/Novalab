@@ -20,7 +20,9 @@ pub(super) fn clear_case_selection(a:&mut App){
     a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
 }
 pub(super) fn leave_workspace(a:&mut App){
+    let catalogue_review=a.cad_mapping.review.take();
     a.cad_mapping=Default::default();
+    a.cad_mapping.review=catalogue_review;
     a.cad_launch_pending=None;a.cad_configuration=None;a.cad_apps.clear();a.cad_discovery_job=None;a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();
     a.dentaldb_review=None;a.dentaldb_review_job=None;a.dentaldb_review_error.clear();a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;
     a.expanded_registry=None;
@@ -28,7 +30,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.revision_source=None;a.revision_comparison=None;a.digital_order=None;a.digital_linked.clear();
     a.digital_selected=None;a.digital_target_query.clear();a.digital_targets.clear();a.digital_target=None;
     a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_total=0;
-    clear_rx(a);a.documents.pdf=None;a.calendar=None;a.record_action=None;
+    clear_rx(a);a.documents.print_choice=None;a.documents.pdf=None;a.calendar=None;a.record_action=None;
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.registry_prostheses.clear();
     a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();
     a.production.close_editor();a.production.consumption=None;a.production.revised_due.clear();
@@ -59,8 +61,10 @@ mod navigation_tests{
     #[test]fn preserves_new_order_and_clears_old_context(){
         let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);a.rx.kind="Bridge".into();a.rx.patient_ref="TEST".into();a.rx.rx_personnel_id=Some(2);a.production.order=Some(10);a.billing.invoice_id=Some(5);
         assert!(!can_leave_editor(&mut a));assert_eq!(a.rx.kind,"Bridge");assert_eq!(a.rx.patient_ref,"TEST");
-        clear_rx(&mut a);assert!(can_leave_editor(&mut a));leave_workspace(&mut a);
+        clear_rx(&mut a);a.cad_mapping.review=Some(crate::integrations::catalogue::inventory_mapping::CatalogueReview{bytes:std::sync::Arc::new(vec![1]),name:"Reviewed fixture".into(),digest:"0123456789abcdef".repeat(4),works:vec![],materials:vec![]});
+        assert!(can_leave_editor(&mut a));leave_workspace(&mut a);
         assert!(a.production.order.is_none());assert!(a.billing.invoice_id.is_none());
+        assert_eq!(a.cad_mapping.review.as_ref().map(|r|r.name.as_str()),Some("Reviewed fixture"));
         a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::AddProsthesis);assert!(!can_leave_editor(&mut a));
     }
 }

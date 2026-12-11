@@ -18,15 +18,26 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let mut files=column![].spacing(theme::SPACE);
         for (i,entry) in a.digital_drop.iter().enumerate(){
             let name=entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy().into_owned();
+            let choices=if entry.path.is_dir(){vec![crate::database::AssetCategory::Cad,crate::database::AssetCategory::Scan,crate::database::AssetCategory::Cam,crate::database::AssetCategory::Unclassified,crate::database::AssetCategory::Other]}else{crate::database::AssetCategory::ALL.into_iter().filter(|c|crate::integrations::import_policy::compatible(&name,*c)).collect::<Vec<_>>()};
             let mut item=column![row![file_icon(name_glyph(&name),a.dark),text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
-                iced::widget::pick_list(crate::database::AssetCategory::ALL.to_vec(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE);
+                iced::widget::pick_list(choices.clone(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE);
+            if choices.is_empty(){item=item.push(text("Type de fichier interdit. Retirez cet élément.").size(theme::CAPTION));}
             if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox("Importer une copie distincte",entry.allow_duplicate).on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
             files=files.push(item);
         }
-        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text("Destination : boîte numérique · aucune commande associée"),crate::ui::controls::vertical(files).height(Length::Fill),text("Vérifiez les catégories proposées. Les dossiers sont copiés avec leur structure interne, sans exécuter leur contenu.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text(a.digital_drop_order.as_ref().map(|(_,reference)|format!("Destination : commande {reference}")).unwrap_or_else(||"Destination : boîte numérique · aucune commande associée".into())),crate::ui::controls::vertical(files).height(Length::Fill),text("Catégories proposées selon le format, modifiables selon le rôle du fichier. Les exécutables et types incompatibles sont refusés.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
         if !a.digital_error.is_empty(){panel=panel.push(crate::ui::controls::vertical(text(&a.digital_error).size(theme::CAPTION)).height(100));}
         let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind("Importer","upload",a.dark,controls::ActionKind::Primary).on_press(Message::ConfirmDigitalImport)].spacing(theme::SPACE));
         return container(container(panel).max_width(600).height(Length::Fill).style(theme::panel)).padding(theme::PAGE_PADDING).center_x(Length::Fill).center_y(Length::Fill).into();
+    }
+    if let Some((order,_,format))=a.documents.print_choice{
+        let reference=a.orders.iter().find(|o|o.id==order).map(|o|o.reference.as_str()).unwrap_or("Commande");
+        let mut formats=column![].spacing(theme::SPACE);
+        for choice in crate::pdf_viewer::PrintFormat::ALL{
+            formats=formats.push(iced::widget::radio(choice.label(),choice,Some(format),Message::ChoosePrintFormat));
+        }
+        let panel=column![text("Impression").size(theme::TITLE),text(reference).size(theme::HEADING),formats,text("L’aperçu permet de vérifier le format avant l’impression Windows.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::ClosePrintChooser),controls::action_kind("Aperçu","eye",a.dark,controls::ActionKind::Primary).on_press(Message::PreviewPrintChoice)].spacing(theme::SPACE)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        return container(container(panel).max_width(480).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     if a.page==Page::Payments&&a.billing.receipt_discard{
         return super::controls::confirmation("Abandonner le règlement ?","Le versement en cours n’a pas été enregistré.".into(),"Le montant saisi et la répartition seront effacés. Les factures et les règlements déjà enregistrés restent inchangés.",a.dark,false,Message::PaymentKeep,Message::PaymentDiscard);
@@ -102,13 +113,11 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         if a.page==Page::Payments&&(a.billing.invoice_id.is_some()||a.billing.payment_customer.is_some()){
             content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
         }
-        if !a.message.is_empty()&&!matches!(a.message.as_str(),"Connecté."|"Base locale prête."){
-            content=content.push(iced::widget::horizontal_rule(1)).push(container(text(&a.message).size(theme::CAPTION)).padding([6,theme::PAGE_PADDING]).width(Length::Fill).style(theme::chrome));
-        }
+
     }
     content
     };
-    if let Some(pdf)=&a.documents.pdf{
+    let main:Element<'_,Message>=if let Some(pdf)=&a.documents.pdf{
         let right=||super::pdf_pane::pane(a,pdf);
         if pdf.expanded{
             container(row![nav,right()].height(Length::Fill)).into()
@@ -118,7 +127,12 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             }).spacing(5).on_resize(9,|e|Message::PdfResize(e.split,e.ratio)).width(Length::Fill).height(Length::Fill);
             container(row![nav,split].height(Length::Fill)).into()
         }
-    }else{container(row![nav,workspace()].height(Length::Fill)).into()}
+    }else{container(row![nav,workspace()].height(Length::Fill)).into()};
+    if a.message.is_empty()||matches!(a.message.as_str(),"Connecté."|"Base locale prête."){return main;}
+    let notification=container(row![container(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).width(Length::Fill),controls::icon_action("Fermer le message","close",a.dark,Some(Message::DismissFeedback(a.feedback_token)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).max_width(420).style(theme::panel);
+    // Use a floating notification at the top right, outside the fixed save bar.
+    let overlay=container(notification).padding(theme::PAGE_PADDING).align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top).width(Length::Fill).height(Length::Fill);
+    iced::widget::stack![main,overlay].into()
 }
 
 fn login_view(a:&App)->Element<'_,Message>{
@@ -186,7 +200,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));
     if let Some(asset)=a.digital_selected.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
-        let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),controls::field("Référence de commande ou dentiste",&a.digital_target_query).on_input(Message::DigitalTargetSearch),iced::widget::pick_list(a.digital_targets.clone(),a.digital_target.clone(),Message::ChooseDigitalTarget).placeholder("Choisir une commande ou une prothèse").style(theme::dropdown).width(Length::Fill),text("Vérifiez la référence et la prothèse. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
+        let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),controls::field("Référence de commande ou dentiste",&a.digital_target_query).on_input(Message::DigitalTargetSearch),iced::widget::pick_list(a.digital_targets.clone(),a.digital_target.clone(),Message::ChooseDigitalTarget).placeholder("Choisir une commande").style(theme::dropdown).width(Length::Fill),text("Vérifiez la référence de la commande. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
         body=body.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_assets.is_empty(){
@@ -200,7 +214,8 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
                 controls::action_kind("Tourner à gauche","back",a.dark,controls::ActionKind::Secondary).on_press(Message::RotateMesh(-1)),
                 controls::action_kind("Tourner à droite","forward",a.dark,controls::ActionKind::Secondary).on_press(Message::RotateMesh(1)),
                 controls::action_kind("Réduire","minus",a.dark,controls::ActionKind::Secondary).on_press(Message::ZoomMesh(-1)),
-                controls::action_kind("Agrandir","plus",a.dark,controls::ActionKind::Secondary).on_press(Message::ZoomMesh(1))
+                controls::action_kind("Agrandir","plus",a.dark,controls::ActionKind::Secondary).on_press(Message::ZoomMesh(1)),
+                controls::action_kind("Recentrer","refresh",a.dark,controls::ActionKind::Secondary).on_press(Message::ResetMesh)
             ].spacing(theme::SPACE));}
             body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
         }

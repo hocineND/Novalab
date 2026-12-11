@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=57;
+pub const SCHEMA_VERSION:i64=58;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -647,6 +647,12 @@ UPDATE schema_version SET version=22;")?;}
     if version<=54 {super::digital_assets::migrate_revisions(&tx)?;tx.execute("UPDATE schema_version SET version=55",[])?;}
     if version<=55 {super::product_identity::migrate_cad_mapping(&tx)?;tx.execute("UPDATE schema_version SET version=56",[])?;}
     if version<=56 {super::material_plan::migrate_cad_provenance(&tx)?;tx.execute("UPDATE schema_version SET version=57",[])?;}
+    if version <= 57 {
+        tx.execute_batch("ALTER TABLE prostheses ADD COLUMN product_line TEXT NOT NULL DEFAULT '';
+            ALTER TABLE prostheses ADD COLUMN product_series TEXT NOT NULL DEFAULT '';
+            ALTER TABLE prostheses ADD COLUMN material_structure TEXT NOT NULL DEFAULT '';
+            UPDATE schema_version SET version=58;")?;
+    }
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -657,6 +663,28 @@ UPDATE schema_version SET version=22;")?;}
     super::reference::seed_staff_functions(&tx)?;
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+// Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
+pub(crate) fn synthetic_legacy(c:&Connection,target:i64){
+    for (v,sql) in [
+        (58,"ALTER TABLE prostheses DROP COLUMN product_line; ALTER TABLE prostheses DROP COLUMN product_series; ALTER TABLE prostheses DROP COLUMN material_structure;"),
+        (57,"DROP TABLE material_recipe_cad_sources;"),
+        (56,"DROP TABLE cad_stock_mappings;"),
+        (55,"DROP TABLE digital_asset_revisions;"),
+        (54,"CREATE TABLE order_drafts(account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, revision INTEGER NOT NULL CHECK(revision>0), payload TEXT NOT NULL, saved_at TEXT NOT NULL DEFAULT(datetime('now')));"),
+        (53,"DROP TABLE order_drafts;"),
+        (52,"DROP TABLE digital_asset_links; DROP TABLE digital_assets;"),
+        (51,"DROP TABLE actual_overhead_allocations;"),
+        (50,"DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates;"),
+        (49,"DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id;"),
+        (48,"DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources;"),
+        (47,"DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans;"),
+        (46,"DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions;"),
+        (45,"DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id; DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;")
+    ]{if target<v{c.execute_batch(sql).unwrap();}}
+    c.execute("UPDATE schema_version SET version=?1",[target]).unwrap();
 }
 
 #[cfg(test)]
@@ -700,27 +728,8 @@ mod migration_integrity_tests{
          "SELECT amount_minor FROM production_cost_entries WHERE prosthesis_id=902",
          "SELECT COUNT(*) FROM production_cost_review WHERE prosthesis_id=902"].iter().map(|sql|c.query_row(sql,[],|r|r.get::<_,i64>(0)).unwrap()).collect()
     }
-    // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
-    fn synthetic_legacy(c:&Connection,target:i64){
-        for (v,sql) in [
-            (57,"DROP TABLE material_recipe_cad_sources;"),
-            (56,"DROP TABLE cad_stock_mappings;"),
-            (55,"DROP TABLE digital_asset_revisions;"),
-            (54,"CREATE TABLE order_drafts(account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, revision INTEGER NOT NULL CHECK(revision>0), payload TEXT NOT NULL, saved_at TEXT NOT NULL DEFAULT(datetime('now')));"),
-            (53,"DROP TABLE order_drafts;"),
-            (52,"DROP TABLE digital_asset_links; DROP TABLE digital_assets;"),
-            (51,"DROP TABLE actual_overhead_allocations;"),
-            (50,"DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates;"),
-            (49,"DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id;"),
-            (48,"DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources;"),
-            (47,"DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans;"),
-            (46,"DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions;"),
-            (45,"DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id; DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;")
-        ]{if target<v{c.execute_batch(sql).unwrap();}}
-        c.execute("UPDATE schema_version SET version=?1",[target]).unwrap();
-    }
     #[test]fn recent_versions_preserve_finances_and_integrity(){
-        for old in 44..=57{
+        for old in 44..=SCHEMA_VERSION{
             let mut c=Connection::open_in_memory().unwrap();
             initialize_connection(&mut c).unwrap();
             let expected_schema=schema(&c);

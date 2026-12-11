@@ -18,7 +18,26 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
         }
     }
 }
-pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
+pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
+    if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
+    let before=a.message.clone();
+    let task=update_inner(a,msg);
+    if a.message!=before{
+        a.feedback_token=crate::pdf_viewer::next_token();
+        if transient_feedback(&a.message){
+            let token=a.feedback_token;
+            let (tx,rx)=futures_channel::oneshot::channel();
+            std::thread::spawn(move||{std::thread::sleep(std::time::Duration::from_secs(5));let _=tx.send(());});
+            return Task::batch([task,Task::perform(async move{let _=rx.await;},move |_|Message::DismissFeedback(token))]);
+        }
+    }
+    task
+}
+fn transient_feedback(message:&str)->bool{
+    // Conservative allowlist: unknown/errors/mixed outcomes stay until dismissed.
+    message.starts_with("Copie PDF enregistrée : ")||message.starts_with("PDF ouvert dans l’application par défaut.")||message.trim().ends_with(" page(s) transmise(s) au spouleur Windows. Vérifiez la file pour le résultat final.")||matches!(message.trim(),"Commande créée."|"Commande modifiée."|"Prescription enregistrée."|"Photo enregistrée."|"Fichier associé."|"Classement enregistré."|"Commande retrouvée."|"Saisie annulée."|"Impression annulée."|"Coordonnées enregistrées."|"Préférence enregistrée.")
+}
+fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::LinkedRevisionRegistered(token,order,result)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;a.revision_source=None;a.revision_comparison=None;
@@ -339,15 +358,16 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
     if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;return Task::none();}
-    if let Message::RotateMesh(step)|Message::ZoomMesh(step)=&msg{
+    if let Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::ResetMesh=&msg{
         if let Some((order,id,_))=&a.digital_preview{
             if !preview_visible(a,*order,*id){a.digital_preview=None;return Task::none();}
         }
         if let Some((_,_,preview))=&mut a.digital_preview{
             if let Some(mesh)=&preview.mesh{
                 match &msg{
-                    Message::RotateMesh(_)=>preview.yaw=(preview.yaw+*step as f32*0.35).rem_euclid(std::f32::consts::TAU),
-                    Message::ZoomMesh(_)=>preview.zoom=(preview.zoom+*step as f32*0.2).clamp(0.6,2.0),
+                    Message::RotateMesh(step)=>preview.yaw=(preview.yaw+*step as f32*0.35).rem_euclid(std::f32::consts::TAU),
+                    Message::ZoomMesh(step)=>preview.zoom=(preview.zoom+*step as f32*0.2).clamp(0.6,2.0),
+                    Message::ResetMesh=>{preview.yaw=0.65;preview.zoom=1.0;},
                     _=>unreachable!(),
                 }
                 let (width,height,rgba)=crate::mesh_viewer::render_preview(mesh,preview.yaw,preview.zoom);
@@ -392,7 +412,11 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         if !authorized{*a=start();return Task::none();}
         a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
         a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
-        a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());
+        if let Some((order,_))=a.digital_drop_order.clone(){
+            if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
+            a.message=format!("{count} élément(s) associé(s) à la commande. {} échec(s).",failures.len());
+        }else{a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());}
+        if failures.is_empty(){a.digital_drop_order=None;}
         if a.page==Page::DigitalInbox{if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
         return Task::none();
     }
@@ -530,17 +554,52 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         a.digital_job=Some(token);
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Export interrompu.".into()))},move|result|Message::LinkedExportFinished(token,result));
     }
-    // Queue global drops for explicit review; never copy directly into a selected order.
+    // Capture the active order at first drop; never infer a destination at confirmation.
     match &msg{
+        Message::PickReceptionFiles=>{
+            if a.page!=Page::Orders || !a.rx.editor.is_new_order() || a.rx.cancel_confirm || a.rx.file_picker.is_some() || !pdf_session_valid(a){return Task::none();}
+            let token=crate::pdf_viewer::next_token();
+            let (sender,receiver)=futures_channel::oneshot::channel();
+            let picker=std::thread::Builder::new().name("novalab-reception-files".into()).spawn(move||{
+                let paths=rfd::FileDialog::new().set_title("Joindre des fichiers à la commande").pick_files().unwrap_or_default();
+                let _=sender.send(paths);
+            });
+            if let Err(e)=picker{a.message=e.to_string();return Task::none();}
+            a.rx.file_picker=Some(token);
+            return Task::perform(async move{receiver.await.unwrap_or_default()},move|paths|Message::ReceptionFilesPicked(token,paths));
+        },
+        Message::ReceptionFilesPicked(token,paths)=>{
+            if a.rx.file_picker==Some(*token) {
+                a.rx.file_picker=None;
+                if pdf_session_valid(a){super::prescription::stage_files(a,paths.iter().cloned());}
+            }
+            return Task::none();
+        },
+        Message::RemoveReceptionFile(index)=>{
+            if a.page==Page::Orders && a.rx.editor.is_new_order() && !a.rx.cancel_confirm && *index<a.rx.staged_files.len(){
+                a.rx.staged_files.remove(*index);
+            }
+            return Task::none();
+        },
         Message::DroppedCaseFile(path)=>{
             if a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
             if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+            if a.page==Page::Orders && a.rx.editor.is_new_order(){
+                super::prescription::stage_files(a,std::iter::once(path.clone()));
+                return Task::none();
+            }
+            if a.rx.editor.is_open()||a.production.editor.is_open(){a.message="Terminez la saisie avant d’importer des fichiers.".into();return Task::none();}
+            if a.digital_drop.is_empty(){
+                let order=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+                a.digital_drop_order=match order{Some(id)=>match database::order_reference(db,id){Ok(reference)=>Some((id,reference)),Err(_)=>{a.message="Commande indisponible.".into();return Task::none();}},None=>None};
+                a.digital_error.clear();
+            }
             if !a.digital_drop.iter().any(|entry|&entry.path==path){if a.digital_drop.len()<crate::digital_storage::max_items(){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path.clone()));}else{a.message="Limite de 500 éléments atteinte.".into();}}
             return Task::none();
         },
-        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_error.clear();return Task::none();},
-        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}return Task::none();},
+        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_drop_order=None;a.digital_error.clear();return Task::none();},
+        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}if a.digital_drop.is_empty(){a.digital_drop_order=None;a.digital_error.clear();}return Task::none();},
         Message::DigitalAllowDuplicate(i,allow)=>{if let Some(entry)=a.digital_drop.get_mut(*i){if entry.duplicate_detected{entry.allow_duplicate=*allow;}}return Task::none();},
         Message::DigitalCategory(i,category)=>{if let Some(entry)=a.digital_drop.get_mut(*i){entry.category=*category;}return Task::none();},
         Message::ConfirmDigitalImport=>{
@@ -548,7 +607,9 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
             if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){a.digital_error="Session indisponible.".into();return Task::none();}
             let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let _=tx.send(crate::digital_storage::import_batch(&db,&account,entries));});
+            let context=a.digital_drop_order.clone();
+            if context.as_ref().is_some_and(|(order,_)|!case_order_selected(a,*order)){a.digital_error="Commande non sélectionnée.".into();return Task::none();}
+            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match context{Some((order,reference))=>crate::digital_storage::import_order_batch(&db,&account,order,&reference,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
             if let Err(e)=worker{a.digital_error=e.to_string();return Task::none();}
             a.digital_job=Some(token);a.digital_error.clear();
             let retry=a.digital_drop.clone();
@@ -652,6 +713,22 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
 
+    if let Message::CommercialChoice(field, None) = &msg {
+        let field = *field;
+        update_state(a, msg);
+        if a.rx.editor.is_open() && !a.rx.cancel_confirm && a.rx.custom_commercial.contains(field) {
+            return iced::widget::text_input::focus(iced::widget::text_input::Id::new(field));
+        }
+        return Task::none();
+    }
+    if matches!(&msg,Message::CustomKind|Message::CustomMaterial){
+        let kind=matches!(&msg,Message::CustomKind);
+        update_state(a,msg);
+        if a.rx.editor.is_open()&&!a.rx.cancel_confirm&&if kind{a.rx.rx_custom_kind}else{a.rx.rx_custom_material}{
+            return iced::widget::text_input::focus(iced::widget::text_input::Id::new(if kind{"rx-custom-kind"}else{"rx-custom-material"}));
+        }
+        return Task::none();
+    }
     if matches!(&msg,Message::OpenConsumption(_)){
         update_state(a,msg);
         return if a.production.consumption.is_some(){iced::widget::text_input::focus(iced::widget::text_input::Id::new("production-material-scanner"))}else{Task::none()};
@@ -696,6 +773,27 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         },
         Message::UpdatesChecked(result)=>{a.update_busy=false;match result{Ok(Some(v))=>{a.update_status=format!("Build {} disponible",v.build);a.update_available=Some(v);},Ok(None)=>a.update_status="Aucune mise à jour disponible sur ce canal.".into(),Err(e)=>a.update_status=e}return Task::none();},
         Message::UpdateDownloaded(result)=>{a.update_busy=false;match result{Ok(v)=>{a.update_downloaded=Some(v);a.update_status="Téléchargement vérifié. Confirmez l’installation.".into();},Err(e)=>a.update_status=e}return Task::none();},
+        Message::MigrateLegacy(name)=>return super::documents::migrate_legacy(a,name),
+        Message::LegacyMigrated(token,order,result)=>{
+            if a.documents.case_job!=Some(token){return Task::none();}
+            a.documents.case_job=None;
+            if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,old)|auth::current(db,old.id).is_ok_and(|new|new.session_version==old.session_version&&new.role==old.role)){return Task::none();}
+            if case_order_selected(a,order){if let Some((db,actor))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,actor,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
+            a.message=match result{Ok(true)=>"Copie enregistrée dans le dossier numérique ; original conservé.".into(),Ok(false)=>"Ce contenu est déjà enregistré dans la commande.".into(),Err(e)=>e};
+            return Task::none();
+        },
+        Message::CaseFilesPicked(token,order,reference,paths)=>{
+            if a.documents.case_job!=Some(token){return Task::none();}
+            a.documents.case_job=None;
+            if !case_order_selected(a,order)||a.rx.editor.is_open()||a.production.editor.is_open()||!a.digital_drop.is_empty(){return Task::none();}
+            let Some((db,account))=a.path.as_ref().zip(a.account.as_ref())else{return Task::none();};
+            if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role)||database::order_reference(db,order).ok().as_deref()!=Some(reference.as_str()){return Task::none();}
+            if paths.is_empty(){return Task::none();}
+            if paths.len()>crate::digital_storage::max_items(){a.message="Limite de 500 éléments par import.".into();return Task::none();}
+            a.digital_drop_order=Some((order,reference));a.digital_error.clear();
+            for path in paths{if !a.digital_drop.iter().any(|e|e.path==path){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path));}}
+            return Task::none();
+        },
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
         Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::DigitalAllowDuplicate(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)|Message::DigitalRecoveryFinished(..)=>return Task::none(),
@@ -705,9 +803,10 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.session_version==old.session_version&&allowed(new.role,&Message::ImportCaseFile)));
             if !authorized{*a=start();return Task::none();}
             if a.documents.case_order==Some(order)&&a.documents.case_folder==Some(folder){reload_case(a);}
+            if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
             a.message=match result{
                 Ok((0,errors)) if errors.is_empty()=>"Import annulé.".into(),
-                Ok((n,errors))=>format!("{n} fichier(s) copié(s). {}",errors.join(" | ")),
+                Ok((n,errors))=>format!("{n} fichier(s) associé(s) à la commande. {}",errors.join(" | ")),
                 Err(e)=>e
             };
             return Task::none();
@@ -722,6 +821,23 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
             if a.documents.pdf_io_job!=Some(token){return Task::none();}
             a.documents.pdf_io_job=None;
             if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.documents.pdf{v.io_status=status.clone();}a.message=status;}
+        },
+        Message::OpenPrintChooser(order,prosthesis)=>{
+            if !pdf_session_valid(a)||!matches!(a.page,Page::Orders|Page::Production)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some()||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.production.editor.is_open(){return Task::none();}
+            a.documents.print_choice=Some((order,prosthesis,crate::pdf_viewer::PrintFormat::A4));
+            return Task::none();
+        },
+        Message::ClosePrintChooser=>{a.documents.print_choice=None;return Task::none();},
+        Message::ChoosePrintFormat(format)=>{if let Some(choice)=a.documents.print_choice.as_mut(){choice.2=format;}return Task::none();},
+        Message::PreviewPrintChoice=>{
+            let Some((order,prosthesis,format))=a.documents.print_choice.take()else{return Task::none();};
+            if !pdf_session_valid(a)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some(){return Task::none();}
+            let action=match format{crate::pdf_viewer::PrintFormat::Ticket=>Message::ExportThermal(order,prosthesis),crate::pdf_viewer::PrintFormat::A4=>Message::ExportNavette(order,prosthesis),crate::pdf_viewer::PrintFormat::Barcode=>Message::ExportLabel(order)};
+            if !allowed(a.account.as_ref().unwrap().role,&action)||!super::permissions::workspace_allowed(a.page,&action){return Task::none();}
+            a.documents.pdf=None;
+            update_state(a,action);
+            if let Some(v)=a.documents.pdf.as_mut(){v.actual_size=a.path.as_ref().map(|db|crate::pdf_viewer::saved_actual(db,&v.path)).unwrap_or(true);}
+            return schedule_pdf(a);
         },
         Message::PrintThermal(order,prosthesis)=>{
             if !pdf_session_valid(a)||!allowed(a.account.as_ref().unwrap().role,&msg)||!super::permissions::workspace_allowed(a.page,&msg)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some(){return Task::none();}
@@ -742,10 +858,11 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>{
             if !pdf_session_valid(a)||a.documents.pdf_io_job.is_some(){return Task::none();}
             let Some(v)=&a.documents.pdf else{return Task::none();};
-            let path=v.path.clone();let actual=v.actual_size;let token=crate::pdf_viewer::next_token();
+            let path=v.path.clone();let actual=v.actual_size;let db=a.path.clone();let token=crate::pdf_viewer::next_token();
+            if matches!(&msg,Message::PdfPrint){if let Some(db)=a.path.as_ref(){if let Err(e)=crate::pdf_viewer::save_actual(db,&path,actual){a.message=format!("Préférence d’impression non enregistrée : {e}");}}}
             let (tx,rx)=futures_channel::oneshot::channel();
             let worker=std::thread::Builder::new().name("novalab-pdf-action".into()).spawn(move||{
-                let result=match msg{Message::PdfPrint=>crate::pdf_viewer::print(&path,actual),Message::PdfSave=>crate::pdf_viewer::save_copy(&path,false),Message::PdfShare=>crate::pdf_viewer::save_copy(&path,true),_=>crate::pdf_viewer::open(&path)};
+                let result=match msg{Message::PdfPrint=>crate::pdf_viewer::print(&path,actual,db.as_deref()),Message::PdfSave=>crate::pdf_viewer::save_copy(&path,false),Message::PdfShare=>crate::pdf_viewer::save_copy(&path,true),_=>crate::pdf_viewer::open(&path)};
                 let _=tx.send(result);
             });
             if let Err(e)=worker{a.message=e.to_string();return Task::none();}
@@ -813,7 +930,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     // account against SQLite on every actual operation, including save.
     if matches!(&msg,Message::ToothDragEnd){a.rx.tooth_drag=None;return;}
     if matches!(&msg,Message::ToothDragEnter(_))&&a.rx.tooth_drag.is_none(){return;}
-    let draft_only=a.rx.editor.is_open()&&matches!(&msg,Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::Shade(_)|Message::Teeth(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Technician(_)|Message::CustomKind|Message::CustomMaterial|Message::ToggleRxAdvanced|Message::ToggleRxUnits|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::ClientQuery(_)|Message::Dentist(_)|Message::ShiftCalendar(_)|Message::CalendarDay(_));
+    let draft_only=a.rx.editor.is_open()&&matches!(&msg,Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::Shade(_)|Message::Teeth(_)|Message::ToggleTooth(_)|Message::ClearTeeth|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Technician(_)|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::ToggleRxAdvanced|Message::ToggleRxUnits|Message::Reference(_)|Message::Due(_)|Message::Notes(_)|Message::ClientQuery(_)|Message::Dentist(_)|Message::ShiftCalendar(_)|Message::CalendarDay(_));
     let account=if draft_only{a.account.as_ref().unwrap().clone()}else{match auth::current(p,id){Ok(u)=>u,Err(_)=>{*a=start();a.message="Session fermée.".into();return;}}};
     if a.account.as_ref().is_some_and(|u|u.session_version!=account.session_version||u.role!=account.role){*a=start();a.message="Session expirée.".into();return;}
     let role=account.role;
@@ -828,6 +945,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     };
     if target.is_some_and(|id|!a.production.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
+        Message::PickReceptionFiles|Message::ReceptionFilesPicked(..)|Message::RemoveReceptionFile(_)|Message::DismissFeedback(_)|Message::OpenPrintChooser(..)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>{},
         Message::PdfClose=>a.documents.pdf=None,
         Message::PdfExpand=>{if let Some(v)=&mut a.documents.pdf{v.expanded=!v.expanded;}},
         Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.20,0.80));}},
@@ -942,7 +1060,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 match result{Ok(())=>{a.order_metadata_edit=None;a.rx.received.clear();a.rx.due.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.calendar=None;a.message="Commande modifiée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Modification impossible (commande livrée, facturée ou données invalides) : {e}")}
             }
         },
-        action @ (Message::OpenPrescription(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
+        action @ (Message::RepeatOrder(..)|Message::OpenPrescription(_)|Message::DentalDbPrefill(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
@@ -972,15 +1090,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Err(rusqlite::Error::QueryReturnedNoRows)=>a.message="Aucune commande ne correspond à cette référence.".into(),
                 Err(e)=>a.message=e.to_string()
             }
-        },
-        Message::ExportWorkOrder(order)=>{
-            let result=(||->Result<std::path::PathBuf,String>{
-                let o=database::load_orders(p).map_err(|e|e.to_string())?.into_iter().find(|o|o.id==order).ok_or("Commande introuvable")?;
-                let items=database::load_prostheses(p,order).map_err(|e|e.to_string())?;
-                let root=crate::case_files::ensure(p,order,&o.reference)?;
-                crate::invoice_pdf::export_work_order(&root.join("01_Prescription"),&o,&items).map_err(|e|e.to_string())
-            })();
-            a.message=match result{Ok(path)=>{let status=format!("Bon de travail créé : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Export impossible : {e}")};
         },
         Message::ToggleRegistry(id)=>{
             let valid=match a.page{Page::Dentists=>a.dentists.iter().any(|d|d.id==id&&(role==Role::Admin||d.active)),Page::Personnel=>a.personnel.iter().any(|p|p.id==id),Page::Accounts=>a.accounts.iter().any(|u|u.id==id),Page::Catalogue=>a.catalog.catalogue.iter().any(|c|c.id==id),_=>false};

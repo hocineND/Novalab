@@ -259,11 +259,8 @@ mod tests {
     #[test] fn migration_keeps_legacy_stock(){
         let mut c=Connection::open_in_memory().unwrap();
         super::super::initialize_connection(&mut c).unwrap();
-        // Reconstruct schema 44, including removal of the later digital registry (schema 52).
-        c.execute_batch("DROP TABLE material_recipe_cad_sources; DROP TABLE cad_stock_mappings; DROP TABLE digital_asset_revisions; DROP TABLE digital_asset_links; DROP TABLE digital_assets; DROP TABLE actual_overhead_allocations; DROP TABLE production_estimate_lines; DROP TABLE production_estimates; DROP TABLE production_recipe_lines; DROP TABLE production_recipe_revisions; DROP TABLE overhead_rates; DROP INDEX notification_identity_request; ALTER TABLE notifications DROP COLUMN identity_request_id; DROP TABLE resource_usage; DROP TABLE resource_rates; DROP TABLE cost_resources; DROP TABLE prescription_material_lines; DROP TABLE prescription_material_plans; DROP TABLE material_plan_lines; DROP TABLE material_plan_revisions; DROP INDEX stock_item_variant; ALTER TABLE stock_items DROP COLUMN variant_id;
-            DROP TABLE product_sources; DROP TABLE product_variant_attributes; DROP TABLE product_variants;
-            UPDATE schema_version SET version=44;
-            INSERT INTO stock_items(id,name,unit,threshold) VALUES(81,'Legacy','g',1000);
+        super::super::synthetic_legacy(&c,44);
+        c.execute_batch("INSERT INTO stock_items(id,name,unit,threshold) VALUES(81,'Legacy','g',1000);
             INSERT INTO stock_lots(id,item_id,batch,balance,unit_cost_minor) VALUES(82,81,'LOT',25000,123);
             INSERT INTO stock_movements(lot_id,delta,reason) VALUES(82,25000,'Test');
             INSERT INTO stock_barcodes(code,item_id,package_quantity) VALUES('001',81,25000);").unwrap();
