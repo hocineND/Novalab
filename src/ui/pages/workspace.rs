@@ -952,12 +952,12 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         for p in &a.inspected_prostheses{
             details=details.push(management_panel(column![text(&p.kind).size(theme::HEADING),text(format!("{} · FDI {}",p.material,p.teeth)),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {}",p.shade)),text(database::stage_label(&p.stage)).size(theme::BODY)].spacing(theme::SPACE)));
         }
-        details=details.push(text("Fichiers numériques : consultez le dossier associé à la commande.").size(theme::CAPTION)).push(button("Boîte numérique").style(theme::secondary).on_press(Message::Navigate(crate::Page::DigitalInbox)));
+        details=details.push(linked_panel(a,o.id,&a.inspected_prostheses));
     }else{details=details.push(text("Sélectionnez un travail pour afficher sa prescription.").size(theme::CAPTION));}
     let left=container(patients).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(2));
     let middle=container(jobs).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(3));
     let right=container(details).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(4));
-    if a.window_width>=1100.0{body=body.push(row![left,middle,right].spacing(theme::SPACE));}
+    if a.window_width>=1100.0{body=body.push(row![left,middle].spacing(theme::SPACE)).push(right);}
     else{body=body.push(column![left,middle,right].spacing(theme::SPACE));}
     body
 }

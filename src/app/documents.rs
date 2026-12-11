@@ -18,7 +18,7 @@ pub(super) fn reload_case(a:&mut App){
 
 pub(super) fn case_order_selected(a:&App,order:i64)->bool{
     match a.page{
-        Page::Orders=>a.inspected_order==Some(order),
+        Page::Orders|Page::Dossiers=>a.inspected_order==Some(order),
         Page::Production=>a.production.order==Some(order),
         _=>false,
     }
