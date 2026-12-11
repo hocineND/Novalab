@@ -19,6 +19,12 @@ pub(super) fn can_leave_editor(a:&mut App)->bool{
 pub(super) fn clear_case_selection(a:&mut App){
     a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
 }
+pub(super) fn clear_dossier_selection(a:&mut App){
+    clear_case_selection(a);
+    a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();
+    a.digital_order=None;a.digital_linked.clear();a.digital_preview=None;a.digital_preview_job=None;
+    a.revision_source=None;a.revision_comparison=None;a.documents.pdf=None;
+}
 pub(super) fn leave_workspace(a:&mut App){
     let catalogue_review=a.cad_mapping.review.take();
     a.cad_mapping=Default::default();

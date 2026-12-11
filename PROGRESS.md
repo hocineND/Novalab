@@ -1,7 +1,5 @@
 # Novalab — development checkpoint
-
-Baseline: 84b881aeb9632c0620f9ee10e83d8977013e7b33 on `dev`.
-Active phase: R1 — Dossier maître.
-Completed before this session: initial Dossiers workspace and connected laboratory workflow navigation; this is not yet a complete case dossier.
-Validation: attempted `cargo check --locked --all-targets`; blocked because Cargo is unavailable in this workspace. No R1 source changes from this attempt were retained or committed.
-Next: restore Rust tooling, then connect the selected case in Dossiers to the existing linked digital dossier and prescription editor with permissions and explicit-save protections. Do not start R2 or publish a release.
+- Completed: R1 case selection now checks the existing edit/import guard and clears stale files, previews, revision comparison, PDF and history when switching cabinet, patient or order.
+- Validation: Rust 1.100.1 installed; Linux test compilation and suite passed after one corrective pass: 226 passed, 0 failed, 2 ignored (`cargo test --features rfd/xdg-portal,rfd/async-std --no-fail-fast`). Windows runtime acceptance remains pending.
+- Next: connect the existing digital dossier and prescription editing to Dossiers, then production, costs, consumption, delivery and history; R1 remains incomplete.
+- Blockers: no local tooling blocker remains. No release published; work remains exclusively on dev.
