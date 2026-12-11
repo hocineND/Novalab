@@ -47,6 +47,7 @@ struct Utility{
     settings_open:bool,
     dock_placement:DockPlacement,
     dock_menu:Option<DockMenu>,
+    window_width:f32,
     dark:bool,
     accent:String,
 }
@@ -64,6 +65,7 @@ enum Message{
     Add,
     ToggleModels,
     ToggleSettings,
+    WindowResized(f32),
     DockPlacement(DockPlacement),
     DockMenu(DockMenu),
     ToggleTheme,
@@ -187,6 +189,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         state.status="Terminez d’abord la sélection de fichiers.".into();
         return Task::none();
     }
+    if let Message::WindowResized(width)=&message{state.window_width=*width;return Task::none();}
     if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)|Message::IntegrityFinished(..)){return Task::none();}
     match message{
         Message::Integrity=>{
@@ -241,6 +244,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::ClearTexture=>{state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;},
         Message::ToggleModels=>state.models_open=!state.models_open,
         Message::ToggleSettings=>state.settings_open=!state.settings_open,
+        Message::WindowResized(_)=>{},
         Message::DockPlacement(placement)=>{state.dock_placement=placement;state.dock_menu=None;},
         Message::DockMenu(menu)=>state.dock_menu=if state.dock_menu==Some(menu){None}else{Some(menu)},
         Message::ToggleTheme=>state.dark=!state.dark,
@@ -347,6 +351,20 @@ fn models_panel(state:&Utility)->Element<'_,Message>{
     }
     container(scrollable(list).height(Length::Fill)).width(215).height(Length::Fill).padding(6).style(crate::ui::theme::panel).into()
 }
+// Conservative logical-pixel budget: icon buttons are 36px plus gaps;
+// labels add text width and padding. Hide labels from secondary to primary
+// when space is limited. Keep scrolling as a last resort for icon-only docks.
+fn dock_labels(width:f32,models_open:bool,extra_tools:usize)->[bool;4]{
+    let available=(width-if models_open{245.0}else{24.0}).max(0.0);
+    // 2 scene + 3 camera + 12 standard tools, plus optional curve/texture.
+    let mut remaining=available-(17+extra_tools) as f32*38.0-12.0;
+    let mut labels=[false;4];
+    // Priority: view, projection, rotation, models count.
+    for (index,cost) in [(0,68.0),(1,108.0),(2,115.0),(3,74.0)]{
+        if remaining>=cost{labels[index]=true;remaining-=cost;}
+    }
+    labels
+}
 fn view(state:&Utility)->Element<'_,Message>{
     let dark=state.dark;
     let can_pick=!state.loading&&!state.texture_loading&&state.picker.is_none();
@@ -365,6 +383,7 @@ fn view(state:&Utility)->Element<'_,Message>{
             has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark,
         };
         let horizontal=state.dock_placement.horizontal();
+        let labels=if horizontal{dock_labels(state.window_width,state.models_open,usize::from(tool_state.has_curves)+usize::from(tool_state.has_texture))}else{[false;4]};
         let orientation=mesh_viewer::gpu::current_orientation(state.camera.yaw,state.camera.pitch);
         let view_label=if orientation=="Libre"{"Vue libre"}else{orientation};
         let projection_label=state.projection.to_string();
@@ -372,22 +391,17 @@ fn view(state:&Utility)->Element<'_,Message>{
         let models_label=format!("Modèles ({})",state.models.len());
         let scene_items=vec![
             toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
-            toolbar::setting("list","Afficher / masquer les modèles",&models_label,dark,state.models_open,horizontal,Message::ToggleModels),
+            toolbar::setting("list","Afficher / masquer les modèles",&models_label,dark,state.models_open,labels[3],Message::ToggleModels),
         ];
         let camera_items=vec![
-            toolbar::setting("mesh_view","Choisir une vue",view_label,dark,state.dock_menu==Some(DockMenu::View),horizontal,Message::DockMenu(DockMenu::View)),
-            toolbar::setting("mesh_projection","Changer de projection",&projection_label,dark,state.projection==Projection::Perspective,horizontal,Message::Projection(if state.projection==Projection::Orthographic{Projection::Perspective}else{Projection::Orthographic})),
-            toolbar::setting("mesh_rotation","Choisir la rotation",&rotation_label,dark,state.dock_menu==Some(DockMenu::Rotation),horizontal,Message::DockMenu(DockMenu::Rotation)),
+            toolbar::setting("mesh_view","Choisir une vue",view_label,dark,state.dock_menu==Some(DockMenu::View),labels[0],Message::DockMenu(DockMenu::View)),
+            toolbar::setting("mesh_projection","Changer de projection",&projection_label,dark,state.projection==Projection::Perspective,labels[1],Message::Projection(if state.projection==Projection::Orthographic{Projection::Perspective}else{Projection::Orthographic})),
+            toolbar::setting("mesh_rotation","Choisir la rotation",&rotation_label,dark,state.dock_menu==Some(DockMenu::Rotation),labels[2],Message::DockMenu(DockMenu::Rotation)),
         ];
         let tools:Vec<Element<'_,Message>>=toolbar::dock_items(tool_state).into_iter().map(|item|item.map(Message::Toolbar)).collect();
         let dock:Element<'_,Message>=if horizontal{
-            // Keep the three labelled camera controls together. Other tools
-            // have their own compact row, rather than scrolling camera labels
-            // out of sight when the window is narrow.
-            let scene_and_tools=scene_items.into_iter().chain(tools);
-            let camera=crate::ui::horizontal(row(camera_items).spacing(2).align_y(iced::Alignment::Center));
-            let actions=crate::ui::horizontal(row(scene_and_tools).spacing(2).align_y(iced::Alignment::Center));
-            container(column![camera,actions].spacing(2)).width(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
+            let items=scene_items.into_iter().chain(camera_items).chain(tools);
+            container(crate::ui::horizontal(row(items).spacing(2).align_y(iced::Alignment::Center))).width(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
         }else{
             let items=scene_items.into_iter().chain(camera_items).chain(tools);
             container(scrollable(column(items).spacing(2)).height(Length::Fill)).width(48).height(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
@@ -467,7 +481,7 @@ pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
         // Read the same Windows-user appearance preferences without opening SQLite.
         let db=crate::database::database_path().ok();
         let (mode,accent)=crate::appearance::preferences(db.as_deref());
-        let mut state=Utility{dark:crate::appearance::is_dark(&mode),accent,..Default::default()};
+        let mut state=Utility{dark:crate::appearance::is_dark(&mode),accent,window_width:1024.0,..Default::default()};
         let task=load(&mut state,paths.clone());
         (state,task)
     },update,view)
@@ -476,6 +490,7 @@ pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
         .window(iced::window::Settings{icon:iced::window::icon::from_rgba(crate::brand::rgba(64),64,64).ok(),..Default::default()})
         .theme(|state:&Utility|crate::ui::theme::palette(state.dark,&state.accent))
         .subscription(|_:&Utility|iced::event::listen_with(|event,_,_|match event{
+            iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width)),
             iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::Load(vec![path])),
             _=>None,
         }))
@@ -498,6 +513,13 @@ mod tests{
         let mut state=Utility{picker:Some(Picker::Add),..Default::default()};
         let _=update(&mut state,Message::Picked(Picker::Open,vec![PathBuf::from("other.stl")]));
         assert_eq!(state.picker,Some(Picker::Add));assert!(!state.loading);
+    }
+    #[test]fn dock_labels_shrink_with_available_width(){
+        assert_eq!(dock_labels(1500.,false,2),[true;4]);
+        assert_eq!(dock_labels(600.,false,0),[false;4]);
+        let wide=dock_labels(1100.,false,0);
+        let narrow=dock_labels(1100.,true,0);
+        assert!(wide.iter().filter(|&&v|v).count()>=narrow.iter().filter(|&&v|v).count());
     }
     #[test]fn dock_labels_only_on_horizontal_edges(){
         assert!(DockPlacement::Bottom.horizontal()&&DockPlacement::Top.horizontal());

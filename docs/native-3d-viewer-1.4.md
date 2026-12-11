@@ -113,3 +113,6 @@ Operator dock correction: Open starts an independent viewer process if a scene e
 
 
 Operator reported freeze specifically when using Open icon. Source correction: replace blocking rfd FileDialog calls in standalone viewer with rfd AsyncFileDialog tasks for Open, Add and texture selection. One picker at a time; cancellation preserves current scene, stale intent ignored, no scene mutation while picker pending. Independent window semantics preserved. Runtime cause not proven; verify opening/cancelling picker, opening another scene and closing viewer on the affected PC. Move Modèles toggle into dock, keep three icon-plus-text camera controls together in horizontal dock and icon-only side dock; retain all model actions. No new dependencies. Compile/runtime validation pending.
+
+
+Dock correction: one horizontal row, ordered Add, Modèles, view, projection, rotation, inspection tools. Responsive logical window width and sidebar budget progressively omit labels; horizontal overflow only when necessary. Vertical dock remains icon-only. No second permanent toolbar row. Existing asynchronous file dialogs unchanged. Windows validation pending.
