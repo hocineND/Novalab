@@ -39,7 +39,7 @@ fn dentaldb_prefill_values(row:&crate::integrations::dentaldb::TechnicalRow)->Op
     Some((value(&row.work),value(&row.material),tooth))
 }
 fn dentaldb_catalogue_labels(bytes:&[u8],work:&str,material:&str)->Option<(String,String)>{
-    let snapshot=crate::integrations::catalogue::imported_snapshot(bytes).ok()?;
+    let snapshot=crate::integrations::catalogue::inventory_mapping::imported_snapshot(bytes).ok()?;
     let catalogue=snapshot.catalogue();
     if catalogue.work_index.pair(&catalogue.material_index,work,material)!=crate::integrations::catalogue::PairEvidence::Declared{return None;}
     let work_label=crate::integrations::catalogue::labels::label(crate::integrations::catalogue::labels::Domain::Work,crate::integrations::catalogue::labels::Language::French,work);
