@@ -23,6 +23,10 @@ struct Utility{
     generation:i64,
     loading:bool,
     pending:Vec<PathBuf>,
+    texture:Option<Arc<mesh_viewer::texture::Image>>,
+    texture_visible:bool,
+    texture_name:String,
+    texture_loading:bool,
 }
 impl Utility{
     fn measurement_available(&self)->bool{
@@ -35,6 +39,10 @@ impl Utility{
 #[derive(Debug,Clone)]
 enum Message{
     Open,
+    OpenTexture,
+    TextureLoaded(i64,String,Result<Arc<mesh_viewer::texture::Image>,String>),
+    ToggleTexture,
+    ClearTexture,
     Load(Vec<PathBuf>),
     Loaded(i64,SceneResult),
     Remove(usize),
@@ -95,6 +103,7 @@ fn job(state:&mut Utility,work:impl FnOnce(Vec<LocalModel>)->SceneResult+Send+'s
     let id=state.generation;
     let models=state.models.clone();
     state.loading=true;
+    state.texture_loading=false;
     state.status="Chargement de la scène…".into();
     let (tx,rx)=futures_channel::oneshot::channel();
     if std::thread::Builder::new().name("novaviewer-scene".into()).spawn(move||{
@@ -124,6 +133,31 @@ fn load(state:&mut Utility,paths:Vec<PathBuf>)->Task<Message>{
 fn update(state:&mut Utility,message:Message)->Task<Message>{
     if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)){return Task::none();}
     match message{
+        Message::OpenTexture=>{
+            if state.texture_loading||state.models.len()!=1||!state.mesh.as_ref().is_some_and(|m|m.uv().is_some()){return Task::none();}
+            if let Some(path)=rfd::FileDialog::new().set_title("Choisir la texture UV du modèle")
+                .add_filter("Image PNG ou JPEG",&["png","jpg","jpeg"]).pick_file(){
+                let id=state.generation;let name=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+                let (tx,rx)=futures_channel::oneshot::channel();
+                state.texture_loading=true;
+                if std::thread::Builder::new().name("novaviewer-texture".into()).spawn(move||{
+                    let _=tx.send(mesh_viewer::texture::Image::read(&path).map(Arc::new));
+                }).is_err(){state.texture_loading=false;state.status="Chargement de texture indisponible.".into();return Task::none();}
+                return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Chargement de texture interrompu.".into()))},move|result|Message::TextureLoaded(id,name.clone(),result));
+            }
+        },
+        Message::TextureLoaded(id,name,result) if id==state.generation&&state.texture_loading=>{
+            state.texture_loading=false;
+            match result{
+                Ok(image)=>{state.texture=Some(image);state.texture_name=name;state.texture_visible=true;state.mode=DisplayMode::Solid;
+                    if let Some(model)=state.models.first_mut(){model.style.tint=Tint::Original;}
+                    state.status.clear();},
+                Err(error)=>state.status=error,
+            }
+        },
+        Message::TextureLoaded(..)=>{},
+        Message::ToggleTexture=>{if state.texture.is_some(){state.texture_visible=!state.texture_visible;if state.texture_visible&&state.mode==DisplayMode::Wireframe{state.mode=DisplayMode::Solid;}}},
+        Message::ClearTexture=>{state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;},
         Message::Open=>{
             if let Some(paths)=rfd::FileDialog::new().set_title("Ajouter des modèles 3D")
                 .add_filter("Modèles 3D",&["stl","ply","obj"]).pick_files(){
@@ -136,6 +170,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             match result{
                 Ok((models,mesh))=>{
                     state.models=models;state.mesh=mesh;state.camera=Camera::default();
+                    state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;
                     state.section=Default::default();state.measurement=Default::default();
                     state.mode=if state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){DisplayMode::ScanColors}else{DisplayMode::Solid};
                     state.status.clear();
@@ -153,6 +188,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         },
         Message::Clear=>{
             state.models.clear();state.mesh=None;state.pending.clear();state.status.clear();
+            state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;
             state.generation=state.generation.wrapping_add(1);
             state.camera=Camera::default();state.measurement=Default::default();state.section=Default::default();
         },
@@ -244,6 +280,7 @@ fn view(state:&Utility)->Element<'_,Message>{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
             mode:state.mode,styles:state.models.iter().map(|m|m.style).collect(),projection:state.projection,
             section:state.section,measurement:state.measurement,inspection:state.inspection,
+            texture:if state.texture_visible{state.texture.clone()}else{None},
         }).width(Length::Fill).height(Length::Fill).into();
         let viewport=container(row![surface.map(Message::Input),toolbar::cube(state.camera).map(Message::Toolbar)]
             .align_y(iced::Alignment::Start).height(Length::Fill)).width(Length::Fill).height(Length::Fill)
@@ -256,6 +293,15 @@ fn view(state:&Utility)->Element<'_,Message>{
             workspace=workspace.push(mesh_viewer::contour::view(mesh.clone(),state.section,&styles).map(Message::Section));
         }
         let mut panel=column![tools].spacing(4).height(Length::Fill);
+        if state.models.len()==1&&mesh.uv().is_some(){
+            let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",true,false,(!state.texture_loading).then_some(Message::OpenTexture)),
+                text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : choisir PNG / JPEG"}else{state.texture_name.as_str()}).size(12)].spacing(4).align_y(iced::Alignment::Center);
+            if state.texture.is_some(){
+                bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",true,state.texture_visible,Some(Message::ToggleTexture)))
+                    .push(toolbar::icon("close","Retirer la texture",true,false,Some(Message::ClearTexture)));
+            }
+            panel=panel.push(bar);
+        }
         if state.inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,state.measurement).map(Message::Toolbar));}
         panel.push(row![workspace,models_panel(state)].spacing(8).height(Length::Fill))
             .push(text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13))

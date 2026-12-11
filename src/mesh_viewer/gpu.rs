@@ -86,7 +86,7 @@ impl std::fmt::Display for Projection{
         f.write_str(match self{Self::Orthographic=>"Orthographique",Self::Perspective=>"Perspective"})
     }
 }
-pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>,pub projection:Projection,pub section:super::section::Section,pub measurement:super::measurement::Measurement,pub inspection:super::inspection::Options}
+pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>,pub projection:Projection,pub section:super::section::Section,pub measurement:super::measurement::Measurement,pub inspection:super::inspection::Options,pub texture:Option<Arc<super::texture::Image>>}
 #[derive(Default)]
 pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option<i64>,i64)>,touches:Vec<(iced::touch::Finger,Point)>}
 #[derive(Debug,Clone,Copy)]
@@ -173,18 +173,19 @@ impl shader::Program<ViewerEvent> for ModelView{
         None
     }
     fn draw(&self,_:&Input,_:mouse::Cursor,_:Rectangle)->Surface{
-        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection,section:self.section,markers:self.measurement.markers(self.camera.zoom),inspection:self.inspection}
+        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection,section:self.section,markers:self.measurement.markers(self.camera.zoom),inspection:self.inspection,texture:self.texture.clone()}
     }
     fn mouse_interaction(&self,s:&Input,bounds:Rectangle,cursor:mouse::Cursor)->mouse::Interaction{
         if s.drag.is_some(){mouse::Interaction::Grabbing}else if cursor.is_over(bounds)&&self.measurement.enabled{mouse::Interaction::Crosshair}else if cursor.is_over(bounds){mouse::Interaction::Grab}else{mouse::Interaction::default()}
     }
 }
 #[derive(Debug)]
-pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection,section:super::section::Section,markers:[[f32;4];2],inspection:super::inspection::Options}
-struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>,guides:Option<wgpu::Buffer>,curves:Option<wgpu::Buffer>}
+pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection,section:super::section::Section,markers:[[f32;4];2],inspection:super::inspection::Options,texture:Option<Arc<super::texture::Image>>}
+struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>,guides:Option<wgpu::Buffer>,curves:Option<wgpu::Buffer>,texture:Option<super::texture::Buffers>}
 pub(crate) struct Gpu{
     pipeline:wgpu::RenderPipeline,guides:wgpu::RenderPipeline,curves:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
     depth:Option<([u32;2],wgpu::TextureView)>,mesh:Option<Buffers>,
+    camera_layout:wgpu::BindGroupLayout,format:wgpu::TextureFormat,texture_pipeline:Option<super::texture::Pipeline>,
 }
 fn floats(values:&[f32])->Vec<u8>{values.iter().flat_map(|v|v.to_ne_bytes()).collect()}
 const STRIDE:usize=28;
@@ -265,7 +266,7 @@ impl Gpu{
         let transparent=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main",true);
         let wire=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",false);
         let wire_transparent=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",true);
-        Self{pipeline,guides,curves,transparent,wire,wire_transparent,uniform,group,depth:None,mesh:None}
+        Self{pipeline,guides,curves,transparent,wire,wire_transparent,uniform,group,depth:None,mesh:None,camera_layout:bindings,format,texture_pipeline:None}
     }
     fn upload(&mut self,device:&wgpu::Device,mesh:&Arc<Mesh>){
         if self.mesh.as_ref().and_then(|b|b.source.upgrade()).is_some_and(|m|Arc::ptr_eq(&m,mesh)){return;}
@@ -279,7 +280,7 @@ impl Gpu{
         let mut i=Vec::with_capacity(isize);
         for face in mesh.triangles(){for index in face{i.extend_from_slice(&index.to_ne_bytes());}}
         let indices=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("Novalab triangle indices"),contents:&i,usage:wgpu::BufferUsages::INDEX});
-        self.mesh=Some(Buffers{source:Arc::downgrade(mesh),vertices,indices,count:(mesh.triangles().len()*3) as u32,edges:None,guides:None,curves:None});
+        self.mesh=Some(Buffers{source:Arc::downgrade(mesh),vertices,indices,count:(mesh.triangles().len()*3) as u32,edges:None,guides:None,curves:None,texture:None});
     }
     fn resize(&mut self,device:&wgpu::Device,size:[u32;2]){
         if self.depth.as_ref().is_some_and(|(old,_)|*old==size){return;}
@@ -298,6 +299,16 @@ impl shader::Primitive for Surface{
     fn prepare(&self,gpu:&mut Gpu,device:&wgpu::Device,queue:&wgpu::Queue,bounds:&Rectangle,viewport:&Viewport){
         let size=viewport.physical_size();if size.width==0||size.height==0{return;}
         gpu.resize(device,[size.width,size.height]);gpu.upload(device,&self.mesh);
+        if let Some(b)=gpu.mesh.as_mut(){
+            if b.texture.as_ref().is_some_and(|t|!t.alive()){b.texture=None;}
+            if let Some(image)=&self.texture{
+                if self.mode!=DisplayMode::Wireframe&&self.mesh.uv().is_some()&&self.mesh.members.is_empty()&&
+                    !b.texture.as_ref().is_some_and(|t|t.matches(image)){
+                    let pipeline=gpu.texture_pipeline.get_or_insert_with(||super::texture::Pipeline::new(device,gpu.format,&gpu.camera_layout));
+                    b.texture=super::texture::Buffers::new(device,queue,pipeline,&self.mesh,&vertex_bytes(&self.mesh),image);
+                }
+            }
+        }
         if self.inspection.curves&&!self.mesh.curves().is_empty(){
             if let Some(b)=gpu.mesh.as_mut(){
                 if b.curves.is_none(){
@@ -353,6 +364,22 @@ impl shader::Primitive for Surface{
                 for d in &draws{
                     pass.set_pipeline(if d.alpha<1.0{&gpu.wire_transparent}else{&gpu.wire});pass.set_bind_group(0,&gpu.group,&[]);
                     pass.draw_indexed(d.first*2..d.end*2,0,d.index..d.index+1);
+                }
+            }
+        }else if let (Some(image),Some(texture),Some(pipeline))=(&self.texture,&mesh.texture,&gpu.texture_pipeline){
+            if texture.matches(image){
+                pass.set_vertex_buffer(0,texture.vertices.slice(..));pass.set_bind_group(0,&gpu.group,&[]);
+                pass.set_bind_group(1,&texture.group,&[]);
+                for d in &draws{
+                    pass.set_pipeline(if d.alpha<1.0{&pipeline.transparent}else{&pipeline.opaque});
+                    pass.draw(0..texture.count,0..1);
+                }
+                pass.set_vertex_buffer(0,mesh.vertices.slice(..));
+            }else{
+                pass.set_index_buffer(mesh.indices.slice(..),wgpu::IndexFormat::Uint32);
+                for d in &draws{
+                    pass.set_pipeline(if d.alpha<1.0{&gpu.transparent}else{&gpu.pipeline});pass.set_bind_group(0,&gpu.group,&[]);
+                    pass.draw_indexed(d.first..d.end,0,d.index..d.index+1);
                 }
             }
         }else{

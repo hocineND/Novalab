@@ -34,7 +34,7 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
 fn clipped(p:vec3<f32>) -> bool {
     return dot(p,camera.section.xyz)-camera.section.w < 0.0;
 }
-@fragment fn fs_main(input:Varying,@builtin(front_facing) front:bool) -> @location(0) vec4<f32> {
+fn shade(input:Varying,front:bool,rgb:vec3<f32>) -> vec4<f32> {
     let face=cross(dpdx(input.view_position),dpdy(input.view_position));
     let raw=select(face,input.normal,length(input.normal)>0.00001);
     let n=raw/max(length(raw),0.00000001);
@@ -49,7 +49,10 @@ fn clipped(p:vec3<f32>) -> bool {
     let b=camera.markers[1];
     if a.w>0.0 && distance(input.source_position,a.xyz)<a.w { return vec4<f32>(0.12,0.82,1.0,1.0); }
     if b.w>0.0 && distance(input.source_position,b.xyz)<b.w { return vec4<f32>(1.0,0.66,0.12,1.0); }
-    return vec4<f32>(input.color.rgb*(0.38+0.48*diffuse+0.14*secondary),input.color.a);
+    return vec4<f32>(rgb*(0.38+0.48*diffuse+0.14*secondary),input.color.a);
+}
+@fragment fn fs_main(input:Varying,@builtin(front_facing) front:bool) -> @location(0) vec4<f32> {
+    return shade(input,front,input.color.rgb);
 }
 @fragment fn fs_wire(input:Varying) -> @location(0) vec4<f32> {
     if clipped(input.source_position) { discard; }
@@ -75,4 +78,31 @@ struct GuideVarying {
 @fragment fn fs_curves(input:Varying) -> @location(0) vec4<f32> {
     if clipped(input.source_position) { discard; }
     return vec4<f32>(1.0,0.68,0.18,input.color.a);
+}
+
+// Image texture path uses real UV interpolation and optional tint override.
+@group(1) @binding(0) var scan_image:texture_2d<f32>;
+@group(1) @binding(1) var scan_sampler:sampler;
+struct TextureVarying {
+    @builtin(position) position:vec4<f32>,
+    @location(0) view_position:vec3<f32>,
+    @location(1) normal:vec3<f32>,
+    @location(2) source_position:vec3<f32>,
+    @location(3) uv:vec2<f32>,
+};
+@vertex fn vs_texture(@location(0) p:vec3<f32>,@location(1) n:vec3<f32>,@location(3) uv:vec2<f32>) -> TextureVarying {
+    let v=rotate(p);
+    let w=select(1.0,1.0-0.4*v.z,camera.flags.y>0.5);
+    var out:TextureVarying;
+    out.position=vec4<f32>(camera.screen.xy*w+v.xy*camera.screen.zw,0.5-v.z*0.45,w);
+    out.view_position=v;out.normal=rotate(n);out.source_position=p;out.uv=vec2<f32>(uv.x,1.0-uv.y);
+    return out;
+}
+@fragment fn fs_texture(input:TextureVarying,@builtin(front_facing) front:bool) -> @location(0) vec4<f32> {
+    let rgb=textureSample(scan_image,scan_sampler,input.uv).rgb;
+    let style=camera.styles[0];
+    var surface:Varying;
+    surface.position=input.position;surface.view_position=input.view_position;surface.normal=input.normal;
+    surface.source_position=input.source_position;surface.color=vec4<f32>(select(rgb,style.rgb,style.x>=0.0),style.a);
+    return shade(surface,front,surface.color.rgb);
 }

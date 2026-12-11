@@ -10,6 +10,7 @@ pub(crate) mod section;
 pub(crate) mod contour;
 pub(crate) mod inspection;
 pub(crate) mod toolbar;
+pub(crate) mod texture;
 pub(crate) mod measurement;
 pub(crate) mod orientation_cube;
 pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),Format::Obj=>obj::parse(source.bytes())}}
@@ -79,6 +80,7 @@ pub struct Mesh{
     bounds:Bounds,
     colors:Option<Vec<[u8;3]>>,
     curves:Vec<[u32;2]>,
+    uv:Option<Vec<[[f32;2];3]>>,
     pub(crate) members:Vec<scene::MemberRange>,
 }
 impl Mesh{
@@ -94,7 +96,7 @@ impl Mesh{
         for t in &triangles{
             if t.iter().any(|&i|i as usize>=positions.len())||t[0]==t[1]||t[1]==t[2]||t[0]==t[2]{return Err("Indice de triangle invalide.".into());}
         }
-        Ok(Self{positions,triangles,bounds,colors:None,curves:Vec::new(),members:Vec::new()})
+        Ok(Self{positions,triangles,bounds,colors:None,curves:Vec::new(),uv:None,members:Vec::new()})
     }
     pub fn with_colors(mut self,colors:Vec<[u8;3]>)->Result<Self,String>{if colors.len()!=self.positions.len(){return Err("Couleurs de sommet incohérentes.".into());}self.colors=Some(colors);Ok(self)}
     pub(crate) fn with_curves(mut self,curves:Vec<[u32;2]>)->Result<Self,String>{
@@ -103,6 +105,14 @@ impl Mesh{
         }
         self.curves=curves;Ok(self)
     }
+    pub(crate) fn with_uv(mut self,uv:Vec<[[f32;2];3]>)->Result<Self,String>{
+        if uv.len()!=self.triangles.len()||uv.len()>texture::MAX_TEXTURE_TRIANGLES||
+            uv.iter().flatten().flatten().any(|v|!v.is_finite()||v.abs()>1000.0){
+            return Err("Coordonnées de texture invalides ou hors limites.".into());
+        }
+        self.uv=Some(uv);Ok(self)
+    }
+    pub(crate) fn uv(&self)->Option<&[[[f32;2];3]]>{self.uv.as_deref()}
     pub(crate) fn curves(&self)->&[[u32;2]]{&self.curves}
     pub fn colors(&self)->Option<&[[u8;3]]>{self.colors.as_deref()}
     pub fn positions(&self)->&[[f64;3]]{&self.positions}

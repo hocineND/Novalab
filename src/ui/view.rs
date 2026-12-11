@@ -9,7 +9,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
     let camera=Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan};
-    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera,owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section,measurement:a.mesh_measurement,inspection:a.mesh_inspection})
+    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera,owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section,measurement:a.mesh_measurement,inspection:a.mesh_inspection,texture:None})
         .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}).into();
     let surface=surface.map(|event|match event{
         ViewerEvent::Drag(owner,asset,dx,dy,pan)=>Message::MeshDrag(owner,asset,dx,dy,pan),
