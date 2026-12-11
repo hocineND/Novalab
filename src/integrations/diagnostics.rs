@@ -89,7 +89,7 @@ pub struct DiscoverySummary {
     pub missing_products: Vec<Product>,
 }
 pub fn summarize(report: &discovery::Report) -> DiscoverySummary {
-    let missing_products = [Product::DentalDb, Product::DentalCad, Product::SmartOpticsActivity, Product::SmartOpticsDentalScan, Product::Blender]
+    let missing_products = [Product::DentalDb, Product::DentalCad, Product::SmartOpticsActivity, Product::SmartOpticsDentalScan, Product::Blender, Product::ThreeShapeViewer, Product::B4d, Product::CeramillMatch, Product::CeramillMotion, Product::PhotonWorkshop]
         .into_iter().filter(|p| !report.candidates.iter().any(|c| c.product == *p)).collect();
     DiscoverySummary { candidates: report.candidates.len(), examined: report.examined,
         incomplete: report.truncated || report.inaccessible != 0, inaccessible: report.inaccessible, missing_products }
@@ -101,7 +101,7 @@ mod tests {
         let r = discovery::Report { truncated:true, ..Default::default() };
         let s = summarize(&r);
         assert!(s.incomplete);
-        assert_eq!(s.missing_products.len(),5);
+        assert_eq!(s.missing_products.len(),10);
     }
     #[test] fn rejects_relative_selection() {
         assert_eq!(select_executable(Product::DentalDb,Path::new("DentalDB.exe")).unwrap_err(),SelectionError::NotAbsolute);
