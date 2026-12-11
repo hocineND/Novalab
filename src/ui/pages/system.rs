@@ -173,7 +173,9 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             text(format!("Version : {} · {}",app.version.map(|v|v.to_string()).unwrap_or_else(||"Non déterminée".into()),app.profile.label())).size(theme::CAPTION),
             text(app.candidate.executable.display().to_string()).size(theme::CAPTION)
         ].spacing(3));
-        if app.candidate.product==crate::integrations::discovery::Product::DentalCad{
+        if app.candidate.product.pilot_only(){
+            cad=cad.push(text("Installation candidate — compatibilité et lancement à vérifier.").size(theme::CAPTION));
+        }else if app.candidate.product==crate::integrations::discovery::Product::DentalCad{
             cad=cad.push(text("Ouvrir DentalCAD depuis DentalDB avec un projet compatible.").size(theme::CAPTION));
         }else{
             cad=cad.push(controls::action_kind("Ouvrir le logiciel","forward",a.dark,ActionKind::Secondary).on_press_maybe((available&&a.cad_launch_pending.is_none()).then_some(Message::RequestCadLaunch(index))));
@@ -208,7 +210,8 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     ] {
         planned=planned.push(text(group).size(theme::CAPTION));
         for name in names {
-            planned=planned.push(row![text(*name).width(Length::Fill),text("Détection à valider").size(theme::CAPTION)].spacing(theme::SPACE));
+            let found=a.cad_apps.iter().any(|app|app.candidate.product.label()==*name);
+            planned=planned.push(row![text(*name).width(Length::Fill),text(if found{"Détecté — à vérifier"}else if a.cad_discovery_done{"Non détecté"}else{"Recherche à lancer"}).size(theme::CAPTION)].spacing(theme::SPACE));
         }
     }
     cad=cad.push(management_panel(planned));

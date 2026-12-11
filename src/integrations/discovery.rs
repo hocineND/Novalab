@@ -3,13 +3,14 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Product { DentalDb, DentalCad, SmartOpticsActivity, SmartOpticsDentalScan, Blender }
+pub enum Product { DentalDb, DentalCad, SmartOpticsActivity, SmartOpticsDentalScan, Blender, ThreeShapeViewer, B4d, CeramillMatch, CeramillMotion, PhotonWorkshop }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate { pub product: Product, pub executable: PathBuf }
 
 impl Product {
-    pub fn label(self)->&'static str{match self{Self::DentalDb=>"exocad DentalDB",Self::DentalCad=>"exocad DentalCAD",Self::SmartOpticsActivity=>"smart optics Activity",Self::SmartOpticsDentalScan=>"smart optics dental Scan",Self::Blender=>"Blender"}}
+    pub fn label(self)->&'static str{match self{Self::DentalDb=>"exocad DentalDB",Self::DentalCad=>"exocad DentalCAD",Self::SmartOpticsActivity=>"smart optics Activity",Self::SmartOpticsDentalScan=>"smart optics dental Scan",Self::Blender=>"Blender",Self::ThreeShapeViewer=>"3Shape 3D Viewer",Self::B4d=>"B4D",Self::CeramillMatch=>"Ceramill Match 2",Self::CeramillMotion=>"Ceramill Motion",Self::PhotonWorkshop=>"Anycubic Photon Workshop"}}
+    pub fn pilot_only(self)->bool{matches!(self,Self::ThreeShapeViewer|Self::B4d|Self::CeramillMatch|Self::CeramillMotion|Self::PhotonWorkshop)}
     // Candidate names only; discovery is not a compatibility guarantee.
     pub fn from_executable(path: &Path) -> Option<Self> {
         match path.file_name()?.to_str()?.to_ascii_lowercase().as_str() {
@@ -18,6 +19,14 @@ impl Product {
             "activity.exe" => Some(Self::SmartOpticsActivity),
             "dentalscan.exe" => Some(Self::SmartOpticsDentalScan),
             "blender.exe" => Some(Self::Blender),
+            name if name.ends_with(".exe") => match pilot_software_hint(name) {
+                Some("3Shape 3D Viewer")=>Some(Self::ThreeShapeViewer),
+                Some("B4D")=>Some(Self::B4d),
+                Some("Ceramill Match 2")=>Some(Self::CeramillMatch),
+                Some("Ceramill Motion")=>Some(Self::CeramillMotion),
+                Some("Anycubic Photon Workshop")=>Some(Self::PhotonWorkshop),
+                _=>None,
+            },
             _ => None,
         }
     }

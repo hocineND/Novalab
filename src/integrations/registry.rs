@@ -3,7 +3,7 @@ use super::discovery::{inspect_executable, Candidate};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf, Component};
 
-const NAMES: &[&str] = &["DentalDB.exe", "DentalCADApp.exe", "Activity.exe", "dentalScan.exe", "blender.exe"];
+const NAMES: &[&str] = &["DentalDB.exe", "DentalCADApp.exe", "Activity.exe", "dentalScan.exe", "blender.exe", "3Shape3DViewer.exe", "3Shape 3D Viewer.exe", "B4D.exe", "CeramillMatch2.exe", "CeramillMotion.exe", "PhotonWorkshop.exe"];
 
 pub(crate) fn candidate_path(value: &str) -> Option<PathBuf> {
     let value = value.trim();
@@ -154,6 +154,7 @@ fn vendor_record(name: &str, publisher: &str) -> bool {
     let p = publisher.to_ascii_lowercase();
     n.contains("exocad") || n.contains("smart optics") || n.contains("smartoptics")
         || n == "blender" || n.starts_with("blender ")
+        || super::discovery::pilot_software_hint(name).is_some() || p.contains("3shape") || p.contains("amann girrbach") || p.contains("anycubic") || p.contains("blender for dental")
         || p.contains("exocad") || p.contains("smart optics") || p.contains("blender foundation")
 }
 fn plausible_root(path: &Path) -> bool {

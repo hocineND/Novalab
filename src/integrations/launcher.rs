@@ -3,6 +3,7 @@ use super::{diagnostics,DetectedApplication,discovery::Product};
 pub fn validate(app:&DetectedApplication)->Result<DetectedApplication,String>{
     let current=diagnostics::select_executable(app.candidate.product,&app.candidate.executable).map_err(|e|e.message().to_owned())?;
     if current.candidate!=app.candidate||current.version!=app.version{return Err("Installation modifiée : relancez la détection.".into());}
+    if current.candidate.product.pilot_only(){return Err("Compatibilité du logiciel à vérifier avant lancement.".into());}
     if current.candidate.product==Product::DentalCad{return Err("DentalCAD nécessite un projet compatible. Ouvrez-le depuis DentalDB.".into());}
     Ok(current)
 }
