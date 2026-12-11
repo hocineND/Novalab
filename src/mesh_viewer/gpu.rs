@@ -18,9 +18,9 @@ pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option
 impl shader::Program<Message> for ModelView{
     type State=Input;
     type Primitive=Surface;
-    fn update(&self,s:&mut Input,event:shader::Event,bounds:Rectangle,cursor:mouse::Cursor,_shell:&mut Shell<'_,Message>)->(shader::Status,Option<Message>){
+    fn update(&self,s:&mut Input,event:shader::Event,bounds:Rectangle,cursor:mouse::Cursor,_shell:&mut Shell<'_,Message>)->(iced::event::Status,Option<Message>){
         use mouse::{Button,Event,ScrollDelta};
-        use shader::Status::{Captured,Ignored};
+        use iced::event::Status::{Captured,Ignored};
         let model=(self.owner,self.asset);
         if s.model!=Some(model){s.model=Some(model);s.drag=None;}
         let over=cursor.is_over(bounds);
@@ -135,5 +135,17 @@ impl shader::Primitive for Surface{
         pass.set_pipeline(&gpu.pipeline);pass.set_bind_group(0,&gpu.group,&[]);
         pass.set_vertex_buffer(0,mesh.vertices.slice(..));pass.set_index_buffer(mesh.indices.slice(..),wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..mesh.count,0,0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn uniform_bytes_match_wgsl_layout(){
+        let values=[1.0f32,0.0,1.0,0.0,0.0,0.0,0.5,0.5,0.0,0.0,0.0,0.0];
+        let bytes=floats(&values);
+        assert_eq!(bytes.len(),48);
+        assert_eq!(&bytes[..4],&1.0f32.to_ne_bytes());
+        assert_eq!(&bytes[24..28],&0.5f32.to_ne_bytes());
     }
 }

@@ -13,8 +13,8 @@ struct Varying { @builtin(position) position: vec4<f32>, @location(0) view_posit
     out.position = vec4<f32>(camera.screen.xy + vec2<f32>(u,v)*camera.screen.zw, 0.5-z*0.45, 1.0);
     return out;
 }
-@fragment fn fs_main(in: Varying) -> @location(0) vec4<f32> {
-    let normal = cross(dpdx(in.view_position), dpdy(in.view_position));
+@fragment fn fs_main(input: Varying) -> @location(0) vec4<f32> {
+    let normal = cross(dpdx(input.view_position), dpdy(input.view_position));
     let n = normal / max(length(normal), 0.00000001);
     let toward_view = select(-n,n,n.z >= 0.0);
     let light = normalize(vec3<f32>(-0.4,0.6,1.0));
