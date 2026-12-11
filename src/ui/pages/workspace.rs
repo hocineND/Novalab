@@ -939,15 +939,20 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     for o in &orders{if !o.patient_ref.trim().is_empty()&&matches_query(&a.search,&[&o.patient_ref,&o.reference]){refs.insert(o.patient_ref.clone());}}
     for patient in refs{
         let selected=a.dossier_patient.as_ref()==Some(&patient);
-        patients=patients.push(button(text(patient.clone())).width(Length::Fill).style(if selected{theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(patient)));
+        let count=orders.iter().filter(|o|o.patient_ref==patient&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).count();
+        patients=patients.push(button(row![text(patient.clone()).width(Length::Fill),text(format!("{count}")).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE)).width(Length::Fill).style(if selected{theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(patient)));
     }
-    let mut jobs=column![text("Travaux du cabinet").size(theme::HEADING)].spacing(theme::SPACE);
-    for o in orders.iter().filter(|o|a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)&&matches_query(&a.search,&[&o.patient_ref,&o.reference])){
+    let visible_orders:Vec<_>=orders.iter().filter(|o|a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).collect();
+    let visible_count=visible_orders.len();
+    let mut jobs=column![text(format!("Travaux ({visible_count})")).size(theme::HEADING)].spacing(theme::SPACE);
+    for o in visible_orders{
         let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
         let title=items.iter().map(|p|p.kind.as_str()).collect::<Vec<_>>().join(" / ");
-        jobs=jobs.push(button(column![text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::BODY),
-            text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref})).size(theme::CAPTION),order_status(o)].spacing(4)).width(Length::Fill).style(if a.inspected_order==Some(o.id){theme::primary}else{theme::secondary}).on_press(Message::DossierOrder(o.id)));
+        jobs=jobs.push(button(column![row![text(&o.reference).size(theme::BODY).width(Length::Fill),order_status(o)].align_y(iced::Alignment::Center),
+            text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::CAPTION),
+            text(format!("Patient : {} · Reçu le {}",if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref},crate::order_tools::display_date(&o.received))).size(theme::CAPTION)].spacing(4)).width(Length::Fill).style(if a.inspected_order==Some(o.id){theme::primary}else{theme::secondary}).on_press(Message::DossierOrder(o.id)));
     }
+    if visible_count==0{jobs=jobs.push(controls::empty_state(if a.dossier_dentist.is_some(){"Aucun travail correspondant"}else{"Choisissez un cabinet"},if a.dossier_dentist.is_some(){"Modifiez la recherche ou choisissez un autre patient."}else{"Les dossiers apparaîtront après la sélection d’un cabinet."}));}
     let mut details=column![text("Dossier du travail").size(theme::HEADING)].spacing(theme::SPACE);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         use crate::app::state::CaseTab;
