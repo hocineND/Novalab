@@ -101,6 +101,7 @@ pub(crate) fn migrate_case_member(db:&Path,actor:&crate::auth::Account,order:i64
     let category=crate::integrations::import_policy::folder_category(folder).ok_or("Catégorie historique invalide.")?;
     let approved=revision_identity(&source)?;
     if crate::database::order_import_duplicate(db,actor,order,reference,approved.1,&approved.2)?{return Ok(false);}
+    if crate::database::link_existing_order_import(db,actor,order,reference,approved.1,&approved.2,category)?.is_some(){return Ok(true);}
     let id=import_with_origin(db,actor,&source,category,false,Some(&approved),Some((order,reference,folder,name)))?;
     crate::database::link_order_import(db,actor,id,order,reference).map_err(|e|format!("{e} Copie vérifiée #{id} conservée dans la boîte numérique."))?;
     Ok(true)
@@ -135,6 +136,16 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         assert_eq!(bytes,b"verified fixture".len() as u64);
         assert_eq!(std::fs::read(root.join("lab/digital").join(key).join("payload")).unwrap(),b"verified fixture");
         assert_eq!(digest,format!("{:x}",Sha256::digest(b"verified fixture")));
+        let second=crate::database::register_order(&db,"RETRY-2",dentist,"2026-12-11","","","",&[crate::database::PrescriptionDraft{
+            kind:"Couronne".into(),material:"Zircone".into(),teeth:"12".into(),..Default::default()
+        }]).unwrap();
+        let legacy=crate::case_files::ensure(&db,second,"RETRY-2").unwrap()
+            .join(crate::case_files::Folder::Scans.name()).join("legacy.stl");
+        std::fs::write(&legacy,b"legacy fixture").unwrap();
+        let legacy_copy=import_with_fingerprint(&db,&actor,&legacy,crate::database::AssetCategory::Scan,false,None).unwrap();
+        assert!(migrate_case_member(&db,&actor,second,"RETRY-2",crate::case_files::Folder::Scans,"legacy.stl").unwrap());
+        assert_eq!(crate::database::linked_assets(&db,&actor,second).unwrap()[0].id,legacy_copy);
+        assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]fn imports_preserve_sources_and_distinct_identity(){
