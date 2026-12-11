@@ -234,7 +234,14 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 let new_order=a.rx.editor.is_new_order();clear_rx(a);a.calendar=None;a.message=format!("{}{warning}",if new_order{"Commande créée."}else{"Prescription enregistrée."});if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}if matches!(a.page,Page::Orders|Page::Dossiers){if new_order{a.search.clear();a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;}match database::load_prostheses(p,id){Ok(items)=>{a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();},Err(_)=>a.message.push_str(" | Détails à actualiser.")}}
             },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }
         },
-        Message::Kind(s)=>{if s=="Autre"{a.rx.rx_custom_kind=true;a.rx.kind.clear();a.rx.material.clear();a.rx.rx_custom_material=false;}else{if a.rx.kind!=s{a.rx.kind=s;a.rx.material.clear();a.rx.rx_custom_material=false;}a.rx.rx_custom_kind=false;}a.rx.prescription.manufacturer.clear();a.rx.prescription.brand.clear();a.rx.prescription.line.clear();a.rx.prescription.series.clear();}, Message::Material(s)=>{if s=="Autre"{a.rx.rx_custom_material=true;a.rx.material.clear();}else{a.rx.rx_custom_material=false;a.rx.material=s;}a.rx.prescription.manufacturer.clear();a.rx.prescription.brand.clear();a.rx.prescription.line.clear();a.rx.prescription.series.clear();},
+        Message::Kind(s)=>{
+            if s=="Autre"{a.rx.rx_custom_kind=true;a.rx.kind.clear();a.rx.material.clear();a.rx.rx_custom_material=false;}
+            else{if a.rx.kind!=s{a.rx.kind=s;a.rx.material.clear();a.rx.rx_custom_material=false;}a.rx.rx_custom_kind=false;}
+        },
+        Message::Material(s)=>{
+            if s=="Autre"{a.rx.rx_custom_material=true;a.rx.material.clear();}
+            else{a.rx.rx_custom_material=false;a.rx.material=s;}
+        },
         Message::ShadeSystem(s)=>{a.rx.prescription.shade_system=s;a.rx.shade.clear();for unit in a.rx.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.rx.prescription.brand=s,Message::Manufacturer(s)=>{
             if a.rx.prescription.manufacturer!=s {
                 a.rx.custom_commercial.remove("Marque");
@@ -291,22 +298,24 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         _=>unreachable!("non-prescription event routed to prescription handler"),
     }
     if material_before.is_some_and(|old|old!=a.rx.material) {
-        a.rx.custom_commercial.clear();
-        let d=&mut a.rx.prescription;
-        d.manufacturer.clear();
-        d.brand.clear();
-        d.line.clear();
-        d.series.clear();
-        d.structure.clear();
-        d.translucency.clear();
-        if a.rx.editor.is_new_order() && a.rx.material=="Zircone" {
-            if let Some(t)=database::preferred_zirconia(&a.catalog.dental_references){
-                let identity=t.identity();
-                d.manufacturer=identity.manufacturer.into();
-                d.brand=t.brand.into();
-                d.line=identity.line.into();
-                d.series=identity.series.into();
-            }
+        reset_material_details(a);
+    }
+}
+/// Apply only an explicitly configured laboratory preference to a new
+/// prescription. Never overwrite an existing saved or repeated prescription.
+fn reset_material_details(a:&mut App){
+    a.rx.custom_commercial.clear();
+    let d=&mut a.rx.prescription;
+    d.manufacturer.clear();d.brand.clear();d.line.clear();d.series.clear();
+    d.structure.clear();d.translucency.clear();d.method.clear();
+    if a.rx.editor.is_open()&&a.rx.editor.edit_id().is_none()&&a.rx.material=="Zircone"{
+        if let Some(t)=database::preferred_zirconia(&a.catalog.dental_references){
+            let identity=t.identity();
+            d.manufacturer=identity.manufacturer.into();d.brand=t.brand.into();
+            d.line=identity.line.into();d.series=identity.series.into();
+            // The configured Bion CAD disc suggests milling. Do not infer
+            // structure, translucency or clinical compatibility from its name.
+            if t.key=="seed-195"{d.method="Usinage".into();}
         }
     }
 }
@@ -354,6 +363,22 @@ mod direct_order_tests{
         assert_eq!(database::load_orders(&db).unwrap().len(),2);
         drop(a);
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]fn zirconia_preference_survives_reselection_and_clears_stale_method(){
+        let mut a=App::default();a.path=Some(std::path::PathBuf::from("fixture.db"));
+        a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);
+        a.catalog.dental_references.push(database::ReferenceEntry{id:1,category:database::DEFAULT_ZIRCONIA_CATEGORY.into(),label:"seed-195".into(),active:true});
+        a.rx.material="Métal".into();a.rx.prescription.method="Coulée".into();
+        handle_prescription(&mut a,Message::Material("Zircone".into()),Role::Admin);
+        assert_eq!(a.rx.prescription.series,"Bion");assert_eq!(a.rx.prescription.method,"Usinage");
+        a.rx.prescription.method="CAO/FAO".into();
+        handle_prescription(&mut a,Message::Material("Zircone".into()),Role::Admin);
+        assert_eq!(a.rx.prescription.series,"Bion");assert_eq!(a.rx.prescription.method,"CAO/FAO");
+        handle_prescription(&mut a,Message::Material("PMMA".into()),Role::Admin);
+        assert!(a.rx.prescription.series.is_empty());assert!(a.rx.prescription.method.is_empty());
+        a.catalog.dental_references.clear();
+        handle_prescription(&mut a,Message::Material("Zircone".into()),Role::Admin);
+        assert!(a.rx.prescription.series.is_empty());assert!(a.rx.prescription.method.is_empty());
     }
     #[test]fn first_prescription_is_required_for_direct_save(){
         let mut a=App::default();a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::NewOrder);

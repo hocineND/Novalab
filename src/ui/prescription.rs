@@ -29,6 +29,11 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
         text("Matériau — suggestions, à confirmer selon le cas").size(14),
         custom_choice(materials,&a.rx.material,a.rx.rx_custom_material,"Choisir un matériau","Précisez le matériau…","rx-custom-material",Message::Material,Message::CustomMaterialText,Message::CustomMaterial)].spacing(9);
     let details=&a.rx.prescription;
+    if a.rx.material=="Zircone"{
+        let product=[details.manufacturer.as_str(),details.line.as_str(),details.series.as_str()].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" · ");
+        if !product.is_empty(){body=body.push(text(format!("Produit : {product}")).size(theme::CAPTION));}
+        else if a.rx.editor.edit_id().is_none(){body=body.push(text("Produit non sélectionné. Choisissez le produit commercial ci-dessous ou configurez la zircone par défaut dans les référentiels.").size(theme::CAPTION));}
+    }
     body=body.push(text("Fabrication").size(theme::HEADING));
     for (label,values,value,write) in [
         ("Structure",options(&["Monocouche","Multicouche"]),details.structure.as_str(),Message::MaterialStructure as fn(String)->Message),
@@ -92,19 +97,53 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
     }
     let commercial_change=changed_commercial_prescription(a);
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
-    if let Some(original)=commercial_change{
-        if admin{
-            body=body.push(text(format!("Prix précédent : {}",original.agreed_price.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Non renseigné".into()))).size(14))
-                .push(text("La prestation a changé. Confirmez le nouveau prix total convenu, même s’il reste identique.").size(14))
-                .push(controls::labelled("Nouveau prix total convenu (DA)",controls::field("Prix confirmé",&a.rx.agreed_price).on_input(Message::AgreedPrice)));
-        }else{body=body.push(text("Modification commerciale : demander la validation d’un administrateur.").size(14));}
-    }
+    let can_price=a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary));
     let current_valid=current_prescription_valid(a);
     let left=administrative(a);
     let mut context=column![text("Composition de la commande").size(theme::HEADING),
         text(if a.rx.editor.is_new_order(){"Première prothèse · non enregistrée"}else{"Prothèse en cours · non enregistrée"}).size(theme::BODY),
-        text("La prothèse sera ajoutée uniquement avec le bouton Enregistrer. Vous pourrez en ajouter d’autres ensuite.").size(theme::CAPTION)].spacing(theme::SPACE);
-    if current_valid&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+        text("La prothèse est enregistrée avec le bouton de validation.").size(theme::CAPTION)].spacing(theme::SPACE);
+    if can_price{
+        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if matches!(a.page,crate::Page::Orders|crate::Page::Dossiers){a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
+        let money=|v|crate::database::money(v,&a.money_mode);
+        let estimate=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,None);
+        let explicit=crate::database::parse_price(&a.rx.agreed_price);
+        let saved=a.rx.editor.edit_id().and_then(|id|{
+            let items=if a.page==crate::Page::Dossiers{&a.inspected_prostheses}else{&a.production.prostheses};
+            items.iter().find(|p|p.id==id)
+        });
+        let effective=if a.rx.agreed_price.trim().is_empty(){
+            if a.rx.editor.edit_id().is_some(){if commercial_change.is_some(){None}else{saved.and_then(|p|p.agreed_price)}}else{estimate.sale}
+        }else{explicit};
+        context=context.push(iced::widget::horizontal_rule(1)).push(text("Tarification").size(theme::HEADING));
+        let source=a.catalog.catalogue.iter().find(|c|c.kind==a.rx.kind&&c.material==a.rx.material).map(|item|{
+            if !item.rules.is_empty(){"Grille tarifaire"}
+            else if a.catalog.prices.iter().any(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id){"Tarif personnalisé du dentiste"}
+            else{"Tarif catalogue"}
+        }).unwrap_or("Tarif non renseigné");
+        context=context.push(text("Tarif prévisionnel").size(theme::CAPTION))
+            .push(text(estimate.sale.map(|v|money(v)).unwrap_or_else(||"Non renseigné".into())).size(24))
+            .push(text(source).size(theme::CAPTION));
+        if a.rx.editor.edit_id().is_none(){
+            context=context.push(controls::labelled("Prix convenu total (DA) — facultatif",controls::field("Tarif automatique si vide",&a.rx.agreed_price).on_input(Message::AgreedPrice)));
+        }else if let Some(original)=commercial_change{
+            if admin{
+                context=context.push(text(format!("Prix précédent : {}",original.agreed_price.map(|v|money(v)).unwrap_or_else(||"Non renseigné".into()))).size(theme::CAPTION))
+                    .push(text("Confirmez le nouveau prix total, même s’il reste identique.").size(theme::CAPTION))
+                    .push(controls::labelled("Nouveau prix total convenu (DA)",controls::field("Prix confirmé",&a.rx.agreed_price).on_input(Message::AgreedPrice)));
+            }else{context=context.push(text("Modification commerciale : validation administrateur requise.").size(theme::CAPTION));}
+        }
+        let total_label=if a.rx.editor.edit_id().is_some()&&commercial_change.is_none(){"Prix convenu enregistré"}else{"Prix retenu"};
+        context=context.push(text(total_label).size(theme::CAPTION))
+            .push(text(effective.map(|v|money(v)).unwrap_or_else(||"À confirmer".into())).size(22));
+        if admin&&current_valid{
+            let cost=if a.rx.editor.edit_id().is_some()&&commercial_change.is_none(){saved.and_then(|p|p.estimated_cost)}else{estimate.cost};
+            if let Some(cost)=cost{context=context.push(text(format!("Coût estimé : {}",money(cost))).size(14));}
+            if let Some(margin)=effective.zip(cost).and_then(|(s,c)|s.checked_sub(c)){context=context.push(text(format!("Marge brute estimée : {}",money(margin))).size(14));}
+        }
+        context=context.push(text("Montants par prothèse · ne constitue pas une facture.").size(theme::CAPTION));
+    }
+    if current_valid&&admin{
         if let Some(b)=crate::database::cost_benchmark(&a.production.cost_history,&a.rx.kind,&a.rx.material,&a.rx.teeth,None){
             let money=|v|crate::database::money(v,&a.money_mode);
             context=context.push(iced::widget::horizontal_rule(1)).push(text("Référence de coût historique").size(theme::HEADING))
@@ -113,13 +152,6 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
                 .push(text("Aide à l’estimation de la prothèse en cours, sans modification du tarif.").size(theme::CAPTION));
         }
     }
-    if current_valid&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
-        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if matches!(a.page,crate::Page::Orders|crate::Page::Dossiers){a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
-        let e=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price));
-        if let Some(cost)=e.cost{context=context.push(text(format!("Coût estimé : {}",crate::database::money(cost,&a.money_mode))).size(14));}
-        if let Some(margin)=e.sale.zip(e.cost).and_then(|(s,c)|s.checked_sub(c)){context=context.push(text(format!("Marge brute estimée : {}",crate::database::money(margin,&a.money_mode))).size(14));}
-    }
-    if a.rx.editor.edit_id().is_none()&&a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){context=context.push(controls::labelled("Prix convenu (DA) — facultatif",controls::field("Tarif automatique si vide",&a.rx.agreed_price).on_input(Message::AgreedPrice)));}
     // The shell renders the save bar outside its scrolling body.
     let admin=container(left).style(theme::panel).padding(theme::SECTION);
     let technical=container(body).style(theme::panel).padding(theme::SECTION);
@@ -200,16 +232,7 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     }else if let Some(o)=a.orders.iter().find(|o|Some(o.id)==(if matches!(a.page,crate::Page::Orders|crate::Page::Dossiers){a.inspected_order}else{a.production.order})){
         left=left.push(text(&o.reference)).push(text(&o.dentist)).push(text(format!("Référence patient : {}",o.patient_ref))).push(text(format!("Réception : {}",crate::order_tools::display_date(&o.received)))).push(text(format!("Livraison : {}",crate::order_tools::display_date(&o.due)))).push(text("Observations administratives").size(14)).push(text(if o.notes.is_empty(){"—"}else{&o.notes}));
     }
-    if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){
-        left=left.push(iced::widget::horizontal_rule(1)).push(text("Tarification prévisionnelle").size(18));
-        let dentist=if a.rx.editor.is_new_order(){a.rx.dentist}else{a.orders.iter().find(|o|Some(o.id)==(if matches!(a.page,crate::Page::Orders|crate::Page::Dossiers){a.inspected_order}else{a.production.order})).map(|o|o.dentist_id)};
-        if let Some(item)=a.catalog.catalogue.iter().find(|c|c.kind==a.rx.kind&&c.material==a.rx.material){
-            let custom=a.catalog.prices.iter().find(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id);
-            let amount=crate::database::estimate(&a.catalog.catalogue,&a.catalog.prices,dentist,&a.rx.kind,&a.rx.material,&a.rx.teeth,crate::database::parse_price(&a.rx.agreed_price)).sale;
-            left=left.push(text(amount.map(|v|crate::database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24)).push(text(if !item.rules.is_empty(){if amount.is_none(){"Hors grille : saisir un prix convenu"}else{"Grille tarifaire / prix convenu"}}else if custom.is_some(){"Tarif personnalisé du dentiste"}else{"Tarif catalogue"}).size(12));
-        }else{left=left.push(text("Tarif non renseigné pour cette prestation.").size(13));}
-        left=left.push(text("Montant indicatif par prothèse ; ne constitue pas une facture.").size(12));
-    }
+
     left
 }
 
