@@ -859,6 +859,12 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 if *owner==order&&*id==f.id{
                     item=item.push(row![text(&p.detail).size(theme::CAPTION).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center));
                     if let Some(image)=&p.image{item=item.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
+                    if p.mesh.is_some(){item=item.push(row![
+                        controls::action_kind("Tourner à gauche","back",a.dark,ActionKind::Secondary).on_press(Message::RotateMesh(-1)),
+                        controls::action_kind("Tourner à droite","forward",a.dark,ActionKind::Secondary).on_press(Message::RotateMesh(1)),
+                        controls::action_kind("Réduire","minus",a.dark,ActionKind::Secondary).on_press(Message::ZoomMesh(-1)),
+                        controls::action_kind("Agrandir","plus",a.dark,ActionKind::Secondary).on_press(Message::ZoomMesh(1))
+                    ].spacing(theme::SPACE));}
                 }
             }
             content=content.push(item);

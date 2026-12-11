@@ -196,6 +196,12 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         if let Some(asset)=a.digital_assets.iter().find(|f|f.id==*id){
             let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
             if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
+            if p.mesh.is_some(){preview=preview.push(iced::widget::row![
+                controls::action_kind("Tourner à gauche","back",a.dark,controls::ActionKind::Secondary).on_press(Message::RotateMesh(-1)),
+                controls::action_kind("Tourner à droite","forward",a.dark,controls::ActionKind::Secondary).on_press(Message::RotateMesh(1)),
+                controls::action_kind("Réduire","minus",a.dark,controls::ActionKind::Secondary).on_press(Message::ZoomMesh(-1)),
+                controls::action_kind("Agrandir","plus",a.dark,controls::ActionKind::Secondary).on_press(Message::ZoomMesh(1))
+            ].spacing(theme::SPACE));}
             body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
         }
     }

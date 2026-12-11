@@ -31,6 +31,7 @@ fn glyph(key:&str)->&'static str{
         "profile_secretary"=>"M5 4h14v18H5zM9 2h6v4H9zM8 11h8M8 15h8M8 19h5",
         "external"=> "M13 3h8v8M21 3l-11 11M10 3H3v18h18v-7",
         "minus"=>"M5 12h14",
+        "plus"=>"M5 12h14M12 5v14",
         "expand"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
         "fit_width"=>"M3 5v14M21 5v14M5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3",
         "fit_page"=>"M6 3h12v18H6zM9 6h6M9 18h6",

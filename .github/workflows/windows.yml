@@ -45,11 +45,9 @@ jobs:
       - name: Check selected options
         shell: pwsh
         env:
-          BUILD_INSTALLER: ${{ (inputs.build_type != 'Validation only') }}
           OFFICIAL_RELEASE: ${{ (inputs.build_type == 'Stable release') }}
         run: |
-          if ($env:OFFICIAL_RELEASE -eq 'true' -and $env:BUILD_INSTALLER -ne 'true') { throw "Select Build and publish installer to prepare an official release." }
-          if ($env:BUILD_INSTALLER -eq 'true' -and $env:GITHUB_REF -ne 'refs/heads/main') { throw "Select main to publish a release." }
+          if ($env:OFFICIAL_RELEASE -eq 'true' -and $env:GITHUB_REF -ne 'refs/heads/main') { throw "Select main for a stable release." }
       - name: Install Rust on hosted runner
         if: (inputs.build_location == 'GitHub Cloud')
         uses: dtolnay/rust-toolchain@stable
@@ -73,7 +71,13 @@ jobs:
           $version = ([regex]::Match($manifest, $pattern)).Groups[1].Value
           if ('${{ inputs.build_type }}' -ne 'Validation only') {
             if ($version -notmatch '^(\d+)\.(\d+)\.\d+(?:-.*)?$') { throw "Invalid Cargo version" }
-            $version = "$($Matches[1]).$($Matches[2]).$env:GITHUB_RUN_NUMBER"
+            $major = $Matches[1]
+            $minor = $Matches[2]
+            if ('${{ inputs.build_type }}' -eq 'Development release' -and $env:GITHUB_REF_NAME -match '^feature/(\d+)\.(\d+)$') {
+              $major = $Matches[1]
+              $minor = $Matches[2]
+            }
+            $version = "$major.$minor.$env:GITHUB_RUN_NUMBER"
             $manifest = ([regex]::new($pattern)).Replace($manifest, ('version = "' + $version + '"'), 1)
             [IO.File]::WriteAllText((Join-Path (Get-Location) 'Cargo.toml'), $manifest)
           }
@@ -155,7 +159,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
   development:
-    if: (inputs.build_type != 'Validation only') && !(inputs.build_type == 'Stable release') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: inputs.build_type == 'Development release' && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
     needs: build
     runs-on: ${{ fromJSON(!(inputs.build_location == 'GitHub Cloud') && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:

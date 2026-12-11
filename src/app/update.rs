@@ -339,6 +339,23 @@ pub(crate) fn update(a: &mut App, msg: Message) -> Task<Message> {
         return Task::none();
     }
     if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;return Task::none();}
+    if let Message::RotateMesh(step)|Message::ZoomMesh(step)=&msg{
+        if let Some((order,id,_))=&a.digital_preview{
+            if !preview_visible(a,*order,*id){a.digital_preview=None;return Task::none();}
+        }
+        if let Some((_,_,preview))=&mut a.digital_preview{
+            if let Some(mesh)=&preview.mesh{
+                match &msg{
+                    Message::RotateMesh(_)=>preview.yaw=(preview.yaw+*step as f32*0.35).rem_euclid(std::f32::consts::TAU),
+                    Message::ZoomMesh(_)=>preview.zoom=(preview.zoom+*step as f32*0.2).clamp(0.6,2.0),
+                    _=>unreachable!(),
+                }
+                let (width,height,rgba)=crate::mesh_viewer::render_preview(mesh,preview.yaw,preview.zoom);
+                preview.image=Some(iced::widget::image::Handle::from_rgba(width,height,rgba));
+            }
+        }
+        return Task::none();
+    }
     let preview_request=match &msg{
         Message::PreviewDigitalAsset(id)=>Some((None,*id)),
         Message::PreviewLinkedAsset(order,id)=>Some((Some(*order),*id)),

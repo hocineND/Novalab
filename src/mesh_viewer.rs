@@ -3,7 +3,8 @@
 use sha2::{Digest,Sha256};
 mod stl;
 mod ply;
-pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),_=>Err("Analyse de ce format pas encore disponible.".into())}}
+mod obj;
+pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),Format::Obj=>obj::parse(source.bytes())}}
 use std::sync::Arc;
 pub const MAX_SOURCE_BYTES:u64=128*1024*1024;
 pub const MAX_VERTICES:usize=2_000_000;
@@ -77,6 +78,35 @@ impl Mesh{
         let center=self.bounds.center();let span=self.bounds.span();
         std::array::from_fn(|i|((p[i]-center[i])/span) as f32)
     }
+}
+/// A fixed-size software view for the existing native image panel. Sampling
+/// limits work for very dense scans without changing the source geometry.
+pub fn render_preview(mesh:&Mesh,yaw:f32,zoom:f32)->(u32,u32,Vec<u8>){
+    const W:usize=512;const H:usize=384;const MAX_EDGES:usize=30_000;
+    let mut rgba=vec![0u8;W*H*4];
+    for pixel in rgba.chunks_exact_mut(4){pixel.copy_from_slice(&[26,34,45,255]);}
+    let project=|p:[f64;3]|{
+        let [x,y,z]=mesh.display_position(p);
+        let pitch=0.38f32;
+        let u=x*yaw.cos()-z*yaw.sin();
+        let depth=x*yaw.sin()+z*yaw.cos();
+        let v=y*pitch.cos()-depth*pitch.sin();
+        (((u*0.78*zoom+0.5)*(W-1) as f32) as i32,((0.5-v*0.78*zoom)*(H-1) as f32) as i32)
+    };
+    let stride=(mesh.triangles.len().saturating_mul(3).saturating_add(MAX_EDGES-1)/MAX_EDGES).max(1);
+    for face in mesh.triangles.iter().step_by(stride){
+        let points=face.map(|&i|project(mesh.positions[i as usize]));
+        for edge in 0..3{
+            let (mut x,mut y)=points[edge];let (tx,ty)=points[(edge+1)%3];
+            let dx=(tx-x).abs();let dy=-(ty-y).abs();let sx=if x<tx{1}else{-1};let sy=if y<ty{1}else{-1};let mut error=dx+dy;
+            loop{
+                if (0..W as i32).contains(&x)&&(0..H as i32).contains(&y){let at=(y as usize*W+x as usize)*4;rgba[at..at+4].copy_from_slice(&[135,196,211,255]);}
+                if x==tx&&y==ty{break;}
+                let twice=2*error;if twice>=dy{error+=dy;x+=sx;}if twice<=dx{error+=dx;y+=sy;}
+            }
+        }
+    }
+    (W as u32,H as u32,rgba)
 }
 #[cfg(test)]
 mod tests{
