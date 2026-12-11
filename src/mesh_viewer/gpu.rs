@@ -43,6 +43,7 @@ pub(crate) enum ViewerEvent{
     Drag(Option<i64>,i64,f32,f32,bool),
     Gesture(Option<i64>,i64,f32,f32,f32,bool),
     Wheel(Option<i64>,i64,f32),
+    Pick(Option<i64>,i64,Option<super::measurement::Hit>),
     ToggleExpanded,
     Reset,
 }
@@ -85,7 +86,7 @@ impl std::fmt::Display for Projection{
         f.write_str(match self{Self::Orthographic=>"Orthographique",Self::Perspective=>"Perspective"})
     }
 }
-pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>,pub projection:Projection,pub section:super::section::Section}
+pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>,pub projection:Projection,pub section:super::section::Section,pub measurement:super::measurement::Measurement}
 #[derive(Default)]
 pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option<i64>,i64)>,touches:Vec<(iced::touch::Finger,Point)>}
 #[derive(Debug,Clone,Copy)]
@@ -134,6 +135,13 @@ impl shader::Program<ViewerEvent> for ModelView{
                 if let Some(i)=s.touches.iter().position(|(finger,_)|*finger==id){s.touches.remove(i);return Some(shader::Action::capture());}
             },
             iced::Event::Mouse(_) if !s.touches.is_empty()=>return Some(shader::Action::capture()),
+            iced::Event::Mouse(Event::ButtonPressed(Button::Left)) if over&&self.measurement.enabled&&self.mode!=DisplayMode::Wireframe&&self.mesh.members.is_empty()=>{
+                s.drag=None;
+                if let Some(p)=cursor.position(){
+                    let hit=super::measurement::pick(&self.mesh,self.camera,self.projection,self.section,bounds,p);
+                    return Some(shader::Action::publish(ViewerEvent::Pick(self.owner,self.asset,hit)).and_capture());
+                }
+            },
             iced::Event::Mouse(Event::ButtonPressed(button @ (Button::Left|Button::Right|Button::Middle))) if over=>{
                 if let Some(p)=cursor.position(){s.drag=Some((button,p));return Some(shader::Action::capture());}
             },
@@ -163,14 +171,14 @@ impl shader::Program<ViewerEvent> for ModelView{
         None
     }
     fn draw(&self,_:&Input,_:mouse::Cursor,_:Rectangle)->Surface{
-        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection,section:self.section}
+        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection,section:self.section,markers:self.measurement.markers(self.camera.zoom)}
     }
     fn mouse_interaction(&self,s:&Input,bounds:Rectangle,cursor:mouse::Cursor)->mouse::Interaction{
-        if s.drag.is_some(){mouse::Interaction::Grabbing}else if cursor.is_over(bounds){mouse::Interaction::Grab}else{mouse::Interaction::default()}
+        if s.drag.is_some(){mouse::Interaction::Grabbing}else if cursor.is_over(bounds)&&self.measurement.enabled{mouse::Interaction::Crosshair}else if cursor.is_over(bounds){mouse::Interaction::Grab}else{mouse::Interaction::default()}
     }
 }
 #[derive(Debug)]
-pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection,section:super::section::Section}
+pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection,section:super::section::Section,markers:[[f32;4];2]}
 struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>}
 pub(crate) struct Gpu{
     pipeline:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
@@ -178,7 +186,7 @@ pub(crate) struct Gpu{
 }
 fn floats(values:&[f32])->Vec<u8>{values.iter().flat_map(|v|v.to_ne_bytes()).collect()}
 const STRIDE:usize=28;
-const CAMERA_BYTES:u64=(64+MAX_MODELS*16) as u64;
+const CAMERA_BYTES:u64=(96+MAX_MODELS*16) as u64;
 #[derive(Debug,Clone,Copy)]
 struct Draw{index:u32,first:u32,end:u32,alpha:f32,depth:f32}
 fn draw_ranges(mesh:&Mesh,camera:Camera,styles:&[ModelStyle])->Vec<Draw>{
@@ -301,6 +309,7 @@ impl shader::Primitive for Surface{
             span/size.width as f32,span/size.height as f32,if self.mode==DisplayMode::ScanColors{1.0}else{0.0},if self.projection==Projection::Perspective{1.0}else{0.0},0.0,0.0];
         let mut values=values.to_vec();
         values.extend_from_slice(&self.section.uniform());
+        for marker in self.markers{values.extend_from_slice(&marker);}
         for index in 0..MAX_MODELS{
             values.extend_from_slice(&self.styles.get(index).copied().unwrap_or_default().uniform());
         }
@@ -415,7 +424,7 @@ mod tests{
         let mut styles=vec![ModelStyle::default();3];styles[0].opacity=50;styles[2].visible=false;
         let d=draw_ranges(&m,c,&styles);
         assert_eq!(d.len(),2);assert_eq!(d[0].index,1);assert_eq!(d[1].index,0);assert_eq!(d[1].first,0);assert_eq!(d[1].end,3);
-        assert_eq!(CAMERA_BYTES,192);
+        assert_eq!(CAMERA_BYTES,224);
     }
     #[test]fn uniform_bytes_match_wgsl_layout(){
         let values=[1.0f32,0.0,1.0,0.0,0.0,0.0,0.5,0.5,0.0,0.0,0.0,0.0];

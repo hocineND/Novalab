@@ -71,6 +71,7 @@ pub(crate) struct App {
     pub(crate) mesh_mode:crate::mesh_viewer::gpu::DisplayMode,
     pub(crate) mesh_projection:crate::mesh_viewer::gpu::Projection,
     pub(crate) mesh_section:crate::mesh_viewer::section::Section,
+    pub(crate) mesh_measurement:crate::mesh_viewer::measurement::Measurement,
     pub(crate) mesh_scene_selection:Vec<i64>,
     pub(crate) mesh_scene_ids:Vec<i64>,
     pub(crate) mesh_scene_styles:Vec<crate::mesh_viewer::scene::ModelStyle>,

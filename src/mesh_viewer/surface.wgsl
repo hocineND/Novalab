@@ -1,5 +1,5 @@
 // Native indexed mesh: smooth vertex normals, optional scan colors and line mode.
-struct Camera { rotation: vec4<f32>, screen: vec4<f32>, flags: vec4<f32>, section: vec4<f32>, styles: array<vec4<f32>, 8> };
+struct Camera { rotation: vec4<f32>, screen: vec4<f32>, flags: vec4<f32>, section: vec4<f32>, markers: array<vec4<f32>, 2>, styles: array<vec4<f32>, 8> };
 @group(0) @binding(0) var<uniform> camera: Camera;
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -45,6 +45,10 @@ fn clipped(p:vec3<f32>) -> bool {
     let secondary=max(dot(toward_view,fill),0.0);
     // Evaluate screen derivatives before divergent discard.
     if clipped(input.source_position) { discard; }
+    let a=camera.markers[0];
+    let b=camera.markers[1];
+    if a.w>0.0 && distance(input.source_position,a.xyz)<a.w { return vec4<f32>(0.12,0.82,1.0,1.0); }
+    if b.w>0.0 && distance(input.source_position,b.xyz)<b.w { return vec4<f32>(1.0,0.66,0.12,1.0); }
     return vec4<f32>(input.color.rgb*(0.38+0.48*diffuse+0.14*secondary),input.color.a);
 }
 @fragment fn fs_wire(input:Varying) -> @location(0) vec4<f32> {

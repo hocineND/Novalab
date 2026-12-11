@@ -14,6 +14,7 @@ struct Utility{
     mode:DisplayMode,
     projection:Projection,
     section:mesh_viewer::section::Section,
+    measurement:mesh_viewer::measurement::Measurement,
     generation:i64,
     loading:bool,
 }
@@ -27,6 +28,7 @@ enum Message{
     Projection(Projection),
     Orient(&'static str),
     Section(mesh_viewer::section::Event),
+    Measure(mesh_viewer::measurement::Event),
     Reset,
 }
 fn load(state:&mut Utility,path:PathBuf)->Task<Message>{
@@ -35,6 +37,7 @@ fn load(state:&mut Utility,path:PathBuf)->Task<Message>{
     let name=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
     state.mesh=None;
     state.section=Default::default();
+    state.measurement=Default::default();
     state.name.clear();
     state.loading=true;
     state.status="Chargement du modèle…".into();
@@ -75,16 +78,18 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
                     ViewerEvent::Drag(None,id,dx,dy,pan) if id==state.generation=>state.camera.drag(dx,dy,pan),
                     ViewerEvent::Gesture(None,id,dx,dy,ratio,pan) if id==state.generation=>state.camera.gesture(dx,dy,ratio,pan),
                     ViewerEvent::Wheel(None,id,steps) if id==state.generation=>state.camera.wheel(steps),
+                    ViewerEvent::Pick(None,id,hit) if id==state.generation&&state.mode!=DisplayMode::Wireframe=>state.measurement.pick(hit),
                     ViewerEvent::Reset=>state.camera=Camera::default(),
                     _=>{},
                 }
             }
         },
         Message::Mode(mode)=>{
-            if mode!=DisplayMode::ScanColors||state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){state.mode=mode;}
+            if mode!=DisplayMode::ScanColors||state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){state.mode=mode;if mode==DisplayMode::Wireframe{state.measurement.disable();}}
         },
         Message::Projection(projection)=>state.projection=projection,
-        Message::Section(event)=>state.section.update(event),
+        Message::Section(event)=>{state.section.update(event);state.measurement.clear();},
+        Message::Measure(event)=>{if state.mesh.is_some()&&state.mode!=DisplayMode::Wireframe{state.measurement.update(event);}},
         Message::Orient(name)=>state.camera.orient(name),
         Message::Reset=>state.camera=Camera::default(),
     }
@@ -102,13 +107,13 @@ fn view(state:&Utility)->Element<'_,Message>{
             .push(pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Message::Projection));
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
-            mode:state.mode,styles:Vec::new(),projection:state.projection,section:state.section,
+            mode:state.mode,styles:Vec::new(),projection:state.projection,section:state.section,measurement:state.measurement,
         }).width(Length::Fill).height(Length::Fill).into();
         let viewport=container(surface.map(Message::Input)).width(Length::Fill).height(Length::Fill)
             .style(|_:&iced::Theme|iced::widget::container::Style{
                 background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()
             });
-        column![mesh_viewer::section::controls(state.section).map(Message::Section),viewport,text(format!("{} · {} sommets · {} faces",state.name,mesh.positions().len(),mesh.triangles().len())).size(13),
+        column![mesh_viewer::section::controls(state.section).map(Message::Section),mesh_viewer::measurement::controls(state.measurement,state.mode!=DisplayMode::Wireframe).map(Message::Measure),viewport,text(format!("{} · {} sommets · {} faces",state.name,mesh.positions().len(),mesh.triangles().len())).size(13),
             text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom · Unités non confirmées").size(12)]
             .spacing(4).height(Length::Fill).into()
     }else{

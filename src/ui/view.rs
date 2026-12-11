@@ -8,12 +8,13 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     use crate::mesh_viewer::gpu::{Camera,ModelView,DisplayMode,Projection,ViewerEvent};
     let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
-    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section})
+    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section,measurement:a.mesh_measurement})
         .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}).into();
     let surface=surface.map(|event|match event{
         ViewerEvent::Drag(owner,asset,dx,dy,pan)=>Message::MeshDrag(owner,asset,dx,dy,pan),
         ViewerEvent::Gesture(owner,asset,dx,dy,ratio,pan)=>Message::MeshGesture(owner,asset,dx,dy,ratio,pan),
         ViewerEvent::Wheel(owner,asset,steps)=>Message::MeshWheel(owner,asset,steps),
+        ViewerEvent::Pick(owner,asset,hit)=>Message::MeshPick(owner,asset,hit),
         ViewerEvent::ToggleExpanded=>Message::MeshExpand,
         ViewerEvent::Reset=>Message::ResetMesh,
     });
@@ -37,7 +38,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
         .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
     let projection=iced::widget::pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(a.mesh_projection),Message::MeshProjection);
-    let mut panel=column![toolbar,row![projection,iced::widget::Space::new().width(Length::Fill)].align_y(iced::Alignment::Center),crate::mesh_viewer::section::controls(a.mesh_section).map(Message::MeshSection),viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    let mut panel=column![toolbar,row![projection,iced::widget::Space::new().width(Length::Fill)].align_y(iced::Alignment::Center),crate::mesh_viewer::section::controls(a.mesh_section).map(Message::MeshSection),crate::mesh_viewer::measurement::controls(a.mesh_measurement,mesh.members.is_empty()&&a.mesh_mode!=DisplayMode::Wireframe).map(Message::MeshMeasure),viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
     if !a.mesh_scene_ids.is_empty(){
         use crate::mesh_viewer::scene::Tint;
         let mut models=column![row![text("Modèles").size(theme::HEADING).width(Length::Fill),
