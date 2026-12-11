@@ -5,7 +5,7 @@ use iced::{Element,Length,Color,widget::{button,column,row,text,pick_list,contai
 fn options(values:&[&str])->Vec<String>{values.iter().map(|s|s.to_string()).collect()}
 // A custom value is separate from the dropdown's sentinel. Selecting a
 // predefined option closes the input; typing never changes the dropdown.
-fn custom_choice<'a>(mut values:Vec<String>,value:&'a str,custom:bool,placeholder:&'static str,custom_placeholder:&'static str,id:&'static str,choose:fn(String)->Message,write:fn(String)->Message,other:Message)->Element<'a,Message>{
+fn custom_choice<'a>(mut values:Vec<String>,value:&'a str,custom:bool,placeholder:&'static str,custom_placeholder:&'static str,id:&'static str,choose:impl Fn(String)->Message + 'a,write:fn(String)->Message,other:Message)->Element<'a,Message>{
     values.retain(|v|v!="Autre");values.push("Autre".into());
     let selected=if custom{Some("Autre".to_owned())}else if value.is_empty(){None}else{Some(value.to_owned())};
     let mut field=column![pick_list(values,selected,move|v|if v=="Autre"{other.clone()}else{choose(v)}).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).placeholder(placeholder).width(Length::Fill)].spacing(theme::SPACE);
@@ -20,8 +20,6 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     let kinds=crate::database::merge_reference(&a.catalog.dental_references,"Type de restauration",&[]);
     let mut materials=crate::database::merge_reference(&a.catalog.dental_references,"Matériau",&[]);
     materials.sort_by_key(|m|!dc::suggestions(&a.rx.kind).contains(&m.as_str()));
-    let brands=crate::database::merge_reference(&a.catalog.dental_references,"Marque",&[]);
-    let makers=crate::database::merge_reference(&a.catalog.dental_references,"Fabricant",&[]);
     let mut body=column![text(if a.rx.editor.is_new_order(){"Prothèse en cours de saisie"}else{"Prescription technique"}).size(theme::HEADING),
         text("Type de restauration").size(14),
         row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),custom_choice(kinds,&a.rx.kind,a.rx.rx_custom_kind,"Choisir un type","Précisez le type de restauration…","rx-custom-kind",Message::Kind,Message::CustomKindText,Message::CustomKind)].spacing(5),
@@ -57,12 +55,29 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
     body=body.push(text("Les couleurs à l’écran sont indicatives. Utiliser un teintier physique.").size(theme::CAPTION)).push(controls::labelled("Instructions du dentiste",controls::field("Facultatif",&a.rx.prescription.instructions).on_input(Message::PrescriptionInstructions))).push(button(if a.rx.rx_units_open{"− Détails par dent"}else{"+ Détails par dent (facultatif)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleRxUnits));
     if a.rx.rx_units_open{body=body.push(unit_panel(a));}
     body=body.push(button(if a.rx.rx_advanced{"− Détails techniques"}else{"+ Détails techniques (facultatif)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleRxAdvanced));
-    if a.rx.rx_advanced{body=body
-        .push(row![pick_list(brands,(!a.rx.prescription.brand.is_empty()).then(||a.rx.prescription.brand.clone()),Message::MaterialBrand).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Choisir une marque").width(Length::Fill),pick_list(makers,(!a.rx.prescription.manufacturer.is_empty()).then(||a.rx.prescription.manufacturer.clone()),Message::Manufacturer).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Choisir un fabricant").width(Length::Fill)].spacing(8))
-        .push(row![crate::ui::controls::field("Marque commerciale",&a.rx.prescription.brand).on_input(Message::MaterialBrand),crate::ui::controls::field("Fabricant",&a.rx.prescription.manufacturer).on_input(Message::Manufacturer)].spacing(8))
-        .push(pick_list(crate::database::merge_reference(&a.catalog.dental_references,"Translucidité",&[]),(!a.rx.prescription.translucency.is_empty()).then(||a.rx.prescription.translucency.clone()),Message::Translucency).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Translucidité").width(Length::Fill))
-        .push(pick_list(crate::database::merge_reference(&a.catalog.dental_references,"Méthode",&[]),(!a.rx.prescription.method.is_empty()).then(||a.rx.prescription.method.clone()),Message::ManufacturingMethod).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Méthode de fabrication").width(Length::Fill))
-        ;}
+    if a.rx.rx_advanced {
+        use crate::product_templates as catalogue;
+        let details=&a.rx.prescription;
+        let refs=&a.catalog.dental_references;
+        let manufacturers=catalogue::manufacturers(&a.rx.material);
+        let mut translucency=crate::database::merge_reference(refs,"Translucidité",&[]);
+        translucency.retain(|v|!v.eq_ignore_ascii_case("Multicouche"));
+        let fields: [(&str,Vec<String>,&str,fn(String)->Message);7]=[
+            ("Fabricant",crate::database::merge_reference(refs,"Fabricant",&manufacturers.iter().map(String::as_str).collect::<Vec<_>>()),&details.manufacturer,Message::Manufacturer),
+            ("Marque",crate::database::merge_reference(refs,"Marque",&[]),&details.brand,Message::MaterialBrand),
+            ("Gamme",catalogue::lines(&a.rx.material,&details.manufacturer),&details.line,Message::ProductRange),
+            ("Série / variante",catalogue::series(&a.rx.material,&details.manufacturer,&details.line),&details.series,Message::ProductSeries),
+            ("Structure",options(&["Monocouche","Multicouche"]),&details.structure,Message::MaterialStructure),
+            ("Translucidité",translucency,&details.translucency,Message::Translucency),
+            ("Méthode",crate::database::merge_reference(refs,"Méthode",&[]),&details.method,Message::ManufacturingMethod),
+        ];
+        for (label,values,value,write) in fields {
+            let custom=a.rx.custom_commercial.contains(label)||(!value.is_empty()&&!values.iter().any(|v|v==value));
+            let field=custom_choice(values,value,custom,"Choisir…","Précisez…",label,
+                move |v|Message::CommercialChoice(label,Some(v)),write,Message::CommercialChoice(label,None));
+            body=body.push(controls::labelled(label,field));
+        }
+    }
     let commercial_change=changed_commercial_prescription(a);
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     if let Some(original)=commercial_change{
@@ -103,6 +118,7 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
     let reason=if !price_confirmed{"Confirmez le prix avec un administrateur."}
         else if new_order&&a.rx.dentist.is_none(){"Sélectionnez le dentiste."}
         else if new_order&&a.rx.reference.trim().is_empty(){"Renseignez la référence."}
+        else if new_order&&!crate::barcode::label_reference_valid(&a.rx.reference){"Référence incompatible avec l’étiquette. Utilisez le bouton Générer une référence."}
         else if new_order&&!reception_dates_valid(a){"Vérifiez les dates de réception et de livraison."}
         else if !ready&&!started{"Renseignez la première prothèse."}
         else if !ready{"Complétez le type, le matériau, les dents, la teinte et le prix si renseigné."}

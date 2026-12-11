@@ -9,13 +9,25 @@ pub fn symbols(s:&str)->Result<Vec<usize>,String>{
     for (i,b) in s.bytes().enumerate(){let n=(b-32) as usize;result.push(n);sum+=(i+1)*n;}
     result.push(sum%103);result.push(106);Ok(result)
 }
-fn stream(reference:&str)->Result<String,String>{
+const LABEL_WIDTH: f64 = 226.77;
+const MIN_MODULE: f64 = 0.70866;
+
+fn label_geometry(reference: &str) -> Result<(Vec<usize>,usize,f64),String> {
     let symbols=symbols(reference)?;
-    let modules:usize=symbols.iter().map(|&i|PATTERNS[i].bytes().map(|b|(b-b'0') as usize).sum::<usize>()).sum();
-    let width=226.77;let height=99.21;let module=((width-12.0)/(modules+20) as f64).min(1.42);
-    if module<0.70866{return Err("Référence trop longue pour une étiquette 80 × 35 mm.".into());}
+    let modules=symbols.iter().map(|&i|PATTERNS[i].bytes().map(|b|usize::from(b-b'0')).sum::<usize>()).sum::<usize>();
+    let module=((LABEL_WIDTH-12.0)/(modules+20) as f64).min(1.42);
+    if module < MIN_MODULE {return Err("Référence trop longue pour une étiquette 80 × 35 mm.".into());}
+    Ok((symbols,modules,module))
+}
+
+pub(crate) fn label_reference_valid(reference:&str)->bool {
+    label_geometry(reference.trim()).is_ok()
+}
+
+fn stream(reference:&str)->Result<String,String>{
+    let (symbols,modules,module)=label_geometry(reference)?;
+    let width=LABEL_WIDTH;
     let x0=0.0;let y0=0.0;let mut s=String::new();
-    let _=height; // no edge border: preserve hardware margins
     let mut x=x0+(width-(modules+20) as f64*module)/2.0+10.0*module;
     s.push_str("0 g\n");
     for i in symbols{for (j,b) in PATTERNS[i].bytes().enumerate(){let w=(b-b'0') as f64*module;if j%2==0{writeln!(s,"{x:.4} {:.4} {w:.4} 41 re f",y0+27.0).unwrap();}x+=w;}}
@@ -123,9 +135,10 @@ pub fn navette_pdf(o:&crate::database::Order,items:&[crate::database::Prosthesis
             t.line(&format!("{} / {}",p.kind,p.material),13,true)?;
             t.line(&format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth)),11,true)?;
             t.line(&format!("Teinte : {} {}",p.details.shade_system,p.shade),11,false)?;
-            for (label,value) in [("Fabricant",&p.details.manufacturer),("Marque",&p.details.brand),("Translucidité",&p.details.translucency),("Méthode",&p.details.method),("Instructions",&p.details.instructions)]{
+            for (label,value) in p.details.technical_fields() {
                 if !value.is_empty(){t.line(&format!("{label} : {value}"),11,false)?;}
             }
+            if !p.details.instructions.is_empty(){t.line(&format!("Instructions : {}",p.details.instructions),11,false)?;}
             for (n,u) in &p.details.units{t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),11,false)?;}
         }else{t.line("Prescription à compléter",11,true)?;}
         if !o.notes.is_empty(){t.line(&format!("Observations : {}",o.notes),11,false)?;}
@@ -306,7 +319,7 @@ fn thermal_page(o:&crate::database::Order,p:Option<&crate::database::Prosthesis>
             for (shade,teeth) in &groups{t.fdi_grid(shade,teeth,width==80)?;}
         }
         if !p.details.shade_system.is_empty()&&(!p.shade.is_empty()||p.details.units.values().any(|u|!u.shade.is_empty())){t.line(&p.details.shade_system,8,false)?;}
-        for (label,value) in [("Fabricant",&p.details.manufacturer),("Marque",&p.details.brand),("Translucidité",&p.details.translucency),("Méthode",&p.details.method)]{if !value.is_empty(){t.line(&format!("{label} : {value}"),9,false)?;}}
+        for (label,value) in p.details.technical_fields(){if !value.is_empty(){t.line(&format!("{label} : {value}"),9,false)?;}}
         if !p.details.instructions.is_empty(){t.line(&format!("Rem. : {}",p.details.instructions),9,false)?;}
         for (n,u) in &p.details.units{
             if !u.shade.is_empty()||!u.notes.is_empty()||(!u.role.is_empty()&&u.role!="Non précisé"){t.line(&format!("{n} : {} {} {}",u.role,u.shade,u.notes),9,false)?;}
@@ -367,6 +380,28 @@ pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database
         assert_eq!(wrap_words("VITA Classical A2",9,true,130),vec!["VITA Classical A2"]);
         assert_eq!(wrap_words("Bridge sur implants",11,true,193),vec!["Bridge sur implants"]);
         assert!(wrap_words("Un mot particulièrement long",9,false,60).iter().all(|l|text_width(l,9,false)<=60.));
+    }
+    #[test]
+    fn long_a4_navette_keeps_every_line_above_the_footer() {
+        let order=crate::database::Order{id:1,reference:"TEST-1".into(),dentist:"Test".into(),dentist_id:1,
+            received:"2026-12-09".into(),due:String::new(),notes:"Exemple ".repeat(1200)+"FIN",
+            patient_ref:String::new(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};
+        let bytes=navette_pdf(&order,&[]).unwrap();
+        let pdf=String::from_utf8_lossy(&bytes);
+        let pages:Vec<_>=pdf.split("q 1 0 0 1 28 812 cm").skip(1).collect();
+        assert!(pages.len()>1);
+        let mut words=0;
+        for page in &pages {
+            let (body,footer)=page.split_once("Q\n").unwrap();
+            for line in body.lines().filter(|l|l.starts_with("BT ")) {
+                let baseline:i32=line.split_whitespace().nth(9).unwrap().parse().unwrap();
+                assert!((-750..0).contains(&baseline));
+            }
+            words+=body.matches(r"\105\170\145\155\160\154\145").count();
+            assert!(footer.contains("21 re f"));
+        }
+        assert_eq!(words,1200);
+        assert!(pages.last().unwrap().contains(r"\106\111\116"));
     }
     #[test]fn roll_geometry_and_dates(){
         let o=crate::database::Order{id:42,reference:"CMD-0042".into(),dentist:"Dr Exemple".into(),dentist_id:1,received:"2026-12-09".into(),due:"2026-12-16".into(),notes:"".into(),patient_ref:"PAT-012".into(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};

@@ -1,7 +1,4 @@
-#![allow(dead_code, unused_imports)]
-#[path = "../src/integrations/mod.rs"]
-mod integrations;
-
+use crate::integrations;
 /// Optional local sample; never commit proprietary catalogue files.
 #[test]
 #[ignore = "requires locally supplied catalogue"]

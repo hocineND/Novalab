@@ -134,7 +134,7 @@ pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&st
         assert!(c.execute("UPDATE digital_asset_revisions SET parent_link_id=2 WHERE child_link_id=3",[]).is_err());
         assert!(c.execute("DELETE FROM digital_asset_revisions WHERE child_link_id=3",[]).is_err());
         assert!(c.execute("DELETE FROM digital_asset_links WHERE id=1",[]).is_err());
-        assert_eq!(AssetCategory::suggested("model.STL"),AssetCategory::Unclassified);
+        assert_eq!(AssetCategory::suggested("model.STL"),AssetCategory::Scan);
         assert_eq!(AssetCategory::suggested("invoice.PDF"),AssetCategory::Document);
     }
 }

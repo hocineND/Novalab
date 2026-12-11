@@ -5,7 +5,7 @@ use super::{App,Message,Page,refresh};
 use crate::auth::Role;
 use super::navigation::clear_case_selection;
 
-pub(super) fn clear_rx(a:&mut App){a.rx.external_reference=None;a.rx.cancel_confirm=false;a.rx.agreed_price.clear();a.rx.tooth_drag=None;a.rx.rx_units_open=false;a.rx.editor=PrescriptionEditor::Closed;a.rx.rx_advanced=false;a.rx.rx_custom_kind=false;a.rx.rx_custom_material=false;a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();}
+pub(super) fn clear_rx(a:&mut App){a.rx.custom_commercial.clear();a.rx.external_reference=None;a.rx.cancel_confirm=false;a.rx.agreed_price.clear();a.rx.tooth_drag=None;a.rx.rx_units_open=false;a.rx.editor=PrescriptionEditor::Closed;a.rx.rx_advanced=false;a.rx.rx_custom_kind=false;a.rx.rx_custom_material=false;a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();}
 
 pub(super) const UPPER:[u8;16]=[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
 pub(super) const LOWER:[u8;16]=[48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
@@ -29,7 +29,7 @@ pub(crate) fn commercial_prescription_changed(a:&App)->bool{changed_commercial_p
 pub(crate) fn current_prescription(a:&App)->database::PrescriptionDraft{database::PrescriptionDraft{kind:a.rx.kind.clone(),material:a.rx.material.clone(),teeth:a.rx.teeth.clone(),shade:a.rx.shade.clone(),technician:a.rx.technician.clone(),personnel_id:a.rx.rx_personnel_id,details:a.rx.prescription.clone(),agreed_price:database::parse_price(&a.rx.agreed_price)}}
 pub(crate) fn current_prescription_started(a:&App)->bool{
     a.rx.rx_personnel_id.is_some()||!a.rx.agreed_price.is_empty()||!a.rx.kind.is_empty()||!a.rx.material.is_empty()||!a.rx.teeth.is_empty()||!a.rx.shade.is_empty()||!a.rx.technician.is_empty()||
-    !a.rx.prescription.brand.is_empty()||!a.rx.prescription.manufacturer.is_empty()||!a.rx.prescription.translucency.is_empty()||!a.rx.prescription.method.is_empty()||!a.rx.prescription.instructions.is_empty()||!a.rx.prescription.units.is_empty()||
+    !a.rx.prescription.line.is_empty()||!a.rx.prescription.series.is_empty()||!a.rx.prescription.structure.is_empty()||!a.rx.prescription.brand.is_empty()||!a.rx.prescription.manufacturer.is_empty()||!a.rx.prescription.translucency.is_empty()||!a.rx.prescription.method.is_empty()||!a.rx.prescription.instructions.is_empty()||!a.rx.prescription.units.is_empty()||
     (!a.rx.prescription.shade_system.is_empty()&&a.rx.prescription.shade_system!="VITA Classical")
 }
 pub(crate) fn current_prescription_valid(a:&App)->bool{
@@ -43,7 +43,7 @@ pub(crate) fn prescription_save_ready(a:&App)->bool{
     let price_confirmed=changed_commercial_prescription(a).is_none()||(admin&&database::parse_price(&a.rx.agreed_price).is_some());
     price_confirmed&&if a.rx.editor.is_new_order(){
         current_prescription_valid(a)
-        &&a.rx.dentist.is_some()&&!a.rx.reference.trim().is_empty()&&reception_dates_valid(a)
+        &&a.rx.dentist.is_some()&&crate::barcode::label_reference_valid(&a.rx.reference)&&reception_dates_valid(a)
     }else{current_prescription_valid(a)}
 }
 // Called after session, role and workspace authorization in the dispatcher.
@@ -51,6 +51,9 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};
     let p=db.as_path();
     if a.rx.cancel_confirm&&!matches!(&msg,Message::KeepEditingPrescription|Message::ConfirmCancelPrescription|Message::ToothDragEnd){return;}
+    let material_before = matches!(&msg, Message::Kind(_) | Message::Material(_) | Message::SelectCatalogue(_)
+        | Message::CustomKind | Message::CustomMaterial | Message::CustomKindText(_) | Message::CustomMaterialText(_))
+        .then(|| a.rx.material.clone());
     match msg{
         Message::OpenPrescription(new_order)=>{if a.order_metadata_edit.is_some()||a.rx.editor.is_open(){return;}
             if new_order&&a.page!=Page::Orders{return;}
@@ -127,7 +130,43 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             },Err(e)=>a.message=format!("Enregistrement impossible : {e}") }
         },
         Message::Kind(s)=>{if s=="Autre"{a.rx.rx_custom_kind=true;a.rx.kind.clear();a.rx.material.clear();a.rx.rx_custom_material=false;}else{if a.rx.kind!=s{a.rx.kind=s;a.rx.material.clear();a.rx.rx_custom_material=false;}a.rx.rx_custom_kind=false;}}, Message::Material(s)=>{if s=="Autre"{a.rx.rx_custom_material=true;a.rx.material.clear();}else{a.rx.rx_custom_material=false;a.rx.material=s;}},
-        Message::ShadeSystem(s)=>{a.rx.prescription.shade_system=s;a.rx.shade.clear();for unit in a.rx.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.rx.prescription.brand=s,Message::Manufacturer(s)=>a.rx.prescription.manufacturer=s,Message::Translucency(s)=>a.rx.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.rx.prescription.method=s,Message::PrescriptionInstructions(s)=>a.rx.prescription.instructions=s,
+        Message::ShadeSystem(s)=>{a.rx.prescription.shade_system=s;a.rx.shade.clear();for unit in a.rx.prescription.units.values_mut(){unit.shade.clear();}},Message::MaterialBrand(s)=>a.rx.prescription.brand=s,Message::Manufacturer(s)=>{
+            if a.rx.prescription.manufacturer!=s {
+                a.rx.custom_commercial.remove("Marque");
+                a.rx.custom_commercial.remove("Gamme");
+                a.rx.custom_commercial.remove("Série / variante");
+                a.rx.prescription.manufacturer=s;
+                a.rx.prescription.brand.clear();
+                a.rx.prescription.line.clear();
+                a.rx.prescription.series.clear();
+            }
+        },
+        Message::ProductRange(s)=>{
+            if a.rx.prescription.line!=s {
+                a.rx.custom_commercial.remove("Série / variante");
+                a.rx.prescription.line=s;
+                a.rx.prescription.series.clear();
+            }
+        },
+        Message::CommercialChoice(field, value)=>{
+            if !a.rx.editor.is_open(){return;}
+            if value.is_none(){a.rx.custom_commercial.insert(field);}else{a.rx.custom_commercial.remove(field);}
+            let value=value.unwrap_or_default();
+            let action=match field {
+                "Fabricant"=>Message::Manufacturer(value),
+                "Marque"=>Message::MaterialBrand(value),
+                "Gamme"=>Message::ProductRange(value),
+                "Série / variante"=>Message::ProductSeries(value),
+                "Structure"=>Message::MaterialStructure(value),
+                "Translucidité"=>Message::Translucency(value),
+                "Méthode"=>Message::ManufacturingMethod(value),
+                _=>return,
+            };
+            handle_prescription(a,action,role);
+        },
+        Message::ProductSeries(s)=>a.rx.prescription.series=s,
+        Message::MaterialStructure(s)=>a.rx.prescription.structure=s,
+        Message::Translucency(s)=>a.rx.prescription.translucency=s,Message::ManufacturingMethod(s)=>a.rx.prescription.method=s,Message::PrescriptionInstructions(s)=>a.rx.prescription.instructions=s,
         Message::Teeth(s)=>{a.rx.teeth=s;a.rx.prescription.retain_teeth(&a.rx.teeth);},Message::Shade(s)=>a.rx.shade=s,
         Message::RxPersonnel(id)=>{if a.rx.editor.is_open()&&a.rx.editor.edit_id().is_none(){match id{None=>{a.rx.rx_personnel_id=None;a.rx.technician.clear();},Some(id)=>{if let Some(person)=a.personnel.iter().find(|p|p.id==id&&p.active){a.rx.rx_personnel_id=Some(id);a.rx.technician=person.name.clone();}}}}},
         Message::Technician(s)=>{a.rx.rx_personnel_id=None;a.rx.technician=s;},
@@ -145,6 +184,16 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             a.rx.teeth=selected.iter().map(|n|n.to_string()).collect::<Vec<_>>().join(" ");
         },
         _=>unreachable!("non-prescription event routed to prescription handler"),
+    }
+    if material_before.is_some_and(|old|old!=a.rx.material) {
+        a.rx.custom_commercial.clear();
+        let d=&mut a.rx.prescription;
+        d.manufacturer.clear();
+        d.brand.clear();
+        d.line.clear();
+        d.series.clear();
+        d.structure.clear();
+        d.translucency.clear();
     }
 }
 

@@ -1,5 +1,7 @@
 //! SQLite repository facade; public API preserved during modularization.
 mod connection;
+#[cfg(test)]
+pub(crate) use connection::synthetic_legacy;
 mod digital_assets;
 pub use digital_assets::*;
 pub use connection::*;
@@ -153,7 +155,7 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
     #[test]
-    fn multi_prescription_atomic(){
+    fn register_one_bridge_atomically(){
         let path=std::env::temp_dir().join(format!("novalab-multi-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         initialize(&path).unwrap();add_dentist(&path,"Dr Test").unwrap();let dentist=load_dentists(&path).unwrap()[0].id;
         let a=PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),..Default::default()};
@@ -161,13 +163,25 @@ mod tests {
         let invalid=PrescriptionDraft{teeth:"99".into(),..b.clone()};
         assert!(create_order_with_prescriptions(&path,"INVALID",dentist,"","",&[a.clone(),invalid]).is_err());
         assert!(load_orders(&path).unwrap().is_empty());
-        let id=register_order(&path,"MULTI",dentist,"2026-12-01","2026-12-08","PAT-42","Notes communes",&[PrescriptionDraft{agreed_price:Some(12000),..a},b]).unwrap();
-        let items=load_prostheses(&path,id).unwrap();assert_eq!(items.len(),2);assert_eq!(items[1].teeth,"21 22 23");
+        assert!(register_order(&path,"MULTI",dentist,"2026-12-01","","","",&[a,b.clone()]).is_err());
+        assert!(load_orders(&path).unwrap().is_empty());
+        let id=register_order(&path,"BRIDGE",dentist,"2026-12-01","2026-12-08","PAT-42","Notes communes",&[PrescriptionDraft{agreed_price:Some(12000),..b}]).unwrap();
+        let items=load_prostheses(&path,id).unwrap();assert_eq!(items.len(),1);assert_eq!(items[0].teeth,"21 22 23");
         assert_eq!(load_orders(&path).unwrap()[0].notes,"Notes communes");assert_eq!(load_orders(&path).unwrap()[0].patient_ref,"PAT-42");assert_eq!(load_orders(&path).unwrap()[0].received,"2026-12-01");assert_eq!(items[0].agreed_price,Some(12000));
+        let mut details=items[0].details.clone();
+        details.line="Gamme test".into();
+        details.series="Variante test".into();
+        details.structure="Multicouche".into();
+        details.translucency="Moyenne".into();
+        let bridge=&items[0];
+        edit_prescription(&path,id,bridge.id,&bridge.kind,&bridge.material,&bridge.teeth,&bridge.shade,&details,"test").unwrap();
+        let saved=load_prostheses(&path,id).unwrap().remove(0);
+        assert_eq!(saved.details.technical_fields(),details.technical_fields());
+        assert_eq!(saved.agreed_price,Some(12000));
         edit_order_metadata(&path,id,"2026-12-02","2026-12-09","PAT-43","Notes modifiées","test").unwrap();
         assert_eq!(load_orders(&path).unwrap()[0].patient_ref,"PAT-43");
         assert!(edit_order_metadata(&path,id,"2026-12-10","2026-12-09","PAT-43","","test").is_err());
-        for item in items{assert_eq!(load_history(&path,item.id).unwrap().len(),1);assert!(!item.workflow.is_empty());}
+        for item in items{assert!(!load_history(&path,item.id).unwrap().is_empty());assert!(!item.workflow.is_empty());}
         std::fs::remove_file(path).unwrap();
     }
     #[test]
@@ -234,8 +248,9 @@ mod tests {
         let item=PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"21".into(),..Default::default()};
         assert!(save_lab_organization(&path,true,None).is_err());
         save_lab_organization(&path,true,Some(a)).unwrap();
-        let first=register_order(&path,"ORG-A",dentist,"2026-12-01","","","",&[item.clone(),PrescriptionDraft{personnel_id:Some(b),..item.clone()}]).unwrap();
-        let p=load_prostheses(&path,first).unwrap();assert_eq!(p[0].personnel_id,Some(a));assert_eq!(p[1].personnel_id,Some(b));
+        let first=register_order(&path,"ORG-A",dentist,"2026-12-01","","","",&[item.clone()]).unwrap();
+        let p=load_prostheses(&path,first).unwrap();assert_eq!(p[0].personnel_id,Some(a));let assigned=register_order(&path,"ORG-EXPLICIT",dentist,"2026-12-01","","","",&[PrescriptionDraft{personnel_id:Some(b),..item.clone()}]).unwrap();
+        assert_eq!(load_prostheses(&path,assigned).unwrap()[0].personnel_id,Some(b));
         set_personnel_active(&path,a,false).unwrap();
         let second=register_order(&path,"ORG-B",dentist,"2026-12-01","","","",&[item.clone()]).unwrap();assert_eq!(load_prostheses(&path,second).unwrap()[0].personnel_id,None);
         save_lab_organization(&path,false,None).unwrap();

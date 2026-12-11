@@ -42,6 +42,7 @@ pub fn stage_label(stage: &str) -> &str {
 }
 
 pub fn add_order(path: &Path, reference: &str, dentist_id: i64, due: &str, notes: &str) -> SqlResult<()> {
+    if !crate::barcode::label_reference_valid(reference){return Err(rusqlite::Error::InvalidQuery);}
     let c = open(path)?;
     c.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes) VALUES(?1,?2,date('now','localtime'),NULLIF(?3,''),?4)", params![reference.trim(),dentist_id,due.trim(),notes.trim()])?;
     Ok(())
@@ -101,7 +102,7 @@ fn insert_prescription(tx:&rusqlite::Transaction<'_>,order_id:i64,kind:&str,mate
     if occupied{return Err(rusqlite::Error::InvalidQuery);}
     let invoiced:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?1)",[order_id],|r|r.get(0))?;
     if invoiced{return Err(rusqlite::Error::InvalidQuery);}
-    tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim()])?;
+    tx.execute("INSERT INTO prostheses(order_id,kind,material,tooth_numbers,shade,technician,shade_system,material_brand,manufacturer,translucency,manufacturing_method,instructions,product_line,product_series,material_structure) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",params![order_id,kind.trim(),material.trim(),teeth.trim(),shade.trim(),technician.trim(),details.shade_system.trim(),details.brand.trim(),details.manufacturer.trim(),details.translucency.trim(),details.method.trim(),details.instructions.trim(),details.line.trim(),details.series.trim(),details.structure.trim()])?;
     let id = tx.last_insert_rowid();
     let dentist:i64=tx.query_row("SELECT dentist_id FROM orders WHERE id=?1",[order_id],|r|r.get(0))?;
     let e=super::pricing::estimate_db(tx,dentist,kind,material,teeth,None)?;
@@ -128,7 +129,7 @@ pub fn create_order_with_prescriptions(path:&Path,reference:&str,dentist:i64,due
     register_order(path,reference,dentist,&received,due,"",notes,items)
 }
 pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient:&str,notes:&str,items:&[PrescriptionDraft])->SqlResult<i64>{
-    if reference.trim().is_empty()||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control)||items.len()!=1||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
+    if !crate::barcode::label_reference_valid(reference)||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control)||items.len()!=1||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6)",params![reference.trim(),dentist,received,due,notes.trim(),patient.trim()])?;
     let id=tx.last_insert_rowid();
@@ -144,6 +145,7 @@ pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&s
     tx.commit()?;Ok(id)
 }
 pub fn create_order_with_prescription(path:&Path,reference:&str,dentist:i64,due:&str,notes:&str,kind:&str,material:&str,teeth:&str,shade:&str,technician:&str,details:&crate::dental_catalogue::Details)->SqlResult<i64>{
+    if !crate::barcode::label_reference_valid(reference){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes) VALUES(?1,?2,date('now','localtime'),NULLIF(?3,''),?4)",params![reference.trim(),dentist,due,notes.trim()])?;
     let id=tx.last_insert_rowid();insert_prescription(&tx,id,kind,material,teeth,shade,technician,details)?;tx.commit()?;Ok(id)
@@ -162,7 +164,7 @@ pub fn edit_priced_prescription(path:&Path,order:i64,id:i64,kind:&str,material:&
     if changed&&confirmed_price.is_none()||confirmed_price.is_some_and(|p|p<0)||!changed&&confirmed_price.is_some(){return Err(rusqlite::Error::InvalidQuery);}
     // The existing workflow snapshot belongs to the original restoration type.
     // Rebuild it only while still in reception and before any production steps.
-    if tx.execute("UPDATE prostheses SET kind=?1,material=?2,tooth_numbers=?3,shade=?4,shade_system=?5,material_brand=?6,manufacturer=?7,translucency=?8,manufacturing_method=?9,instructions=?10 WHERE id=?11 AND order_id=?12 AND stage='reception' AND batch='' AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?12) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=?11)",params![kind.trim(),material.trim(),teeth.trim(),shade.trim(),details.shade_system,details.brand,details.manufacturer,details.translucency,details.method,details.instructions,id,order])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    if tx.execute("UPDATE prostheses SET kind=?1,material=?2,tooth_numbers=?3,shade=?4,shade_system=?5,material_brand=?6,manufacturer=?7,translucency=?8,manufacturing_method=?9,instructions=?10,product_line=?13,product_series=?14,material_structure=?15 WHERE id=?11 AND order_id=?12 AND stage='reception' AND batch='' AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?12) AND NOT EXISTS(SELECT 1 FROM stock_movements WHERE prosthesis_id=?11)",params![kind.trim(),material.trim(),teeth.trim(),shade.trim(),details.shade_system,details.brand,details.manufacturer,details.translucency,details.method,details.instructions,id,order,details.line.trim(),details.series.trim(),details.structure.trim()])?!=1{return Err(rusqlite::Error::InvalidQuery);}
     if let Some(price)=confirmed_price{
         let estimate=super::pricing::estimate_db(&tx,dentist,kind,material,teeth,Some(price))?;
         tx.execute("UPDATE prostheses SET agreed_price_minor=?1,agreed_quantity=1,agreed_unit_price_minor=?1,estimated_cost_minor=?2 WHERE id=?3",params![price,estimate.cost,id])?;
@@ -184,7 +186,7 @@ pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>>
                 p.stage, p.batch, p.personnel_id, p.shade_system, p.material_brand,
                 p.manufacturer, p.translucency, p.manufacturing_method, p.instructions,
                 p.agreed_price_minor, p.estimated_cost_minor, w.steps,
-                u.tooth, u.role, u.shade, u.notes
+                u.tooth, u.role, u.shade, u.notes, p.product_line, p.product_series, p.material_structure
          FROM prostheses p
          LEFT JOIN prosthesis_workflows w ON w.prosthesis_id = p.id
          LEFT JOIN prescription_units u ON u.prosthesis_id = p.id
@@ -213,6 +215,7 @@ pub fn load_prostheses(path: &Path, order_id: i64) -> SqlResult<Vec<Prosthesis>>
                     translucency: row.get(12)?,
                     method: row.get(13)?,
                     instructions: row.get(14)?,
+                    line: row.get(22)?, series: row.get(23)?, structure: row.get(24)?,
                     units: Default::default(),
                 },
                 agreed_price: row.get(15)?,

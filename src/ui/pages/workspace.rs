@@ -555,8 +555,12 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                 panel=panel.push(container(costs).style(theme::table_heading).padding(theme::SECTION).width(Length::Fill));
             }
         }
-        if expanded&&(!p.details.brand.is_empty()||!p.details.manufacturer.is_empty()||!p.details.translucency.is_empty()||!p.details.method.is_empty()) {
-            panel=panel.push(text(format!("{} {} · {} · {}",p.details.brand,p.details.manufacturer,p.details.translucency,p.details.method)).size(theme::CAPTION));
+        if expanded {
+            for (label, value) in p.details.technical_fields() {
+                if !value.is_empty() {
+                    panel=panel.push(text(format!("{label} : {value}")).size(theme::CAPTION));
+                }
+            }
         }
         if !p.details.instructions.is_empty(){panel=panel.push(text(format!("Instructions : {}",p.details.instructions)).size(theme::BODY));}
         if active_editor{

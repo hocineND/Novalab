@@ -78,3 +78,6 @@ pub fn describe_candidates(report: &discovery::Report) -> Vec<DetectedApplicatio
 }
 
 pub mod production_evidence;
+
+#[cfg(test)]
+mod acceptance_tests;
