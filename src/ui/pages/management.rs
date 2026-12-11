@@ -948,6 +948,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if let Some(b)=a.billing.customer_balances.iter().find(|b|Some(b.dentist_id)==a.billing.payment_customer){
         body=body.push(row![controls::icon_action("Retour aux règlements","back",a.dark,Some(Message::CloseBillingDetail)),text(&b.name).size(theme::TITLE)].align_y(iced::Alignment::Center))
             .push(text(format!("Avance disponible : {}",database::money(b.advance,&a.money_mode))).size(theme::CAPTION))
+            .push(controls::action_kind("Relevé de travaux","print",a.dark,ActionKind::Secondary).on_press_maybe((a.billing.payment_amount.trim().is_empty()&&a.billing.payment_reference.trim().is_empty()&&a.billing.receipt_plan.is_none()&&a.documents.pdf_io_job.is_none()).then_some(Message::ExportStatement(b.dentist_id))))
             .push(management_panel(payment_form(a,b.billed-b.paid)));
         if !a.billing.refunds.is_empty()&&!a.billing.refund_mode&&a.billing.receipt_plan.is_none(){
             body=body.push(text("Historique des remboursements").size(theme::HEADING));
@@ -975,9 +976,10 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode))));
             card=card.push(text(format!("Avance client disponible : {}",database::money(b.advance,&a.money_mode)))).push(payment_form(a,remaining));
         }
+        card=card.push(controls::action_kind("Relevé de travaux","print",a.dark,ActionKind::Secondary).on_press_maybe(a.documents.pdf_io_job.is_none().then_some(Message::ExportStatement(b.dentist_id))));
         body=body.push(registry_panel(card));
     }
-    if count==0{body=body.push(controls::empty_state("Aucun compte débiteur correspondant","Les soldes clients impayés apparaissent ici."));}
+    if count==0{body=body.push(controls::empty_state("Aucun compte client correspondant","Recherchez un cabinet dentaire."));}
     body=body.push(text("Ou régler une facture précise").size(theme::HEADING));
     let visible:Vec<_>=a.billing.invoices.iter().filter(|i|Some(i.id)==a.billing.invoice_id||matches_query(&a.search,&[&i.number,&i.client,&i.reference])).collect();
     if visible.is_empty(){return body.push(controls::empty_state("Aucune facture correspondante","Modifiez votre recherche."));}

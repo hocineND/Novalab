@@ -79,6 +79,15 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
                 Err(_)=>a.billing.receipt_error="Transition impossible. Vérifiez la date, l’état et le motif.".into()
             }
         },
+        Message::ExportStatement(id)=>{
+            if a.page!=Page::Payments||a.documents.pdf_io_job.is_some()||receipt_dirty(a)||!a.billing.customer_balances.iter().any(|b|b.dentist_id==id){return;}
+            let result=(||->Result<PathBuf,String>{
+                let doc=database::customer_statement(p,id).map_err(|e|e.to_string())?;
+                let base=p.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
+                invoice_pdf::export_statement(&base.join("exports"),&doc).map_err(|e|e.to_string())
+            })();
+            a.message=match result{Ok(path)=>{show_pdf(a,path);"Relevé de travaux créé.".into()},Err(e)=>format!("Export impossible : {e}")};
+        },
         Message::ExportInvoice(id)=>{
             if !matches!(a.page,Page::Orders|Page::Invoices|Page::Payments)||!a.billing.invoices.iter().any(|i|i.id==id){return;}
             let result=(||->Result<PathBuf,String>{

@@ -692,3 +692,42 @@ mod profitability_tests {
         assert_eq!(l.margin(),Some(1000));
     }
 }
+
+
+/// Read-only, all-history statement. Unbilled delivered work is shown separately
+/// from the invoice ledger; estimates and advances never become posted debt.
+#[derive(Debug,Clone)]
+pub struct StatementWork {pub reference:String,pub description:String,pub amount:Option<i64>}
+#[derive(Debug,Clone)]
+pub struct StatementInvoice {pub reference:String,pub date:String,pub total:i64,pub paid:i64,pub lines:Vec<InvoiceDetail>}
+#[derive(Debug,Clone)]
+pub struct CustomerStatement {
+    pub dentist_id:i64,pub client:String,pub date:String,pub issuer:InvoiceIdentity,
+    pub invoices:Vec<StatementInvoice>,pub delivered:Vec<StatementWork>,pub advance:i64,
+}
+pub fn customer_statement(path:&Path,dentist:i64)->SqlResult<CustomerStatement>{
+    let mut c=open(path)?;
+    let tx=c.transaction()?;
+    let client=tx.query_row("SELECT name FROM dentists WHERE id=?1",[dentist],|r|r.get::<_,String>(0))?;
+    let date=tx.query_row("SELECT date('now','localtime')",[],|r|r.get::<_,String>(0))?;
+    let issuer=identity_on(&tx)?;
+    let advance=tx.query_row("SELECT COALESCE(SUM(available),0) FROM available_advances WHERE dentist_id=?1",[dentist],|r|r.get::<_,i64>(0))?;
+    let mut invoices=Vec::new();
+    {
+        let mut q=tx.prepare("SELECT i.id,i.order_reference,i.issued_on,i.total_minor,COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0) FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.dentist_id=?1 ORDER BY i.issued_on,i.id")?;
+        let rows=q.query_map([dentist],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?)))?;
+        for row in rows{
+            let (id,reference,date,total,paid)=row?;
+            let mut lines=tx.prepare("SELECT description,amount_minor FROM invoice_lines WHERE invoice_id=?1 UNION ALL SELECT description,amount_minor FROM legacy_invoice_details WHERE invoice_id=?1")?;
+            let items=lines.query_map([id],|r|Ok(InvoiceDetail{description:r.get(0)?,amount:r.get(1)?}))?.collect::<SqlResult<Vec<_>>>()?;
+            invoices.push(StatementInvoice{reference,date,total,paid,lines:items});
+        }
+    }
+    let delivered={
+        let mut q=tx.prepare("SELECT o.reference,p.kind,p.material,p.agreed_price_minor FROM prostheses p JOIN orders o ON o.id=p.order_id WHERE o.dentist_id=?1 AND o.cancelled=0 AND p.stage='livree' AND NOT EXISTS(SELECT 1 FROM invoice_orders io WHERE io.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM invoices i WHERE i.order_id=o.id) ORDER BY o.id,p.id")?;
+        let rows=q.query_map([dentist],|r|Ok(StatementWork{reference:r.get(0)?,description:format!("{} / {}",r.get::<_,String>(1)?,r.get::<_,String>(2)?),amount:r.get(3)?}))?;
+        rows.collect::<SqlResult<Vec<_>>>()?
+    };
+    tx.commit()?;
+    Ok(CustomerStatement{dentist_id:dentist,client,date,issuer,invoices,delivered,advance})
+}

@@ -3,3 +3,4 @@
 - Validation: source-only candidate; two case-context tests added, not executed. Requires GitHub Actions validation on this commit.
 - Next: validate this batch, then integrate existing production, consumption, costing and delivery actions.
 - Blockers: no local Rust compiler/network checkout; Windows runtime and vendor acceptance still pending. Do not mark R1 complete.
+- Separate requested candidate: read-only Relevé de travaux PDF and Comptes clients default navigation added; no ledger mutations or removal of invoices. Validate together with pending R1 code; R1 scope unchanged.

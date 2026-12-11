@@ -17,8 +17,8 @@ impl Group{
         self.pages.iter().find(|(p,_,_)|page_allowed(role,*p)).map(|(p,_,_)|*p)
     }
 }
-const BILLING:Group=Group{label:"Facturation",icon:"invoice",pages:&[
-    (Page::Invoices,"invoice","Factures"),(Page::Payments,"wallet","Règlements")
+const BILLING:Group=Group{label:"Comptes clients",icon:"invoice",pages:&[
+    (Page::Payments,"wallet","Comptes clients"),(Page::Invoices,"invoice","Factures (comptabilité)")
 ]};
 const MANAGEMENT:Group=Group{label:"Gestion",icon:"catalogue",pages:&[
     (Page::Dentists,"users","Dentistes"),(Page::Catalogue,"catalogue","Catalogue"),
@@ -57,7 +57,7 @@ pub(super) fn page_title(page:Page)->&'static str{
     match page{
         Page::Dossiers=>"Dossiers",Page::DigitalInbox=>"Boîte numérique",Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",
         Page::Production=>"Production",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",
-        Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Général et données",
+        Page::Invoices=>"Facturation",Page::Payments=>"Comptes clients",Page::Settings=>"Général et données",
         Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",
         Page::Stock=>"Stock et matériaux",Page::Personnel=>"Équipe du laboratoire",Page::Accounts=>"Comptes utilisateurs",
         Page::Audit=>"Journal d’audit",Page::MyAccount=>"Mon compte",Page::Agenda=>"Agenda du laboratoire",

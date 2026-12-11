@@ -231,3 +231,94 @@ pub(crate) fn preview_export(dir:&Path,invoice:&Invoice,doc:&crate::database::In
     }
     Err(io::Error::new(io::ErrorKind::AlreadyExists,"Trop de copies de facture."))
 }
+
+
+/// A read-only customer statement, intentionally distinct from an issued invoice.
+/// Uses recorded invoice totals, not a recalculation from current prices.
+pub fn render_statement(doc:&crate::database::CustomerStatement)->io::Result<Vec<u8>>{
+    use std::fmt::Write as _;
+    let invalid=||io::Error::new(io::ErrorKind::InvalidData,"Montants incohérents dans le relevé.");
+    let mut billed=0i64;let mut paid=0i64;let mut unbilled=0i64;let mut missing=0usize;
+    for i in &doc.invoices{
+        if i.total<0||i.paid<0||i.paid>i.total{return Err(invalid());}
+        billed=billed.checked_add(i.total).ok_or_else(invalid)?;
+        paid=paid.checked_add(i.paid).ok_or_else(invalid)?;
+    }
+    for w in &doc.delivered{match w.amount{Some(v) if v>=0=>unbilled=unbilled.checked_add(v).ok_or_else(invalid)?,Some(_)=>return Err(invalid()),None=>missing+=1}}
+    if doc.advance<0{return Err(invalid());}
+    let mut pages=Vec::new();let mut y=0;
+    fn start(doc:&crate::database::CustomerStatement,n:usize)->io::Result<String>{
+        let mut s=String::from("0.12 0.19 0.29 rg\n");
+        line(&mut s,42,800,21,true,"RELEVÉ DE TRAVAUX")?;
+        line(&mut s,42,779,10,false,"Document de suivi - ne constitue pas une facture")?;
+        line(&mut s,42,757,10,true,&format!("Situation au {} - historique complet",doc.date))?;
+        for (i,p) in wrap(&doc.client,70).into_iter().take(3).enumerate(){line(&mut s,42,739-i as i32*12,10,false,&p)?;}
+        let name=if doc.issuer.name.trim().is_empty(){"Laboratoire de prothèses dentaires"}else{&doc.issuer.name};
+        for (i,p) in wrap(name,70).into_iter().take(2).enumerate(){line(&mut s,42,700-i as i32*12,9,false,&p)?;}
+        line(&mut s,42,35,9,false,&format!("Novalab | Relevé de travaux | Page {n}"))?;
+        Ok(s)
+    }
+    fn room(doc:&crate::database::CustomerStatement,pages:&mut Vec<String>,y:&mut i32,need:i32)->io::Result<()>{
+        if *y-need<65{pages.push(start(doc,pages.len()+1)?);*y=665;}Ok(())
+    }
+    fn row(doc:&crate::database::CustomerStatement,pages:&mut Vec<String>,y:&mut i32,label:&str,value:&str,bold:bool)->io::Result<()>{
+        for (index,part) in wrap(label,65).iter().enumerate(){
+            room(doc,pages,y,16)?;
+            let s=pages.last_mut().unwrap();line(s,42,*y,10,bold,part)?;
+            if index==0&&!value.is_empty(){line(s,443,*y,9,bold,value)?;}
+            *y-=16;
+        }
+        Ok(())
+    }
+    room(doc,&mut pages,&mut y,16)?;
+    row(doc,&mut pages,&mut y,"Travaux enregistrés au compte","",true)?;
+    if doc.invoices.is_empty(){row(doc,&mut pages,&mut y,"Aucun montant facturé enregistré.","",false)?;}
+    for i in &doc.invoices{
+        room(doc,&mut pages,&mut y,48)?;
+        row(doc,&mut pages,&mut y,&format!("{} - {}",i.date,i.reference),&money(i.total,"dzd"),true)?;
+        for item in &i.lines{row(doc,&mut pages,&mut y,&item.description,&money(item.amount,"dzd"),false)?;}
+        row(doc,&mut pages,&mut y,"Règlements affectés",&money(i.paid,"dzd"),false)?;
+        row(doc,&mut pages,&mut y,"Reste dû",&money(i.total-i.paid,"dzd"),false)?;
+        y-=8;
+    }
+    room(doc,&mut pages,&mut y,48)?;
+    row(doc,&mut pages,&mut y,"Travaux livrés en attente de facturation","",true)?;
+    if doc.delivered.is_empty(){row(doc,&mut pages,&mut y,"Aucun travail livré en attente.","",false)?;}
+    for w in &doc.delivered{
+        row(doc,&mut pages,&mut y,&format!("{} - {}",w.reference,w.description),&w.amount.map(|v|money(v,"dzd")).unwrap_or_else(||"À confirmer".into()),false)?;
+    }
+    room(doc,&mut pages,&mut y,150)?;
+    writeln!(pages.last_mut().unwrap(),"0.65 0.70 0.75 RG 42 {y} m 553 {y} l S").unwrap();y-=20;
+    row(doc,&mut pages,&mut y,"Total facturé",&money(billed,"dzd"),false)?;
+    row(doc,&mut pages,&mut y,"Règlements affectés",&money(paid,"dzd"),false)?;
+    row(doc,&mut pages,&mut y,"Solde facturé restant dû",&money(billed-paid,"dzd"),true)?;
+    row(doc,&mut pages,&mut y,"Avance disponible (non affectée)",&money(doc.advance,"dzd"),false)?;
+    row(doc,&mut pages,&mut y,"Livré non facturé - prix convenus connus",&money(unbilled,"dzd"),false)?;
+    if missing>0{row(doc,&mut pages,&mut y,&format!("{missing} travail(aux) sans prix convenu : montant incomplet."),"",true)?;}
+    row(doc,&mut pages,&mut y,"Les travaux non facturés ne sont pas inclus dans le solde facturé.","",false)?;
+    encode_pages(pages)
+}
+pub fn export_statement(dir:&Path,doc:&crate::database::CustomerStatement)->io::Result<PathBuf>{
+    let bytes=render_statement(doc)?;std::fs::create_dir_all(dir)?;
+    for suffix in 0..10000{
+        let path=dir.join(format!("Releve-de-travaux-{}-{suffix}.pdf",doc.dentist_id));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path){
+            Ok(mut file)=>{if let Err(e)=file.write_all(&bytes).and_then(|_|file.sync_all()){drop(file);let _=std::fs::remove_file(&path);return Err(e);}return Ok(path);},
+            Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>continue,Err(e)=>return Err(e)
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists,"Trop de relevés."))
+}
+#[cfg(test)]
+#[test]fn statement_pdf_is_read_only_summary(){
+    use crate::database::{CustomerStatement,StatementInvoice,StatementWork};
+    let mut d=CustomerStatement{dentist_id:1,client:"Dr Exemple".into(),date:"2026-12-11".into(),issuer:Default::default(),invoices:vec![StatementInvoice{reference:"CMD-1".into(),date:"2026-12-01".into(),total:800000,paid:200000,lines:vec![]}],delivered:vec![StatementWork{reference:"CMD-2".into(),description:"Couronne".into(),amount:None};100],advance:100000};
+    let bytes=render_statement(&d).unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+    let text=String::from_utf8_lossy(&bytes);
+    assert!(!text.contains("/Count 1 /Kids"));
+    assert!(text.contains(&literal("Document de suivi - ne constitue pas une facture").unwrap()));
+    assert!(text.contains(&literal("Solde facturé restant dû").unwrap()));
+    assert!(text.contains(&literal(&money(600000,"dzd")).unwrap()));
+    d.invoices[0].paid=900000;assert!(render_statement(&d).is_err());
+}
