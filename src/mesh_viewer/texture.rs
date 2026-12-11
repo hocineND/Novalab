@@ -4,7 +4,7 @@ use iced::wgpu;
 use wgpu::util::DeviceExt;
 use super::Mesh;
 pub(crate) const MAX_TEXTURE_TRIANGLES:usize=500_000;
-const MAX_INPUT:u64=16*1024*1024;
+pub(crate) const MAX_INPUT:u64=16*1024*1024;
 const MAX_DIM:u32=2048;
 #[derive(Debug)]
 pub(crate) struct Image{width:u32,height:u32,rgba:Vec<u8>}
@@ -16,7 +16,13 @@ impl Image{
         file.take(MAX_INPUT+1).read_to_end(&mut bytes).map_err(|e|e.to_string())?;
         Self::decode(bytes)
     }
-    fn decode(bytes:Vec<u8>)->Result<Self,String>{
+    // HPS texture images store channel order BGR (reference hpsdecode exporter).
+    pub(crate) fn decode_hps(bytes:Vec<u8>)->Result<Self,String>{
+        let mut image=Self::decode(bytes)?;
+        for pixel in image.rgba.chunks_exact_mut(4){pixel.swap(0,2);}
+        Ok(image)
+    }
+    pub(crate) fn decode(bytes:Vec<u8>)->Result<Self,String>{
         if bytes.is_empty()||bytes.len() as u64>MAX_INPUT{return Err("Texture hors limites (16 Mio).".into());}
         let format=::image::guess_format(&bytes).map_err(|_|"Image invalide.")?;
         if !matches!(format,::image::ImageFormat::Png|::image::ImageFormat::Jpeg){return Err("Choisissez une texture PNG ou JPEG.".into());}

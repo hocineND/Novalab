@@ -170,7 +170,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             match result{
                 Ok((models,mesh))=>{
                     state.models=models;state.mesh=mesh;state.camera=Camera::default();
-                    state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;
+                    state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;state.inspection.textures=true;
                     state.section=Default::default();state.measurement=Default::default();
                     state.mode=if state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){DisplayMode::ScanColors}else{DisplayMode::Solid};
                     state.status.clear();
@@ -274,13 +274,13 @@ fn view(state:&Utility)->Element<'_,Message>{
         let tools=toolbar::controls(toolbar::State{
             camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
-            has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),dark:true,
+            has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),dark:true,
         }).map(Message::Toolbar);
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
             mode:state.mode,styles:state.models.iter().map(|m|m.style).collect(),projection:state.projection,
             section:state.section,measurement:state.measurement,inspection:state.inspection,
-            texture:if state.texture_visible{state.texture.clone()}else{None},
+            texture:if state.texture.is_some(){if state.texture_visible{state.texture.clone()}else{None}}else if state.inspection.textures{mesh.embedded_texture()}else{None},
         }).width(Length::Fill).height(Length::Fill).into();
         let viewport=container(row![surface.map(Message::Input),toolbar::cube(state.camera).map(Message::Toolbar)]
             .align_y(iced::Alignment::Start).height(Length::Fill)).width(Length::Fill).height(Length::Fill)
@@ -302,6 +302,8 @@ fn view(state:&Utility)->Element<'_,Message>{
             }
             panel=panel.push(bar);
         }
+        if mesh.control_polygon{panel=panel.push(text("DCM : points de contrôle reliés, courbe exacte non garantie.").size(12));}
+        if mesh.texture_warning{panel=panel.push(text("Certaines textures DCM ne sont pas affichées (format ou scène multiple).").size(12));}
         if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(12));}
         if state.inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,state.measurement).map(Message::Toolbar));}
         panel.push(row![workspace,models_panel(state)].spacing(8).height(Length::Fill))

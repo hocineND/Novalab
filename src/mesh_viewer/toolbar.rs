@@ -14,7 +14,7 @@ pub(crate) enum Event{
 pub(crate) struct State{
     pub camera:Camera,pub mode:DisplayMode,pub projection:Projection,
     pub inspection:inspection::Options,pub section:section::Section,
-    pub measurement:measurement::Measurement,pub can_measure:bool,pub has_colors:bool,pub has_curves:bool,pub dark:bool,
+    pub measurement:measurement::Measurement,pub can_measure:bool,pub has_colors:bool,pub has_curves:bool,pub has_texture:bool,pub dark:bool,
 }
 pub(crate) fn icon<'a,M:Clone+'a>(key:&str,label:&'static str,dark:bool,active:bool,event:Option<M>)->Element<'a,M>{
     let color=if event.is_none(){if dark{"#777777"}else{"#999999"}}
@@ -45,6 +45,9 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
     ].spacing(2).align_y(Alignment::Center);
     if state.has_curves{
         tools=tools.push(icon("mesh_curves","Afficher les courbes et polylignes",d,o.curves,Some(Event::Inspect(inspection::Event::Curves(!o.curves)))));
+    }
+    if state.has_texture{
+        tools=tools.push(icon("mesh_texture","Texture intégrée",d,o.textures&&!wire,(!wire).then_some(Event::Inspect(inspection::Event::Textures(!o.textures)))));
     }
     let current=gpu::current_orientation(state.camera.yaw,state.camera.pitch);
     let views=pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Event::Orient).placeholder("Vue libre");

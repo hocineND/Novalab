@@ -84,6 +84,9 @@ pub struct Mesh{
     curves:Vec<[u32;2]>,
     uv:Option<Vec<[[f32;2];3]>>,
     pub(crate) curve_warning:bool,
+    pub(crate) control_polygon:bool,
+    pub(crate) texture_warning:bool,
+    embedded_texture:Option<Arc<texture::Image>>,
     pub(crate) members:Vec<scene::MemberRange>,
 }
 impl Mesh{
@@ -99,7 +102,7 @@ impl Mesh{
         for t in &triangles{
             if t.iter().any(|&i|i as usize>=positions.len())||t[0]==t[1]||t[1]==t[2]||t[0]==t[2]{return Err("Indice de triangle invalide.".into());}
         }
-        Ok(Self{positions,triangles,bounds,colors:None,curves:Vec::new(),uv:None,curve_warning:false,members:Vec::new()})
+        Ok(Self{positions,triangles,bounds,colors:None,curves:Vec::new(),uv:None,curve_warning:false,control_polygon:false,texture_warning:false,embedded_texture:None,members:Vec::new()})
     }
     pub fn with_colors(mut self,colors:Vec<[u8;3]>)->Result<Self,String>{if colors.len()!=self.positions.len(){return Err("Couleurs de sommet incohérentes.".into());}self.colors=Some(colors);Ok(self)}
     pub(crate) fn with_curves(mut self,curves:Vec<[u32;2]>)->Result<Self,String>{
@@ -115,6 +118,11 @@ impl Mesh{
         }
         self.uv=Some(uv);Ok(self)
     }
+    pub(crate) fn with_embedded_texture(mut self,image:texture::Image)->Self{
+        if self.uv.is_some(){self.embedded_texture=Some(Arc::new(image));}else{self.texture_warning=true;}
+        self
+    }
+    pub(crate) fn embedded_texture(&self)->Option<Arc<texture::Image>>{self.embedded_texture.clone()}
     pub(crate) fn uv(&self)->Option<&[[[f32;2];3]]>{self.uv.as_deref()}
     pub(crate) fn curves(&self)->&[[u32;2]]{&self.curves}
     pub fn colors(&self)->Option<&[[u8;3]]>{self.colors.as_deref()}

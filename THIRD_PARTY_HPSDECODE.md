@@ -1,6 +1,6 @@
 # hpsdecode
 
-Native Rust adaptation of the unencrypted CA/CC vertex and facet algorithms in https://github.com/HeadTriXz/hpsdecode (src/hpsdecode/schemas/cc.py, commands.py, loader.py). Reference source inspected at main; CA example used read-only, not redistributed. The implementation uses bounded XML/base64 parsing and rejects unsupported or encrypted schemas. No Python runtime is included.
+Native Rust adaptation of the unencrypted CA/CC vertex and facet algorithms in https://github.com/HeadTriXz/hpsdecode (src/hpsdecode/schemas/cc.py, commands.py, loader.py, texture.py and examples/view_hps.py). Reference source inspected at main; CA example used read-only, not redistributed. The implementation uses bounded XML/base64 parsing and rejects unsupported or encrypted schemas. No Python runtime is included.
 
 MIT License
 

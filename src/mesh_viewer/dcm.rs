@@ -1,7 +1,7 @@
 //! Unencrypted HPS XML CA/CC mesh decoder.
 //! Facet command algorithm adapted from hpsdecode, MIT (Lars Knol, 2025).
 //! See THIRD_PARTY_HPSDECODE.md. No CE decryption or medical DICOM support.
-use super::{Mesh,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES};
+use super::{Mesh,texture,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES,MAX_CURVE_SEGMENTS};
 const INVALID:&str="Structure DCM dentaire invalide ou hors limites.";
 const MAX_WORK:usize=200_000_000;
 type Result<T>=std::result::Result<T,String>;
@@ -118,6 +118,67 @@ fn facets(data:&[u8],vertices:usize,expected:usize,wide:bool)->Result<Vec<[u32;3
     }
     if s.faces.len()!=expected{return Err(invalid());}Ok(s.faces)
 }
+// Adapted from hpsdecode/texture.py. Preserve per-corner seams. Use a
+// compact adjacency list (4 bytes per corner, 4 per source vertex), not
+// a separately allocated Vec for every vertex.
+fn texture_uv(data:&[u8],nv:usize,faces:&[[u32;3]])->Result<Vec<[[f32;2];3]>>{
+    if faces.len()>texture::MAX_TEXTURE_TRIANGLES{return Err(invalid());}
+    const END:u32=u32::MAX;
+    let mut first=vec![END;nv];let mut next=vec![END;faces.len()*3];
+    for (corner,&v) in faces.iter().flatten().enumerate().rev(){
+        let v=v as usize;next[corner]=first[v];first[v]=corner as u32;
+    }
+    let mut uv=vec![[[0.;2];3];faces.len()];let mut reader=Reader{bytes:data,at:0};
+    fn component(bits:u16)->f32{
+        let v=f32::from(bits&0x7fff)/32767.;
+        if bits&0x8000!=0{v*512.-256.}else{v}
+    }
+    fn coord(raw:u32)->Result<[f32;2]>{
+        if raw==u32::MAX{return Err("Coordonnée UV absente.".into());}
+        Ok([component(raw as u16),component((raw>>16) as u16)])
+    }
+    for start in first{
+        let flag=reader.read(1)?;
+        if flag==1{
+            let raw=reader.read(4)?;
+            if start!=END{
+                let p=coord(raw)?;let mut c=start;
+                while c!=END{let i=c as usize;uv[i/3][i%3]=p;c=next[i];}
+            }
+        }else{
+            let mut c=start;let mut count=0u32;
+            while c!=END{
+                let i=c as usize;uv[i/3][i%3]=coord(reader.read(4)?)?;count+=1;c=next[i];
+            }
+            if flag!=255&&count!=flag{return Err(invalid());}
+        }
+    }
+    if reader.at!=data.len(){return Err(invalid());}
+    Ok(uv)
+}
+fn spline_points(node:roxmltree::Node<'_,'_>)->Result<(Vec<[f64;3]>,bool)>{
+    let closed=node.descendants().find(|n|n.has_tag_name("Property")&&n.attribute("name")==Some("Closed"))
+        .and_then(|n|n.attribute("value")).is_some_and(|s|s.eq_ignore_ascii_case("true"));
+    let points=if let Some(p)=node.descendants().find(|n|n.has_tag_name("ControlPointsPacked")){
+        let raw=payload(p,MAX_CURVE_SEGMENTS*12)?;
+        if raw.len()%12!=0{return Err(invalid());}
+        raw.chunks_exact(12).map(|p|std::array::from_fn(|i|f64::from(f32::from_le_bytes(p[i*4..i*4+4].try_into().unwrap())))).collect::<Vec<_>>()
+    }else{
+        let p=node.descendants().find(|n|n.has_tag_name("ControlPoints")).ok_or_else(invalid)?;
+        let mut points=Vec::new();
+        for obj in p.children().filter(|n|n.has_tag_name("Object")){
+            if points.len()>=MAX_CURVE_SEGMENTS{return Err(invalid());}
+            let v=obj.children().find(|n|n.has_tag_name("Vector")&&n.attribute("name")==Some("p")).ok_or_else(invalid)?;
+            let mut point=[0.;3];for (i,axis) in ["x","y","z"].into_iter().enumerate(){
+                point[i]=v.attribute(axis).and_then(|s|s.parse::<f64>().ok()).ok_or_else(invalid)?;
+            }
+            points.push(point);
+        }
+        points
+    };
+    if points.len()<2||points.iter().flatten().any(|v|!v.is_finite()){return Err(invalid());}
+    Ok((points,closed))
+}
 pub(super) fn parse(bytes:&[u8])->Result<Mesh>{
     if bytes.is_empty()||bytes.len() as u64>MAX_SOURCE_BYTES{return Err(invalid());}
     let text=std::str::from_utf8(bytes).map_err(|_|"DCM non XML : format médical DICOM ou format non pris en charge.")?;
@@ -134,24 +195,59 @@ pub(super) fn parse(bytes:&[u8])->Result<Mesh>{
     let nv=count(v,"vertex_count",MAX_VERTICES)?;let nf=count(f,"facet_count",MAX_TRIANGLES)?;
     let raw=payload(v,nv*12)?;
     if raw.len()!=nv*12{return Err(invalid());}
-    let positions=raw.chunks_exact(12).map(|p|std::array::from_fn(|i|f64::from(f32::from_le_bytes(p[i*4..i*4+4].try_into().unwrap())))).collect::<Vec<_>>();
+    let mut positions=raw.chunks_exact(12).map(|p|std::array::from_fn(|i|f64::from(f32::from_le_bytes(p[i*4..i*4+4].try_into().unwrap())))).collect::<Vec<_>>();
     drop(raw);
     let raw=payload(f,(nf*13).saturating_add(nv).min(MAX_SOURCE_BYTES as usize))?;
     let triangles=facets(&raw,nv,nf,false).or_else(|_|facets(&raw,nv,nf,true))?;
     drop(raw);
-    let mut mesh=Mesh::new(positions,triangles)?;
+    // Retain original scan vertex indices. HPS examples draw connected control
+    // points, but the vendor's exact spline evaluation is not specified.
+    let mut curves=Vec::new();let mut curve_warning=false;
+    for node in root.descendants().filter(|n|n.has_tag_name("Object")&&n.attribute("name")==Some("Spline")&&n.ancestors().any(|p|p.has_tag_name("Splines"))){
+        match spline_points(node){
+            Ok((points,closed))=>{
+                let edges=points.len()-1+usize::from(closed);
+                if curves.len().saturating_add(edges)>MAX_CURVE_SEGMENTS||positions.len().saturating_add(points.len())>MAX_VERTICES{curve_warning=true;break;}
+                let base=positions.len() as u32;let n=points.len() as u32;
+                positions.extend(points);curves.extend((0..n-1).map(|i|[base+i,base+i+1]));
+                if closed{curves.push([base+n-1,base]);}
+            },
+            Err(_)=>curve_warning=true
+        }
+    }
+    let control_polygon=!curves.is_empty();
+    let mut mesh=Mesh::new(positions,triangles)?.with_curves(curves)?;
+    mesh.curve_warning=curve_warning;mesh.control_polygon=control_polygon;
     // Only a single unencrypted RGB/RGBA set is understood; leave other
     // optional color layouts, UVs and metadata for a separate validated batch.
     if let Some(set)=root.descendants().find(|n|n.has_tag_name("VertexColorSet")&&n.parent().is_some_and(|p|p.has_tag_name("VertexColorSets"))){
         if let Ok(raw)=payload(set,nv*4){
             let stride=if raw.len()==nv*3{3}else if raw.len()==nv*4{4}else{0};
-            if stride>0{mesh=mesh.with_colors(raw.chunks_exact(stride).map(|p|[p[0],p[1],p[2]]).collect())?;}
+            if stride>0{let mut colors:Vec<_>=raw.chunks_exact(stride).map(|p|[p[0],p[1],p[2]]).collect();colors.resize(mesh.positions().len(),[222,212,189]);mesh=mesh.with_colors(colors)?;}
         }
     }
     if mesh.colors().is_none(){
         if let Some(rgb)=v.attribute("color").and_then(|s|s.parse::<u32>().ok()){
-            mesh=mesh.with_colors(vec![[(rgb>>16) as u8,(rgb>>8) as u8,rgb as u8];nv])?;
+            let count=mesh.positions().len();mesh=mesh.with_colors(vec![[(rgb>>16) as u8,(rgb>>8) as u8,rgb as u8];count])?;
         }
+    }
+    // Accept only an unambiguous single embedded image with complete UVs.
+    // No arbitrary external file references or encrypted texture processing.
+    let mut uv_nodes=root.descendants().filter(|n|n.has_tag_name("PerVertexTextureCoord"));
+    let mut images=root.descendants().filter(|n|matches!(n.tag_name().name(),"TextureImage"|"AdditionalTextureImage")&&n.parent().is_some_and(|p|p.has_tag_name("TextureImages")));
+    let uv_node=uv_nodes.next();let image_node=images.next();
+    if uv_node.is_some()||image_node.is_some(){
+        if let (Some(uv),Some(image))=(uv_node,image_node){
+            if uv_nodes.next().is_none()&&images.next().is_none()&&uv.attribute("Key").is_none()&&image.attribute("Key").is_none()&&mesh.triangles().len()<=texture::MAX_TEXTURE_TRIANGLES{
+                let limit=nv.saturating_add(mesh.triangles().len().saturating_mul(12)).saturating_add(nv*4).min(MAX_SOURCE_BYTES as usize);
+                let decoded=payload(uv,limit).and_then(|raw|texture_uv(&raw,nv,mesh.triangles()))
+                    .and_then(|uv|payload(image,texture::MAX_INPUT as usize).and_then(texture::Image::decode_hps).map(|image|(uv,image)));
+                match decoded{
+                    Ok((uv,image))=>{mesh=mesh.with_uv(uv)?.with_embedded_texture(image);},
+                    Err(_)=>mesh.texture_warning=true
+                }
+            }else{mesh.texture_warning=true;}
+        }else{mesh.texture_warning=true;}
     }
     Ok(mesh)
 }
@@ -170,6 +266,17 @@ mod tests{
         assert_eq!(base64("BA==",1).unwrap(),vec![4]);
         assert!(base64("BA==",0).is_err());assert!(base64("BB==",1).is_err());
         assert!(base64("BA=A",10).is_err());
+    }
+    #[test]fn hps_texture_coordinates_preserve_corner_order(){
+        let mut raw=Vec::new();
+        for v in [0u32,32767,32767<<16]{raw.push(1);raw.extend(v.to_le_bytes());}
+        assert_eq!(texture_uv(&raw,3,&[[0,1,2]]).unwrap(),vec![[[0.,0.],[1.,0.],[0.,1.]]]);
+        raw.pop();assert!(texture_uv(&raw,3,&[[0,1,2]]).is_err());
+    }
+    #[test]fn hps_control_polygon_is_not_spline_evaluation(){
+        let doc=roxmltree::Document::parse(r#"<Object name="Spline"><Property name="Closed" value="true"/><ControlPoints><Object><Vector name="p" x="0" y="0" z="0"/></Object><Object><Vector name="p" x="1" y="0" z="0"/></Object></ControlPoints></Object>"#).unwrap();
+        let (p,closed)=spline_points(doc.root_element()).unwrap();
+        assert_eq!(p,vec![[0.,0.,0.],[1.,0.,0.]]);assert!(closed);
     }
     #[test]fn synthetic_ca_and_encrypted_refusal(){
         let xml=br#"<HPS><Packed_geometry><Schema>CA</Schema><Binary_data><CA><Vertices vertex_count="3" base64_encoded_bytes="36">AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA</Vertices><Facets facet_count="1" base64_encoded_bytes="1">BA==</Facets></CA></Binary_data></Packed_geometry></HPS>"#;

@@ -304,7 +304,8 @@ impl shader::Primitive for Surface{
             if let Some(image)=&self.texture{
                 if self.mode!=DisplayMode::Wireframe&&self.mesh.uv().is_some()&&self.mesh.members.is_empty()&&
                     !b.texture.as_ref().is_some_and(|t|t.matches(image)){
-                    let pipeline=gpu.texture_pipeline.get_or_insert_with(||super::texture::Pipeline::new(device,gpu.format,&gpu.camera_layout));
+                    let format=gpu.format;let camera_layout=&gpu.camera_layout;
+                    let pipeline=gpu.texture_pipeline.get_or_insert_with(||super::texture::Pipeline::new(device,format,camera_layout));
                     b.texture=super::texture::Buffers::new(device,queue,pipeline,&self.mesh,&vertex_bytes(&self.mesh),image);
                 }
             }
@@ -368,10 +369,10 @@ impl shader::Primitive for Surface{
             }
         }else if let (Some(image),Some(texture),Some(pipeline))=(&self.texture,&mesh.texture,&gpu.texture_pipeline){
             if texture.matches(image){
-                pass.set_vertex_buffer(0,texture.vertices.slice(..));pass.set_bind_group(0,&gpu.group,&[]);
-                pass.set_bind_group(1,&texture.group,&[]);
+                pass.set_vertex_buffer(0,texture.vertices.slice(..));
                 for d in &draws{
                     pass.set_pipeline(if d.alpha<1.0{&pipeline.transparent}else{&pipeline.opaque});
+                    pass.set_bind_group(0,&gpu.group,&[]);pass.set_bind_group(1,&texture.group,&[]);
                     pass.draw(0..texture.count,0..1);
                 }
                 pass.set_vertex_buffer(0,mesh.vertices.slice(..));

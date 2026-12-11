@@ -9,7 +9,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
     let camera=Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan};
-    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera,owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section,measurement:a.mesh_measurement,inspection:a.mesh_inspection,texture:None})
+    let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{mesh:mesh.clone(),camera,owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone(),projection:a.mesh_projection,section:a.mesh_section,measurement:a.mesh_measurement,inspection:a.mesh_inspection,texture:if a.mesh_inspection.textures{mesh.embedded_texture()}else{None}})
         .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}).into();
     let surface=surface.map(|event|match event{
         ViewerEvent::Drag(owner,asset,dx,dy,pan)=>Message::MeshDrag(owner,asset,dx,dy,pan),
@@ -33,7 +33,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     }
     let tools=toolbar::controls(toolbar::State{
         camera,mode:a.mesh_mode,projection:a.mesh_projection,inspection:a.mesh_inspection,
-        section:a.mesh_section,measurement:a.mesh_measurement,has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),
+        section:a.mesh_section,measurement:a.mesh_measurement,has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),
         can_measure:mesh.members.is_empty()&&a.mesh_mode!=DisplayMode::Wireframe,dark:a.dark,
     }).map(tool);
     let header=row![
@@ -46,6 +46,8 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
         .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
     let mut panel=column![header,tools].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    if mesh.control_polygon{panel=panel.push(text("DCM : points de contrôle reliés, courbe exacte non garantie.").size(theme::CAPTION));}
+    if mesh.texture_warning{panel=panel.push(text("Certaines textures DCM ne sont pas affichées (format ou scène multiple).").size(theme::CAPTION));}
     if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(theme::CAPTION));}
     if a.mesh_inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,a.mesh_measurement).map(tool));}
     panel=panel.push(viewport);

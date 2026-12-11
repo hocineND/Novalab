@@ -16,15 +16,15 @@ impl std::fmt::Display for Rotation{
     }
 }
 #[derive(Debug,Clone,Copy)]
-pub(crate) struct Options{pub bounds:bool,pub axes:bool,pub backfaces:bool,pub curves:bool,pub rotation:Rotation}
+pub(crate) struct Options{pub bounds:bool,pub axes:bool,pub backfaces:bool,pub curves:bool,pub textures:bool,pub rotation:Rotation}
 impl Default for Options{
-    fn default()->Self{Self{bounds:false,axes:false,backfaces:true,curves:true,rotation:Rotation::Free}}
+    fn default()->Self{Self{bounds:false,axes:false,backfaces:true,curves:true,textures:true,rotation:Rotation::Free}}
 }
 #[derive(Debug,Clone,Copy)]
-pub(crate) enum Event{Bounds(bool),Axes(bool),Backfaces(bool),Curves(bool),Rotation(Rotation)}
+pub(crate) enum Event{Bounds(bool),Axes(bool),Backfaces(bool),Curves(bool),Textures(bool),Rotation(Rotation)}
 impl Options{
     pub(crate) fn update(&mut self,event:Event){
-        match event{Event::Bounds(v)=>self.bounds=v,Event::Axes(v)=>self.axes=v,Event::Backfaces(v)=>self.backfaces=v,Event::Curves(v)=>self.curves=v,Event::Rotation(v)=>self.rotation=v}
+        match event{Event::Bounds(v)=>self.bounds=v,Event::Axes(v)=>self.axes=v,Event::Backfaces(v)=>self.backfaces=v,Event::Curves(v)=>self.curves=v,Event::Textures(v)=>self.textures=v,Event::Rotation(v)=>self.rotation=v}
     }
 }
 pub(crate) const BOX_VERTICES:u32=24;
