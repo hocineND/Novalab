@@ -9,6 +9,17 @@ use crate::mesh_viewer::{self,Mesh,Source,gpu::{Camera,DisplayMode,ModelView,Pro
 #[derive(Debug,Clone)]
 struct LocalModel{path:PathBuf,name:String,mesh:Arc<Mesh>,bytes:u64,style:ModelStyle}
 type SceneResult=Result<(Vec<LocalModel>,Option<Arc<Mesh>>),String>;
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
+enum DockPlacement{#[default] Bottom,Top,Left,Right}
+impl DockPlacement{
+    const ALL:[Self;4]=[Self::Bottom,Self::Top,Self::Left,Self::Right];
+    fn horizontal(self)->bool{matches!(self,Self::Bottom|Self::Top)}
+}
+impl std::fmt::Display for DockPlacement{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::Bottom=>"En bas",Self::Top=>"En haut",Self::Left=>"À gauche",Self::Right=>"À droite"})}
+}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+enum DockMenu{View,Rotation}
 #[derive(Default)]
 struct Utility{
     models:Vec<LocalModel>,
@@ -30,7 +41,8 @@ struct Utility{
     texture_loading:bool,
     models_open:bool,
     settings_open:bool,
-    dock_top:bool,
+    dock_placement:DockPlacement,
+    dock_menu:Option<DockMenu>,
     dark:bool,
     accent:String,
 }
@@ -48,7 +60,8 @@ enum Message{
     Add,
     ToggleModels,
     ToggleSettings,
-    ToggleDock,
+    DockPlacement(DockPlacement),
+    DockMenu(DockMenu),
     ToggleTheme,
     OpenTexture,
     Integrity,
@@ -181,14 +194,22 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::ClearTexture=>{state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;},
         Message::ToggleModels=>state.models_open=!state.models_open,
         Message::ToggleSettings=>state.settings_open=!state.settings_open,
-        Message::ToggleDock=>state.dock_top=!state.dock_top,
+        Message::DockPlacement(placement)=>{state.dock_placement=placement;state.dock_menu=None;},
+        Message::DockMenu(menu)=>state.dock_menu=if state.dock_menu==Some(menu){None}else{Some(menu)},
         Message::ToggleTheme=>state.dark=!state.dark,
         Message::Open|Message::Add=>{
-            let replace=matches!(message,Message::Open);
-            if let Some(paths)=rfd::FileDialog::new().set_title(if replace{"Ouvrir des modèles 3D"}else{"Ajouter des modèles 3D"})
+            let open=matches!(message,Message::Open);
+            if let Some(paths)=rfd::FileDialog::new().set_title(if open{"Ouvrir une nouvelle scène"}else{"Ajouter à la scène actuelle"})
                 .add_filter("Modèles 3D",&["stl","ply","obj","dcm"]).pick_files(){
                 if paths.len()>MAX_MODELS{state.status=format!("Sélectionnez au maximum {MAX_MODELS} fichiers.");return Task::none();}
-                if replace{return job(state,move|_|append(Vec::new(),paths));}
+                if open&&!state.models.is_empty(){
+                    // A separate instance owns an independent scene. Native arguments, no shell.
+                    match std::env::current_exe().and_then(|exe|std::process::Command::new(exe).arg("--viewer").args(&paths).spawn()){
+                        Ok(_)=>state.status.clear(),
+                        Err(error)=>state.status=format!("Impossible d’ouvrir une nouvelle fenêtre : {error}")
+                    }
+                    return Task::none();
+                }
                 return load(state,paths);
             }
         },
@@ -270,8 +291,8 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::Projection(projection)=>state.projection=projection,
         Message::Section(event)=>{state.section.update(event);if !matches!(event,mesh_viewer::section::Event::Contour){state.measurement.clear();}},
         Message::Measure(event)=>{if state.measurement_available()||(state.models.len()==1&&matches!(event,mesh_viewer::measurement::Event::Millimetres(_))){state.measurement.update(event);}},
-        Message::Inspect(event)=>{if let mesh_viewer::inspection::Event::Backfaces(_)=event{state.measurement.clear();}state.inspection.update(event);},
-        Message::Orient(name)=>state.camera.orient(name),
+        Message::Inspect(event)=>{if let mesh_viewer::inspection::Event::Backfaces(_)=event{state.measurement.clear();}if matches!(event,mesh_viewer::inspection::Event::Rotation(_)){state.dock_menu=None;}state.inspection.update(event);},
+        Message::Orient(name)=>{state.camera.orient(name);state.dock_menu=None;},
         Message::Reset=>state.camera=Camera::default(),
     }
     Task::none()
@@ -296,8 +317,7 @@ fn models_panel(state:&Utility)->Element<'_,Message>{
 fn view(state:&Utility)->Element<'_,Message>{
     let dark=state.dark;
     let file_bar=row![
-        toolbar::icon("folder","Ouvrir (remplacer la scène)",dark,false,(!state.loading).then_some(Message::Open)),
-        toolbar::icon("folder_add","Ajouter à la scène",dark,false,(!state.loading&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
+        toolbar::icon("folder","Ouvrir une scène indépendante",dark,false,(!state.loading).then_some(Message::Open)),
         text(format!("NovaViewer · {}",state.models.len())).size(15).width(Length::Fill),
         toolbar::icon("list","Afficher les modèles",dark,state.models_open,(!state.loading&&!state.models.is_empty()).then_some(Message::ToggleModels)),
         toolbar::icon("settings","Options d’affichage",dark,state.settings_open,Some(Message::ToggleSettings)),
@@ -311,26 +331,57 @@ fn view(state:&Utility)->Element<'_,Message>{
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
             has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark,
         };
-        let dock=toolbar::dock(tool_state).map(Message::Toolbar);
-        let options=toolbar::options(tool_state).map(Message::Toolbar);
+        let horizontal=state.dock_placement.horizontal();
+        let orientation=mesh_viewer::gpu::current_orientation(state.camera.yaw,state.camera.pitch);
+        let view_label=if orientation=="Libre"{"Vue libre"}else{orientation};
+        let projection_label=state.projection.to_string();
+        let rotation_label=state.inspection.rotation.to_string();
+        let mut items=vec![
+            toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(state.models.len()<MAX_MODELS).then_some(Message::Add)),
+            toolbar::setting("mesh_view","Choisir une vue",view_label,dark,state.dock_menu==Some(DockMenu::View),horizontal,Message::DockMenu(DockMenu::View)),
+            toolbar::setting("mesh_projection","Changer de projection",&projection_label,dark,state.projection==Projection::Perspective,horizontal,Message::Projection(if state.projection==Projection::Orthographic{Projection::Perspective}else{Projection::Orthographic})),
+            toolbar::setting("mesh_rotation","Choisir la rotation",&rotation_label,dark,state.dock_menu==Some(DockMenu::Rotation),horizontal,Message::DockMenu(DockMenu::Rotation)),
+        ];
+        items.extend(toolbar::dock_items(tool_state).into_iter().map(|item|item.map(Message::Toolbar)));
+        let dock:Element<'_,Message>=if horizontal{
+            container(crate::ui::horizontal(row(items).spacing(2).align_y(iced::Alignment::Center))).width(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
+        }else{
+            container(scrollable(column(items).spacing(2)).height(Length::Fill)).width(48).height(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
+        };
+        let options=toolbar::context(tool_state).map(Message::Toolbar);
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
             mode:state.mode,styles:state.models.iter().map(|m|m.style).collect(),projection:state.projection,
             section:state.section,measurement:state.measurement,inspection:state.inspection,
             texture:if state.texture.is_some(){if state.texture_visible{state.texture.clone()}else{None}}else if state.inspection.textures{mesh.embedded_texture()}else{None},
         }).width(Length::Fill).height(Length::Fill).into();
-        let viewport=toolbar::viewport(surface.map(Message::Input),toolbar::cube(state.camera).map(Message::Toolbar),Length::Fill,dark);
-        // Keep the dock in its own narrow strip: never shrink the viewport
-        // width or steal cursor events from the model with invisible overlays.
-        let dock=container(dock).width(Length::Fill).padding(3).style(crate::ui::theme::panel);
-        let mut workspace=if state.dock_top{column![dock,viewport]}else{column![viewport,dock]};
-        workspace=workspace.spacing(4).height(Length::Fill);
+        let viewport=toolbar::viewport(surface.map(Message::Input),state.inspection.cube.then(||toolbar::cube(state.camera).map(Message::Toolbar)),Length::Fill,dark);
+        let work:Element<'_,Message>=match state.dock_placement{
+            DockPlacement::Top=>column![dock,viewport].spacing(4).height(Length::Fill).into(),
+            DockPlacement::Bottom=>column![viewport,dock].spacing(4).height(Length::Fill).into(),
+            DockPlacement::Left=>row![dock,viewport].spacing(4).height(Length::Fill).into(),
+            DockPlacement::Right=>row![viewport,dock].spacing(4).height(Length::Fill).into(),
+        };
+        let mut workspace=column![work].spacing(4).height(Length::Fill);
         if state.section.contour_active(){
             let styles:Vec<_>=state.models.iter().map(|m|m.style).collect();
             workspace=workspace.push(mesh_viewer::contour::view(mesh.clone(),state.section,&styles).map(Message::Section));
         }
         let mut panel=column![].spacing(4).height(Length::Fill);
-        if state.settings_open||state.section.active()||state.measurement.enabled{panel=panel.push(options);}
+        match state.dock_menu{
+            Some(DockMenu::View)=>{
+                let mut views=row![text("Vue").size(12)].spacing(4).align_y(iced::Alignment::Center);
+                for name in mesh_viewer::gpu::VIEWS{views=views.push(iced::widget::button(text(name).size(12)).on_press(Message::Orient(name)));}
+                panel=panel.push(crate::ui::horizontal(views));
+            },
+            Some(DockMenu::Rotation)=>{
+                let mut modes=row![text("Rotation").size(12)].spacing(4).align_y(iced::Alignment::Center);
+                for rotation in mesh_viewer::inspection::Rotation::ALL{modes=modes.push(iced::widget::button(text(rotation.to_string()).size(12)).on_press(Message::Inspect(mesh_viewer::inspection::Event::Rotation(rotation))));}
+                panel=panel.push(crate::ui::horizontal(modes));
+            },
+            None=>{}
+        }
+        if state.inspection.axes||state.section.active()||state.measurement.enabled{panel=panel.push(options);}
         if state.models.len()==1&&mesh.uv().is_some(){
             let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,(!state.texture_loading).then_some(Message::OpenTexture)),
                 text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : choisir PNG / JPEG"}else{state.texture_name.as_str()}).size(12)].spacing(4).align_y(iced::Alignment::Center);
@@ -358,8 +409,8 @@ fn view(state:&Utility)->Element<'_,Message>{
     if state.settings_open{
         panel=panel.push(row![
             toolbar::icon(if dark{"sun"}else{"moon"},"Changer le thème pour cette session",dark,false,Some(Message::ToggleTheme)),
-            iced::widget::button(text(if state.dock_top{"Dock : haut"}else{"Dock : bas"}).size(12)).on_press(Message::ToggleDock),
-            text("Vue · projection · rotation").size(12)
+            text("Dock").size(12),
+            pick_list(DockPlacement::ALL.to_vec(),Some(state.dock_placement),Message::DockPlacement)
         ].spacing(6).align_y(iced::Alignment::Center));
     }
     panel=panel.push(content);
@@ -392,6 +443,11 @@ mod tests{
         LocalModel{path:PathBuf::from(format!("{x}.stl")),name:format!("{x}.stl"),
             mesh:Arc::new(Mesh::new(vec![[x,0.,0.],[x+1.,0.,0.],[x,1.,0.]],vec![[0,1,2]]).unwrap()),
             bytes:100,style:ModelStyle::default()}
+    }
+    #[test]fn dock_labels_only_on_horizontal_edges(){
+        assert!(DockPlacement::Bottom.horizontal()&&DockPlacement::Top.horizontal());
+        assert!(!DockPlacement::Left.horizontal()&&!DockPlacement::Right.horizontal());
+        assert!(mesh_viewer::inspection::Options::default().cube);
     }
     #[test]fn local_assembly_preserves_frame_and_reuses_single_mesh(){
         let a=model(0.);let b=model(20.);

@@ -33,6 +33,10 @@ fn glyph(key:&str)->&'static str{
         "minus"=>"M5 12h14",
         "plus"=>"M5 12h14M12 5v14",
         // Viewer glyphs share the existing themed SVG cache.
+        "mesh_view"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z",
+        "mesh_projection"=>"M3 4h7v16H3zM14 4l7 3v10l-7 3z",
+        "mesh_rotation"=>"M5 10a7 7 0 1 1 2 7M2 5v6h6M12 9v6M9 12h6",
+        "mesh_cube"=>"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10",
         "mesh_bounds"=>"M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8M12 3v5M3 16l5-3M21 16l-5-3",
         "mesh_axes"=>"M5 19V3M5 19h16M5 19l11-11M2 6l3-3 3 3M18 16l3 3-3 3M12 8h4v4",
         "mesh_backfaces"=>"M3 7l10-4 8 4-10 4zM3 7v10l8 4V11M11 21l10-4V7M6 13l3-1M6 16l3-1M14 15l4-2",

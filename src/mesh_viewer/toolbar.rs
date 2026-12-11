@@ -26,12 +26,12 @@ pub(crate) fn icon<'a,M:Clone+'a>(key:&str,label:&'static str,dark:bool,active:b
     tooltip(control,text(label).size(theme::CAPTION),tooltip::Position::Top)
         .style(theme::panel).padding(6).into()
 }
-pub(crate) fn dock(state:State)->Element<'static,Event>{
+pub(crate) fn dock_items(state:State)->Vec<Element<'static,Event>>{
     let o=state.inspection;
     let wire=state.mode==DisplayMode::Wireframe;
     let colors=state.mode==DisplayMode::ScanColors;
     let d=state.dark;
-    let mut tools=row![
+    let mut tools=vec![
         icon("mesh_fit","Ajuster à la vue (F)",d,false,Some(Event::Fit)),
         icon("minus","Réduire",d,false,Some(Event::Zoom(-1))),
         icon("plus","Agrandir",d,false,Some(Event::Zoom(1))),
@@ -43,14 +43,23 @@ pub(crate) fn dock(state:State)->Element<'static,Event>{
         icon("mesh_integrity","Contrôler le maillage",d,state.integrity_open,Some(Event::Integrity)),
         icon("mesh_section","Coupe 3D",d,state.section.active(),Some(Event::Section(state.section.toggle_event()))),
         icon("mesh_measure","Mesurer (modèle unique et opaque)",d,state.measurement.enabled,state.can_measure.then_some(Event::Measure(measurement::Event::Toggle)))
-    ].spacing(2).align_y(Alignment::Center);
+    ];
     if state.has_curves{
-        tools=tools.push(icon("mesh_curves","Afficher les courbes et polylignes",d,o.curves,Some(Event::Inspect(inspection::Event::Curves(!o.curves)))));
+        tools.push(icon("mesh_curves","Afficher les courbes et polylignes",d,o.curves,Some(Event::Inspect(inspection::Event::Curves(!o.curves)))));
     }
     if state.has_texture{
-        tools=tools.push(icon("mesh_texture","Texture intégrée",d,o.textures&&!wire,(!wire).then_some(Event::Inspect(inspection::Event::Textures(!o.textures)))));
+        tools.push(icon("mesh_texture","Texture intégrée",d,o.textures&&!wire,(!wire).then_some(Event::Inspect(inspection::Event::Textures(!o.textures)))));
     }
-    crate::ui::horizontal(tools).into()
+    tools.push(icon("mesh_cube","Afficher / masquer le cube d’orientation",d,o.cube,Some(Event::Inspect(inspection::Event::Cube(!o.cube)))));
+    tools
+}
+pub(crate) fn dock(state:State)->Element<'static,Event>{
+    crate::ui::horizontal(row(dock_items(state)).spacing(2).align_y(Alignment::Center)).into()
+}
+pub(crate) fn setting<'a,M:Clone+'a>(key:&str,label:&'static str,value:&str,dark:bool,active:bool,show_text:bool,event:M)->Element<'a,M>{
+    if !show_text{return icon(key,label,dark,active,Some(event));}
+    let glyph=image(crate::nav_icons::handle(key,if dark{"#e6e6e6"}else{"#323232"})).width(18).height(18);
+    tooltip(button(row![glyph,text(value.to_owned()).size(12)].spacing(4).align_y(Alignment::Center)).height(36).padding([4,6]).style(move|t,s|theme::nav_button(t,s,active)).on_press(event),text(label).size(theme::CAPTION),tooltip::Position::Top).style(theme::panel).padding(6).into()
 }
 pub(crate) fn options(state:State)->Element<'static,Event>{
     let o=state.inspection;
@@ -58,7 +67,11 @@ pub(crate) fn options(state:State)->Element<'static,Event>{
     let views=pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Event::Orient).placeholder("Vue libre");
     let projection=pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Event::Projection);
     let rotation=pick_list(inspection::Rotation::ALL.to_vec(),Some(o.rotation),|v|Event::Inspect(inspection::Event::Rotation(v)));
-    let mut panel=column![crate::ui::horizontal(row![views,projection,rotation].spacing(6).align_y(Alignment::Center))].spacing(4);
+    column![crate::ui::horizontal(row![views,projection,rotation].spacing(6).align_y(Alignment::Center)),context(state)].spacing(4).into()
+}
+pub(crate) fn context(state:State)->Element<'static,Event>{
+    let o=state.inspection;
+    let mut panel=column![].spacing(4);
     if o.axes{panel=panel.push(text("X rouge · Y vert · Z bleu · centre de la boîte").size(12));}
     if state.section.active(){panel=panel.push(section::controls(state.section).map(Event::Section));}
     if state.can_measure&&state.measurement.enabled{panel=panel.push(measurement::controls(state.measurement,true).map(Event::Measure));}
@@ -79,13 +92,14 @@ pub(crate) fn dimensions(mesh:&super::Mesh,m:measurement::Measurement)->Element<
     if !single{panel=panel.push(text("Échelle et repère communs non vérifiés.").size(12));}
     panel.into()
 }
-pub(crate) fn viewport<'a,M:Clone+'a>(surface:Element<'a,M>,cube:Element<'a,M>,height:Length,dark:bool)->Element<'a,M>{
+pub(crate) fn viewport<'a,M:Clone+'a>(surface:Element<'a,M>,cube:Option<Element<'a,M>>,height:Length,dark:bool)->Element<'a,M>{
     use iced::alignment::{Horizontal,Vertical};
     let base=container(surface).width(Length::Fill).height(height).style(move|_:&iced::Theme|container::Style{
         background:Some(if dark{iced::Color::from_rgb8(26,34,45)}else{iced::Color::from_rgb8(230,233,238)}.into()),..Default::default()
     });
-    let overlay=container(cube).width(Length::Fill).height(Length::Fill).align_x(Horizontal::Right).align_y(Vertical::Top).padding(5);
-    iced::widget::Stack::new().push(base).push(overlay).width(Length::Fill).height(height).into()
+    let mut stack=iced::widget::Stack::new().push(base).width(Length::Fill).height(height);
+    if let Some(cube)=cube{stack=stack.push(container(cube).width(Length::Fill).height(Length::Fill).align_x(Horizontal::Right).align_y(Vertical::Top).padding(5));}
+    stack.into()
 }
 pub(crate) fn cube(camera:Camera)->Element<'static,Event>{
     let widget:Element<'static,&'static str>=super::orientation_cube::Cube::new(camera.yaw,camera.pitch).into();

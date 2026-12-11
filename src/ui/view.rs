@@ -43,7 +43,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         toolbar::icon("close","Fermer l’aperçu",a.dark,false,Some(Message::CloseDigitalPreview))
     ].spacing(4).align_y(iced::Alignment::Center);
     let cube=toolbar::cube(camera).map(tool);
-    let viewport=toolbar::viewport(surface,cube,if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)},a.dark);
+    let viewport=toolbar::viewport(surface,a.mesh_inspection.cube.then_some(cube),if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)},a.dark);
     let mut panel=column![header,tools].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
     if a.mesh_integrity.open{panel=panel.push(crate::mesh_viewer::integrity::panel(&a.mesh_integrity));}
     if mesh.control_polygon{panel=panel.push(text("DCM : points de contrôle reliés, courbe exacte non garantie.").size(theme::CAPTION));}
