@@ -7,8 +7,8 @@ use iced::advanced::image::{self,Renderer as _};
 use iced::advanced::text::{self,Renderer as _};
 use iced::{mouse,touch};
 
-const SIDE:f32=104.0;
-const PIXELS:u32=208;
+const SIDE:f32=76.0;
+const PIXELS:u32=152;
 const FACES:[(&str,&str,usize,f32);6]=[
     ("Face","Face",2,1.0),("Arrière","Arr.",2,-1.0),
     ("Gauche","G.",0,-1.0),("Droite","D.",0,1.0),

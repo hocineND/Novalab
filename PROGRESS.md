@@ -1,5 +1,5 @@
 # 1.4 — Feature-first completion / NovaViewer
-- Completed: corrective pass for build #180; exposed only the shared horizontal UI helper and fixed reverse DCM UV corner iteration while preserving order. NV.7a and deferred refactoring roadmap preserved.
-- Validation: run 48865690090 failed compiling tests (four diagnostics, two root causes); both addressed in source. Revalidation pending; last verified Windows pass df1bf53.
-- Next: revalidate latest dev before adding features; if unsuccessful, stop and report. Then Windows viewer/installer/performance acceptance.
-- Blockers: no local Windows compiler or workflow dispatch; real scan/GPU acceptance, CB/CE and DCM sample coverage pending. No release.
+- Completed (source candidate): compact viewer, cube overlay, collapsible models list, bottom/top dock, separate Open/Add and shared theme. No dedicated refactor.
+- Validation: build #181 cfea408 passed (48866994782); newer UI batch uncompiled. User's 184k-vertex / 368k-face STL opened but Windows froze.
+- Next: reproduce/fix freeze and shutdown before more features; validate UI, add projected dimension labels and saved dock placement in Novalab Settings.
+- Blockers: freeze cause unknown; no Windows runtime/compiler/dispatch here; true gum/tooth colors require colored scan or explicitly approximate segmentation. No release.

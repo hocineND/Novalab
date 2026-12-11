@@ -26,7 +26,7 @@ pub(crate) fn icon<'a,M:Clone+'a>(key:&str,label:&'static str,dark:bool,active:b
     tooltip(control,text(label).size(theme::CAPTION),tooltip::Position::Top)
         .style(theme::panel).padding(6).into()
 }
-pub(crate) fn controls(state:State)->Element<'static,Event>{
+pub(crate) fn dock(state:State)->Element<'static,Event>{
     let o=state.inspection;
     let wire=state.mode==DisplayMode::Wireframe;
     let colors=state.mode==DisplayMode::ScanColors;
@@ -50,16 +50,21 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
     if state.has_texture{
         tools=tools.push(icon("mesh_texture","Texture intégrée",d,o.textures&&!wire,(!wire).then_some(Event::Inspect(inspection::Event::Textures(!o.textures)))));
     }
+    crate::ui::horizontal(tools).into()
+}
+pub(crate) fn options(state:State)->Element<'static,Event>{
+    let o=state.inspection;
     let current=gpu::current_orientation(state.camera.yaw,state.camera.pitch);
     let views=pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Event::Orient).placeholder("Vue libre");
     let projection=pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Event::Projection);
     let rotation=pick_list(inspection::Rotation::ALL.to_vec(),Some(o.rotation),|v|Event::Inspect(inspection::Event::Rotation(v)));
-    let mut panel=column![crate::ui::horizontal(tools),crate::ui::horizontal(row![views,projection,rotation].spacing(6).align_y(Alignment::Center))].spacing(4);
+    let mut panel=column![crate::ui::horizontal(row![views,projection,rotation].spacing(6).align_y(Alignment::Center))].spacing(4);
     if o.axes{panel=panel.push(text("X rouge · Y vert · Z bleu · centre de la boîte").size(12));}
     if state.section.active(){panel=panel.push(section::controls(state.section).map(Event::Section));}
     if state.can_measure&&state.measurement.enabled{panel=panel.push(measurement::controls(state.measurement,true).map(Event::Measure));}
     panel.into()
 }
+pub(crate) fn controls(state:State)->Element<'static,Event>{column![dock(state),options(state)].spacing(4).into()}
 /// Extents are from raw f64 bounds, not normalized GPU coordinates.
 pub(crate) fn dimensions(mesh:&super::Mesh,m:measurement::Measurement)->Element<'static,Event>{
     let bounds=mesh.bounds();
@@ -73,6 +78,14 @@ pub(crate) fn dimensions(mesh:&super::Mesh,m:measurement::Measurement)->Element<
     }
     if !single{panel=panel.push(text("Échelle et repère communs non vérifiés.").size(12));}
     panel.into()
+}
+pub(crate) fn viewport<'a,M:Clone+'a>(surface:Element<'a,M>,cube:Element<'a,M>,height:Length,dark:bool)->Element<'a,M>{
+    use iced::alignment::{Horizontal,Vertical};
+    let base=container(surface).width(Length::Fill).height(height).style(move|_:&iced::Theme|container::Style{
+        background:Some(if dark{iced::Color::from_rgb8(26,34,45)}else{iced::Color::from_rgb8(230,233,238)}.into()),..Default::default()
+    });
+    let overlay=container(cube).width(Length::Fill).height(Length::Fill).align_x(Horizontal::Right).align_y(Vertical::Top).padding(5);
+    iced::widget::Stack::new().push(base).push(overlay).width(Length::Fill).height(height).into()
 }
 pub(crate) fn cube(camera:Camera)->Element<'static,Event>{
     let widget:Element<'static,&'static str>=super::orientation_cube::Cube::new(camera.yaw,camera.pitch).into();

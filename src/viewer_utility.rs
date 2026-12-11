@@ -28,6 +28,11 @@ struct Utility{
     texture_visible:bool,
     texture_name:String,
     texture_loading:bool,
+    models_open:bool,
+    settings_open:bool,
+    dock_top:bool,
+    dark:bool,
+    accent:String,
 }
 impl Utility{
     fn measurement_available(&self)->bool{
@@ -40,6 +45,11 @@ impl Utility{
 #[derive(Debug,Clone)]
 enum Message{
     Open,
+    Add,
+    ToggleModels,
+    ToggleSettings,
+    ToggleDock,
+    ToggleTheme,
     OpenTexture,
     Integrity,
     IntegrityFinished(u64,Result<mesh_viewer::integrity::Report,String>),
@@ -169,9 +179,16 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::TextureLoaded(..)=>{},
         Message::ToggleTexture=>{if state.texture.is_some(){state.texture_visible=!state.texture_visible;if state.texture_visible&&state.mode==DisplayMode::Wireframe{state.mode=DisplayMode::Solid;}}},
         Message::ClearTexture=>{state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;},
-        Message::Open=>{
-            if let Some(paths)=rfd::FileDialog::new().set_title("Ajouter des modèles 3D")
+        Message::ToggleModels=>state.models_open=!state.models_open,
+        Message::ToggleSettings=>state.settings_open=!state.settings_open,
+        Message::ToggleDock=>state.dock_top=!state.dock_top,
+        Message::ToggleTheme=>state.dark=!state.dark,
+        Message::Open|Message::Add=>{
+            let replace=matches!(message,Message::Open);
+            if let Some(paths)=rfd::FileDialog::new().set_title(if replace{"Ouvrir des modèles 3D"}else{"Ajouter des modèles 3D"})
                 .add_filter("Modèles 3D",&["stl","ply","obj","dcm"]).pick_files(){
+                if paths.len()>MAX_MODELS{state.status=format!("Sélectionnez au maximum {MAX_MODELS} fichiers.");return Task::none();}
+                if replace{return job(state,move|_|append(Vec::new(),paths));}
                 return load(state,paths);
             }
         },
@@ -198,7 +215,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             if index<state.models.len(){return job(state,move|mut models|{models.remove(index);assemble(models)});}
         },
         Message::Clear=>{
-            state.models.clear();state.mesh=None;state.integrity=Default::default();state.pending.clear();state.status.clear();
+            state.models.clear();state.mesh=None;state.integrity=Default::default();state.pending.clear();state.status.clear();state.models_open=false;
             state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;
             state.generation=state.generation.wrapping_add(1);
             state.camera=Camera::default();state.measurement=Default::default();state.section=Default::default();
@@ -261,56 +278,65 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
 }
 fn models_panel(state:&Utility)->Element<'_,Message>{
     let mut list=column![row![text(format!("Modèles ({}/{})",state.models.len(),MAX_MODELS)).width(Length::Fill),
-        toolbar::icon("eye","Tout afficher",true,false,Some(Message::ShowAll))].align_y(iced::Alignment::Center)].spacing(8);
+        toolbar::icon("eye","Tout afficher",state.dark,false,Some(Message::ShowAll))].align_y(iced::Alignment::Center)].spacing(8);
     for (i,model) in state.models.iter().enumerate(){
         let style=model.style;
         list=list.push(iced::widget::rule::horizontal(1))
             .push(checkbox(style.visible).label(model.name.clone()).on_toggle(move|v|Message::Visible(i,v)).width(Length::Fill))
             .push(row![pick_list(Tint::ALL.to_vec(),Some(style.tint),move|v|Message::Tint(i,v)).width(Length::Fill),
-                toolbar::icon("mesh_isolate","Isoler ce modèle",true,false,Some(Message::Isolate(i))),toolbar::icon("close","Retirer de la scène",true,false,Some(Message::Remove(i)))].spacing(4))
+                toolbar::icon("mesh_isolate","Isoler ce modèle",state.dark,false,Some(Message::Isolate(i))),toolbar::icon("close","Retirer de la scène",state.dark,false,Some(Message::Remove(i)))].spacing(4))
             .push(row![slider(0..=100,style.opacity,move|v|Message::Opacity(i,v)).step(5u8).width(Length::Fill),
                 text(format!("{} %",style.opacity)).size(12)].spacing(6).align_y(iced::Alignment::Center));
     }
     if state.models.len()>1{
         list=list.push(text("Repère commun supposé · alignement non vérifié · transparence indicative").size(12));
     }
-    container(scrollable(list).height(Length::Fill)).width(255).height(Length::Fill).padding(6).into()
+    container(scrollable(list).height(Length::Fill)).width(215).height(Length::Fill).padding(6).style(crate::ui::theme::panel).into()
 }
 fn view(state:&Utility)->Element<'_,Message>{
-    let file_bar=row![toolbar::icon("folder","Ouvrir / Ajouter des modèles",true,false,(!state.loading&&state.models.len()<MAX_MODELS).then_some(Message::Open)),
-        text("NovaViewer").size(18).width(Length::Fill),
-        toolbar::icon("close","Fermer tous les modèles",true,false,(!state.loading&&!state.models.is_empty()).then_some(Message::Clear))].spacing(4).align_y(iced::Alignment::Center);
+    let dark=state.dark;
+    let file_bar=row![
+        toolbar::icon("folder","Ouvrir (remplacer la scène)",dark,false,(!state.loading).then_some(Message::Open)),
+        toolbar::icon("folder_add","Ajouter à la scène",dark,false,(!state.loading&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
+        text(format!("NovaViewer · {}",state.models.len())).size(15).width(Length::Fill),
+        toolbar::icon("list","Afficher les modèles",dark,state.models_open,(!state.loading&&!state.models.is_empty()).then_some(Message::ToggleModels)),
+        toolbar::icon("settings","Options d’affichage",dark,state.settings_open,Some(Message::ToggleSettings)),
+        toolbar::icon("close","Fermer tous les modèles",dark,false,(!state.loading&&!state.models.is_empty()).then_some(Message::Clear))
+    ].spacing(3).align_y(iced::Alignment::Center);
     let content:Element<'_,Message>=if state.loading{
         container(text("Chargement de la scène…")).center_x(Length::Fill).center_y(Length::Fill).into()
     }else if let Some(mesh)=&state.mesh{
-        let tools=toolbar::controls(toolbar::State{
+        let tool_state=toolbar::State{
             camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
-            has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark:true,
-        }).map(Message::Toolbar);
+            has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark,
+        };
+        let dock=toolbar::dock(tool_state).map(Message::Toolbar);
+        let options=toolbar::options(tool_state).map(Message::Toolbar);
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
             mode:state.mode,styles:state.models.iter().map(|m|m.style).collect(),projection:state.projection,
             section:state.section,measurement:state.measurement,inspection:state.inspection,
             texture:if state.texture.is_some(){if state.texture_visible{state.texture.clone()}else{None}}else if state.inspection.textures{mesh.embedded_texture()}else{None},
         }).width(Length::Fill).height(Length::Fill).into();
-        let viewport=container(row![surface.map(Message::Input),toolbar::cube(state.camera).map(Message::Toolbar)]
-            .align_y(iced::Alignment::Start).height(Length::Fill)).width(Length::Fill).height(Length::Fill)
-            .style(|_:&iced::Theme|iced::widget::container::Style{
-                background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()
-            });
-        let mut workspace=column![viewport].spacing(4).height(Length::Fill);
+        let viewport=toolbar::viewport(surface.map(Message::Input),toolbar::cube(state.camera).map(Message::Toolbar),Length::Fill,dark);
+        // Keep the dock in its own narrow strip: never shrink the viewport
+        // width or steal cursor events from the model with invisible overlays.
+        let dock=container(dock).width(Length::Fill).padding(3).style(crate::ui::theme::panel);
+        let mut workspace=if state.dock_top{column![dock,viewport]}else{column![viewport,dock]};
+        workspace=workspace.spacing(4).height(Length::Fill);
         if state.section.contour_active(){
             let styles:Vec<_>=state.models.iter().map(|m|m.style).collect();
             workspace=workspace.push(mesh_viewer::contour::view(mesh.clone(),state.section,&styles).map(Message::Section));
         }
-        let mut panel=column![tools].spacing(4).height(Length::Fill);
+        let mut panel=column![].spacing(4).height(Length::Fill);
+        if state.settings_open||state.section.active()||state.measurement.enabled{panel=panel.push(options);}
         if state.models.len()==1&&mesh.uv().is_some(){
-            let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",true,false,(!state.texture_loading).then_some(Message::OpenTexture)),
+            let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,(!state.texture_loading).then_some(Message::OpenTexture)),
                 text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : choisir PNG / JPEG"}else{state.texture_name.as_str()}).size(12)].spacing(4).align_y(iced::Alignment::Center);
             if state.texture.is_some(){
-                bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",true,state.texture_visible,Some(Message::ToggleTexture)))
-                    .push(toolbar::icon("close","Retirer la texture",true,false,Some(Message::ClearTexture)));
+                bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
+                    .push(toolbar::icon("close","Retirer la texture",dark,false,Some(Message::ClearTexture)));
             }
             panel=panel.push(bar);
         }
@@ -319,26 +345,40 @@ fn view(state:&Utility)->Element<'_,Message>{
         if mesh.texture_warning{panel=panel.push(text("Certaines textures DCM ne sont pas affichées (format ou scène multiple).").size(12));}
         if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(12));}
         if state.inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,state.measurement).map(Message::Toolbar));}
-        panel.push(row![workspace,models_panel(state)].spacing(8).height(Length::Fill))
+        let mut work=row![workspace].spacing(6).height(Length::Fill);
+        if state.models_open{work=work.push(models_panel(state));}
+        panel.push(work)
             .push(text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13))
             .push(text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(12)).into()
     }else{
         container(text("Ouvrez ou déposez un ou plusieurs fichiers STL, PLY, OBJ ou DCM dentaire."))
             .center_x(Length::Fill).center_y(Length::Fill).into()
     };
-    let mut panel=column![file_bar,content].spacing(8).height(Length::Fill);
+    let mut panel=column![file_bar].spacing(5).height(Length::Fill);
+    if state.settings_open{
+        panel=panel.push(row![
+            toolbar::icon(if dark{"sun"}else{"moon"},"Changer le thème pour cette session",dark,false,Some(Message::ToggleTheme)),
+            iced::widget::button(text(if state.dock_top{"Dock : haut"}else{"Dock : bas"}).size(12)).on_press(Message::ToggleDock),
+            text("Vue · projection · rotation").size(12)
+        ].spacing(6).align_y(iced::Alignment::Center));
+    }
+    panel=panel.push(content);
     if !state.status.is_empty(){panel=panel.push(text(state.status.as_str()).size(13));}
-    container(panel).padding(12).width(Length::Fill).height(Length::Fill).into()
+    container(panel).padding(6).width(Length::Fill).height(Length::Fill).into()
 }
 pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
     iced::application(move||{
-        let mut state=Utility::default();
+        // Read the same Windows-user appearance preferences without opening SQLite.
+        let db=crate::database::database_path().ok();
+        let (mode,accent)=crate::appearance::preferences(db.as_deref());
+        let mut state=Utility{dark:crate::appearance::is_dark(&mode),accent,..Default::default()};
         let task=load(&mut state,paths.clone());
         (state,task)
     },update,view)
         .title("NovaViewer — Novalab")
         .default_font(iced::Font::with_name("Segoe UI"))
-        .theme(|_:&Utility|iced::Theme::Dark)
+        .window(iced::window::Settings{icon:iced::window::icon::from_rgba(crate::brand::rgba(64),64,64).ok(),..Default::default()})
+        .theme(|state:&Utility|crate::ui::theme::palette(state.dark,&state.accent))
         .subscription(|_:&Utility|iced::event::listen_with(|event,_,_|match event{
             iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::Load(vec![path])),
             _=>None,
