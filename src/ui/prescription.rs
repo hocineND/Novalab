@@ -34,7 +34,10 @@ pub(crate) fn panel(a:&App)->Element<'_,Message>{
             reference=reference.push(column![text(format!("Position {} · {} · {} · {}",r.position,r.work,r.material,if r.shades.is_empty(){"Teinte non précisée"}else{r.shades.as_str()})).size(theme::CAPTION),
                 controls::action_kind("Compléter les champs vides avec cette ligne","check",a.dark,ActionKind::Secondary).on_press(Message::DentalDbPrefill(index))].spacing(4));
         }
-        reference=reference.push(text("La copie est un brouillon à vérifier. Seuls type, matériau et position FDI valide sont proposés dans les champs vides ; teinte, dentiste et identité du patient ne sont pas importés.").size(theme::CAPTION));
+        reference=reference.push(text("La copie est un brouillon à vérifier. Seuls type, matériau et position FDI valide sont proposés dans les champs vides ; teinte, dentiste et identité du patient ne sont pas importés. Une paire trouvée dans le catalogue CAO fournit un libellé indicatif, pas une validation clinique.").size(theme::CAPTION));
+        if let Some(review)=&a.cad_mapping.review{
+            reference=reference.push(text(format!("Catalogue CAO relu : {} · révision {}…",review.name,&review.digest[..12])).size(theme::CAPTION));
+        }
         body=column![container(reference).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill),body].spacing(theme::SECTION);
     }
     body=body.push(text("Système de teinte").size(16));

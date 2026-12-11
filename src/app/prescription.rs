@@ -38,6 +38,14 @@ fn dentaldb_prefill_values(row:&crate::integrations::dentaldb::TechnicalRow)->Op
     let tooth=row.position.parse::<u8>().ok().filter(|n|crate::dental_catalogue::FDI_ARCHES.iter().flatten().any(|candidate|candidate==n));
     Some((value(&row.work),value(&row.material),tooth))
 }
+fn dentaldb_catalogue_labels(bytes:&[u8],work:&str,material:&str)->Option<(String,String)>{
+    let snapshot=crate::integrations::catalogue::imported_snapshot(bytes).ok()?;
+    let catalogue=snapshot.catalogue();
+    if catalogue.work_index.pair(&catalogue.material_index,work,material)!=crate::integrations::catalogue::PairEvidence::Declared{return None;}
+    let work_label=crate::integrations::catalogue::labels::label(crate::integrations::catalogue::labels::Domain::Work,crate::integrations::catalogue::labels::Language::French,work);
+    let material_label=crate::integrations::catalogue::labels::label(crate::integrations::catalogue::labels::Domain::Material,crate::integrations::catalogue::labels::Language::French,material);
+    Some((work_label.text.to_owned(),material_label.text.to_owned()))
+}
 #[cfg(test)]mod drag_tests{use super::*;#[test]fn ranges(){assert_eq!(drag_range(13,22),vec![13,12,11,21,22]);assert_eq!(drag_range(34,42),vec![42,41,31,32,33,34]);assert_eq!(drag_range(11,31),vec![31]);assert!(drag_range(11,99).is_empty());}
 #[test]fn dentaldb_prefill_keeps_raw_values_and_only_accepts_fdi_position(){
     let row=crate::integrations::dentaldb::TechnicalRow{position:"11".into(),work:"Couronne".into(),material:"Zircone".into(),shades:"A2".into(),reference:false};
@@ -46,6 +54,11 @@ fn dentaldb_prefill_values(row:&crate::integrations::dentaldb::TechnicalRow)->Op
     assert_eq!(dentaldb_prefill_values(&invalid),Some((None,None,None)));
     let reference=crate::integrations::dentaldb::TechnicalRow{position:"11".into(),work:"HealthyTooth".into(),material:"Healthy".into(),shades:String::new(),reference:true};
     assert_eq!(dentaldb_prefill_values(&reference),None);
+}
+#[test]fn dentaldb_uses_glossary_labels_only_for_exact_declared_catalogue_pair(){
+    let xml=br#"<WorkParameterDB><Name>Test</Name><Materials><MaterialProperties/><MaterialList><Material><ShortName>ZI</ShortName></Material></MaterialList></Materials><WorkTypes><NumericParameters/><TextualParameters/><WorkTypeList><WorkType><ShortName>AnatomicCrown</ShortName><MaterialList><Material Id="ZI"/></MaterialList></WorkType></WorkTypeList></WorkTypes></WorkParameterDB>"#;
+    assert_eq!(dentaldb_catalogue_labels(xml,"AnatomicCrown","ZI"),Some(("Couronne anatomique".into(),"Zircone".into())));
+    assert_eq!(dentaldb_catalogue_labels(xml,"AnatomicCrown","TI"),None);
 }}
 
 pub(crate) fn changed_commercial_prescription(a:&App)->Option<&database::Prosthesis>{
@@ -104,18 +117,22 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             if a.page!=Page::Orders||!a.rx.editor.is_new_order(){return;}
             let Some(row)=a.rx.external_reference.as_ref().and_then(|source|source.rows.get(index)) else{return;};
             let Some((kind,material,tooth))=dentaldb_prefill_values(row) else{return;};
+            let catalogue_labels=kind.as_deref().zip(material.as_deref()).and_then(|(work,material)|a.cad_mapping.review.as_ref().and_then(|review|dentaldb_catalogue_labels(review.bytes.as_slice(),work,material)));
+            let mut catalogued=false;
             let mut copied=Vec::new();
             if a.rx.kind.trim().is_empty(){if let Some(value)=kind{
-                a.rx.kind=value;
+                a.rx.kind=catalogue_labels.as_ref().map(|(label,_)|label.clone()).unwrap_or(value);
                 let values=database::merge_reference(&a.catalog.dental_references,"Type de restauration",&[]);
                 a.rx.rx_custom_kind=!values.iter().any(|v|v.eq_ignore_ascii_case(&a.rx.kind));
                 copied.push("type");
+                catalogued=catalogue_labels.is_some();
             }}
             if a.rx.material.trim().is_empty(){if let Some(value)=material{
-                a.rx.material=value;
+                a.rx.material=catalogue_labels.as_ref().map(|(_,label)|label.clone()).unwrap_or(value);
                 let values=database::merge_reference(&a.catalog.dental_references,"Matériau",&[]);
                 a.rx.rx_custom_material=!values.iter().any(|v|v.eq_ignore_ascii_case(&a.rx.material));
                 copied.push("matériau");
+                catalogued|=catalogue_labels.is_some();
             }}
             if a.rx.teeth.trim().is_empty(){if let Some(value)=tooth{
                 a.rx.teeth=value.to_string();copied.push("position FDI");
@@ -123,7 +140,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             a.message=if copied.is_empty(){
                 "Aucun champ vide compatible à compléter. Les données source restent inchangées.".into()
             }else{
-                format!("{} copié(s) en saisie. Vérifiez-les avant l’enregistrement ; la teinte reste à confirmer.",copied.join(", "))
+                format!("{} copié(s) en saisie{}. Vérifiez-les avant l’enregistrement ; la teinte reste à confirmer.",copied.join(", "),if catalogued{" avec une paire déclarée dans le catalogue CAO relu — suggestion de libellé, pas validation clinique"}else{" depuis le dossier DentalDB"})
             };
         },
         Message::RepeatOrder(order,prosthesis)=>{
