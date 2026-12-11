@@ -48,7 +48,9 @@ pub(crate) fn render(mesh:&Mesh,size:u32,yaw:f32,pitch:f32)->Result<Vec<u8>,Stri
 /// --viewer-preview <file> <size> [yaw pitch]. Strictly opt-in, no shell
 /// registration in this batch. The caller owns the pipe and process lifetime.
 pub(crate) fn worker_entry()->Option<i32>{
-    let mut args=std::env::args_os().skip(1);if args.next()?.as_os_str()!="--viewer-preview"{return None;}
+    let mut args=std::env::args_os().skip(1);let mode=args.next()?;
+    if mode=="--viewer-preview-stream"{return Some(if stream_worker(args).is_ok(){0}else{2});}
+    if mode!="--viewer-preview"{return None;}
     let result=(||->Result<(),String>{
         let path=std::path::PathBuf::from(args.next().ok_or("Missing source")?);
         let size=args.next().and_then(|v|v.to_str()?.parse::<u32>().ok()).filter(|v|(32..=MAX_SIZE).contains(v)).ok_or("Invalid size")?;
@@ -65,9 +67,40 @@ pub(crate) fn worker_entry()->Option<i32>{
     })();
     Some(if result.is_ok(){0}else{2})
 }
+/// Shell stream worker: input is a bounded byte stream, output is exactly
+/// size*size*4 bytes of top-down BGRA with binary alpha. No path, temporary
+/// file, or decoder in the COM host. Do not accept DICOM or external resources.
+fn parse_stream(bytes:&[u8])->Result<Mesh,String>{
+    if bytes.is_empty()||bytes.len() as u64>MAX_FILE{return Err("Preview input limits".into());}
+    let binary=bytes.get(80..84).and_then(|b|<[u8;4]>::try_from(b).ok()).map(u32::from_le_bytes)
+        .is_some_and(|n|n>0&&84+50*u64::from(n)==bytes.len() as u64);
+    if binary||bytes.starts_with(b"solid"){return super::stl::parse(bytes);}
+    if bytes.starts_with(b"ply\n")||bytes.starts_with(b"ply\r\n"){return super::ply::parse(bytes);}
+    if bytes.is_ascii()&&bytes.split(|&b|b==b'\n').any(|line|line.split(|b|b.is_ascii_whitespace()).find(|s|!s.is_empty())==Some(b"v".as_slice())){
+        return super::obj::parse(bytes);
+    }
+    Err("Unsupported preview stream".into())
+}
+fn stream_worker(mut args:impl Iterator<Item=std::ffi::OsString>)->Result<(),String>{
+    use std::io::{Read,Write};
+    let size=args.next().and_then(|v|v.to_str()?.parse::<u32>().ok()).filter(|v|(32..=MAX_SIZE).contains(v)).ok_or("Invalid size")?;
+    if args.next().is_some(){return Err("Invalid stream arguments".into());}
+    let mut bytes=Vec::new();
+    std::io::stdin().lock().take(MAX_FILE+1).read_to_end(&mut bytes).map_err(|e|e.to_string())?;
+    let mesh=parse_stream(&bytes)?;drop(bytes);
+    let mut pixels=render(&mesh,size,0.65,0.38)?;
+    for pixel in pixels.chunks_exact_mut(4){pixel.swap(0,2);}
+    std::io::stdout().lock().write_all(&pixels).map_err(|e|e.to_string())
+}
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn stream_recognizes_obj_without_path(){
+        let m=parse_stream(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        assert_eq!(m.triangles().len(),1);
+        assert!(parse_stream(b"<HPS/>").is_err());
+        assert!(parse_stream(b"DICM").is_err());
+    }
     #[test]fn solid_transparent_background_and_view_dependence(){
         let m=Mesh::new(vec![[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],vec![[0,1,2],[0,2,3],[0,3,1],[1,3,2]]).unwrap();
         let a=render(&m,128,0.65,0.38).unwrap();let b=render(&m,128,1.1,0.38).unwrap();

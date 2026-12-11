@@ -43,7 +43,7 @@ Name: "{autodesktop}\Novalab"; Filename: "{app}\novalab.exe"; Tasks: desktopicon
 ; Never change extension defaults or UserChoice.
 ; The same executable opens a database-free local viewer with --viewer.
 Root: HKA; Subkey: "Software\Classes\Applications\novalab.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "NovaViewer"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\Applications\novaviewer.ico\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"",0"
+Root: HKA; Subkey: "Software\Classes\Applications\novalab.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\novaviewer.ico"",0"
 Root: HKA; Subkey: "Software\Classes\Applications\novalab.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\novalab.exe"" --viewer ""%1"""
 Root: HKA; Subkey: "Software\Novalab\NovaViewer\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "NovaViewer"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Novalab\NovaViewer\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Visionneuse 3D légère pour les fichiers STL, PLY et OBJ."

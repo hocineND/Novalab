@@ -107,16 +107,16 @@ jobs:
         run: cargo generate-lockfile
       - name: Compile check
         if: inputs.build_type == 'Validation only'
-        run: cargo check --locked --all-targets
+        run: cargo check --locked --workspace --all-targets
       - name: Clippy diagnostics
         if: inputs.checks == 'Compile + tests + code quality' || inputs.build_type == 'Stable release'
-        run: cargo clippy --locked --all-targets
+        run: cargo clippy --locked --workspace --all-targets
       - name: Test
         if: inputs.checks != 'Compile only' || inputs.build_type == 'Stable release'
-        run: cargo test --locked
+        run: cargo test --locked --workspace
       - name: Release build
         if: ${{ (inputs.build_type != 'Validation only') }}
-        run: cargo build --release --locked
+        run: cargo build --release --locked --workspace
       - name: Prepare installer icon
         if: ${{ (inputs.build_type != 'Validation only') }}
         shell: pwsh
@@ -146,7 +146,7 @@ jobs:
             $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           }
           if (!$iscc) { throw "Inno Setup 6 not found; install manually on self-hosted runner." }
-          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'novalab' }).version
           if (Test-Path dist) { Remove-Item dist -Recurse -Force }
           & $iscc "/DMyAppVersion=$version" installer/novalab.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
