@@ -26,6 +26,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 90
+    env:
+      NOVALAB_CHANNEL: ${{ inputs.build_installer && !inputs.official_release && 'development' || 'stable' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -115,6 +117,7 @@ jobs:
           }
           if (!$iscc) { throw "Inno Setup 6 not found; install manually on self-hosted runner." }
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if (Test-Path dist) { Remove-Item dist -Recurse -Force }
           & $iscc "/DMyAppVersion=$version" installer/novalab.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
       # Do not execute installers or uninstallers on a persistent personal runner.
@@ -123,7 +126,7 @@ jobs:
         if: ${{ inputs.build_installer }}
         shell: pwsh
         run: |
-          Copy-Item target/release/novalab.exe dist/novalab.exe
+          Copy-Item target/release/novalab.exe dist/novalab.exe -Force
           Get-ChildItem dist/*.exe | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)" 
