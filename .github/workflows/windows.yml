@@ -26,6 +26,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check selected options
         shell: pwsh
@@ -49,6 +51,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Read application version
+        id: version
+        shell: pwsh
+        run: |
+          $version = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+          if (!$version) { throw "Cargo package version missing" }
+          "version=$version" | Add-Content $env:GITHUB_OUTPUT
+          "### Novalab v$version — Build $env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT" | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Restore hosted Rust cache
         if: inputs.use_cloud
         uses: Swatinem/rust-cache@v2
@@ -69,7 +79,7 @@ jobs:
         if: ${{ inputs.build_installer }}
         uses: actions/upload-artifact@v4
         with:
-          name: novalab-windows-x64
+          name: Novalab-v${{ steps.version.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-portable-x64
           path: target/release/novalab.exe
       - name: Prepare installer icon
         if: ${{ inputs.build_installer }}
@@ -118,7 +128,7 @@ jobs:
         if: ${{ inputs.build_installer }}
         uses: actions/upload-artifact@v4
         with:
-          name: novalab-installer-x64
+          name: Novalab-v${{ steps.version.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
           path: dist/*
           if-no-files-found: error
   development:
@@ -133,7 +143,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: novalab-installer-x64
+          name: Novalab-v${{ needs.build.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
           path: dist
       - name: Publish successful development build
         env:
@@ -152,7 +162,7 @@ jobs:
             @("Version de développement — données fictives uniquement.", "", (Get-Content $notes -Raw)) | Set-Content $devNotes -Encoding utf8
             $notesArgs = @('--notes-file', $devNotes)
           }
-          gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" @notesArgs
+          gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab v$version — Development build $env:GITHUB_RUN_NUMBER" @notesArgs
           if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
   release:
     if: inputs.build_installer && inputs.official_release && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -164,7 +174,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: novalab-installer-x64
+          name: Novalab-v${{ needs.build.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
           path: dist
       - name: Verify release version and publish draft
         env:
@@ -180,7 +190,7 @@ jobs:
           } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
             if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Stable semantic version required" }
             $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
-            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab $version" --notes-file "docs/release-$version.md"
+            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab v$version — Build $env:GITHUB_RUN_NUMBER" --notes-file "docs/release-$version.md"
           } else {
             if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Release tag does not match Cargo version" }
             gh release create "$env:GITHUB_REF_NAME" @assets --repo "$env:GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Novalab $version" --notes "Prototype Windows x64. Données fictives uniquement."
