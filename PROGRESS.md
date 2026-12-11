@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (candidate): native GPU viewer with smooth shading, vertex colors and wireframe; explicit database schema incompatibility messages and regression assertions, no downgrade or data deletion.
-- Validation: #170 used schema 58; published #172 used schema 54 from a different SHA, a likely cause of reported startup InvalidQuery. Current dev schema 58; Windows compile/tests and actual user database version unverified.
-- Next: validate a build from current dev (not an older SHA), confirm login with existing database, then resume V3D.4 multi-model and remaining R1 workflows.
-- Blockers: no local Rust compiler, user database access or workflow dispatch action; GPU and login acceptance pending. No release requested.
+- Completed (candidate): GPU viewer with smooth shading, vertex RGB and wireframe; V3D.4a same-case multi-model selection, bounded shared-coordinate assembly, distinct model colors and aggregate fit; regression tests added.
+- Validation: Windows build for previous login-diagnostic SHA 1a1817f was running when this batch began; user confirmed older main was used. Current candidate not compiled/tested yet.
+- Next: verify current build and actual GPU rendering, then V3D.4b live independent model visibility, color and opacity; remaining R1 production, consumption, costing and delivery actions.
+- Blockers: no local Rust compiler or Windows GPU; current assembly does not establish registration or verified units; no release requested. R1 incomplete.

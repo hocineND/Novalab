@@ -214,6 +214,29 @@ pub(crate) fn preview_inbox(db:&Path,actor:&crate::auth::Account,id:i64)->Result
 pub(crate) fn preview_linked(db:&Path,actor:&crate::auth::Account,order:i64,id:i64)->Result<AssetPreview,String>{
     preview_with_mesh(db,actor,Some(order),id)
 }
+/// Load only explicitly selected, authorized members of the same case.
+pub(crate) fn preview_scene(db:&Path,actor:&crate::auth::Account,order:i64,ids:&[i64])->Result<AssetPreview,String>{
+    use crate::mesh_viewer::{self,scene::{Assembly,MAX_MODELS}};
+    if !(2..=MAX_MODELS).contains(&ids.len())||ids.iter().enumerate().any(|(i,id)|ids[..i].contains(id)){
+        return Err("Sélection de modèles invalide.".into());
+    }
+    let mut total=0u64;
+    for &id in ids{
+        let (_,name,bytes,_)=crate::database::linked_payload(db,actor,order,id)?;
+        if mesh_viewer::Format::from_name(&name).is_none(){return Err("Format de modèle non pris en charge.".into());}
+        total=total.checked_add(bytes).ok_or("Scène trop volumineuse.")?;
+        if total>mesh_viewer::MAX_SOURCE_BYTES{return Err("Scène trop volumineuse : limite totale de 128 Mio.".into());}
+    }
+    let mut assembly=Assembly::default();
+    for &id in ids{
+        let source=load_mesh_source(db,actor,Some(order),id)?;
+        assembly.push(&mesh_viewer::parse(&source)?)?;
+    }
+    let mesh=assembly.finish()?;
+    Ok(AssetPreview{glyph:crate::integrations::file_recognition::FileGlyph::Mesh,
+        detail:format!("{} modèles · {} sommets · {} triangles · coordonnées source communes supposées, alignement non vérifié",ids.len(),mesh.positions().len(),mesh.triangles().len()),
+        image:None,mesh:Some(std::sync::Arc::new(mesh)),yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
+}
 fn preview_with_mesh(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<AssetPreview,String>{
     let mut preview=preview_asset(db,actor,order,id)?;
     if preview.glyph==crate::integrations::file_recognition::FileGlyph::Mesh{

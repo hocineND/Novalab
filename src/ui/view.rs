@@ -25,7 +25,13 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))
     ].spacing(4).align_y(iced::Alignment::Center);
     let viewport=container(surface).width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
-    column![toolbar,viewport,text("Clic droit + glisser : rotation · Clic gauche ou molette + glisser : déplacement · Molette : zoom").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink}).into()
+    let mut panel=column![toolbar,viewport,text("Clic droit + glisser : rotation · Clic gauche ou molette + glisser : déplacement · Molette : zoom").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    if !a.mesh_scene_ids.is_empty(){
+        let names=a.mesh_scene_ids.iter().filter_map(|id|a.digital_linked.iter().find(|f|f.id==*id).map(|f|f.name.as_str())).collect::<Vec<_>>().join(" · ");
+        panel=panel.push(text(format!("Scène : {names}")).size(theme::CAPTION))
+            .push(text("Coordonnées communes supposées · alignement non vérifié").size(theme::CAPTION));
+    }
+    panel.into()
 }
 
 pub(crate) fn view(a: &App) -> Element<'_,Message> {

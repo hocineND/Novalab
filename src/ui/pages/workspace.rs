@@ -839,6 +839,23 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             }
         }
         if a.digital_linked.is_empty()&&a.documents.case_entries.is_empty(){content=content.push(text("Aucun fichier associé à ce travail.").size(theme::CAPTION));}
+        let mut scene_count=0usize;
+        for f in &a.digital_linked{
+            if crate::mesh_viewer::Format::from_name(&f.name).is_some(){scene_count+=1;}
+        }
+        if scene_count>=2{
+            let mut scene=column![text("Scène 3D · choisir les modèles").size(theme::HEADING),
+                text("Les fichiers doivent partager les mêmes coordonnées et unités. Aucun recalage automatique.").size(theme::CAPTION)].spacing(4);
+            for f in a.digital_linked.iter().filter(|f|crate::mesh_viewer::Format::from_name(&f.name).is_some()){
+                let id=f.id;
+                let check=iced::widget::checkbox(f.name.clone(),a.mesh_scene_selection.contains(&id))
+                    .on_toggle_maybe(a.digital_preview_job.is_none().then_some(move|selected|Message::MeshSceneSelect(order,id,selected)));
+                scene=scene.push(check);
+            }
+            scene=scene.push(controls::action_kind(format!("Afficher ensemble ({})",a.mesh_scene_selection.len()),"open",a.dark,ActionKind::Secondary)
+                .on_press_maybe((a.digital_preview_job.is_none()&&a.mesh_scene_selection.len()>=2).then_some(Message::MeshSceneOpen(order))));
+            content=content.push(scene);
+        }
         let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
         if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}
         // Show clinical images first; retain the explicit file-to-prosthesis association.

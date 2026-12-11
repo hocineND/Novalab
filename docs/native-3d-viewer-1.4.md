@@ -42,3 +42,5 @@ Agreed reference: 3Shape 3D Viewer-style inspection, not CAD design. The existin
 Gate: compile and test the current single-model GPU and camera batch before adding multi-model rendering. Source implementation does not prove runtime rendering or vendor compatibility.
 
 V3D.2 candidate refinement: area-weighted vertex normals on original indexed geometry, two-light shading, optional stored vertex RGB (not calibrated), and lazy indexed line-list wireframe without optional polygon-mode GPU features. No external textures. GPU validation and smooth-shading visual acceptance remain required.
+
+V3D.4a candidate: select two to eight explicitly linked same-case models and open together. Single combined indexed buffer with preserved source coordinates, aggregate fit, distinct palette for uncolored meshes, original stored RGB otherwise. No inferred alignment. Aggregate 128 MiB source and existing vertex/triangle caps. Next V3D.4b replaces combined display with independently visible GPU members and per-member opacity/color; current checkboxes select inputs for rebuilding the scene rather than live visibility. No persistent asset changes.
