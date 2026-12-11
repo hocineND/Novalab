@@ -10,7 +10,8 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
     let surface=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone()})
         .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)});
-    let orientation=iced::widget::pick_list(crate::mesh_viewer::gpu::VIEWS.to_vec(),None::<&str>,Message::OrientMesh).placeholder("Vue");
+    let selected_view=crate::mesh_viewer::gpu::current_orientation(p.yaw,p.pitch);
+    let orientation=iced::widget::pick_list(crate::mesh_viewer::gpu::VIEWS.to_vec(),(selected_view!="Libre").then_some(selected_view),Message::OrientMesh).placeholder("Libre");
     let mut modes=vec![DisplayMode::Solid,DisplayMode::Wireframe];
     if mesh.colors().is_some(){modes.insert(1,DisplayMode::ScanColors);}
     let display=iced::widget::pick_list(modes,Some(a.mesh_mode),Message::MeshMode);

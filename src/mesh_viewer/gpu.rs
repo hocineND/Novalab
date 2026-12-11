@@ -25,6 +25,14 @@ pub(crate) fn orientation(name:&str)->Option<(f32,f32)>{
         _=>return None,
     })
 }
+/// Derive the displayed orientation from the actual camera, not a second
+/// selection state. Panning and zooming do not change the viewing direction.
+pub(crate) fn current_orientation(yaw:f32,pitch:f32)->&'static str{
+    use std::f32::consts::{PI,TAU};
+    if !yaw.is_finite()||!pitch.is_finite(){return "Libre";}
+    let near=|a:f32,b:f32|((a-b+PI).rem_euclid(TAU)-PI).abs()<0.0001;
+    VIEWS.into_iter().find(|name|orientation(name).is_some_and(|(y,p)|near(yaw,y)&&near(pitch,p))).unwrap_or("Libre")
+}
 /// Right drag matches the lab's existing 3Shape convention.
 /// Left or middle drag translates instead of orbiting.
 fn pans(button:mouse::Button)->bool{button!=mouse::Button::Right}
@@ -258,6 +266,18 @@ mod tests{
         assert_eq!(orientation("Dessus"),Some((0.0,FRAC_PI_2)));
         assert_eq!(orientation("Dessous"),Some((0.0,-FRAC_PI_2)));
         assert_eq!(orientation("invalid"),None);
+    }
+    #[test]fn orientation_label_follows_camera(){
+        use std::f32::consts::{TAU,FRAC_PI_2};
+        for name in VIEWS{
+            let (yaw,pitch)=orientation(name).unwrap();
+            assert_eq!(current_orientation(yaw,pitch),name);
+            assert_eq!(current_orientation(yaw+TAU,pitch+TAU),name);
+        }
+        assert_eq!(current_orientation(-FRAC_PI_2,0.0),"Gauche");
+        assert_eq!(current_orientation(0.65,0.38),"Libre");
+        assert_eq!(current_orientation(-FRAC_PI_2+0.008,0.0),"Libre");
+        assert_eq!(current_orientation(f32::NAN,0.0),"Libre");
     }
     #[test]fn mouse_convention_matches_lab(){
         assert!(!pans(mouse::Button::Right));
