@@ -25,7 +25,10 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         controls::icon_action(if a.mesh_expanded{"Réduire la visionneuse"}else{"Agrandir la visionneuse"},"expand",a.dark,Some(Message::MeshExpand)),
         controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))
     ].spacing(4).align_y(iced::Alignment::Center);
-    let viewport=container(surface).width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
+    let cube=crate::mesh_viewer::orientation_cube::Cube::new(p.yaw,p.pitch);
+    let viewport=container(row![surface,cube].align_y(iced::Alignment::Start)
+        .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
+        .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
     let projection=iced::widget::pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(a.mesh_projection),Message::MeshProjection);
     let mut panel=column![toolbar,row![projection,iced::widget::Space::with_width(Length::Fill)].align_y(iced::Alignment::Center),viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
     if !a.mesh_scene_ids.is_empty(){
