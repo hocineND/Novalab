@@ -19,7 +19,7 @@ impl std::fmt::Display for DockPlacement{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self{Self::Bottom=>"En bas",Self::Top=>"En haut",Self::Left=>"À gauche",Self::Right=>"À droite"})}
 }
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-enum DockMenu{View,Rotation}
+enum DockMenu{View,Projection,Rotation}
 /// Only one native picker may be outstanding. Results identify their intent.
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 enum Picker{Open,Add,Texture}
@@ -48,6 +48,7 @@ struct Utility{
     dock_placement:DockPlacement,
     dock_menu:Option<DockMenu>,
     window_width:f32,
+    window_height:f32,
     dark:bool,
     accent:String,
 }
@@ -65,7 +66,8 @@ enum Message{
     Add,
     ToggleModels,
     ToggleSettings,
-    WindowResized(f32),
+    WindowResized(f32,f32),
+    DismissStatus,
     DockPlacement(DockPlacement),
     DockMenu(DockMenu),
     ToggleTheme,
@@ -79,7 +81,6 @@ enum Message{
     Load(Vec<PathBuf>),
     Loaded(i64,SceneResult),
     Remove(usize),
-    Clear,
     Visible(usize,bool),
     Opacity(usize,u8),
     Tint(usize,Tint),
@@ -185,14 +186,15 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
     // Keep the scene stable while a dialog is outstanding. Camera actions
     // and ordinary view settings remain responsive; closing the window is
     // still handled by Iced, not by a modal update call.
-    if state.picker.is_some()&&matches!(&message,Message::Load(_)|Message::Clear|Message::Remove(_)){
+    if state.picker.is_some()&&matches!(&message,Message::Load(_)|Message::Remove(_)){
         state.status="Terminez d’abord la sélection de fichiers.".into();
         return Task::none();
     }
-    if let Message::WindowResized(width)=&message{state.window_width=*width;return Task::none();}
+    if let Message::WindowResized(width,height)=&message{state.window_width=*width;state.window_height=*height;return Task::none();}
     if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)|Message::IntegrityFinished(..)){return Task::none();}
     match message{
         Message::Integrity=>{
+            state.dock_menu=None;state.models_open=false;state.settings_open=false;
             if let Some(mesh)=state.mesh.clone(){
                 if let Some((token,rx))=state.integrity.toggle(mesh){
                     return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::IntegrityFinished(token,result));
@@ -242,11 +244,12 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::TextureLoaded(..)=>{},
         Message::ToggleTexture=>{if state.texture.is_some(){state.texture_visible=!state.texture_visible;if state.texture_visible&&state.mode==DisplayMode::Wireframe{state.mode=DisplayMode::Solid;}}},
         Message::ClearTexture=>{state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;},
-        Message::ToggleModels=>state.models_open=!state.models_open,
-        Message::ToggleSettings=>state.settings_open=!state.settings_open,
-        Message::WindowResized(_)=>{},
+        Message::ToggleModels=>{state.models_open=!state.models_open;state.settings_open=false;state.dock_menu=None;state.integrity.open=false;},
+        Message::ToggleSettings=>{state.settings_open=!state.settings_open;state.models_open=false;state.dock_menu=None;state.integrity.open=false;},
+        Message::WindowResized(..)=>{},
+        Message::DismissStatus=>state.status.clear(),
         Message::DockPlacement(placement)=>{state.dock_placement=placement;state.dock_menu=None;},
-        Message::DockMenu(menu)=>state.dock_menu=if state.dock_menu==Some(menu){None}else{Some(menu)},
+        Message::DockMenu(menu)=>{state.dock_menu=if state.dock_menu==Some(menu){None}else{Some(menu)};state.models_open=false;state.settings_open=false;state.integrity.open=false;},
         Message::ToggleTheme=>state.dark=!state.dark,
         Message::Open=>return pick(state,Picker::Open),
         Message::Add=>return pick(state,Picker::Add),
@@ -256,6 +259,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             match result{
                 Ok((models,mesh))=>{
                     state.models=models;state.mesh=mesh;state.camera=Camera::default();state.integrity=Default::default();
+                    if state.models.is_empty(){state.models_open=false;state.dock_menu=None;}
                     state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;state.inspection.textures=true;
                     state.section=Default::default();state.measurement=Default::default();
                     state.mode=if state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){DisplayMode::ScanColors}else{DisplayMode::Solid};
@@ -271,12 +275,6 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::Loaded(..)=>{},
         Message::Remove(index)=>{
             if index<state.models.len(){return job(state,move|mut models|{models.remove(index);assemble(models)});}
-        },
-        Message::Clear=>{
-            state.models.clear();state.mesh=None;state.integrity=Default::default();state.pending.clear();state.status.clear();state.models_open=false;
-            state.texture=None;state.texture_name.clear();state.texture_visible=false;state.texture_loading=false;
-            state.generation=state.generation.wrapping_add(1);
-            state.camera=Camera::default();state.measurement=Default::default();state.section=Default::default();
         },
         Message::Visible(index,value)=>{
             if let Some(model)=state.models.get_mut(index){model.style.visible=value;}
@@ -325,7 +323,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
                 state.mode=mode;state.reset_measurement_if_needed();
             }
         },
-        Message::Projection(projection)=>state.projection=projection,
+        Message::Projection(projection)=>{state.projection=projection;state.dock_menu=None;},
         Message::Section(event)=>{state.section.update(event);if !matches!(event,mesh_viewer::section::Event::Contour){state.measurement.clear();}},
         Message::Measure(event)=>{if state.measurement_available()||(state.models.len()==1&&matches!(event,mesh_viewer::measurement::Event::Millimetres(_))){state.measurement.update(event);}},
         Message::Inspect(event)=>{if let mesh_viewer::inspection::Event::Backfaces(_)=event{state.measurement.clear();}if matches!(event,mesh_viewer::inspection::Event::Rotation(_)){state.dock_menu=None;}state.inspection.update(event);},
@@ -336,7 +334,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
 }
 fn models_panel(state:&Utility)->Element<'_,Message>{
     let mut list=column![row![text(format!("Modèles ({}/{})",state.models.len(),MAX_MODELS)).width(Length::Fill),
-        toolbar::icon("eye","Tout afficher",state.dark,false,Some(Message::ShowAll))].align_y(iced::Alignment::Center)].spacing(8);
+        toolbar::icon("eye","Tout afficher",state.dark,false,Some(Message::ShowAll)),toolbar::icon("close","Masquer les modèles",state.dark,false,Some(Message::ToggleModels))].align_y(iced::Alignment::Center)].spacing(8);
     for (i,model) in state.models.iter().enumerate(){
         let style=model.style;
         list=list.push(iced::widget::rule::horizontal(1))
@@ -349,132 +347,152 @@ fn models_panel(state:&Utility)->Element<'_,Message>{
     if state.models.len()>1{
         list=list.push(text("Repère commun supposé · alignement non vérifié · transparence indicative").size(12));
     }
-    container(scrollable(list).height(Length::Fill)).width(215).height(Length::Fill).padding(6).style(crate::ui::theme::panel).into()
+    container(scrollable(list).height(Length::Shrink)).width(238).max_height((state.window_height-170.).max(100.)).padding(8).style(floating_style).into()
 }
-// Conservative logical-pixel budget: icon buttons are 36px plus gaps;
-// labels add text width and padding. Hide labels from secondary to primary
-// when space is limited. Keep scrolling as a last resort for icon-only docks.
-fn dock_labels(width:f32,models_open:bool,extra_tools:usize)->[bool;4]{
-    let available=(width-if models_open{245.0}else{24.0}).max(0.0);
-    // 2 scene + 3 camera + 12 standard tools, plus optional curve/texture.
-    let mut remaining=available-(17+extra_tools) as f32*38.0-12.0;
+// Floating cards are opaque only within their actual content bounds.
+fn floating_style(theme:&iced::Theme)->container::Style{
+    let mut style=crate::ui::theme::panel(theme);
+    style.border.radius=12.0.into();
+    style.shadow=iced::Shadow{color:iced::Color::from_rgba(0.,0.,0.,0.17),offset:iced::Vector::new(0.,3.),blur_radius:12.};
+    style
+}
+fn floating<'a>(content:Element<'a,Message>,x:iced::alignment::Horizontal,y:iced::alignment::Vertical,padding:iced::Padding)->Element<'a,Message>{
+    container(iced::widget::opaque(content)).width(Length::Fill).height(Length::Fill).align_x(x).align_y(y).padding(padding).into()
+}
+fn dock_labels(width:f32,_models_open:bool,extra_tools:usize)->[bool;4]{
+    let mut remaining=width-24.0-(19+extra_tools) as f32*38.0-12.0;
     let mut labels=[false;4];
-    // Priority: view, projection, rotation, models count.
     for (index,cost) in [(0,68.0),(1,108.0),(2,115.0),(3,74.0)]{
         if remaining>=cost{labels[index]=true;remaining-=cost;}
     }
     labels
 }
 fn view(state:&Utility)->Element<'_,Message>{
+    use iced::alignment::{Horizontal as H,Vertical as V};
     let dark=state.dark;
     let can_pick=!state.loading&&!state.texture_loading&&state.picker.is_none();
-    let file_bar=row![
+    let horizontal=state.dock_placement.horizontal();
+    let mesh=state.mesh.as_ref().filter(|_|!state.loading);
+    let mut items=vec![
         toolbar::icon("folder","Ouvrir une scène indépendante",dark,false,can_pick.then_some(Message::Open)),
-        text(format!("NovaViewer · {}",state.models.len())).size(15).width(Length::Fill),
-        toolbar::icon("settings","Options d’affichage",dark,state.settings_open,Some(Message::ToggleSettings)),
-        toolbar::icon("close","Fermer tous les modèles",dark,false,(!state.loading&&state.picker.is_none()&&!state.models.is_empty()).then_some(Message::Clear))
-    ].spacing(3).align_y(iced::Alignment::Center);
-    let content:Element<'_,Message>=if state.loading{
-        container(text("Chargement de la scène…")).center_x(Length::Fill).center_y(Length::Fill).into()
-    }else if let Some(mesh)=&state.mesh{
-        let tool_state=toolbar::State{
+        toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
+    ];
+    let mut options=column![].spacing(6);
+    let mut has_options=false;
+    let mut details=column![].spacing(6);
+    let mut orientation="Libre";
+    let mut labels=[false;4];
+    let surface:Element<'_,Message>=if let Some(mesh)=mesh{
+        let tools=toolbar::State{
             camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
             has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark,
         };
-        let horizontal=state.dock_placement.horizontal();
-        let labels=if horizontal{dock_labels(state.window_width,state.models_open,usize::from(tool_state.has_curves)+usize::from(tool_state.has_texture))}else{[false;4]};
-        let orientation=mesh_viewer::gpu::current_orientation(state.camera.yaw,state.camera.pitch);
-        let view_label=if orientation=="Libre"{"Vue libre"}else{orientation};
-        let projection_label=state.projection.to_string();
-        let rotation_label=state.inspection.rotation.to_string();
-        let models_label=format!("Modèles ({})",state.models.len());
-        let scene_items=vec![
-            toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
-            toolbar::setting("list","Afficher / masquer les modèles",&models_label,dark,state.models_open,labels[3],Message::ToggleModels),
-        ];
-        let camera_items=vec![
-            toolbar::setting("mesh_view","Choisir une vue",view_label,dark,state.dock_menu==Some(DockMenu::View),labels[0],Message::DockMenu(DockMenu::View)),
-            toolbar::setting("mesh_projection","Changer de projection",&projection_label,dark,state.projection==Projection::Perspective,labels[1],Message::Projection(if state.projection==Projection::Orthographic{Projection::Perspective}else{Projection::Orthographic})),
-            toolbar::setting("mesh_rotation","Choisir la rotation",&rotation_label,dark,state.dock_menu==Some(DockMenu::Rotation),labels[2],Message::DockMenu(DockMenu::Rotation)),
-        ];
-        let tools:Vec<Element<'_,Message>>=toolbar::dock_items(tool_state).into_iter().map(|item|item.map(Message::Toolbar)).collect();
-        let dock:Element<'_,Message>=if horizontal{
-            let items=scene_items.into_iter().chain(camera_items).chain(tools);
-            container(crate::ui::horizontal(row(items).spacing(2).align_y(iced::Alignment::Center))).width(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
-        }else{
-            let items=scene_items.into_iter().chain(camera_items).chain(tools);
-            container(scrollable(column(items).spacing(2)).height(Length::Fill)).width(48).height(Length::Fill).padding(3).style(crate::ui::theme::panel).into()
-        };
-        let options=toolbar::context(tool_state).map(Message::Toolbar);
+        if horizontal{labels=dock_labels(state.window_width,state.models_open,usize::from(tools.has_curves)+usize::from(tools.has_texture));}
+        orientation=mesh_viewer::gpu::current_orientation(state.camera.yaw,state.camera.pitch);
+        items.extend([
+            toolbar::setting("list","Afficher / masquer les modèles",&format!("Modèles ({})",state.models.len()),dark,state.models_open,labels[3],Message::ToggleModels),
+            toolbar::setting("mesh_view","Choisir une vue",if orientation=="Libre"{"Vue libre"}else{orientation},dark,state.dock_menu==Some(DockMenu::View),labels[0],Message::DockMenu(DockMenu::View)),
+            toolbar::setting("mesh_projection","Choisir la projection",&state.projection.to_string(),dark,state.dock_menu==Some(DockMenu::Projection),labels[1],Message::DockMenu(DockMenu::Projection)),
+            toolbar::setting("mesh_rotation","Choisir la rotation",&state.inspection.rotation.to_string(),dark,state.dock_menu==Some(DockMenu::Rotation),labels[2],Message::DockMenu(DockMenu::Rotation)),
+        ]);
+        items.extend(toolbar::dock_items(tools).into_iter().map(|item|item.map(Message::Toolbar)));
+        if state.inspection.axes||state.section.active()||state.measurement.enabled{
+            options=options.push(toolbar::context(tools).map(Message::Toolbar));has_options=true;
+        }
+        if state.inspection.bounds{options=options.push(toolbar::dimensions(mesh,state.measurement).map(Message::Toolbar));has_options=true;}
+        if state.section.contour_active(){
+            let styles:Vec<_>=state.models.iter().map(|m|m.style).collect();
+            options=options.push(mesh_viewer::contour::view(mesh.clone(),state.section,&styles).map(Message::Section));has_options=true;
+        }
+        details=details.push(text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(12));
+        if mesh.control_polygon{details=details.push(text("DCM : points de contrôle reliés, courbe exacte non garantie.").size(12));}
+        if mesh.texture_warning{details=details.push(text("Certaines textures DCM ne sont pas affichées.").size(12));}
+        if mesh.curve_warning{details=details.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(12));}
+        if state.models.len()==1&&mesh.uv().is_some(){
+            let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,can_pick.then_some(Message::OpenTexture)),
+                text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : PNG / JPEG"}else{state.texture_name.as_str()}).size(12).width(Length::Fill)].spacing(4).align_y(iced::Alignment::Center);
+            if state.texture.is_some(){bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
+                .push(toolbar::icon("close","Retirer la texture",dark,false,Some(Message::ClearTexture)));}
+            details=details.push(bar);
+        }
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
             mode:state.mode,styles:state.models.iter().map(|m|m.style).collect(),projection:state.projection,
             section:state.section,measurement:state.measurement,inspection:state.inspection,
             texture:if state.texture.is_some(){if state.texture_visible{state.texture.clone()}else{None}}else if state.inspection.textures{mesh.embedded_texture()}else{None},
         }).width(Length::Fill).height(Length::Fill).into();
-        let viewport=toolbar::viewport(surface.map(Message::Input),state.inspection.cube.then(||toolbar::cube(state.camera).map(Message::Toolbar)),Length::Fill,dark);
-        let work:Element<'_,Message>=match state.dock_placement{
-            DockPlacement::Top=>column![dock,viewport].spacing(4).height(Length::Fill).into(),
-            DockPlacement::Bottom=>column![viewport,dock].spacing(4).height(Length::Fill).into(),
-            DockPlacement::Left=>row![dock,viewport].spacing(4).height(Length::Fill).into(),
-            DockPlacement::Right=>row![viewport,dock].spacing(4).height(Length::Fill).into(),
-        };
-        let mut workspace=column![work].spacing(4).height(Length::Fill);
-        if state.section.contour_active(){
-            let styles:Vec<_>=state.models.iter().map(|m|m.style).collect();
-            workspace=workspace.push(mesh_viewer::contour::view(mesh.clone(),state.section,&styles).map(Message::Section));
-        }
-        let mut panel=column![].spacing(4).height(Length::Fill);
-        match state.dock_menu{
-            Some(DockMenu::View)=>{
-                let mut views=row![text("Vue").size(12)].spacing(4).align_y(iced::Alignment::Center);
-                for name in mesh_viewer::gpu::VIEWS{views=views.push(toolbar::setting("mesh_view",name,name,dark,orientation==name,true,Message::Orient(name)));}
-                panel=panel.push(crate::ui::horizontal(views));
-            },
-            Some(DockMenu::Rotation)=>{
-                let mut modes=row![text("Rotation").size(12)].spacing(4).align_y(iced::Alignment::Center);
-                for rotation in mesh_viewer::inspection::Rotation::ALL{modes=modes.push(toolbar::setting("mesh_rotation","Choisir la rotation",&rotation.to_string(),dark,state.inspection.rotation==rotation,true,Message::Inspect(mesh_viewer::inspection::Event::Rotation(rotation))));}
-                panel=panel.push(crate::ui::horizontal(modes));
-            },
-            None=>{}
-        }
-        if state.inspection.axes||state.section.active()||state.measurement.enabled{panel=panel.push(options);}
-        if state.models.len()==1&&mesh.uv().is_some(){
-            let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,can_pick.then_some(Message::OpenTexture)),
-                text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : choisir PNG / JPEG"}else{state.texture_name.as_str()}).size(12)].spacing(4).align_y(iced::Alignment::Center);
-            if state.texture.is_some(){
-                bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
-                    .push(toolbar::icon("close","Retirer la texture",dark,false,Some(Message::ClearTexture)));
-            }
-            panel=panel.push(bar);
-        }
-        if state.integrity.open{panel=panel.push(mesh_viewer::integrity::panel(&state.integrity));}
-        if mesh.control_polygon{panel=panel.push(text("DCM : points de contrôle reliés, courbe exacte non garantie.").size(12));}
-        if mesh.texture_warning{panel=panel.push(text("Certaines textures DCM ne sont pas affichées (format ou scène multiple).").size(12));}
-        if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(12));}
-        if state.inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,state.measurement).map(Message::Toolbar));}
-        let mut work=row![workspace].spacing(6).height(Length::Fill);
-        if state.models_open{work=work.push(models_panel(state));}
-        panel.push(work)
-            .push(text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13))
-            .push(text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(12)).into()
+        surface.map(Message::Input)
     }else{
-        container(text("Ouvrez ou déposez un ou plusieurs fichiers STL, PLY, OBJ ou DCM dentaire."))
+        container(text(if state.loading{"Chargement de la scène…"}else{"Ouvrez ou déposez un fichier STL, PLY, OBJ ou DCM dentaire."}).size(15))
             .center_x(Length::Fill).center_y(Length::Fill).into()
     };
-    let mut panel=column![file_bar].spacing(5).height(Length::Fill);
-    if state.settings_open{
-        panel=panel.push(row![
-            toolbar::icon(if dark{"sun"}else{"moon"},"Changer le thème pour cette session",dark,false,Some(Message::ToggleTheme)),
-            text("Dock").size(12),
-            pick_list(DockPlacement::ALL.to_vec(),Some(state.dock_placement),Message::DockPlacement)
-        ].spacing(6).align_y(iced::Alignment::Center));
+    items.push(toolbar::icon("settings","Options d’affichage",dark,state.settings_open,Some(Message::ToggleSettings)));
+    let count=items.len();
+    let dock:Element<'_,Message>=if horizontal{
+        let width=(count as f32*38.0+10.0+labels.iter().zip([68.,108.,115.,74.]).map(|(on,w)|if *on{w}else{0.}).sum::<f32>()).min((state.window_width-24.).max(60.));
+        container(crate::ui::horizontal(row(items).spacing(2).align_y(iced::Alignment::Center))).width(width).padding(4).style(floating_style).into()
+    }else{
+        let height=(count as f32*38.0+8.0).min((state.window_height-24.).max(48.));
+        container(scrollable(column(items).spacing(2)).height(Length::Fill)).width(48).height(height).padding(4).style(floating_style).into()
+    };
+    let base=toolbar::viewport(surface,None,Length::Fill,dark);
+    let mut stack=iced::widget::Stack::new().push(base).width(Length::Fill).height(Length::Fill);
+    let (dx,dy)=match state.dock_placement{DockPlacement::Top=>(H::Center,V::Top),DockPlacement::Bottom=>(H::Center,V::Bottom),DockPlacement::Left=>(H::Left,V::Center),DockPlacement::Right=>(H::Right,V::Center)};
+    let (px,py,pp)=match state.dock_placement{
+        DockPlacement::Top=>(H::Center,V::Top,iced::Padding{top:68.,right:12.,bottom:12.,left:12.}),
+        DockPlacement::Bottom=>(H::Center,V::Bottom,iced::Padding{top:12.,right:12.,bottom:68.,left:12.}),
+        DockPlacement::Left=>(H::Left,V::Center,iced::Padding{top:12.,right:12.,bottom:12.,left:72.}),
+        DockPlacement::Right=>(H::Right,V::Center,iced::Padding{top:12.,right:72.,bottom:12.,left:12.}),
+    };
+    let corner=if state.dock_placement==DockPlacement::Right{H::Left}else{H::Right};
+    if mesh.is_some()&&state.inspection.cube{
+        stack=stack.push(floating(toolbar::cube(state.camera).map(Message::Toolbar),corner,V::Top,iced::Padding{top:if state.dock_placement==DockPlacement::Top{68.}else{12.},right:12.,bottom:12.,left:12.}));
     }
-    panel=panel.push(content);
-    if state.picker.is_some(){panel=panel.push(text("Sélection de fichiers…").size(12));}
-    else if !state.status.is_empty(){panel=panel.push(text(state.status.as_str()).size(13));}
-    container(panel).padding(6).width(Length::Fill).height(Length::Fill).into()
+    let mut popup:Option<Element<'_,Message>>=None;
+    if state.models_open&&mesh.is_some(){
+        let top=12.+if state.dock_placement==DockPlacement::Top{56.}else{0.}+if state.inspection.cube{88.}else{0.};
+        stack=stack.push(floating(models_panel(state),corner,V::Top,iced::Padding{top,right:12.,bottom:68.,left:12.}));
+    }else if state.settings_open{
+        popup=Some(column![
+            row![text("Paramètres").size(14).width(Length::Fill),toolbar::icon("close","Fermer les paramètres",dark,false,Some(Message::ToggleSettings))].align_y(iced::Alignment::Center),
+            row![text("Position du dock").size(12).width(Length::Fill),pick_list(DockPlacement::ALL.to_vec(),Some(state.dock_placement),Message::DockPlacement)].spacing(6).align_y(iced::Alignment::Center),
+            toolbar::setting(if dark{"sun"}else{"moon"},"Changer le thème",if dark{"Thème clair"}else{"Thème sombre"},dark,false,true,Message::ToggleTheme),
+            text("Clic droit : rotation · gauche / milieu : déplacement · molette : zoom").size(12),
+            details
+        ].spacing(8).into());
+    }else if state.integrity.open&&mesh.is_some(){
+        popup=Some(column![
+            row![text("Analyse du maillage").size(14).width(Length::Fill),toolbar::icon("close","Fermer le rapport",dark,false,Some(Message::Integrity))].align_y(iced::Alignment::Center),
+            text("Détecte les défauts de géométrie. Ne répare pas le scan.").size(12),
+            mesh_viewer::integrity::panel(&state.integrity)
+        ].spacing(6).into());
+    }else if let Some(menu)=state.dock_menu{
+        let mut choices=column![].spacing(2);
+        match menu{
+            DockMenu::View=>{choices=choices.push(text("Vue").size(13));for name in mesh_viewer::gpu::VIEWS{choices=choices.push(toolbar::setting("mesh_view",name,name,dark,orientation==name,true,Message::Orient(name)));}},
+            DockMenu::Projection=>{choices=choices.push(text("Projection").size(13));for p in [Projection::Orthographic,Projection::Perspective]{choices=choices.push(toolbar::setting("mesh_projection","Choisir la projection",&p.to_string(),dark,state.projection==p,true,Message::Projection(p)));}},
+            DockMenu::Rotation=>{choices=choices.push(text("Rotation").size(13));for r in mesh_viewer::inspection::Rotation::ALL{choices=choices.push(toolbar::setting("mesh_rotation","Choisir la rotation",&r.to_string(),dark,state.inspection.rotation==r,true,Message::Inspect(mesh_viewer::inspection::Event::Rotation(r))));}},
+        }
+        popup=Some(choices.into());
+    }
+    if let Some(content)=popup{
+        let width:f32=if state.integrity.open||state.settings_open{420.}else{224.};
+        let card=container(scrollable(content).height(Length::Shrink)).width(width.min((state.window_width-90.).max(100.))).max_height((state.window_height-156.).max(100.)).padding(8).style(floating_style);
+        stack=stack.push(floating(card.into(),px,py,pp));
+    }else if has_options{
+        let card=container(scrollable(options).height(Length::Shrink)).width(550.0f32.min((state.window_width-90.).max(100.))).max_height((state.window_height-170.).max(100.)).padding(8).style(floating_style);
+        let x=if state.dock_placement==DockPlacement::Left{H::Right}else{H::Left};
+        stack=stack.push(floating(card.into(),x,V::Top,iced::Padding{top:if state.dock_placement==DockPlacement::Top{68.}else{12.},right:12.,bottom:68.,left:12.}));
+    }
+    if state.picker.is_some()||(!state.status.is_empty()&&!state.loading){
+        let status=if state.picker.is_some(){"Sélection de fichiers…"}else{state.status.as_str()};
+        let mut content=row![text(status).size(12)].spacing(6).align_y(iced::Alignment::Center);
+        if state.picker.is_none(){content=content.push(toolbar::icon("close","Masquer le message",dark,false,Some(Message::DismissStatus)));}
+        let card=container(content).max_width(420).padding(8).style(floating_style);
+        stack=stack.push(floating(card.into(),H::Center,V::Top,iced::Padding{top:if state.dock_placement==DockPlacement::Top{68.}else{12.},right:12.,bottom:12.,left:12.}));
+    }
+    stack.push(floating(dock,dx,dy,iced::Padding::new(10.))).into()
 }
 pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
     #[cfg(windows)]
@@ -483,7 +501,7 @@ pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
         // Read the same Windows-user appearance preferences without opening SQLite.
         let db=crate::database::database_path().ok();
         let (mode,accent)=crate::appearance::preferences(db.as_deref());
-        let mut state=Utility{dark:crate::appearance::is_dark(&mode),accent,window_width:1024.0,..Default::default()};
+        let mut state=Utility{dark:crate::appearance::is_dark(&mode),accent,window_width:1024.0,window_height:768.0,..Default::default()};
         let task=load(&mut state,paths.clone());
         (state,task)
     },update,view)
@@ -492,7 +510,7 @@ pub(crate) fn run(paths:Vec<PathBuf>)->iced::Result{
         .window(iced::window::Settings{icon:iced::window::icon::from_rgba(crate::brand::viewer_rgba(64),64,64).ok(),..Default::default()})
         .theme(|state:&Utility|crate::ui::theme::palette(state.dark,&state.accent))
         .subscription(|_:&Utility|iced::event::listen_with(|event,_,_|match event{
-            iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width)),
+            iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width,size.height)),
             iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::Load(vec![path])),
             _=>None,
         }))

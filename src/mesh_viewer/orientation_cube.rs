@@ -47,7 +47,7 @@ fn faces(yaw:f32,pitch:f32)->Vec<Face>{
         let points=[[-1.,-1.],[1.,-1.],[1.,1.],[-1.,1.]].map(|[a,b]|{
             let mut p=normal;p[u]=a;p[v]=b;
             let [x,y,_]=rotate(p,yaw,pitch);
-            Point::new(SIDE*0.5+x*27.,SIDE*0.5-y*27.)
+            Point::new(SIDE*0.5+x*19.7,SIDE*0.5-y*19.7)
         });
         result.push(Face{view,label,points,depth});
     }
@@ -63,7 +63,7 @@ fn local(bounds:Rectangle,p:Point)->Option<Point>{
 fn raster(faces:&[Face],selected:&str,hover:Option<&str>)->image::Handle{
     use resvg::tiny_skia::{Pixmap,Color as SkColor,Paint,PathBuilder,FillRule,Stroke,Transform};
     let Some(mut map)=Pixmap::new(PIXELS,PIXELS)else{return image::Handle::from_rgba(1,1,vec![26,34,45,255]);};
-    map.fill(SkColor::from_rgba8(26,34,45,255));
+    map.fill(SkColor::from_rgba8(0,0,0,0));
     for f in faces{
         let mut path=PathBuilder::new();
         path.move_to(f.points[0].x,f.points[0].y);
