@@ -746,6 +746,16 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::FocusTab(backwards) = msg {
         return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
     }
+    // Restore the linked preview through the normal permission-checked worker.
+    if matches!(&msg,Message::Navigate(Page::Dossiers))&&a.page!=Page::Dossiers{
+        update_state(a,msg);
+        if a.page==Page::Dossiers{
+            if let Some((order,asset))=a.inspected_order.zip(a.dossier_resume.as_ref().and_then(|s|s.asset)){
+                if preview_visible(a,Some(order),asset){return Task::batch([schedule_pdf(a),update_inner(a,Message::PreviewLinkedAsset(order,asset))]);}
+            }
+        }
+        return schedule_pdf(a);
+    }
     match msg {
         // Pane resizing and zoom are pure layout operations, not database writes.
         Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.25,0.75));}return Task::none();},
@@ -1065,7 +1075,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         action @ (Message::RepeatOrder(..)|Message::OpenPrescription(_)|Message::DentalDbPrefill(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
         Message::DossierDentist(id)=>{
-            if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.dentist_id==id)&&a.dossier_dentist!=Some(id)&&dossier_can_switch(a){
+            if a.page==Page::Dossiers&&(a.dentists.iter().any(|d|d.id==id&&d.active)||a.orders.iter().any(|o|o.dentist_id==id))&&a.dossier_dentist!=Some(id)&&dossier_can_switch(a){
                 a.dossier_dentist=Some(id);a.dossier_patient=None;clear_dossier_order(a);
             }
         },
@@ -1075,7 +1085,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::DossierOrder(id)=>{
-            if a.page==Page::Dossiers&&a.inspected_order!=Some(id)&&a.orders.iter().any(|o|o.id==id&&Some(o.dentist_id)==a.dossier_dentist&&a.dossier_patient.as_ref().map_or(true,|patient|patient==&o.patient_ref)){
+            if a.page==Page::Dossiers&&a.inspected_order!=Some(id)&&a.orders.iter().any(|o|o.id==id&&Some(o.dentist_id)==a.dossier_dentist){
                 let result=database::load_prostheses(p,id);
                 if !dossier_can_switch(a){return;}
                 match result{Ok(items)=>{clear_dossier_order(a);a.inspected_order=Some(id);a.inspected_prostheses=items;open_linked_case(a,id);},Err(e)=>a.message=e.to_string()}
@@ -1159,6 +1169,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 if !case_order_selected(a,order){return Err("Commande non sélectionnée".into());}
                 let reference=database::order_reference(p,order).map_err(|e|e.to_string())?;
                 if name.to_lowercase().ends_with(".pdf"){return crate::case_files::pdf_path(p,order,&reference,folder,&name).map(Some);}
+                if a.page==Page::Dossiers{return Err("Associez ce fichier au travail pour utiliser son aperçu interne.".into());}
                 crate::case_files::reveal(p,order,&reference,folder,&name).map(|_|None)
             })();
             match result{Ok(Some(path))=>show_pdf(a,path),Ok(None)=>{},Err(e)=>a.message=e}
@@ -1347,6 +1358,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             leave_workspace(a);a.page=page;
             if page==Page::Deliveries{a.filter=super::OrderFilter::Ready;}else if page==Page::Orders{a.filter=super::OrderFilter::All;}
             if let Err(e)=refresh(a){a.message=e.to_string();}
+            else if page==Page::Dossiers{super::navigation::restore_dossier(a);}
         },
         Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
         Message::FinanceMonth(s)=>{a.finance_month=s;},

@@ -32,6 +32,14 @@ pub(super) fn clear_dossier_order(a:&mut App){
     a.documents.pdf=None;a.documents.print_choice=None;
 }
 pub(super) fn leave_workspace(a:&mut App){
+    if a.page==super::Page::Dossiers{
+        let legacy_pdf=a.path.as_ref().zip(a.inspected_order).zip(a.documents.pdf.as_ref()).and_then(|((db,order),pdf)|{
+            let reference=crate::database::order_reference(db,order).ok()?;
+            a.documents.case_entries.iter().find(|e|crate::case_files::pdf_path(db,order,&reference,e.folder,&e.name).ok().as_ref()==Some(&pdf.path)).map(|e|(e.folder,e.name.clone()))
+        });
+        let asset=a.digital_preview.as_ref().and_then(|(owner,id,_)|if *owner==a.inspected_order{Some(*id)}else{None});
+        a.dossier_resume=Some(super::state::DossierResume{dentist:a.dossier_dentist,order:a.inspected_order,search:a.search.clone(),linked_open:a.digital_order.is_some(),asset,legacy_pdf});
+    }
     let catalogue_review=a.cad_mapping.review.take();
     a.cad_mapping=Default::default();
     a.cad_mapping.review=catalogue_review;
@@ -79,5 +87,30 @@ mod navigation_tests{
         assert!(a.production.order.is_none());assert!(a.billing.invoice_id.is_none());
         assert_eq!(a.cad_mapping.review.as_ref().map(|r|r.name.as_str()),Some("Reviewed fixture"));
         a.rx.editor=PrescriptionEditor::Editing(PrescriptionTask::AddProsthesis);assert!(!can_leave_editor(&mut a));
+    }
+}
+
+/// Reopen identifiers only after the current session and records have been reloaded.
+pub(super) fn restore_dossier(a:&mut App){
+    let Some(saved)=a.dossier_resume.clone()else{return;};
+    if a.page!=super::Page::Dossiers{return;}
+    a.dossier_dentist=saved.dentist.filter(|id|a.dentists.iter().any(|d|d.id==*id)||a.orders.iter().any(|o|o.dentist_id==*id));
+    a.search=saved.search;
+    let Some(order)=saved.order.filter(|id|a.orders.iter().any(|o|o.id==*id&&Some(o.dentist_id)==a.dossier_dentist))else{return;};
+    let Some(db)=a.path.clone()else{return;};
+    match crate::database::load_prostheses(&db,order){
+        Ok(items)=>{a.inspected_order=Some(order);a.inspected_prostheses=items;},
+        Err(e)=>{a.message=e.to_string();return;}
+    }
+    if saved.linked_open{
+        super::documents::open_linked_case(a,order);
+        if a.digital_order!=Some(order){return;}
+        if let Some((folder,name))=saved.legacy_pdf{
+            if a.documents.case_entries.iter().any(|e|e.folder==folder&&e.name==name){
+                if let Ok(reference)=crate::database::order_reference(&db,order){
+                    if let Ok(path)=crate::case_files::pdf_path(&db,order,&reference,folder,&name){super::pdf::show_pdf(a,path);}
+                }
+            }
+        }
     }
 }

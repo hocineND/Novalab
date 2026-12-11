@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub(crate) struct App {
     pub(crate) window_width:f32,
     pub(crate) dossier_dentist:Option<i64>,pub(crate) dossier_patient:Option<String>,
+    pub(crate) dossier_resume:Option<DossierResume>,
     pub(crate) cad_mapping:CadMappingEditor,
     pub(crate) cad_configuration:Option<crate::integrations::configuration_report::Report>,
     pub(crate) cad_launch_pending:Option<crate::integrations::DetectedApplication>,
@@ -163,6 +164,13 @@ pub(crate) struct BillingState {
     pub(crate) payment_reference:String,
 }
 
+/// Session-local identifiers only; never retain an arbitrary path or cached clinical bytes.
+#[derive(Debug,Clone)]
+pub(crate) struct DossierResume {
+    pub(crate) dentist:Option<i64>,pub(crate) order:Option<i64>,pub(crate) search:String,
+    pub(crate) linked_open:bool,pub(crate) asset:Option<i64>,
+    pub(crate) legacy_pdf:Option<(crate::case_files::Folder,String)>,
+}
 #[derive(Default)]
 pub(crate) struct DocumentState {
     pub(crate) pdf:Option<crate::pdf_viewer::Viewer>,

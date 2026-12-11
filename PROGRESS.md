@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (candidate): central case selection, reception-stage prescription editing, linked assets/photos/3D/revisions; separate read-only A5 Relevé de travaux and Comptes clients navigation.
-- Validation: build #169 failed with E0597 in dossiers; corrected temporary-vector borrow and captured selection by value. Tests and corrected Windows build pending.
-- Next: verify corrective build once; if successful, integrate existing production, consumption, costing and delivery actions within R1.
-- Blockers: no local Rust compiler/network checkout; runtime and vendor acceptance pending. Stop if corrective validation fails; R1 incomplete.
+- Completed (candidate): two-column case workspace, job-reference-first navigation with optional patient, session-local case/preview restoration; clearer existing-file handling and larger linked mesh preview.
+- Validation: previous corrective build #170 succeeded; new batch requires Windows compilation and interaction testing.
+- Next: validate this batch, then provide a real interactive 3D viewer and integrate existing production, consumption, costing and delivery actions.
+- Blockers: no local Rust compiler; existing 3D is a wireframe preview only, not a fully interactive viewer. Managed PDFs still need full internal viewer integration; do not mark R1 complete.

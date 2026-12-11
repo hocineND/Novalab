@@ -825,10 +825,9 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
     let open=a.digital_order==Some(order);
-    let mut content=column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
+    let mut content=column![row![text("Fichiers du travail").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
     if open{
         content=content.push(controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)));
-        if a.documents.case_order==Some(order)&&!a.documents.case_entries.is_empty(){content=content.push(super::super::case_panel::panel(a,order));}
         if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){
             content=content.push(text("Préparer pour exocad : vérifiez la prescription, exportez une référence technique Novalab, puis créez le cas dans DentalDB/DentalCAD et importez ici les fichiers résultants. Le JSON n’est pas un import exocad ; aucune donnée DentalDB n’est modifiée.").size(theme::CAPTION))
                 .push(controls::action_kind("Préparer la référence technique (JSON)…","download",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&!prostheses.is_empty()).then_some(Message::ExportTechnicalReference(order))));
@@ -839,7 +838,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 content=content.push(text("Blender : choisissez Ouvrir une copie sur un fichier compatible, travaillez dans Blender, utilisez le panneau Novalab pour le retour, puis examinez et enregistrez la nouvelle révision ici. L’original reste intact.").size(theme::CAPTION));
             }
         }
-        if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier enregistré. Ajoutez des fichiers à cette commande.").size(theme::CAPTION));}
+        if a.digital_linked.is_empty()&&a.documents.case_entries.is_empty(){content=content.push(text("Aucun fichier associé à ce travail.").size(theme::CAPTION));}
         let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
         if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}
         // Show clinical images first; retain the explicit file-to-prosthesis association.
@@ -847,7 +846,8 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             let target=match f.prosthesis{None=>"Commande entière".into(),Some(id)=>prostheses.iter().find(|p|p.id==id).map(|p|format!("{} · {}",p.kind,crate::dental_catalogue::format_fdi(&p.teeth))).unwrap_or_else(||format!("Prothèse #{id}"))};
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
             let selected=a.digital_preview.as_ref().is_some_and(|(owner,id,_)|*owner==Some(order)&&*id==f.id);
-            let label=format!("{} · {category} · {target} · {:.1} Mio",f.name,f.bytes as f64/1048576.0);
+            let mesh=crate::mesh_viewer::Format::from_name(&f.name).is_some();
+            let label=if mesh{format!("{} · Aperçu 3D",f.name)}else{format!("{} · {category} · {target}",f.name)};
             let entry=row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),
                 controls::action_kind(label,"open",a.dark,if selected{ActionKind::Primary}else{ActionKind::Quiet}).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
             if !selected{content=content.push(entry);continue;}
@@ -907,13 +907,13 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             if let Some((Some(owner),id,p))=&a.digital_preview{
                 if *owner==order&&*id==f.id{
                     item=item.push(row![text(&p.detail).size(theme::CAPTION).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center));
-                    if let Some(image)=&p.image{item=item.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
+                    if let Some(image)=&p.image{item=item.push(iced::widget::image(image.clone()).width(Length::Fill).height(if p.mesh.is_some(){360}else{240}).content_fit(iced::ContentFit::Contain));}
                     if p.mesh.is_some(){item=item.push(super::super::view::mesh_controls(a));}
                 }
             }
             content=content.push(item);
         }
-        content=content.push(text("Export local uniquement : choisissez un dossier protégé. Le fichier stocké reste inchangé.").size(theme::CAPTION));
+        if a.documents.case_order==Some(order)&&!a.documents.case_entries.is_empty(){content=content.push(super::super::case_panel::panel(a,order));}
     }
     iced::widget::container(content.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel).into()
 }
@@ -926,33 +926,35 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     struct Cabinet(i64,String);
     impl std::fmt::Display for Cabinet{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.1)}}
     let mut cabinets=std::collections::BTreeMap::new();
+    for d in &a.dentists{if d.active{cabinets.insert(d.id,d.name.clone());}}
     for o in &a.orders{cabinets.entry(o.dentist_id).or_insert_with(||o.dentist.clone());}
     let choices:Vec<_>=cabinets.into_iter().map(|(id,name)|Cabinet(id,name)).collect();
     let selected=choices.iter().find(|c|Some(c.0)==a.dossier_dentist).cloned();
     let mut patients=column![text("Cabinet dentaire").size(theme::CAPTION),
         pick_list(choices,selected,|c|Message::DossierDentist(c.0)).placeholder("Choisir un cabinet").width(Length::Fill).style(theme::dropdown),
-        controls::field("Référence patient ou commande",&a.search).on_input(Message::Search),
-        text("Références patient").size(theme::HEADING)].spacing(theme::SPACE);
-    let orders:Vec<_>=a.orders.iter().filter(|o|Some(o.dentist_id)==a.dossier_dentist).collect();
-    let mut refs=std::collections::BTreeSet::new();
-    for o in &orders{if !o.patient_ref.trim().is_empty()&&matches_query(&a.search,&[&o.patient_ref,&o.reference]){refs.insert(o.patient_ref.clone());}}
-    for patient in refs{
-        let selected=a.dossier_patient.as_ref()==Some(&patient);
-        patients=patients.push(button(text(patient.clone())).width(Length::Fill).style(move|theme,status|if selected{theme::primary(theme,status)}else{theme::secondary(theme,status)}).on_press(Message::DossierPatient(patient)));
-    }
-    let mut jobs=column![text("Travaux du cabinet").size(theme::HEADING)].spacing(theme::SPACE);
-    for o in orders.iter().copied().filter(|o|a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)&&matches_query(&a.search,&[&o.patient_ref,&o.reference])){
+        controls::field("Référence travail ou patient",&a.search).on_input(Message::Search),
+        text("Travaux du cabinet").size(theme::HEADING)].spacing(theme::SPACE);
+    let orders:Vec<_>=a.orders.iter().filter(|o|Some(o.dentist_id)==a.dossier_dentist&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).collect();
+    let mut jobs=column![].spacing(theme::SPACE);
+    if orders.is_empty(){jobs=jobs.push(text(if a.dossier_dentist.is_none(){"Choisissez un cabinet."}else{"Aucun travail correspondant."}).size(theme::CAPTION));}
+    for o in orders.iter().copied(){
         let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
         let title=items.iter().map(|p|p.kind.as_str()).collect::<Vec<_>>().join(" / ");
         let selected=a.inspected_order==Some(o.id);
-        jobs=jobs.push(button(column![text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::BODY),
-            text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref})).size(theme::CAPTION),order_status(o)].spacing(4)).width(Length::Fill).style(move|theme,status|if selected{theme::primary(theme,status)}else{theme::secondary(theme,status)}).on_press(Message::DossierOrder(o.id)));
+        let mut job=column![text(&o.reference).size(theme::BODY),text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::CAPTION)].spacing(4);
+        if !o.patient_ref.trim().is_empty(){job=job.push(text(format!("Patient : {}",o.patient_ref)).size(theme::CAPTION));}
+        job=job.push(order_status(o));
+        jobs=jobs.push(button(job).width(Length::Fill).style(move|theme,status|if selected{theme::primary(theme,status)}else{theme::secondary(theme,status)}).on_press(Message::DossierOrder(o.id)));
     }
     let mut details=column![text("Détail du travail").size(theme::HEADING)].spacing(theme::SPACE);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
-        details=details.push(text(&o.reference).size(theme::TITLE)).push(text(format!("{} · {}",o.dentist,o.patient_ref))).push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION));
+        details=details.push(text(&o.reference).size(theme::TITLE)).push(text(if o.patient_ref.trim().is_empty(){o.dentist.clone()}else{format!("{} · Patient : {}",o.dentist,o.patient_ref)})).push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION));
         for p in &a.inspected_prostheses{
-            let mut item=column![text(&p.kind).size(theme::HEADING),text(format!("{} · FDI {}",p.material,p.teeth)),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {}",p.shade)),text(database::stage_label(&p.stage)).size(theme::BODY)].spacing(theme::SPACE);
+            let mut item=column![text(&p.kind).size(theme::HEADING),text(format!("{} · FDI {}",p.material,p.teeth))].spacing(theme::SPACE);
+            let product=[p.details.manufacturer.as_str(),p.details.line.as_str(),p.details.series.as_str()].into_iter().filter(|s|!s.trim().is_empty()).collect::<Vec<_>>().join(" · ");
+            if !product.is_empty(){item=item.push(text(product).size(theme::CAPTION));}
+            if !p.shade.trim().is_empty(){item=item.push(text(format!("Teinte : {}",p.shade)));}
+            item=item.push(text(database::stage_label(&p.stage)).size(theme::BODY));
             if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)&&p.stage=="reception"{
                 item=item.push(controls::action_kind("Modifier la prescription","edit",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&a.digital_drop.is_empty()&&a.documents.case_job.is_none()).then_some(Message::EditPrescription(p.id))));
             }
@@ -960,10 +962,17 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         }
         details=details.push(linked_panel(a,o.id,&a.inspected_prostheses));
     }else{details=details.push(text("Sélectionnez un travail pour afficher sa prescription.").size(theme::CAPTION));}
-    let left=container(patients).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(2));
-    let middle=container(jobs).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(3));
-    let right=container(details).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(4));
-    if a.window_width>=1100.0{body=body.push(row![left,middle,right].spacing(theme::SPACE));}
-    else{body=body.push(column![left,middle,right].spacing(theme::SPACE));}
+    patients=patients.push(jobs);
+    // When the PDF pane is present the usable workspace is narrower than the window.
+    let available=(a.window_width-if a.compact_nav{64.0}else{184.0})*if a.documents.pdf.is_some(){0.55}else{1.0};
+    if available>=800.0{
+        let left=container(patients).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(2));
+        let right=container(details).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(5));
+        body=body.push(row![left,right].spacing(theme::SPACE));
+    }else{
+        let left=container(patients).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::Fill);
+        let right=container(details).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::Fill);
+        body=body.push(column![left,right].spacing(theme::SPACE));
+    }
     body
 }
