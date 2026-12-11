@@ -1,18 +1,5 @@
-# Novalab — development checkpoint
-
-Baseline inspected: af4bd74955d45af0ea4936144b07ad087c1124a9 (dev).
-Active phase: R1 — Dossier maître.
-
-## Source changes known at baseline
-- Initial Dossiers workspace and connected laboratory workflow navigation committed.
-- Initial workspace is not equivalent to a completed dossier.
-- Existing detailed development records: [docs/development-history.md](docs/development-history.md).
-
-## Next action
-Inspect the current dossier implementation and relevant existing components only. Connect existing prescription, digital assets/viewer, production, financial and delivery functions in coherent batches. Verify permissions, case selection and explicit save behavior.
-
-## Validation
-No validation of this baseline established by this checkpoint. Check GitHub Actions for the exact current source revision. Do not mark source changes as tested or merge into main without evidence. Installed vendor integration and Windows runtime acceptance must be distinguished from compilation.
-
-## Maintenance
-After each batch, replace stale checkpoint details with: source commit, completed scope, remaining scope, relevant paths, tests actually run/results, blockers and next action. Keep this file short; use Git history for historical detail. Reconcile with current branch before resuming.
+# R1 — Dossier maître
+- Completed (candidate): shared case selection and existing linked-file panel (photos, 3D, import/export, revisions); admin reception-stage prescription edit using the existing form and save checks; reset stale case context on selection changes.
+- Validation: source-only candidate; two case-context tests added, not executed. Requires GitHub Actions validation on this commit.
+- Next: validate this batch, then integrate existing production, consumption, costing and delivery actions.
+- Blockers: no local Rust compiler/network checkout; Windows runtime and vendor acceptance still pending. Do not mark R1 complete.

@@ -127,14 +127,14 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         Page::Settings=>pages::system::settings(a,body),
         Page::Appearance=>pages::system::appearance(a,body),
     };
-    let contextual=matches!(a.page,Page::Orders|Page::Production)&&(a.rx.editor.is_open()||a.order_metadata_edit.is_some());
+    let contextual=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&(a.rx.editor.is_open()||a.order_metadata_edit.is_some());
     let mut content=column![].height(Length::Fill).width(Length::Fill);
     if !contextual{content=content.push(page_header);}
     if let Some(group)=super::shell::section(a.page){
         content=content.push(super::shell::section_tabs(group,user.role,a.page,a.dark));
     }
     content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
-    let prescription_open=matches!(a.page,Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
+    let prescription_open=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
     if prescription_open{
         if !a.rx.cancel_confirm{content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));}
     }else{

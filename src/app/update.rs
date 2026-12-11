@@ -13,7 +13,7 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
     match order{
         None=>a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==id),
         Some(order)=>{
-            let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+            let selected=selected_case_order(a);
             selected==Some(order)&&a.digital_order==Some(order)&&a.digital_linked.iter().any(|f|f.id==id)
         }
     }
@@ -250,7 +250,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     }
     if let Message::ExportTechnicalReference(order)=&msg{
         if a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||a.documents.case_job.is_some()||a.rx.editor.is_open(){return Task::none();}
-        let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+        let selected=selected_case_order(a);
         if selected!=Some(*order){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if !matches!(account.role,Role::Admin|Role::Technician)||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
@@ -537,7 +537,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Transfert interrompu.".into()))},move|result|Message::BlenderHandoffFinished(token,result));
     }
     if let Message::ExportLinkedAsset(order,asset)=&msg{
-        let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+        let selected=selected_case_order(a);
         if !a.account.as_ref().is_some_and(|user|super::permissions::page_allowed(user.role,a.page)){return Task::none();}
         if selected!=Some(*order)||a.digital_order!=Some(*order)||!a.digital_linked.iter().any(|f|f.id==*asset)||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
@@ -593,7 +593,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             }
             if a.rx.editor.is_open()||a.production.editor.is_open(){a.message="Terminez la saisie avant d’importer des fichiers.".into();return Task::none();}
             if a.digital_drop.is_empty(){
-                let order=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+                let order=selected_case_order(a);
                 a.digital_drop_order=match order{Some(id)=>match database::order_reference(db,id){Ok(reference)=>Some((id,reference)),Err(_)=>{a.message="Commande indisponible.".into();return Task::none();}},None=>None};
                 a.digital_error.clear();
             }
@@ -1064,9 +1064,23 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         action @ (Message::RepeatOrder(..)|Message::OpenPrescription(_)|Message::DentalDbPrefill(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
-        Message::DossierDentist(id)=>{if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.dentist_id==id){a.dossier_dentist=Some(id);a.dossier_patient=None;a.inspected_order=None;a.inspected_prostheses.clear();}},
-        Message::DossierPatient(patient)=>{if a.page==Page::Dossiers&&a.orders.iter().any(|o|Some(o.dentist_id)==a.dossier_dentist&&o.patient_ref==patient&&!patient.trim().is_empty()){a.dossier_patient=Some(patient);a.inspected_order=None;a.inspected_prostheses.clear();}},
-        Message::DossierOrder(id)=>{if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.id==id&&Some(o.dentist_id)==a.dossier_dentist&&a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)){match database::load_prostheses(p,id){Ok(items)=>{a.inspected_order=Some(id);a.inspected_prostheses=items;},Err(e)=>a.message=e.to_string()}}},
+        Message::DossierDentist(id)=>{
+            if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.dentist_id==id)&&a.dossier_dentist!=Some(id)&&dossier_can_switch(a){
+                a.dossier_dentist=Some(id);a.dossier_patient=None;clear_dossier_order(a);
+            }
+        },
+        Message::DossierPatient(patient)=>{
+            if a.page==Page::Dossiers&&a.orders.iter().any(|o|Some(o.dentist_id)==a.dossier_dentist&&o.patient_ref==patient&&!patient.trim().is_empty())&&a.dossier_patient.as_ref()!=Some(&patient)&&dossier_can_switch(a){
+                a.dossier_patient=Some(patient);clear_dossier_order(a);
+            }
+        },
+        Message::DossierOrder(id)=>{
+            if a.page==Page::Dossiers&&a.inspected_order!=Some(id)&&a.orders.iter().any(|o|o.id==id&&Some(o.dentist_id)==a.dossier_dentist&&a.dossier_patient.as_ref().map_or(true,|patient|patient==&o.patient_ref)){
+                let result=database::load_prostheses(p,id);
+                if !dossier_can_switch(a){return;}
+                match result{Ok(items)=>{clear_dossier_order(a);a.inspected_order=Some(id);a.inspected_prostheses=items;open_linked_case(a,id);},Err(e)=>a.message=e.to_string()}
+            }
+        },
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
@@ -1314,12 +1328,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::AccountActive(target,active)=>{
             a.message=match auth::set_active(a.path.as_ref().unwrap(),id,target,active){Ok(())=>{a.accounts=auth::list(a.path.as_ref().unwrap(),id).unwrap_or_default();"Compte modifié.".into()},Err(e)=>e};
         },
-        Message::ShowLinkedAssets(order)=>{
-            a.revision_source=None;a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;
-            let selected=match a.page{Page::Orders=>a.inspected_order,Page::Production=>a.production.order,_=>None};
-            if selected==Some(order){if let Some(account)=a.account.as_ref(){match database::linked_assets(p,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(e)=>{a.digital_order=None;a.digital_linked.clear();a.message=e;}}}if a.digital_order==Some(order){a.documents.case_order=Some(order);reload_case(a);}}
-        },
-        Message::CloseLinkedAssets=>{a.revision_source=None;a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;a.digital_linked.clear();},
+        Message::ShowLinkedAssets(order)=>open_linked_case(a,order),
+        Message::CloseLinkedAssets=>close_linked_case(a),
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::DigitalTargetSearch(query)=>{if a.digital_selected.is_some(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::ChooseDigitalTarget(target)=>{if a.digital_selected.is_some()&&a.digital_targets.contains(&target){a.digital_target=Some(target);}},

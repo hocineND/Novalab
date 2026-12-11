@@ -16,11 +16,44 @@ pub(super) fn reload_case(a:&mut App){
     match result{Ok(entries)=>a.documents.case_entries=entries,Err(e)=>a.message=e}
 }
 
-pub(super) fn case_order_selected(a:&App,order:i64)->bool{
+pub(super) fn selected_case_order(a:&App)->Option<i64>{
     match a.page{
-        Page::Orders=>a.inspected_order==Some(order),
-        Page::Production=>a.production.order==Some(order),
-        _=>false,
+        Page::Orders|Page::Dossiers=>a.inspected_order,
+        Page::Production=>a.production.order,
+        _=>None,
+    }
+}
+pub(super) fn case_order_selected(a:&App,order:i64)->bool{
+    selected_case_order(a)==Some(order)
+}
+pub(super) fn close_linked_case(a:&mut App){
+    a.revision_source=None;a.revision_comparison=None;
+    a.digital_preview=None;a.digital_preview_job=None;
+    a.digital_order=None;a.digital_linked.clear();
+    super::navigation::clear_case_selection(a);
+}
+pub(super) fn open_linked_case(a:&mut App,order:i64){
+    if !case_order_selected(a,order){return;}
+    close_linked_case(a);
+    let Some((db,account))=a.path.as_ref().zip(a.account.as_ref())else{return;};
+    match database::linked_assets(db,account,order){
+        Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;a.documents.case_order=Some(order);reload_case(a);}
+        Err(e)=>a.message=e,
+    }
+}
+#[cfg(test)]
+mod selected_case_tests{
+    use super::*;
+    #[test]fn dossier_selection_never_uses_production_order(){
+        let mut a=App::default();a.page=Page::Dossiers;
+        a.inspected_order=Some(7);a.production.order=Some(8);
+        assert!(case_order_selected(&a,7));assert!(!case_order_selected(&a,8));
+        a.inspected_order=None;assert_eq!(selected_case_order(&a),None);
+    }
+    #[test]fn closing_linked_case_clears_previous_owner(){
+        let mut a=App::default();a.digital_order=Some(7);a.documents.case_order=Some(7);
+        close_linked_case(&mut a);
+        assert!(a.digital_order.is_none()&&a.documents.case_order.is_none());
     }
 }
 pub(super) fn start_case_job(a:&mut App,paths:Option<Vec<PathBuf>>)->Task<Message>{

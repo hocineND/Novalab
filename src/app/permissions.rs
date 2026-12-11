@@ -56,7 +56,7 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
  // Scope checks complement roles; draft-only messages cannot authorize writes.
 pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
-        Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>matches!(page,Page::Orders|Page::Production),
+        Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>matches!(page,Page::Dossiers|Page::Orders|Page::Production),
         Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)=>page==Page::DigitalInbox,
         Message::DossierDentist(_)|Message::DossierPatient(_)|Message::DossierOrder(_)=>page==Page::Dossiers,
         Message::RepeatOrder(..)=>page==Page::Orders,
@@ -88,7 +88,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::AddCatalogue|Message::SaveWorkflow|Message::SaveReference|Message::ReferenceActive(_,_)=>page==Page::Catalogue,
         Message::AddDentist=>page==Page::Dentists,
         Message::InspectOrderStep(_,_,_)=>page==Page::Orders,
-        Message::ConfirmCancelPrescription|Message::KeepEditingPrescription=>matches!(page,Page::Orders|Page::Production),
+        Message::ConfirmCancelPrescription|Message::KeepEditingPrescription=>matches!(page,Page::Dossiers|Page::Orders|Page::Production),
         Message::AddAgenda|Message::CompleteAgenda(_,_)=>page==Page::Agenda,
         Message::AddExpense=>page==Page::Expenses,
         Message::IssueInvoice=>page==Page::Invoices,

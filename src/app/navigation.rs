@@ -19,6 +19,18 @@ pub(super) fn can_leave_editor(a:&mut App)->bool{
 pub(super) fn clear_case_selection(a:&mut App){
     a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
 }
+pub(super) fn dossier_can_switch(a:&mut App)->bool{
+    if !a.digital_drop.is_empty()||a.digital_job.is_some()||a.documents.pdf_io_job.is_some(){
+        a.message="Terminez l’opération numérique avant de changer de dossier.".into();return false;
+    }
+    can_leave_editor(a)
+}
+pub(super) fn clear_dossier_order(a:&mut App){
+    super::documents::close_linked_case(a);
+    a.inspected_order=None;a.inspected_prostheses.clear();
+    a.inspected_step=None;a.inspected_history.clear();
+    a.documents.pdf=None;a.documents.print_choice=None;
+}
 pub(super) fn leave_workspace(a:&mut App){
     let catalogue_review=a.cad_mapping.review.take();
     a.cad_mapping=Default::default();
