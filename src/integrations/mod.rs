@@ -63,6 +63,10 @@ pub fn discover_installed() -> discovery::Report {
             report.candidates.push(candidate);
         }
     }
+    // A filename alone is insufficient even for an advisory installed-app result.
+    let before=report.candidates.len();
+    report.candidates.retain(|c| !c.product.pilot_only() || diagnostics::has_pe_signature(&c.executable));
+    report.inaccessible+=before-report.candidates.len();
     report.candidates.sort_by(|a,b| (a.product,&a.executable).cmp(&(b.product,&b.executable)));
     report
 }

@@ -161,7 +161,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){a.cad_launch_pending=None;return Task::none();}
         match &msg{
             Message::RequestCadLaunch(index)=>{
-                a.cad_launch_pending=a.cad_apps.get(*index).filter(|app|app.candidate.product!=crate::integrations::discovery::Product::DentalCad).cloned();
+                a.cad_launch_pending=a.cad_apps.get(*index).filter(|app|app.candidate.product!=crate::integrations::discovery::Product::DentalCad&&!app.candidate.product.pilot_only()).cloned();
                 a.cad_discovery_error.clear();
             },
             Message::ConfirmCadLaunch=>{

@@ -25,7 +25,7 @@ fn describe(candidate: discovery::Candidate) -> DetectedApplication {
 }
 
 // A minimal PE signature check is a format check, not publisher authentication.
-fn has_pe_signature(path: &Path) -> bool {
+pub(super) fn has_pe_signature(path: &Path) -> bool {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(path) else { return false; };
     let mut header = [0u8;64];
