@@ -13,7 +13,7 @@ fn custom_choice<'a>(mut values:Vec<String>,value:&'a str,custom:bool,placeholde
     field.into()
 }
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
-    iced::widget::responsive(move |size|panel_at_width(a,size.width)).into()
+    panel_at_width(a,a.window_width-if a.compact_nav{80.0}else{240.0})
 }
 fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
     let header=row![text(if a.rx.editor.is_new_order(){"Nouvelle commande"}else if a.rx.editor.edit_id().is_some(){"Modifier la prescription"}else{"Nouvelle prescription"}).size(theme::HEADING).width(Length::Fill),controls::action_kind("Annuler","close",a.dark,ActionKind::Quiet).on_press(Message::ClosePrescription)].spacing(10);

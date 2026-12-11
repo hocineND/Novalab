@@ -875,6 +875,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
 }
 pub(crate) fn update_state(a: &mut App, msg: Message) {
     match &msg {
+        Message::WindowResized(width)=>{a.window_width=width.max(320.0);return;},
         Message::ToggleNavigation=>{a.compact_nav=!a.compact_nav;return;},
         Message::SelectLogin(id)=>{
             if a.account.is_none()&&!a.setup{if let Some(i)=a.remembered_accounts.iter().find(|i|i.id==*id){

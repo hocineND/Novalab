@@ -88,6 +88,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
 }
 pub(crate) fn start() -> App {
     let mut a = App { path: database::database_path().ok(), ..App::default() };
+    a.window_width=1024.0;
     a.update_dev=crate::updates::development_channel(a.path.as_deref());
     let (mode,accent)=appearance::preferences(a.path.as_deref());a.dark=appearance::is_dark(&mode);a.appearance_mode=mode;a.accent=accent;
     a.thermal=crate::thermal::load(a.path.as_deref());a.thermal_saved=a.thermal.clone();
