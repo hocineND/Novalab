@@ -270,9 +270,90 @@ P1–P12 remain the payroll sequence. Add the following fiscal work in a prerequ
 
 - F1: official-source register, pilot classification and verified effective-dated fiscal/CNAS/CASNOS rule packs; coordinate with P1/P2.
 - F2: laboratory tax profile and fourth account type with audited permissions, migration and secure finance-only workspace. Required before real payroll access by accountants.
-- F3: invoice TVA/stamp/credit-note treatment, payment events and purchase tax; validate current invoice requirements.
+- F3: implement the Algerian invoice specification in section 14: legal identities, mandatory transaction fields, individual and authorized consolidated invoices, TVA/stamp/credit-note treatment, payment events and purchase tax; validate current invoice requirements.
 - F4: annual CASNOS and business-tax estimates, assessment/payment records, declarations and fiscal deadlines, without confusing accruals and actual liabilities.
 - F5: financial reconciliation, pricing and profitability integration, accountant-reviewed exports and statutory reporting; avoid double counting.
-- F6: legal, accountant, security, migration, historical-reproduction and Windows acceptance; verify all rule versions before live use.
+- F6: legal, accountant, security, migration, historical-reproduction and Windows acceptance; verify all rule versions and the applicability of the 1 January 2027 financial-software requirements in section 14 before live use.
 
 Do not start this implementation during R1–R6. No government portal credentials, private payroll records, binaries or unpublished personal information in public GitHub. No new runtime dependency is presumed.
+
+
+## 14. Algerian invoicing (Facturation) — detailed future specification
+
+Status: design and legal research checkpoint, not implemented or certified. The primary use case is B2B invoicing by a dental laboratory to dentists or dental practices. Confirm the laboratory's legal form, registered activity and tax regime before enabling live issuance. No general TVA rate or mandatory laboratory price list is assumed.
+
+### 14.1 Official legal references
+
+- [Loi n° 04-02 du 23 juin 2004, modifiée et complétée](https://www.dcwguelma.dz/fr/images/textes_reglementaires/recueils/2019/LOI%2004-02%20MODIFIE%20ET%20COMPLETE.pdf), commercial practices, including invoice obligations and article 34 concerning omissions such as NIF.
+- [Décret exécutif n° 05-468 du 10 décembre 2005 — Ministry of Commerce PDF](https://www.commerce.gov.dz/fr/telecharger/reglementation/283/article), particularly articles 2–11: invoice, delivery note, transfer note and summary invoice requirements.
+- [Ministry of Commerce — official invoicing FAQ](https://www.commerce.gov.dz/fr/questions-frequentes/themes/facture), including prior authorization for qualifying monthly summary invoices.
+- [Loi de finances 2026 — official Customs PDF](https://www.douane.gov.dz/IMG/pdf/loi_de_finance_2026.pdf), including new financial-software provisions effective 1 January 2027, subject to applicability and implementing texts.
+- [DGI — annual fiscal codes](https://www.mfdgi.gov.dz/fr/a-propos/actu-fr/codes-fiscaux-fr), current CTCA, CIDTA, Code du timbre and procedures.
+
+Recheck consolidated legislation, amendments and implementing texts at F1/F3/F6. Some source PDFs in the earlier research were available as extracted text rather than rendered pages. Exact legal applicability and compliance evidence remain acceptance gates, not established certification.
+
+### 14.2 Invoice data and presentation
+
+Reuse existing laboratory, dentist/customer, order, delivery, price, payment and invoice entities; add missing fields through compatible migrations only when implementation starts. Invoice issuance must validate the applicable statutory fields. Store a historical snapshot of supplier/customer identities, line descriptions, tax regime, rates, amounts and rule version so subsequent edits to profiles do not alter issued documents.
+
+| Field | Supplier/laboratory | Buyer/dentist |
+| --- | --- | --- |
+| Name or raison sociale | Required | Required |
+| Professional address | Required | Required |
+| Telephone, fax, email | As required/applicable | As required/applicable |
+| Legal form and activity | As applicable | As applicable |
+| NIF | Required as applicable under current law | Required as applicable under current law |
+| NIS | As required/applicable | As required/applicable |
+| RC or legally applicable registration | Verify professional status | Verify professional status |
+| Capital social | Where applicable | Not generally required |
+
+Do not force a dentist or regulated professional to invent a commercial registration number if their legal status does not require one. Verify the correct alternative identification and exception. Unknown data must be explicitly incomplete, not replaced with dummy values in a real invoice.
+
+Transaction/document requirements:
+
+- Unique chronological invoice number and issue date; no automatic reuse or silent renumbering.
+- Accurate designation and quantity of goods/services; unit prices HT, line totals HT, applicable taxes, discounts and additional charges, total HT and total TTC or applicable tax-inclusive treatment.
+- Final amount in figures and French words, including centimes when applicable, consistently derived from the same amount.
+- Payment method, payment/settlement date and agreed due date as applicable; distinguish anticipated payment from actual payment. Do not invent a payment date for unpaid invoices.
+- Seller stamp and signature where required; verify any electronic-invoice exceptions and conditions. Do not generate a fictitious official stamp.
+- Clear document type (Facture, Avoir, Bon de livraison, Facture récapitulative where authorized), currency DZD, order/delivery references for traceability and page numbering for multipage invoices.
+- Customer-facing documents must not expose internal costs, profit margins, salaries, CNAS/CASNOS amounts or unnecessary patient-identifying information.
+
+Illustrative synthetic arithmetic only: 2 crowns at 8,000 DA + 1 bridge at 24,000 DA + 1 denture at 18,000 DA = 58,000 DA HT. At a hypothetical applicable 19% TVA, tax is 11,020 DA and TTC is 69,020 DA, written "soixante-neuf mille vingt dinars algériens". This does not establish a dental laboratory TVA rate or recommended tariff.
+
+### 14.3 TVA, fees and payment treatment
+
+- TVA: show separately only if legally applicable; use verified rate/exemption categories and legally appropriate invoice wording.
+- IFU: tax-inclusive invoicing without separately charging TVA, where this regime actually applies.
+- Droit de timbre: evaluate legally applicable cash-payment rules, thresholds, exemptions and rounding; handle mixed and partial payments only under verified rules. Do not automatically levy a stamp charge on every invoice.
+- Discounts and applicable charges must reconcile to the invoice total.
+- CNAS, CASNOS, IRG, IBS and IFU liabilities are internal fiscal/social obligations, not automatically additional customer invoice lines.
+- Preserve the agreed price separately from cost estimates, recommended price and actual payments. No silent repricing of issued invoices.
+
+### 14.4 Individual and monthly consolidated billing
+
+Each independently manufactured prosthesis retains its own permanent order reference, production history and delivery dates. One invoice may contain several eligible order/delivery lines without combining the underlying production identities.
+
+Support individual invoices and a monthly facture récapitulative only when legally authorized. Ministry guidance identifies prior authorization by the Direction de Wilaya du Commerce and a threshold of at least three qualifying commercial transactions per week with the same customer. Verify the exact scope (including whether the laboratory's operations qualify), transaction frequency, authorization, delivery-note contents and applicable deadlines before activating consolidated invoicing. Store authorization evidence and validity, with explicit enablement rather than automatic eligibility.
+
+Use existing delivery records/bon de livraison with traceable references. Prevent duplicate billing of the same delivered quantity, preserve corrections and credit notes, and reconcile consolidated invoices with all covered deliveries. Do not treat a monthly customer statement as a legally issued consolidated invoice unless all requirements are met.
+
+### 14.5 Financial-software requirements from 1 January 2027
+
+The Loi de finances 2026 introduces provisions concerning certain computerized accounting/cash-register systems from 1 January 2027. Verify which systems and taxpayers are covered, transitional arrangements, implementing texts, software-editor attestations or certification obligations, and required evidence. Do not claim Novalab is certified or legally compliant solely because it implements safeguards.
+
+Design for:
+
+- Durable chronological issuance and transactional numbering, with concurrent issuance and failure recovery tested.
+- Issued invoice and payment history that cannot be silently edited or deleted via normal application actions. Preserve draft vs issued vs corrected states; use linked cancellation/credit-note/reversal events where lawful.
+- Auditable changes (actor, time, reason, before/after or event details); integrity and tamper-evidence appropriate to verified obligations; controlled administrative access.
+- Secure backup, archive, retention and reproducible export of historical documents and calculation snapshots, including restored and migrated databases. Verify statutory retention periods and required formats rather than inventing them.
+- Separation of invoice, payment, financial reconciliation and fiscal declaration states.
+- Accountant-specific authorization per section 12; ensure financial exports do not disclose clinical files and that accounting access does not confer account-administration privileges.
+- Determine whether formal editor documentation, attestation or external certification is required. Obtain appropriate legal/accountant review and evidence before enabling or advertising a compliant financial/cash-register mode.
+
+### 14.6 Acceptance gates for F3 and F6
+
+Test real-regime, reduced/exempt where verified, and IFU invoice variants; French amount-in-words including centimes; rounding; discount and credit-note reconciliation; cash vs noncash and partial payments; missing legally required identities; valid and invalid consolidated authorization; duplicate billing prevention; historic profile/rate edits; numbering across failures and concurrent issuance; role authorization; audit integrity and backup restoration. Validate multipage A4 PDF/native printing using synthetic data. Review with an Algerian accounting professional and verify the 2027 software obligations before production use.
+
+This section is future work only. No invoice or payroll code, release, migration or current R1 checkpoint changes are authorized by adding this documentation.
