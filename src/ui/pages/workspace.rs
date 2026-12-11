@@ -196,8 +196,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         if admin&&o.status!="cancelled"{
             actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Primary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
         }
-        actions=actions.push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::ShowLinkedAssets(o.id))))
-            .push(iced::widget::Space::with_width(Length::Fill))
+        actions=actions.push(iced::widget::Space::with_width(Length::Fill))
             .push(controls::icon_action("Modifier la commande","edit",a.dark,(editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
             .push(controls::icon_action("Impression","print",a.dark,(!busy&&o.status!="cancelled"&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,None))));
         let mut more=Vec::<ProductionAction>::new();
@@ -214,11 +213,14 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};
         let finance=column![text("Total convenu").size(theme::CAPTION),text(total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::BODY)].spacing(theme::SPACE);
         detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
-        detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));
+        use crate::app::state::CaseTab;
+        let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{ActionKind::Primary}else{ActionKind::Secondary}).on_press(Message::DossierTab(tab));
+        detail=detail.push(row![tab_button("Résumé","info",CaseTab::Summary),tab_button("Prescription","tooth",CaseTab::Prescription),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
         let mut job_header=row![text(format!("Prothèses ({})",a.inspected_prostheses.len())).size(theme::HEADING).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-        job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));
-        detail=detail.push(job_header);
-        for p in &a.inspected_prostheses{
+        if a.case.tab==CaseTab::Prescription{job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));}
+        if a.case.tab!=CaseTab::Files{detail=detail.push(job_header);}
+        if a.case.tab==CaseTab::Files{detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));}
+        for p in a.inspected_prostheses.iter().filter(|_|a.case.tab==CaseTab::Prescription){
             if let Some((id,step))=&a.inspected_step{if *id==p.id{
                 let current=p.workflow.iter().position(|s|s==&p.stage);let selected=p.workflow.iter().position(|s|s==step);
                 let status=match (selected,current){(Some(i),Some(j)) if i<j=>"Terminée dans le circuit actuel",(Some(i),Some(j)) if i==j=>"Étape actuelle",(Some(_),Some(_))=>"À venir",_=>"État inconnu"};
@@ -240,7 +242,8 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             if !p.details.instructions.trim().is_empty(){prescription=prescription.push(text(&p.details.instructions).size(theme::BODY));}
             detail=detail.push(container(prescription).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
         }
-        if a.inspected_prostheses.is_empty(){detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
+        if a.case.tab==CaseTab::Summary{for p in &a.inspected_prostheses{detail=detail.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),workflow_progress(a,&p.workflow,&p.stage,|step|Some(Message::InspectOrderStep(o.id,p.id,step.to_owned())))].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}}
+        if a.inspected_prostheses.is_empty()&&a.case.tab!=CaseTab::Files{detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
     }
     let mut visible:Vec<_>=a.orders.iter().filter(|o|order_matches_registry(o,a.show_cancelled_orders,"",a.filter)&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
     visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
@@ -824,8 +827,8 @@ impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Format
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    let embedded=a.page==crate::Page::Dossiers&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
-    let open=embedded||a.digital_order==Some(order);
+    let embedded=matches!(a.page,crate::Page::Orders|crate::Page::Dossiers)&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
+    let open=a.digital_order==Some(order);
     let mut content=if embedded{column![].spacing(theme::SPACE)}else{column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE)};
     if open{
         content=content.push(controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)));
