@@ -1,0 +1,19 @@
+# Novalab — architectural conventions
+
+## Product and stack
+Native Windows application: Rust, Iced, SQLite. French operator UI. Keep dependencies and resource usage low. Prefer existing native components over embedded browsers or additional frameworks.
+
+## Target architecture
+- Dossier maître is the central case workspace; dentist, patient reference and order identify the context. Do not merge unrelated patients by blank reference.
+- One independently manufactured prosthesis per new order; preserve legacy data.
+- Operational queues share case context and reusable actions, not separate copies of business logic.
+- Reuse the existing digital asset registry, storage, revision history and native viewer. Boîte numérique is the intake workspace, not a second dossier.
+- Keep role checks, transaction boundaries, audit history and immutable source assets. Explicit save and confirmation before discarding unsaved changes; no persistent hidden drafts.
+- External CAD/CAM integrations must distinguish discovered software from verified compatibility. No unsupported vendor writes or automatic launches; preserve explicit review and rollback.
+
+## UI
+Adaptive cards and columns on wide screens; compact layouts on smaller screens. Contextual grouped actions, theme-aware SVG icons, scrollbars only when needed. Direct file opening and interactive 3D controls. Consistent dialogs and status feedback. Preserve accessibility and keyboard/touch use.
+
+## Development
+Use dev for development and main for validated stable code. No parallel feature branches or force pushes. Inspect only relevant files, reuse existing logic, batch related changes, and avoid unnecessary intermediate CI runs. Run targeted checks when needed and full validation before merging. Never claim tests passed without evidence. Do not publish a release implicitly.
+Read ROADMAP.md and PROGRESS.md at session start. Update the checkpoint after each batch; update this file only for durable decisions. Detailed design documents under docs/ remain authoritative for their specific subsystems; reconcile conflicts explicitly.
