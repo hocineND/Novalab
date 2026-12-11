@@ -186,8 +186,12 @@ pub(crate) fn review_actions<'a>(dark:bool,back:Option<Message>,label:&str,confi
 }
 
 pub(crate) fn notification_navigation<'a>(dark:bool,selected:bool,compact:bool,count:i64)->iced::Element<'a,Message>{
+    counted_navigation("Notifications","bell",dark,selected,compact,count.max(0) as usize,format!("{count} notification(s) non lue(s)"),Message::Navigate(crate::Page::Notifications))
+}
+/// Shared notification treatment for attention-worthy destinations.
+pub(crate) fn counted_navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:bool,compact:bool,count:usize,description:String,message:Message)->iced::Element<'a,Message>{
     use iced::{Length,widget::{container,Space,tooltip,stack}};
-    let bell=crate::nav_icons::icon("bell",dark,false);
+    let bell=crate::nav_icons::icon(icon,dark,false);
     let glyph:iced::Element<'a,Message>=if count>0{
         let label=if count>99{"99+".to_owned()}else{count.to_string()};
         let badge=container(text(label).size(9)).padding([1,4]).style(|_:&iced::Theme|container::Style{
@@ -200,9 +204,9 @@ pub(crate) fn notification_navigation<'a>(dark:bool,selected:bool,compact:bool,c
         background:if selected{Some(theme::focus_color(t).into())}else{None},border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
     });
     let mut content=row![indicator,glyph].align_y(Alignment::Center).spacing(if compact{3}else{6});
-    if !compact{content=content.push(text("Notifications").size(theme::BODY));}
-    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(Message::Navigate(crate::Page::Notifications));
-    tooltip(item,text(if count>0{format!("{count} notification(s) non lue(s)")}else{"Notifications".into()}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
+    if !compact{content=content.push(text(label).size(theme::BODY));}
+    let item=button(content).padding(if compact{[7,2]}else{[7,5]}).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
+    tooltip(item,text(if count>0{description}else{label.to_owned()}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
 }
 
 /// Limit expensive card construction, not search or filtering.

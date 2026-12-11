@@ -22,6 +22,7 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
     let before=a.message.clone();
     let previous_page=a.page;
+    let previous_pending=a.shelf_pending;
     let previous_nav=(a.compact_nav,a.nav_expanded);
     // Category changes use the existing permission-checked page transition.
     // Subcategories sharing Page::Settings do not refresh or discard drafts.
@@ -30,7 +31,7 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
         if !a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){return Task::none();}
         Message::Navigate(tab.page())
     }else{msg};
-    let task=if let Message::ChooseWorkspace(tab)=&msg{
+    let mut task=if let Message::ChooseWorkspace(tab)=&msg{
         let tab=*tab;
         if !a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){return Task::none();}
         if a.page!=tab.page(){
@@ -38,6 +39,13 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
             if a.page==tab.page(){Task::batch([navigation,update_inner(a,Message::ChooseWorkspace(tab))])}else{navigation}
         }else{update_inner(a,msg)}
     }else{update_inner(a,msg)};
+    // Close an emptied shelf using the ordinary navigation/resume path.
+    if previous_page==Page::DigitalInbox&&a.page==Page::DigitalInbox&&previous_pending>0&&a.shelf_pending==0&&a.digital_drop.is_empty()&&a.digital_job.is_none(){
+        if let Some(role)=a.account.as_ref().map(|u|u.role){
+            let destination=if super::permissions::page_allowed(role,Page::Dossiers){Page::Dossiers}else{Page::Home};
+            task=Task::batch([task,update_inner(a,Message::Navigate(destination))]);
+        }
+    }
     if let Some(tab)=requested{
         if a.page==tab.page()&&a.account.as_ref().is_some_and(|u|tab.allowed(u.role)){
             a.settings_tab=tab;
@@ -520,9 +528,10 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if let Some((order,_))=a.digital_drop_order.clone(){
             if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
             a.message=format!("{count} élément(s) associé(s) à la commande. {} échec(s).",failures.len());
-        }else{a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());}
+        }else{a.message=format!("{count} élément(s) importé(s) dans À classer. {} échec(s).",failures.len());}
         if failures.is_empty(){a.digital_drop_order=None;}
-        if matches!(a.page,Page::DigitalInbox|Page::Dossiers){if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
+        let result=if matches!(a.page,Page::DigitalInbox|Page::Dossiers){refresh(a)}else{super::loading::refresh_shelf_count(a)};
+        if let Err(e)=result{a.message.push_str(&format!(" | {e}"));}
         return Task::none();
     }
     if let Message::LinkedExportFinished(token,result)=&msg{

@@ -29,6 +29,10 @@ const BILLING:Group=Group{label:"NovaDoro",icon:"coins",pages:&[
 pub(super) const TOP:&[Group]=&[Group{label:"Accueil",icon:"home",pages:&[(Page::Home,"home","Accueil")]},DOSSIERS,ATELIER];
 pub(super) const BOTTOM:&[Group]=&[MANAGEMENT,STOCK,BILLING];
 
+pub(super) fn shelf_visible(role:Role,pending:usize)->bool{
+    pending>0&&page_allowed(role,Page::DigitalInbox)
+}
+
 pub(super) fn workspace_choices(a:&App,role:Role)->Option<(&'static str,Vec<WorkspaceTab>,WorkspaceTab)>{
     use WorkspaceTab as W;
     let (label,tabs,current)=if MANAGEMENT.contains(a.page){
@@ -80,6 +84,13 @@ pub(super) fn page_title(page:Page)->&'static str{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn shelf_only_appears_with_authorized_pending_files(){
+        for role in [Role::Admin,Role::Secretary,Role::Technician]{
+            assert!(!shelf_visible(role,0));
+            assert_eq!(shelf_visible(role,1),page_allowed(role,Page::DigitalInbox));
+            assert_eq!(shelf_visible(role,500),page_allowed(role,Page::DigitalInbox));
+        }
+    }
     #[test]fn hybrid_navigation_preserves_role_access(){
         for role in [Role::Admin,Role::Secretary,Role::Technician]{
             for group in TOP.iter().chain(BOTTOM).copied(){

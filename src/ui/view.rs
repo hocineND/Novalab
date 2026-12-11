@@ -130,6 +130,20 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if !a.compact_nav{header=header.push(text("Novalab").size(19));}
     let mut nav=column![].spacing(4).padding(8).width(Length::Fill);
     for group in super::shell::TOP{
+        if group.label=="Dossiers"{
+            let dossiers=crate::app::permissions::page_allowed(user.role,Page::Dossiers);
+            let shelf=super::shell::shelf_visible(user.role,a.shelf_pending);
+            if dossiers{
+                nav=nav.push(controls::navigation("Dossiers","folder",a.dark,a.page==Page::Dossiers,a.compact_nav,Message::Navigate(Page::Dossiers)));
+            }
+            if shelf{
+                let item=controls::counted_navigation("À classer","inbox",a.dark,a.page==Page::DigitalInbox,a.compact_nav,a.shelf_pending,format!("{} fichier(s) à classer",a.shelf_pending),Message::Navigate(Page::DigitalInbox));
+                if dossiers&&!a.compact_nav{
+                    nav=nav.push(row![iced::widget::Space::new().width(14),item].width(Length::Fill));
+                }else{nav=nav.push(item);}
+            }
+            continue;
+        }
         if let Some(target)=group.destination(user.role,a.page){
             if group.label=="Atelier"{
                 let kind=crate::app::NavGroup::Atelier;
@@ -147,7 +161,6 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
                     }
                 }
             }else{
-                let target=if group.label=="Dossiers"&&crate::app::permissions::page_allowed(user.role,Page::Dossiers){Page::Dossiers}else{target};
                 nav=nav.push(super::controls::navigation(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,Message::Navigate(target)));
             }
         }
@@ -170,10 +183,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let page_title=if a.page==Page::Deliveries&&a.filter==crate::app::OrderFilter::Delivered{"Historique"}else{settings_tab.map(|tab|tab.label()).or_else(||choices.as_ref().map(|(_,_,tab)|tab.label())).unwrap_or_else(||super::shell::page_title(a.page))};
     let workspace=||->Element<'_,Message>{
     let mut actions=row![].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    if a.page==Page::Dossiers{
-        actions=actions.push(controls::action_kind(format!("À classer ({})",a.shelf_pending),"inbox",a.dark,controls::ActionKind::Secondary).on_press(Message::Navigate(Page::DigitalInbox)));
-    }
-    actions=actions.push(super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
+     actions=actions.push(super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
     let page_header=super::controls::page_header(page_title,actions);
     let mut body=column![].spacing(theme::SECTION);
     body=match a.page {

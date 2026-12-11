@@ -1,12 +1,21 @@
 use crate::{auth,auth::Role,database,appearance};
 use super::{App,Page};
 
+/// The shelf counter is global navigation state, independent of inbox filters.
+pub(super) fn refresh_shelf_count(a:&mut App)->rusqlite::Result<()>{
+    let count=match a.path.as_ref().zip(a.account.as_ref()){
+        Some((db,account))=>database::digital_inbox_page(db,account,"",None,0,1).map_err(|_|rusqlite::Error::InvalidQuery)?.1,
+        None=>0,
+    };
+    a.shelf_pending=count;
+    Ok(())
+}
 pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
+    refresh_shelf_count(a)?;
     let Some(p)=&a.path else{return Ok(());};
     let page=a.page;
     let role=a.account.as_ref().map(|u|u.role);
-    a.digital_assets.clear();a.digital_total=0;a.shelf_pending=0;
-    if matches!(page,Page::Dossiers|Page::DigitalInbox){if let Some(account)=a.account.as_ref(){a.shelf_pending=database::digital_inbox_page(p,account,"",None,0,1).map_err(|_|rusqlite::Error::InvalidQuery)?.1;}}
+    a.digital_assets.clear();a.digital_total=0;
     if page==Page::DigitalInbox&&role.is_some(){
         let account=a.account.as_ref().unwrap();
         let (mut rows,total)=database::digital_inbox_page(p,account,&a.digital_query,a.digital_filter,a.digital_offset,50).map_err(|_|rusqlite::Error::InvalidQuery)?;
