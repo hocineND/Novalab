@@ -1,40 +1,57 @@
-name: Windows native build
+name: Build & Release Novalab
+run-name: >-
+  Novalab #${{ github.run_number }} · ${{ (inputs.build_type == 'Stable release') && (inputs.build_type != 'Validation only') && 'Stable' || (inputs.build_type != 'Validation only') && 'Development' || 'Validation' }} · ${{ github.ref_name }}
 
 # Manual validation: hosted fallback or trusted repository-scoped Windows x64 runner.
 # Never add pull_request triggers to this personal-machine workflow.
 on:
-  push:
-    branches: ['publish/1.1']
   workflow_dispatch:
     inputs:
-      runner:
-        description: Build environment
+      build_type:
+        description: Build type
         type: choice
         options:
-          - github-hosted
-          - self-hosted
-        default: self-hosted
-        required: true
-      validation_only:
-        description: Compile check and tests only (no installer or release)
-        type: boolean
-        default: true
-        required: true
-      release_draft:
-        description: Prepare a stable release draft (main only)
-        type: boolean
-        default: false
-        required: false
+          - Development release
+          - Stable release
+          - Validation only
+        default: Development release
+      build_location:
+        description: Where to build
+        type: choice
+        options:
+          - Local PC
+          - GitHub Cloud
+        default: Local PC
+      checks:
+        description: What to check
+        type: choice
+        options:
+          - Compile + automated tests
+          - Compile + tests + code quality
+          - Compile only
+        default: Compile + automated tests
 
 jobs:
   build:
-    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    runs-on: ${{ fromJSON(!(inputs.build_location == 'GitHub Cloud') && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: read
     timeout-minutes: 90
+    env:
+      NOVALAB_CHANNEL: ${{ (inputs.build_type != 'Validation only') && !(inputs.build_type == 'Stable release') && 'development' || 'stable' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
+      - name: Check selected options
+        shell: pwsh
+        env:
+          BUILD_INSTALLER: ${{ (inputs.build_type != 'Validation only') }}
+          OFFICIAL_RELEASE: ${{ (inputs.build_type == 'Stable release') }}
+        run: |
+          if ($env:OFFICIAL_RELEASE -eq 'true' -and $env:BUILD_INSTALLER -ne 'true') { throw "Select Build and publish installer to prepare an official release." }
+          if ($env:BUILD_INSTALLER -eq 'true' -and $env:GITHUB_REF -ne 'refs/heads/main') { throw "Select main to publish a release." }
       - name: Install Rust on hosted runner
-        if: inputs.runner != 'self-hosted'
+        if: (inputs.build_location == 'GitHub Cloud')
         uses: dtolnay/rust-toolchain@stable
       - name: Check local tools
         shell: pwsh
@@ -47,30 +64,47 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Read application version
+        id: version
+        shell: pwsh
+        run: |
+          $manifest = Get-Content Cargo.toml -Raw
+          $pattern = '(?m)^version\s*=\s*"([^"]+)"'
+          $version = ([regex]::Match($manifest, $pattern)).Groups[1].Value
+          if ('${{ inputs.build_type }}' -ne 'Validation only') {
+            if ($version -notmatch '^(\d+)\.(\d+)\.\d+(?:-.*)?$') { throw "Invalid Cargo version" }
+            $version = "$($Matches[1]).$($Matches[2]).$env:GITHUB_RUN_NUMBER"
+            $manifest = ([regex]::new($pattern)).Replace($manifest, ('version = "' + $version + '"'), 1)
+            [IO.File]::WriteAllText((Join-Path (Get-Location) 'Cargo.toml'), $manifest)
+          }
+          if (!$version) { throw "Cargo package version missing" }
+          "version=$version" | Add-Content $env:GITHUB_OUTPUT
+          "### Novalab v$version — Build $env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT" | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Restore hosted Rust cache
-        if: inputs.runner != 'self-hosted'
+        if: (inputs.build_location == 'GitHub Cloud')
         uses: Swatinem/rust-cache@v2
       - name: Generate dependency lockfile
         run: cargo generate-lockfile
       - name: Compile check
         run: cargo check --locked --all-targets
       - name: Clippy diagnostics
-        if: ${{ !inputs.validation_only }}
+        if: inputs.checks == 'Compile + tests + code quality'
         run: cargo clippy --locked --all-targets
         continue-on-error: true
       - name: Test
+        if: inputs.checks != 'Compile only' || inputs.build_type == 'Stable release'
         run: cargo test --locked
       - name: Release build
-        if: ${{ !inputs.validation_only }}
+        if: ${{ (inputs.build_type != 'Validation only') }}
         run: cargo build --release --locked
       - name: Upload portable executable
-        if: ${{ !inputs.validation_only }}
+        if: ${{ (inputs.build_type != 'Validation only') }}
         uses: actions/upload-artifact@v4
         with:
-          name: novalab-windows-x64
+          name: Novalab-v${{ steps.version.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-portable-x64
           path: target/release/novalab.exe
       - name: Prepare installer icon
-        if: ${{ !inputs.validation_only }}
+        if: ${{ (inputs.build_type != 'Validation only') }}
         shell: pwsh
         run: |
           # Generate independently of Cargo's cached, hashed OUT_DIR.
@@ -79,7 +113,7 @@ jobs:
           & "$env:RUNNER_TEMP\novalab-icon.exe" installer/novalab.ico
           if ($LASTEXITCODE -ne 0 -or !(Test-Path installer/novalab.ico)) { throw "Application icon generation failed" }
       - name: Build Windows installer
-        if: ${{ !inputs.validation_only }}
+        if: ${{ (inputs.build_type != 'Validation only') }}
         shell: pwsh
         run: |
           $candidates = @(
@@ -99,30 +133,31 @@ jobs:
           }
           if (!$iscc) { throw "Inno Setup 6 not found; install manually on self-hosted runner." }
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if (Test-Path dist) { Remove-Item dist -Recurse -Force }
           & $iscc "/DMyAppVersion=$version" installer/novalab.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
       # Do not execute installers or uninstallers on a persistent personal runner.
       # Installation smoke testing requires an isolated disposable Windows environment.
       - name: Package checksums
-        if: ${{ !inputs.validation_only }}
+        if: ${{ (inputs.build_type != 'Validation only') }}
         shell: pwsh
         run: |
-          Copy-Item target/release/novalab.exe dist/novalab.exe
+          Copy-Item target/release/novalab.exe dist/novalab.exe -Force
           Get-ChildItem dist/*.exe | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)" 
           } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - name: Upload installer
-        if: ${{ !inputs.validation_only }}
+        if: ${{ (inputs.build_type != 'Validation only') }}
         uses: actions/upload-artifact@v4
         with:
-          name: novalab-installer-x64
+          name: Novalab-v${{ steps.version.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
           path: dist/*
           if-no-files-found: error
   development:
-    if: inputs.validation_only != true && github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/main' && inputs.release_draft != true) || github.ref == 'refs/heads/refactor/v0.10.0' || github.ref == 'refs/heads/stabilization/v0.11.0')
+    if: (inputs.build_type != 'Validation only') && !(inputs.build_type == 'Stable release') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    runs-on: ${{ fromJSON(!(inputs.build_location == 'GitHub Cloud') && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: write
     steps:
@@ -131,7 +166,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: novalab-installer-x64
+          name: Novalab-v${{ needs.build.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
           path: dist
       - name: Publish successful development build
         env:
@@ -141,8 +176,8 @@ jobs:
           $tag = "dev-build-$env:GITHUB_RUN_NUMBER"
           $setup = (Get-ChildItem dist/Novalab-Setup-*.exe | Select-Object -First 1).FullName
           if (!$setup) { throw "Installer missing" }
-          $version = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
-          $baseVersion = $version.Split('-')[0]
+          $version = '${{ needs.build.outputs.version }}'
+          $baseVersion = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value.Split('-')[0]
           $notes = "docs/release-$baseVersion.md"
           $notesArgs = @('--notes', "Development build $env:GITHUB_RUN_NUMBER; test data only.")
           if (Test-Path $notes) {
@@ -150,26 +185,26 @@ jobs:
             @("Version de développement — données fictives uniquement.", "", (Get-Content $notes -Raw)) | Set-Content $devNotes -Encoding utf8
             $notesArgs = @('--notes-file', $devNotes)
           }
-          gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" @notesArgs
+          gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab v$version — Development build $env:GITHUB_RUN_NUMBER" @notesArgs
           if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
   release:
-    if: inputs.validation_only != true && (github.ref == 'refs/heads/publish/1.1' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true))
+    if: (inputs.build_type != 'Validation only') && (inputs.build_type == 'Stable release') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    runs-on: ${{ fromJSON(!(inputs.build_location == 'GitHub Cloud') && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: novalab-installer-x64
+          name: Novalab-v${{ needs.build.outputs.version }}-build${{ github.run_number }}.${{ github.run_attempt }}-installer-x64
           path: dist
       - name: Verify release version and publish draft
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          $version = '${{ needs.build.outputs.version }}'
           $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
           if ($env:GITHUB_REF -eq 'refs/heads/publish/1.1') {
             if ($version -ne '1.1.0') { throw "Pilot publication branch requires version 1.1.0" }
@@ -178,7 +213,11 @@ jobs:
           } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
             if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Stable semantic version required" }
             $tag = "v$version-build-$env:GITHUB_RUN_NUMBER"
-            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab $version" --notes-file "docs/release-$version.md"
+            $baseVersion = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+            $notes = "docs/release-$baseVersion.md"
+            $notesArgs = @('--notes', "Novalab $version")
+            if (Test-Path $notes) { $notesArgs = @('--notes-file', $notes) }
+            gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --draft --title "Novalab v$version — Build $env:GITHUB_RUN_NUMBER" @notesArgs
           } else {
             if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Release tag does not match Cargo version" }
             gh release create "$env:GITHUB_REF_NAME" @assets --repo "$env:GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Novalab $version" --notes "Prototype Windows x64. Données fictives uniquement."
