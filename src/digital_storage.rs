@@ -142,7 +142,9 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         let legacy=crate::case_files::ensure(&db,second,"RETRY-2").unwrap()
             .join(crate::case_files::Folder::Scans.name()).join("legacy.stl");
         std::fs::write(&legacy,b"legacy fixture").unwrap();
-        let legacy_copy=import_with_fingerprint(&db,&actor,&legacy,crate::database::AssetCategory::Scan,false,None).unwrap();
+        let legacy_source=root.join("legacy.stl");
+        std::fs::write(&legacy_source,b"legacy fixture").unwrap();
+        let legacy_copy=import_with_fingerprint(&db,&actor,&legacy_source,crate::database::AssetCategory::Scan,false,None).unwrap();
         assert!(migrate_case_member(&db,&actor,second,"RETRY-2",crate::case_files::Folder::Scans,"legacy.stl").unwrap());
         assert_eq!(crate::database::linked_assets(&db,&actor,second).unwrap()[0].id,legacy_copy);
         assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
