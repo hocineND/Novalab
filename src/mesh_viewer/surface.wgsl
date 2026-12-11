@@ -1,5 +1,5 @@
 // Native indexed mesh: smooth vertex normals, optional scan colors and line mode.
-struct Camera { rotation: vec4<f32>, screen: vec4<f32>, flags: vec4<f32> };
+struct Camera { rotation: vec4<f32>, screen: vec4<f32>, flags: vec4<f32>, styles: array<vec4<f32>, 8> };
 @group(0) @binding(0) var<uniform> camera: Camera;
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -13,12 +13,14 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
     let d=p.x*r.y+p.z*r.x;
     return vec3<f32>(u,p.y*r.z-d*r.w,p.y*r.w+d*r.z);
 }
-@vertex fn vs_main(@location(0) p:vec3<f32>,@location(1) n:vec3<f32>,@location(2) color:vec4<f32>) -> Varying {
+@vertex fn vs_main(@location(0) p:vec3<f32>,@location(1) n:vec3<f32>,@location(2) color:vec4<f32>,@builtin(instance_index) member:u32) -> Varying {
     let v=rotate(p);
     var out:Varying;
     out.view_position=v;
     out.normal=rotate(n);
-    out.color=color;
+    let style=camera.styles[min(member,7u)];
+    let base=select(vec3<f32>(0.87,0.83,0.74),color.rgb,camera.flags.x>0.5);
+    out.color=vec4<f32>(select(base,style.rgb,style.x>=0.0),style.a);
     out.position=vec4<f32>(camera.screen.xy+v.xy*camera.screen.zw,0.5-v.z*0.45,1.0);
     return out;
 }
@@ -31,10 +33,8 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
     let fill=normalize(vec3<f32>(0.6,-0.25,1.0));
     let diffuse=max(dot(toward_view,light),0.0);
     let secondary=max(dot(toward_view,fill),0.0);
-    let ivory=vec3<f32>(0.87,0.83,0.74);
-    let color=select(ivory,input.color.rgb,camera.flags.x>0.5);
-    return vec4<f32>(color*(0.38+0.48*diffuse+0.14*secondary),1.0);
+    return vec4<f32>(input.color.rgb*(0.38+0.48*diffuse+0.14*secondary),input.color.a);
 }
 @fragment fn fs_wire(input:Varying) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.53,0.77,0.83,1.0);
+    return vec4<f32>(input.color.rgb,input.color.a);
 }

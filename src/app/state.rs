@@ -71,6 +71,7 @@ pub(crate) struct App {
     pub(crate) mesh_mode:crate::mesh_viewer::gpu::DisplayMode,
     pub(crate) mesh_scene_selection:Vec<i64>,
     pub(crate) mesh_scene_ids:Vec<i64>,
+    pub(crate) mesh_scene_styles:Vec<crate::mesh_viewer::scene::ModelStyle>,
     pub(crate) digital_preview_job:Option<(u64,Option<i64>,i64)>,
     pub(crate) digital_target_query:String,
     pub(crate) digital_targets:Vec<database::AssetTarget>,

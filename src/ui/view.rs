@@ -8,7 +8,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     use crate::mesh_viewer::gpu::{Camera,ModelView,DisplayMode};
     let Some((owner,id,p))=&a.digital_preview else{return text("Aucun modèle sélectionné.").into();};
     let Some(mesh)=&p.mesh else{return text("Aperçu 3D indisponible.").into();};
-    let surface=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode})
+    let surface=iced::widget::shader(ModelView{mesh:mesh.clone(),camera:Camera{yaw:p.yaw,pitch:p.pitch,zoom:p.zoom,pan:p.pan},owner:*owner,asset:*id,expanded:a.mesh_expanded,mode:a.mesh_mode,styles:a.mesh_scene_styles.clone()})
         .width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)});
     let orientation=iced::widget::pick_list(crate::mesh_viewer::gpu::VIEWS.to_vec(),None::<&str>,Message::OrientMesh).placeholder("Vue");
     let mut modes=vec![DisplayMode::Solid,DisplayMode::Wireframe];
@@ -27,9 +27,20 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     let viewport=container(surface).width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
     let mut panel=column![toolbar,viewport,text("Clic droit + glisser : rotation · Clic gauche ou molette + glisser : déplacement · Molette : zoom").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
     if !a.mesh_scene_ids.is_empty(){
-        let names=a.mesh_scene_ids.iter().filter_map(|id|a.digital_linked.iter().find(|f|f.id==*id).map(|f|f.name.as_str())).collect::<Vec<_>>().join(" · ");
-        panel=panel.push(text(format!("Scène : {names}")).size(theme::CAPTION))
-            .push(text("Coordonnées communes supposées · alignement non vérifié").size(theme::CAPTION));
+        use crate::mesh_viewer::scene::Tint;
+        let mut models=column![row![text("Modèles").size(theme::HEADING).width(Length::Fill),
+            controls::action_kind("Tout afficher","eye",a.dark,controls::ActionKind::Secondary).on_press(Message::MeshShowAll)].align_y(iced::Alignment::Center)].spacing(4);
+        for (i,id) in a.mesh_scene_ids.iter().copied().enumerate(){
+            let Some(file)=a.digital_linked.iter().find(|f|f.id==id)else{continue;};
+            let style=a.mesh_scene_styles.get(i).copied().unwrap_or_default();
+            let visible=iced::widget::checkbox(file.name.clone(),style.visible).on_toggle(move|v|Message::MeshVisible(id,v)).width(Length::Fill);
+            let tint=iced::widget::pick_list(Tint::ALL.to_vec(),Some(style.tint),move|v|Message::MeshTint(id,v));
+            let opacity=iced::widget::slider(0..=100,style.opacity,move|v|Message::MeshOpacity(id,v)).step(5u8).width(Length::Fill);
+            let isolate=controls::icon_action("Isoler ce modèle","expand",a.dark,Some(Message::MeshIsolate(id)));
+            models=models.push(row![visible,isolate].align_y(iced::Alignment::Center))
+                .push(row![tint,opacity,text(format!("{} %",style.opacity)).size(theme::CAPTION)].spacing(6).align_y(iced::Alignment::Center));
+        }
+        panel=panel.push(models).push(text("Coordonnées communes supposées · alignement non vérifié · transparence indicative").size(theme::CAPTION));
     }
     panel.into()
 }

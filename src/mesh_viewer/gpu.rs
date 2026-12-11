@@ -1,5 +1,5 @@
 //! Native, on-demand Iced 0.13 / wgpu 0.19 surface viewer.
-//! One visible mesh at a time; indexed geometry uploaded only on model change.
+//! A shared indexed buffer with independently styled draw ranges; uploaded only on geometry change.
 //! No external GPU device, recurring frame timer, or changes to source geometry.
 use std::sync::{Arc,Weak};
 use iced::{mouse,Point,Rectangle};
@@ -7,7 +7,7 @@ use iced::advanced::Shell;
 use iced::widget::shader::{self,wgpu,Viewport};
 use wgpu::util::DeviceExt;
 use crate::Message;
-use super::Mesh;
+use super::{Mesh,scene::{ModelStyle,MAX_MODELS}};
 
 #[derive(Debug,Clone,Copy)]
 pub(crate) struct Camera {pub yaw:f32,pub pitch:f32,pub zoom:f32,pub pan:[f32;2]}
@@ -35,7 +35,7 @@ impl std::fmt::Display for DisplayMode{
         f.write_str(match self{Self::Solid=>"Solide",Self::ScanColors=>"Couleurs du scan",Self::Wireframe=>"Filaire"})
     }
 }
-pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode}
+pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>}
 #[derive(Default)]
 pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option<i64>,i64)>}
 
@@ -78,21 +78,38 @@ impl shader::Program<Message> for ModelView{
         (Ignored,None)
     }
     fn draw(&self,_:&Input,_:mouse::Cursor,_:Rectangle)->Surface{
-        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode}
+        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone()}
     }
     fn mouse_interaction(&self,s:&Input,bounds:Rectangle,cursor:mouse::Cursor)->mouse::Interaction{
         if s.drag.is_some(){mouse::Interaction::Grabbing}else if cursor.is_over(bounds){mouse::Interaction::Grab}else{mouse::Interaction::default()}
     }
 }
 #[derive(Debug)]
-pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode}
+pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>}
 struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>}
 struct Gpu{
-    format:wgpu::TextureFormat,pipeline:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
+    format:wgpu::TextureFormat,pipeline:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
     depth:Option<([u32;2],wgpu::TextureView)>,mesh:Option<Buffers>,
 }
 fn floats(values:&[f32])->Vec<u8>{values.iter().flat_map(|v|v.to_ne_bytes()).collect()}
 const STRIDE:usize=28;
+const CAMERA_BYTES:u64=(48+MAX_MODELS*16) as u64;
+#[derive(Debug,Clone,Copy)]
+struct Draw{index:u32,first:u32,end:u32,alpha:f32,depth:f32}
+fn draw_ranges(mesh:&Mesh,camera:Camera,styles:&[ModelStyle])->Vec<Draw>{
+    if mesh.members.is_empty(){return vec![Draw{index:0,first:0,end:(mesh.triangles().len()*3) as u32,alpha:1.0,depth:0.0}];}
+    let mut draws:Vec<_>=mesh.members.iter().enumerate().filter_map(|(i,m)|{
+        let style=styles.get(i).copied().unwrap_or_default();
+        let alpha=style.uniform()[3];
+        if alpha<=0.0{return None;}
+        let [x,y,z]=mesh.display_position(m.center);
+        let depth=y*camera.pitch.sin()+(x*camera.yaw.sin()+z*camera.yaw.cos())*camera.pitch.cos();
+        Some(Draw{index:i as u32,first:m.first,end:m.end,alpha,depth})
+    }).collect();
+    // Opaque first; translucent objects approximately back-to-front by center.
+    draws.sort_by(|a,b|(a.alpha<1.0).cmp(&(b.alpha<1.0)).then_with(||a.depth.total_cmp(&b.depth)));
+    draws
+}
 fn normalize(v:[f32;3])->[f32;3]{
     let l=(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]).sqrt();
     if l.is_finite()&&l>1e-20{v.map(|x|x/l)}else{[0.0;3]}
@@ -127,12 +144,12 @@ fn edge_bytes(triangles:&[[u32;3]])->Vec<u8>{
 }
 impl Gpu{
     fn new(device:&wgpu::Device,format:wgpu::TextureFormat)->Self{
-        let uniform=device.create_buffer(&wgpu::BufferDescriptor{label:Some("Novalab camera"),size:48,usage:wgpu::BufferUsages::UNIFORM|wgpu::BufferUsages::COPY_DST,mapped_at_creation:false});
+        let uniform=device.create_buffer(&wgpu::BufferDescriptor{label:Some("Novalab camera"),size:CAMERA_BYTES,usage:wgpu::BufferUsages::UNIFORM|wgpu::BufferUsages::COPY_DST,mapped_at_creation:false});
         let bindings=device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor{label:Some("Novalab mesh camera"),entries:&[wgpu::BindGroupLayoutEntry{binding:0,visibility:wgpu::ShaderStages::VERTEX_FRAGMENT,ty:wgpu::BindingType::Buffer{ty:wgpu::BufferBindingType::Uniform,has_dynamic_offset:false,min_binding_size:None},count:None}]});
         let group=device.create_bind_group(&wgpu::BindGroupDescriptor{label:Some("Novalab camera group"),layout:&bindings,entries:&[wgpu::BindGroupEntry{binding:0,resource:uniform.as_entire_binding()}]});
         let layout=device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor{label:Some("Novalab surface layout"),bind_group_layouts:&[&bindings],push_constant_ranges:&[]});
         let shader=device.create_shader_module(wgpu::ShaderModuleDescriptor{label:Some("Novalab surface shader"),source:wgpu::ShaderSource::Wgsl(include_str!("surface.wgsl").into())});
-        let make_pipeline=|topology,fragment:&str|device.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
+        let make_pipeline=|topology,fragment:&str,translucent:bool|device.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
             label:Some("Novalab mesh"),layout:Some(&layout),
             vertex:wgpu::VertexState{module:&shader,entry_point:"vs_main",buffers:&[wgpu::VertexBufferLayout{array_stride:STRIDE as u64,step_mode:wgpu::VertexStepMode::Vertex,attributes:&[
                 wgpu::VertexAttribute{format:wgpu::VertexFormat::Float32x3,offset:0,shader_location:0},
@@ -140,13 +157,15 @@ impl Gpu{
                 wgpu::VertexAttribute{format:wgpu::VertexFormat::Unorm8x4,offset:24,shader_location:2}
             ]}]},
             primitive:wgpu::PrimitiveState{topology,cull_mode:None,..Default::default()},
-            depth_stencil:Some(wgpu::DepthStencilState{format:wgpu::TextureFormat::Depth32Float,depth_write_enabled:true,depth_compare:wgpu::CompareFunction::Less,stencil:Default::default(),bias:Default::default()}),
+            depth_stencil:Some(wgpu::DepthStencilState{format:wgpu::TextureFormat::Depth32Float,depth_write_enabled:!translucent,depth_compare:wgpu::CompareFunction::LessEqual,stencil:Default::default(),bias:Default::default()}),
             multisample:wgpu::MultisampleState::default(),
-            fragment:Some(wgpu::FragmentState{module:&shader,entry_point:fragment,targets:&[Some(wgpu::ColorTargetState{format,blend:None,write_mask:wgpu::ColorWrites::ALL})]}),multiview:None
+            fragment:Some(wgpu::FragmentState{module:&shader,entry_point:fragment,targets:&[Some(wgpu::ColorTargetState{format,blend:translucent.then_some(wgpu::BlendState::ALPHA_BLENDING),write_mask:wgpu::ColorWrites::ALL})]}),multiview:None
         });
-        let pipeline=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main");
-        let wire=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire");
-        Self{format,pipeline,wire,uniform,group,depth:None,mesh:None}
+        let pipeline=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main",false);
+        let transparent=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main",true);
+        let wire=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",false);
+        let wire_transparent=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",true);
+        Self{format,pipeline,transparent,wire,wire_transparent,uniform,group,depth:None,mesh:None}
     }
     fn upload(&mut self,device:&wgpu::Device,mesh:&Arc<Mesh>){
         if self.mesh.as_ref().and_then(|b|b.source.upgrade()).is_some_and(|m|Arc::ptr_eq(&m,mesh)){return;}
@@ -190,6 +209,10 @@ impl shader::Primitive for Surface{
         let values=[c.yaw.cos(),c.yaw.sin(),c.pitch.cos(),c.pitch.sin(),
             center_x+2.0*c.pan[0]*w/size.width as f32,center_y-2.0*c.pan[1]*h/size.height as f32,
             span/size.width as f32,span/size.height as f32,if self.mode==DisplayMode::ScanColors{1.0}else{0.0},0.0,0.0,0.0];
+        let mut values=values.to_vec();
+        for index in 0..MAX_MODELS{
+            values.extend_from_slice(&self.styles.get(index).copied().unwrap_or_default().uniform());
+        }
         queue.write_buffer(&gpu.uniform,0,&floats(&values));
     }
     fn render(&self,encoder:&mut wgpu::CommandEncoder,storage:&shader::Storage,target:&wgpu::TextureView,clip:&Rectangle<u32>){
@@ -202,16 +225,21 @@ impl shader::Primitive for Surface{
             depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment{view:depth,depth_ops:Some(wgpu::Operations{load:wgpu::LoadOp::Clear(1.0),store:wgpu::StoreOp::Discard}),stencil_ops:None}),timestamp_writes:None,occlusion_query_set:None});
         pass.set_scissor_rect(clip.x,clip.y,clip.width,clip.height);
         pass.set_vertex_buffer(0,mesh.vertices.slice(..));
+        let draws=draw_ranges(&self.mesh,self.camera,&self.styles);
         if self.mode==DisplayMode::Wireframe{
             if let Some(edges)=&mesh.edges{
-                pass.set_pipeline(&gpu.wire);pass.set_bind_group(0,&gpu.group,&[]);
                 pass.set_index_buffer(edges.slice(..),wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.count*2,0,0..1);
+                for d in draws{
+                    pass.set_pipeline(if d.alpha<1.0{&gpu.wire_transparent}else{&gpu.wire});pass.set_bind_group(0,&gpu.group,&[]);
+                    pass.draw_indexed(d.first*2..d.end*2,0,d.index..d.index+1);
+                }
             }
         }else{
-            pass.set_pipeline(&gpu.pipeline);pass.set_bind_group(0,&gpu.group,&[]);
             pass.set_index_buffer(mesh.indices.slice(..),wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..mesh.count,0,0..1);
+            for d in draws{
+                pass.set_pipeline(if d.alpha<1.0{&gpu.transparent}else{&gpu.pipeline});pass.set_bind_group(0,&gpu.group,&[]);
+                pass.draw_indexed(d.first..d.end,0,d.index..d.index+1);
+            }
         }
     }
 }
@@ -243,6 +271,19 @@ mod tests{
         let bytes=vertex_bytes(&m);assert_eq!(bytes.len(),3*STRIDE);assert_eq!(&bytes[24..28],&[17,38,61,255]);
         assert_eq!(edge_bytes(m.triangles()).len(),24);
         assert_eq!(normalize([0.;3]),[0.;3]);
+    }
+    #[test]fn draw_order_and_visibility_are_independent_of_geometry(){
+        use super::super::scene::Assembly;
+        let mut a=Assembly::default();
+        for z in [0.,1.,2.]{
+            a.push(&Mesh::new(vec![[0.,0.,z],[1.,0.,z],[0.,1.,z]],vec![[0,1,2]]).unwrap()).unwrap();
+        }
+        let m=a.finish().unwrap();
+        let c=Camera{yaw:0.,pitch:0.,zoom:1.,pan:[0.;2]};
+        let mut styles=vec![ModelStyle::default();3];styles[0].opacity=50;styles[2].visible=false;
+        let d=draw_ranges(&m,c,&styles);
+        assert_eq!(d.len(),2);assert_eq!(d[0].index,1);assert_eq!(d[1].index,0);assert_eq!(d[1].first,0);assert_eq!(d[1].end,3);
+        assert_eq!(CAMERA_BYTES,176);
     }
     #[test]fn uniform_bytes_match_wgsl_layout(){
         let values=[1.0f32,0.0,1.0,0.0,0.0,0.0,0.5,0.5,0.0,0.0,0.0,0.0];

@@ -53,6 +53,7 @@ pub struct Mesh{
     triangles:Vec<[u32;3]>,
     bounds:Bounds,
     colors:Option<Vec<[u8;3]>>,
+    pub(crate) members:Vec<scene::MemberRange>,
 }
 impl Mesh{
     pub fn new(positions:Vec<[f64;3]>,triangles:Vec<[u32;3]>)->Result<Self,String>{
@@ -67,7 +68,7 @@ impl Mesh{
         for t in &triangles{
             if t.iter().any(|&i|i as usize>=positions.len())||t[0]==t[1]||t[1]==t[2]||t[0]==t[2]{return Err("Indice de triangle invalide.".into());}
         }
-        Ok(Self{positions,triangles,bounds,colors:None})
+        Ok(Self{positions,triangles,bounds,colors:None,members:Vec::new()})
     }
     pub fn with_colors(mut self,colors:Vec<[u8;3]>)->Result<Self,String>{if colors.len()!=self.positions.len(){return Err("Couleurs de sommet incohérentes.".into());}self.colors=Some(colors);Ok(self)}
     pub fn colors(&self)->Option<&[[u8;3]]>{self.colors.as_deref()}
