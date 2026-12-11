@@ -84,7 +84,7 @@ fn intersect(o:Vec3,d:Vec3,a:Vec3,b:Vec3,c:Vec3)->Option<(f64,f64,f64)>{
 }
 /// Pick the frontmost unclipped triangle. Geometry search runs only on a
 /// deliberate click, bounded by the existing two-million-triangle parser cap.
-pub(crate) fn pick(mesh:&Mesh,camera:Camera,projection:Projection,section:Section,bounds:Rectangle,point:Point)->Option<Hit>{
+pub(crate) fn pick(mesh:&Mesh,camera:Camera,projection:Projection,section:Section,bounds:Rectangle,point:Point,backfaces:bool)->Option<Hit>{
     if !mesh.members.is_empty()||!bounds.contains(point)||bounds.width<1.||bounds.height<1.||
        !camera.zoom.is_finite()||camera.zoom<=0.||!camera.yaw.is_finite()||!camera.pitch.is_finite()||
        !camera.pan.iter().all(|v|v.is_finite()){return None;}
@@ -104,6 +104,7 @@ pub(crate) fn pick(mesh:&Mesh,camera:Camera,projection:Projection,section:Sectio
     for &[a,b,c] in mesh.triangles(){
         let raw=[mesh.positions()[a as usize],mesh.positions()[b as usize],mesh.positions()[c as usize]];
         let [p,q,r]=raw.map(|v|mesh.display_position(v).map(f64::from));
+        if !backfaces&&dot(cross(sub(q,p),sub(r,p)),d)>=0.0{continue;}
         if let Some((t,u,v))=intersect(o,d,p,q,r){
             if t>=best{continue;}
             let normalized=add(p,add(mul(sub(q,p),u),mul(sub(r,p),v)));
@@ -128,13 +129,19 @@ mod tests{
     #[test]fn nearest_surface_and_clipping(){
         let mesh=mesh();let point=Point::new(100.,100.);let mut section=Section::default();
         for projection in [Projection::Orthographic,Projection::Perspective]{
-            let hit=pick(&mesh,camera(),projection,section,bounds(),point).unwrap();
+            let hit=pick(&mesh,camera(),projection,section,bounds(),point,true).unwrap();
             assert!((hit.source[2]-5.).abs()<1e-8);
         }
         section.update(SectionEvent::Axis(Axis::Z));section.update(SectionEvent::Flip);
-        let hit=pick(&mesh,camera(),Projection::Orthographic,section,bounds(),point).unwrap();
+        let hit=pick(&mesh,camera(),Projection::Orthographic,section,bounds(),point,true).unwrap();
         assert!(hit.source[2].abs()<1e-8);
-        assert!(pick(&mesh,camera(),Projection::Orthographic,section,bounds(),Point::new(0.,0.)).is_none());
+        assert!(pick(&mesh,camera(),Projection::Orthographic,section,bounds(),Point::new(0.,0.),true).is_none());
+    }
+    #[test]fn hidden_backfaces_are_not_picked(){
+        let mesh=Mesh::new(vec![[-10.,-10.,0.],[10.,-10.,0.],[0.,10.,0.]],vec![[0,2,1]]).unwrap();
+        let p=Point::new(100.,100.);
+        assert!(pick(&mesh,camera(),Projection::Orthographic,Section::default(),bounds(),p,true).is_some());
+        assert!(pick(&mesh,camera(),Projection::Orthographic,Section::default(),bounds(),p,false).is_none());
     }
     #[test]fn distance_uses_original_coordinates_and_resets(){
         let mut m=Measurement::default();m.update(Event::Toggle);
@@ -149,7 +156,7 @@ mod tests{
     #[test]fn orthographic_pan_and_perspective_pick_match_projection(){
         let mesh=mesh();let mut c=camera();c.pan=[0.1,-0.1];
         for projection in [Projection::Orthographic,Projection::Perspective]{
-            let hit=pick(&mesh,c,projection,Section::default(),bounds(),Point::new(120.,80.)).unwrap();
+            let hit=pick(&mesh,c,projection,Section::default(),bounds(),Point::new(120.,80.),true).unwrap();
             assert!(hit.source[0].abs()<1e-6&&hit.source[1].abs()<1e-6);
         }
     }

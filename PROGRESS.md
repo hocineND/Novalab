@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (corrective source batch): Iced 0.14 numeric UI tokens, icon dimensions, labeled checkbox API, remaining rule/space calls and custom theme name. Existing viewer changes preserved.
-- Validation: run 48849185673 on b871f4f failed cargo check (854 diagnostics, overwhelmingly repeated u16 incompatibilities); tests skipped. Corrective batch addresses all reported diagnostic categories; revalidation required.
-- Next: rerun Windows validation on this new dev commit before continuing V3D.5 materials (Polyscope asset blobs imported but not attached), screenshot and V3D.6 session restoration.
-- Blockers: no local compiler or workflow dispatch; runtime GPU and measurement tests pending. No release.
+- Completed (source candidate): NV.2 shared bounding box, centered XYZ guides, backface toggle with matching picking, rotation lock; lightweight 840-byte optional line buffer, no new dependencies. Ceramic/wax skipped.
+- Validation: df1bf53 passed Windows compile and automated tests (run 48850610745); this new batch has not yet been compiled. Added guide, lock and backface regression tests.
+- Next: validate NV.2, then NV.3 standalone multi-model management using existing scene logic; compact toolbar and 2D sections afterward.
+- Blockers: no local compiler/workflow dispatch, Windows GPU runtime and real scans not yet tested. No release.

@@ -34,7 +34,7 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
 fn clipped(p:vec3<f32>) -> bool {
     return dot(p,camera.section.xyz)-camera.section.w < 0.0;
 }
-@fragment fn fs_main(input:Varying) -> @location(0) vec4<f32> {
+@fragment fn fs_main(input:Varying,@builtin(front_facing) front:bool) -> @location(0) vec4<f32> {
     let face=cross(dpdx(input.view_position),dpdy(input.view_position));
     let raw=select(face,input.normal,length(input.normal)>0.00001);
     let n=raw/max(length(raw),0.00000001);
@@ -44,7 +44,7 @@ fn clipped(p:vec3<f32>) -> bool {
     let diffuse=max(dot(toward_view,light),0.0);
     let secondary=max(dot(toward_view,fill),0.0);
     // Evaluate screen derivatives before divergent discard.
-    if clipped(input.source_position) { discard; }
+    if clipped(input.source_position) || (camera.flags.z<0.5 && !front) { discard; }
     let a=camera.markers[0];
     let b=camera.markers[1];
     if a.w>0.0 && distance(input.source_position,a.xyz)<a.w { return vec4<f32>(0.12,0.82,1.0,1.0); }
@@ -55,3 +55,18 @@ fn clipped(p:vec3<f32>) -> bool {
     if clipped(input.source_position) { discard; }
     return vec4<f32>(input.color.rgb,input.color.a);
 }
+
+// Fixed-size overlays share projection and camera but not scan colors or clipping.
+struct GuideVarying {
+    @builtin(position) position:vec4<f32>,
+    @location(0) color:vec4<f32>,
+};
+@vertex fn vs_guides(@location(0) p:vec3<f32>,@location(2) color:vec4<f32>) -> GuideVarying {
+    let v=rotate(p);
+    let w=select(1.0,1.0-0.4*v.z,camera.flags.y>0.5);
+    var out:GuideVarying;
+    out.position=vec4<f32>(camera.screen.xy*w+v.xy*camera.screen.zw,0.5-v.z*0.45,w);
+    out.color=color;
+    return out;
+}
+@fragment fn fs_guides(input:GuideVarying) -> @location(0) vec4<f32> { return input.color; }

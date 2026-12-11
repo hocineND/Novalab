@@ -15,6 +15,7 @@ struct Utility{
     projection:Projection,
     section:mesh_viewer::section::Section,
     measurement:mesh_viewer::measurement::Measurement,
+    inspection:mesh_viewer::inspection::Options,
     generation:i64,
     loading:bool,
 }
@@ -29,6 +30,7 @@ enum Message{
     Orient(&'static str),
     Section(mesh_viewer::section::Event),
     Measure(mesh_viewer::measurement::Event),
+    Inspect(mesh_viewer::inspection::Event),
     Reset,
 }
 fn load(state:&mut Utility,path:PathBuf)->Task<Message>{
@@ -38,6 +40,7 @@ fn load(state:&mut Utility,path:PathBuf)->Task<Message>{
     state.mesh=None;
     state.section=Default::default();
     state.measurement=Default::default();
+    state.inspection=Default::default();
     state.name.clear();
     state.loading=true;
     state.status="Chargement du modèle…".into();
@@ -90,6 +93,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::Projection(projection)=>state.projection=projection,
         Message::Section(event)=>{state.section.update(event);state.measurement.clear();},
         Message::Measure(event)=>{if state.mesh.is_some()&&state.mode!=DisplayMode::Wireframe{state.measurement.update(event);}},
+        Message::Inspect(event)=>{if let mesh_viewer::inspection::Event::Backfaces(_)=event{state.measurement.clear();}state.inspection.update(event);},
         Message::Orient(name)=>state.camera.orient(name),
         Message::Reset=>state.camera=Camera::default(),
     }
@@ -107,13 +111,13 @@ fn view(state:&Utility)->Element<'_,Message>{
             .push(pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Message::Projection));
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
-            mode:state.mode,styles:Vec::new(),projection:state.projection,section:state.section,measurement:state.measurement,
+            mode:state.mode,styles:Vec::new(),projection:state.projection,section:state.section,measurement:state.measurement,inspection:state.inspection,
         }).width(Length::Fill).height(Length::Fill).into();
         let viewport=container(surface.map(Message::Input)).width(Length::Fill).height(Length::Fill)
             .style(|_:&iced::Theme|iced::widget::container::Style{
                 background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()
             });
-        column![mesh_viewer::section::controls(state.section).map(Message::Section),mesh_viewer::measurement::controls(state.measurement,state.mode!=DisplayMode::Wireframe).map(Message::Measure),viewport,text(format!("{} · {} sommets · {} faces",state.name,mesh.positions().len(),mesh.triangles().len())).size(13),
+        column![mesh_viewer::inspection::controls(state.inspection,state.mode==DisplayMode::Wireframe).map(Message::Inspect),mesh_viewer::section::controls(state.section).map(Message::Section),mesh_viewer::measurement::controls(state.measurement,state.mode!=DisplayMode::Wireframe).map(Message::Measure),viewport,text(format!("{} · {} sommets · {} faces",state.name,mesh.positions().len(),mesh.triangles().len())).size(13),
             text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom · Unités non confirmées").size(12)]
             .spacing(4).height(Length::Fill).into()
     }else{
