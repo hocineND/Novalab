@@ -54,7 +54,7 @@ pub(crate) fn icon_action<'a>(label:&'static str,icon:&str,dark:bool,message:Opt
 
 pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:bool,compact:bool,message:Message)->iced::Element<'a,Message>{
     use iced::{Length,widget::{container,Space,tooltip}};
-    let indicator=container(Space::with_height(16)).width(3).style(move |t:&iced::Theme|container::Style{
+    let indicator=container(Space::new().height(16)).width(3).style(move |t:&iced::Theme|container::Style{
         background:if selected{Some(theme::focus_color(t).into())}else{None},
         border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
     });
@@ -78,7 +78,7 @@ pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,detail
 }
 
 
-/// Embedded Iced 0.13 rails always exist, even without overflow. Paint only
+/// Embedded Iced 0.14 rails always exist, even without overflow. Paint only
 /// the scroller: Iced draws that thumb only when content actually overflows.
 fn overflow_scroll_style(theme:&iced::Theme,status:iced::widget::scrollable::Status)->iced::widget::scrollable::Style{
     let mut style=iced::widget::scrollable::default(theme,status);
@@ -131,7 +131,7 @@ pub(crate) fn task_stepper<'a>(labels:&[&'static str],current:usize,dark:bool)->
     for (i,&label) in labels.iter().enumerate(){
         let state=step_state(i,Some(current),finished);
         if i>0{
-            line=line.push(container(Space::with_height(2)).width(Length::Fill).style(move|t:&iced::Theme|container::Style{background:Some(if state.active(){theme::focus_color(t)}else{theme::muted(t)}.into()),..Default::default()}));
+            line=line.push(container(Space::new().height(2)).width(Length::Fill).style(move|t:&iced::Theme|container::Style{background:Some(if state.active(){theme::focus_color(t)}else{theme::muted(t)}.into()),..Default::default()}));
         }
         let marker=container(text(if state==StepState::Complete{"✓".to_owned()}else{(i+1).to_string()}).size(16)).center_x(28).center_y(28).style(move|t:&iced::Theme|{
             let p=t.extended_palette();
@@ -183,7 +183,7 @@ pub(crate) fn notification_navigation<'a>(dark:bool,selected:bool,compact:bool,c
         });
         stack![container(bell).width(28).height(28).center_x(28).center_y(28),container(badge).width(32).height(28).align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top)].width(32).height(28).into()
     }else{container(bell).width(32).height(28).center_x(32).center_y(28).into()};
-    let indicator=container(Space::with_height(16)).width(3).style(move|t:&iced::Theme|container::Style{
+    let indicator=container(Space::new().height(16)).width(3).style(move|t:&iced::Theme|container::Style{
         background:if selected{Some(theme::focus_color(t).into())}else{None},border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()
     });
     let mut content=row![indicator,glyph].align_y(Alignment::Center).spacing(if compact{3}else{6});

@@ -779,7 +779,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         let field = *field;
         update_state(a, msg);
         if a.rx.editor.is_open() && !a.rx.cancel_confirm && a.rx.custom_commercial.contains(field) {
-            return iced::widget::text_input::focus(iced::widget::text_input::Id::new(field));
+            return iced::widget::operation::focus(iced::widget::Id::new(field));
         }
         return Task::none();
     }
@@ -787,24 +787,24 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         let kind=matches!(&msg,Message::CustomKind);
         update_state(a,msg);
         if a.rx.editor.is_open()&&!a.rx.cancel_confirm&&if kind{a.rx.rx_custom_kind}else{a.rx.rx_custom_material}{
-            return iced::widget::text_input::focus(iced::widget::text_input::Id::new(if kind{"rx-custom-kind"}else{"rx-custom-material"}));
+            return iced::widget::operation::focus(iced::widget::Id::new(if kind{"rx-custom-kind"}else{"rx-custom-material"}));
         }
         return Task::none();
     }
     if matches!(&msg,Message::OpenConsumption(_)){
         update_state(a,msg);
-        return if a.production.consumption.is_some(){iced::widget::text_input::focus(iced::widget::text_input::Id::new("production-material-scanner"))}else{Task::none()};
+        return if a.production.consumption.is_some(){iced::widget::operation::focus(iced::widget::Id::new("production-material-scanner"))}else{Task::none()};
     }
     if matches!(&msg,Message::ToggleStockScan){
         update_state(a,msg);
-        return if a.inventory.scan_open{iced::widget::text_input::focus(iced::widget::text_input::Id::new("stock-scanner"))}else{Task::none()};
+        return if a.inventory.scan_open{iced::widget::operation::focus(iced::widget::Id::new("stock-scanner"))}else{Task::none()};
     }
     if matches!(&msg,Message::ToggleScan){
         update_state(a,msg);
-        return if a.scan_open{iced::widget::text_input::focus(iced::widget::text_input::Id::new("order-scanner"))}else{Task::none()};
+        return if a.scan_open{iced::widget::operation::focus(iced::widget::Id::new("order-scanner"))}else{Task::none()};
     }
     if let Message::FocusTab(backwards) = msg {
-        return if backwards { iced::widget::focus_previous() } else { iced::widget::focus_next() };
+        return if backwards { iced::widget::operation::focus_previous() } else { iced::widget::operation::focus_next() };
     }
     // Restore the linked preview through the normal permission-checked worker.
     if matches!(&msg,Message::Navigate(Page::Dossiers))&&a.page!=Page::Dossiers{

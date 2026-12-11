@@ -44,7 +44,7 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
         if linked.is_none()&&!choices.is_empty(){identity=identity.push(iced::widget::pick_list(choices,None::<String>,move|s:String|Message::LinkPersonnel(s.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0),person)).placeholder("Associer un compte existant").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
         let expanded=a.expanded_registry==Some(p.id);
         let mut card=registry_header(row![crate::profession_icons::staff(&p.specialty,a.dark,40),column![text(&p.name).size(theme::BODY),text(&p.specialty).size(theme::CAPTION)].width(Length::Fill),management_status(if p.active{"Actif"}else{"Inactif"},if p.active{Tone::Success}else{Tone::Neutral})],expanded,a.dark,Some(Message::ToggleRegistry(p.id)));
-        if expanded{card=card.push(iced::widget::horizontal_rule(1)).push(identity).push(button(if p.active{"Désactiver"}else{"Réactiver"}).style(theme::secondary).on_press(Message::StaffActive(p.id,!p.active)));}
+        if expanded{card=card.push(iced::widget::rule::horizontal(1)).push(identity).push(button(if p.active{"Désactiver"}else{"Réactiver"}).style(theme::secondary).on_press(Message::StaffActive(p.id,!p.active)));}
         list=list.push(registry_panel(card));
     }
     body.push(management_panel(list))
@@ -60,7 +60,7 @@ fn resource_panel(a:&App)->iced::Element<'_,Message>{
         form=form.push(row![column![text(&r.name),text(format!("{} · {} · {}",if r.kind=="labour"{"Main-d’œuvre"}else{"Équipement"},r.hourly.map(|v|format!("{} / h",database::money(v,&a.money_mode))).unwrap_or_else(||"Taux non renseigné".into()),if r.active{"Actif"}else{"Inactif"})).size(theme::CAPTION)].width(Length::Fill),
             controls::action("Configurer","edit",a.dark,false).on_press_maybe((!e.dirty).then_some(Message::SelectResource(r.id)))].spacing(theme::SPACE));
     }
-    form=form.push(iced::widget::horizontal_rule(1));
+    form=form.push(iced::widget::rule::horizontal(1));
     if let Some(id)=e.selected{
         let active=a.resources.iter().find(|r|r.id==id).is_some_and(|r|r.active);
         form=form.push(text(format!("Taux horaire — {}",e.name)).size(theme::HEADING));
@@ -223,7 +223,7 @@ fn production_plan_panel(a:&App)->iced::Element<'_,Message>{
         .push(controls::labelled("Minutes d’allocation fixes",controls::field("0",&e.overhead_fixed).on_input(|v|Message::PlanOverheadTime(false,v))))
         .push(controls::labelled("Minutes d’allocation par élément",controls::field("0",&e.overhead_element).on_input(|v|Message::PlanOverheadTime(true,v))))
         .push(text("La base d’allocation est définie par le laboratoire ; elle n’est pas la somme automatique des temps machine et personnel.").size(theme::CAPTION))
-        .push(iced::widget::horizontal_rule(1))
+        .push(iced::widget::rule::horizontal(1))
         .push(controls::labelled("Nombre d’éléments pour la simulation",controls::field("1–32",&e.elements).on_input(Message::PlanElements)))
         .push(controls::action("Calculer l’aperçu","check",a.dark,false).on_press_maybe((e.draft().is_some()&&!e.overhead_dirty).then_some(Message::PreviewProductionPlan)));
     if let Some(preview)=&e.preview{match preview{
@@ -278,7 +278,7 @@ fn recipe_panel(a:&App)->iced::Element<'_,Message>{
         for candidate in &r.cad_candidates{
             form=form.push(row![text(&candidate.label).width(Length::Fill).size(theme::CAPTION),controls::action("Ajouter","add",a.dark,false).on_press_maybe((!r.rows.iter().any(|x|x.item==candidate.item&&!x.per_element)).then_some(Message::RecipeCadAdd(candidate.mapping_id)))].spacing(theme::SPACE));
         }
-        form=form.push(iced::widget::horizontal_rule(1)).push(text("Simulation du coût de production").size(theme::HEADING))
+        form=form.push(iced::widget::rule::horizontal(1)).push(text("Simulation du coût de production").size(theme::HEADING))
             .push(controls::labelled("Nombre d’éléments FDI",controls::field("1–32",&r.elements).on_input(Message::RecipeElements)))
             .push(controls::action("Calculer l’aperçu","check",a.dark,false).on_press_maybe((!r.rows.is_empty()).then_some(Message::PreviewRecipe)));
         if let Some(preview)=&r.preview{
@@ -423,7 +423,7 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
     let i=&a.inventory;
     let mut form=column![text("Réception par code-barres").size(theme::HEADING),
         text("Scannez le code produit, puis confirmez le lot et la quantité. Aucun mouvement avant validation.").size(theme::CAPTION),
-        row![controls::field("Code produit",&i.scan_code).id(iced::widget::text_input::Id::new("stock-scanner")).on_input(Message::StockScanCode).on_submit(Message::LookupStockBarcode),
+        row![controls::field("Code produit",&i.scan_code).id(iced::widget::Id::new("stock-scanner")).on_input(Message::StockScanCode).on_submit(Message::LookupStockBarcode),
             controls::action("Identifier","search",a.dark,false).on_press_maybe((!i.scan_code.trim().is_empty()).then_some(Message::LookupStockBarcode))].spacing(theme::SPACE)
     ];
     if let Some(found)=&i.scan_match{
@@ -537,7 +537,7 @@ fn standard_prices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message
         let expanded=a.expanded_registry==Some(c.id);
         let mut card=registry_header(row![crate::restoration_icons::icon(&c.kind,a.dark,40),column![text(format!("{} / {}",c.kind,c.material)).size(theme::BODY),text(if c.rules.is_empty(){format!("Vente : {} / {}",money(c.price_minor),if c.per_element{"élément"}else{"restauration"})}else{format!("Vente : grille de {} règle(s)",c.rules.len())}).size(theme::CAPTION)].spacing(3).width(Length::Fill),management_status(if complete{"Coûts renseignés"}else{"Coûts incomplets"},if complete{Tone::Success}else{Tone::Warning})],expanded,a.dark,Some(Message::ToggleRegistry(c.id)));
         if expanded{
-            card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost)))).push(text(format!("Frais fixes : {}",cost(c.fixed_cost))));
+            card=card.push(iced::widget::rule::horizontal(1)).push(text(format!("Matière : {} · Main-d’œuvre : {}",cost(c.material_cost),cost(c.labour_cost)))).push(text(format!("Frais fixes : {}",cost(c.fixed_cost))));
             for r in &c.rules{card=card.push(row![text(r.label()).width(Length::Fill),text(money(r.price))].spacing(theme::SPACE));}
             card=card.push(row![button("Grille tarifaire").style(theme::secondary).on_press_maybe((!c.per_element).then_some(Message::EditRules(c.id))),crate::ui::controls::icon_action("Modifier le tarif","edit",a.dark,Some(Message::EditTariff(c.id))),button("Historique").style(theme::quiet).on_press(Message::ShowTariffHistory(c.id,None))].spacing(theme::SPACE));
         }
@@ -678,7 +678,7 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         if expanded{for ((reference,order_id),lines) in orders {
             let mut subtotal=database::ProfitGroup::default();
             let valid=lines.iter().all(|l|subtotal.add(l).is_some());
-            panel=panel.push(iced::widget::horizontal_rule(1))
+            panel=panel.push(iced::widget::rule::horizontal(1))
                 .push(row![text(reference).size(16).width(Length::Fill),button(if a.profit_order==Some(order_id){"Réduire"}else{"Prothèses"}).style(theme::quiet).on_press(Message::ProfitOrder(order_id))])
                 .push(text(if valid{summary(&subtotal)}else{"Total hors limites".into()}).size(12));
             if a.profit_order==Some(order_id){for l in lines {
@@ -751,12 +751,12 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         let mut detail=column![row![text(if selected.len()==1{"Projet de facture"}else{"Projet de facture groupée"}).size(20).width(Length::Fill),button("Vider la sélection").style(crate::ui::theme::quiet).on_press(Message::ClearInvoiceSelection)].spacing(8),
             dentist_identity(selected[0].client.as_str(),format!("{} commande(s)",selected.len()),a.dark)].spacing(theme::SPACE);
         for c in selected{
-            detail=detail.push(iced::widget::horizontal_rule(1)).push(text(c.reference.clone()).size(16));
+            detail=detail.push(iced::widget::rule::horizontal(1)).push(text(c.reference.clone()).size(16));
             for line in &c.lines{
                 detail=detail.push(row![column![text(&line.description),text(if line.provisional{"Tarif actuel à confirmer"}else{"Prix convenu enregistré"}).size(12)].width(Length::Fill),text(line.amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Tarif manquant".into()))].spacing(8));
             }
         }
-        detail=detail.push(iced::widget::horizontal_rule(1)).push(text(format!("Sous-total : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))))
+        detail=detail.push(iced::widget::rule::horizontal(1)).push(text(format!("Sous-total : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Incomplet".into()))))
             .push(controls::labelled("Remise globale (DA)",controls::field("Facultatif",&a.billing.invoice_discount).on_input(Message::InvoiceDiscount)))
             .push(text(format!("Total net : {}",net.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Remise invalide".into()))).size(22))
             .push(text(format!("Numéro automatique proposé : {}",a.billing.suggested_invoice_number)).size(14))
@@ -776,7 +776,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         let expanded=a.billing.invoice_id==Some(i.id);
         let mut card=invoice_registry(a,i,expanded);
         if expanded{
-            card=card.push(iced::widget::horizontal_rule(1))
+            card=card.push(iced::widget::rule::horizontal(1))
                 .push(row![column![text("Total").size(theme::CAPTION),text(database::money(i.total,&a.money_mode)).size(theme::HEADING)].width(Length::Fill),column![text("Encaissé").size(theme::CAPTION),text(database::money(i.paid,&a.money_mode)).size(theme::HEADING)].width(Length::Fill),column![text("Reste dû").size(theme::CAPTION),text(database::money(i.total-i.paid,&a.money_mode)).size(theme::HEADING)].width(Length::Fill)].spacing(theme::SPACE))
                 .push(text(format!("Commandes : {}",i.reference)).size(theme::BODY));
             for line in &a.billing.invoice_lines{card=card.push(row![text(&line.description).width(Length::Fill),text(database::money(line.amount,&a.money_mode))].spacing(8));}
@@ -973,7 +973,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         let expanded=a.billing.payment_customer==Some(b.dentist_id);
         let mut card=registry_header(row![dentist_identity(b.name.as_str(),"Compte client",a.dark),text(database::money(remaining,&a.money_mode))],expanded,a.dark,Some(if expanded{Message::CloseBillingDetail}else{Message::SelectPaymentCustomer(b.dentist_id)}));
         if expanded{
-            card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode))));
+            card=card.push(iced::widget::rule::horizontal(1)).push(text(format!("Facturé : {} · Réglé : {}",database::money(b.billed,&a.money_mode),database::money(b.paid,&a.money_mode))));
             card=card.push(text(format!("Avance client disponible : {}",database::money(b.advance,&a.money_mode)))).push(payment_form(a,remaining));
         }
         card=card.push(controls::action_kind("Relevé de travaux","print",a.dark,ActionKind::Secondary).on_press_maybe(a.documents.pdf_io_job.is_none().then_some(Message::ExportStatement(b.dentist_id))));
@@ -989,7 +989,7 @@ pub(crate) fn payments<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         let expanded=a.billing.invoice_id==Some(i.id);
         let mut card=invoice_registry(a,i,expanded);
         if expanded{
-            card=card.push(iced::widget::horizontal_rule(1));
+            card=card.push(iced::widget::rule::horizontal(1));
             let remaining=i.total-i.paid;
             if remaining>0||!a.billing.receipt_success.is_empty(){card=card.push(payment_form(a,remaining));}else{card=card.push(text("Cette facture est réglée."));}
             card=card.push(text("Historique des règlements").size(theme::HEADING));

@@ -9,7 +9,7 @@ fn custom_choice<'a>(mut values:Vec<String>,value:&'a str,custom:bool,placeholde
     values.retain(|v|v!="Autre");values.push("Autre".into());
     let selected=if custom{Some("Autre".to_owned())}else if value.is_empty(){None}else{Some(value.to_owned())};
     let mut field=column![pick_list(values,selected,move|v|if v=="Autre"{other.clone()}else{choose(v)}).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown).placeholder(placeholder).width(Length::Fill)].spacing(theme::SPACE);
-    if custom{field=field.push(controls::field(custom_placeholder,value).id(iced::widget::text_input::Id::new(id)).on_input(write));}
+    if custom{field=field.push(controls::field(custom_placeholder,value).id(iced::widget::Id::new(id)).on_input(write));}
     field.into()
 }
 pub(crate) fn panel(a:&App)->Element<'_,Message>{
@@ -123,7 +123,7 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
         let effective=if a.rx.agreed_price.trim().is_empty(){
             if a.rx.editor.edit_id().is_some(){if commercial_change.is_some(){None}else{saved.and_then(|p|p.agreed_price)}}else{estimate.sale}
         }else{explicit};
-        context=context.push(iced::widget::horizontal_rule(1)).push(text("Tarification").size(theme::HEADING));
+        context=context.push(iced::widget::rule::horizontal(1)).push(text("Tarification").size(theme::HEADING));
         let source=a.catalog.catalogue.iter().find(|c|c.kind==a.rx.kind&&c.material==a.rx.material).map(|item|{
             if !item.rules.is_empty(){"Grille tarifaire"}
             else if a.catalog.prices.iter().any(|p|Some(p.dentist_id)==dentist&&p.catalogue_id==item.id){"Tarif personnalisé du dentiste"}
@@ -154,7 +154,7 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
     if current_valid&&admin{
         if let Some(b)=crate::database::cost_benchmark(&a.production.cost_history,&a.rx.kind,&a.rx.material,&a.rx.teeth,None){
             let money=|v|crate::database::money(v,&a.money_mode);
-            context=context.push(iced::widget::horizontal_rule(1)).push(text("Référence de coût historique").size(theme::HEADING))
+            context=context.push(iced::widget::rule::horizontal(1)).push(text("Référence de coût historique").size(theme::HEADING))
                 .push(text(money(b.median)).size(20))
                 .push(text(format!("{} cas vérifiés · {} à {}",b.samples,money(b.low),money(b.high))).size(theme::CAPTION))
                 .push(text("Aide à l’estimation de la prothèse en cours, sans modification du tarif.").size(theme::CAPTION));

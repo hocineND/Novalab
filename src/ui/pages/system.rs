@@ -16,7 +16,7 @@ pub(crate) fn about<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate::au
                     .push(text(&a.update_status));
                 if let Some(v)=&a.update_available{body=body.push(text(format!("{} · {:.1} Mio",v.tag,v.size as f64/1048576.0)));if a.update_downloaded.is_none(){body=body.push(crate::ui::controls::action("Télécharger et vérifier","download",a.dark,false).on_press_maybe((!a.update_busy).then_some(Message::DownloadUpdate)));}}
                 if a.update_downloaded.is_some(){body=body.push(text("SHA-256 vérifié. Sauvegarde complète obligatoire avant installation. Fermez les autres instances et les logiciels CAD/CAM. Une installation reconnue est mise à jour sans assistant puis relancée ; une copie portable conserve l’assistant normal. Installateur non signé.")).push(crate::ui::controls::action("Installer la mise à jour","check",a.dark,false).on_press_maybe((!a.update_busy).then_some(Message::InstallUpdate)));}
-                body=body.push(iced::widget::horizontal_rule(1)).push(button(if a.update_advanced{"− Paramètres avancés"}else{"+ Paramètres avancés (jeton GitHub, SHA-256)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleUpdateAdvanced));
+                body=body.push(iced::widget::rule::horizontal(1)).push(button(if a.update_advanced{"− Paramètres avancés"}else{"+ Paramètres avancés (jeton GitHub, SHA-256)"}).style(crate::ui::theme::quiet).on_press(Message::ToggleUpdateAdvanced));
                 if a.update_advanced{
                     body=body.push(text("Dépôt public : aucun jeton requis. Jeton facultatif (Contents en lecture seule) pour augmenter le quota API GitHub.").size(13))
                     .push(crate::ui::controls::field("Jeton GitHub", &a.update_token).secure(true).on_input(Message::UpdateToken))
@@ -46,7 +46,7 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                 text(if profession.is_empty(){"Fonction non renseignée"}else{profession}).size(theme::BODY),
                 text(format!("Accès : {}",user.role.label())).size(theme::CAPTION)].spacing(4)
         ].spacing(theme::SECTION).align_y(iced::Alignment::Center),
-        iced::widget::horizontal_rule(1),
+        iced::widget::rule::horizontal(1),
         text(format!("Identifiant : {}",user.username)).size(theme::BODY),
         row![controls::action("Choisir une photo","upload",a.dark,false).on_press(Message::ChooseProfilePhoto),
             controls::action("Retirer la photo","trash",a.dark,false).on_press_maybe(a.profile_photo.is_some().then_some(Message::RemoveProfilePhoto))].spacing(theme::SPACE),
@@ -76,7 +76,7 @@ pub(crate) fn my_account<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     }
     for r in &a.own_requests{
         let status=match r.status.as_str(){"pending"=>"En attente","approved"=>"Acceptée",_=>"Refusée"};
-        identity=identity.push(iced::widget::horizontal_rule(1)).push(text(format!("#{0} · {status} · {1}",r.id,r.created)).size(theme::CAPTION));
+        identity=identity.push(iced::widget::rule::horizontal(1)).push(text(format!("#{0} · {status} · {1}",r.id,r.created)).size(theme::CAPTION));
         if let Some(name)=&r.new_name{identity=identity.push(text(format!("Nom : {} → {name}",r.old_name)));}
         if let Some(function)=&r.new_function{identity=identity.push(text(format!("Fonction : {} → {function}",r.old_function)));}
         if !r.decision_note.is_empty(){identity=identity.push(text(&r.decision_note).size(theme::CAPTION));}
@@ -121,7 +121,7 @@ pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate:
             }else if let Some(p)=existing{
                 form=form.push(text(format!("{} — {}",p.name,p.specialty)).size(theme::BODY));
             }
-            form=form.push(iced::widget::horizontal_rule(1)).push(text("Droits d’accès").size(theme::BODY));
+            form=form.push(iced::widget::rule::horizontal(1)).push(text("Droits d’accès").size(theme::BODY));
             for r in [Role::Admin,Role::Secretary,Role::Technician]{form=form.push(iced::widget::radio(r.label(),r,a.new_role,Message::NewRole).size(18).text_size(14));}
             form=form.push(controls::labelled("Identifiant",controls::field("",&a.new_name).on_input(Message::NewName).on_submit(Message::FocusTab(false))))
                 .push(controls::labelled("Mot de passe initial (12 caractères minimum)",controls::field("",&a.new_password).secure(true).on_input(Message::NewPassword).on_submit(Message::FocusTab(false))))
@@ -138,7 +138,7 @@ pub(crate) fn accounts<'a>(a:&'a App,mut body:Column<'a,Message>,user:&'a crate:
                 let profession=a.personnel.iter().find(|p|Some(p.id)==u.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
                 let expanded=a.expanded_registry==Some(u.id);
                 let mut card=super::super::components::registry_header(row![crate::profession_icons::account(profession,u.role.key(),a.dark,40),column![text(u.display_name.as_deref().unwrap_or(&u.username)),text(format!("{} · {}",u.role.label(),if u.active{"Actif"}else{"Inactif"})).size(theme::CAPTION)].width(Length::Fill)],expanded,a.dark,Some(Message::ToggleRegistry(u.id)));
-                if expanded{card=card.push(iced::widget::horizontal_rule(1)).push(identity);if u.id!=user.id{card=card.push(button(if u.active{"Désactiver"}else{"Réactiver"}).style(theme::secondary).on_press(Message::AccountActive(u.id,!u.active)));}}
+                if expanded{card=card.push(iced::widget::rule::horizontal(1)).push(identity);if u.id!=user.id{card=card.push(button(if u.active{"Désactiver"}else{"Réactiver"}).style(theme::secondary).on_press(Message::AccountActive(u.id,!u.active)));}}
                 body=body.push(super::super::components::registry_panel(card));}
     body
 }
@@ -347,7 +347,7 @@ pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'
         if a.pending_requests.is_empty(){requests=requests.push(text("Aucune demande en attente.").size(theme::BODY));}
         for r in &a.pending_requests{
             let own=a.account.as_ref().is_some_and(|u|u.id==r.account_id);
-            requests=requests.push(iced::widget::horizontal_rule(1)).push(text(format!("{} · #{}",r.username,r.id)).size(theme::BODY)).push(text(&r.created).size(theme::CAPTION));
+            requests=requests.push(iced::widget::rule::horizontal(1)).push(text(format!("{} · #{}",r.username,r.id)).size(theme::BODY)).push(text(&r.created).size(theme::CAPTION));
             if let Some(name)=&r.new_name{requests=requests.push(text(format!("Nom : {} → {name}",r.old_name)));}
             if let Some(function)=&r.new_function{requests=requests.push(text(format!("Fonction : {} → {function}",r.old_function)));}
             if own{requests=requests.push(text("Ancienne demande administrative : corrigez votre identité directement dans Mon compte.").size(theme::CAPTION)).push(controls::action("Mon compte","user",a.dark,false).on_press(Message::Navigate(crate::Page::MyAccount)));}
@@ -372,7 +372,7 @@ pub(crate) fn notifications<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'
         }
         if let Some(id)=n.request_id{if a.pending_requests.iter().any(|r|r.id==id&&a.account.as_ref().is_some_and(|u|u.id!=r.account_id)){line=line.push(controls::icon_action("Examiner la demande","open",a.dark,Some(Message::ReviewIdentity(id))));}}
         if !n.read{line=line.push(controls::icon_action("Marquer comme lu","check",a.dark,Some(Message::MarkNoticeRead(Some(n.id)))));}
-        inbox=inbox.push(iced::widget::horizontal_rule(1)).push(line);
+        inbox=inbox.push(iced::widget::rule::horizontal(1)).push(line);
     }
     body.push(management_panel(inbox))
 }

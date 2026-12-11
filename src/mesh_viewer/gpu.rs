@@ -1,10 +1,10 @@
-//! Native, on-demand Iced 0.13 / wgpu 0.19 surface viewer.
+//! Native, on-demand Iced 0.14 / wgpu 27 surface viewer.
 //! A shared indexed buffer with independently styled draw ranges; uploaded only on geometry change.
 //! No external GPU device, recurring frame timer, or changes to source geometry.
 use std::sync::{Arc,Weak};
 use iced::{mouse,Point,Rectangle};
-use iced::advanced::Shell;
-use iced::widget::shader::{self,wgpu,Viewport};
+use iced::wgpu;
+use iced::widget::shader::{self,Viewport};
 use wgpu::util::DeviceExt;
 use super::{Mesh,scene::{ModelStyle,MAX_MODELS}};
 
@@ -108,60 +108,59 @@ fn gesture(before:&[Point],after:&[Point])->Option<Gesture>{
 impl shader::Program<ViewerEvent> for ModelView{
     type State=Input;
     type Primitive=Surface;
-    fn update(&self,s:&mut Input,event:shader::Event,bounds:Rectangle,cursor:mouse::Cursor,_shell:&mut Shell<'_,ViewerEvent>)->(iced::event::Status,Option<ViewerEvent>){
+    fn update(&self,s:&mut Input,event:&iced::Event,bounds:Rectangle,cursor:mouse::Cursor)->Option<shader::Action<ViewerEvent>>{
         use mouse::{Button,Event,ScrollDelta};
-        use iced::event::Status::{Captured,Ignored};
         let model=(self.owner,self.asset);
         if s.model!=Some(model){s.model=Some(model);s.drag=None;s.touches.clear();}
         let over=cursor.is_over(bounds);
-        match event{
-            shader::Event::Touch(iced::touch::Event::FingerPressed{id,position})=>{
+        match event.clone(){
+            iced::Event::Touch(iced::touch::Event::FingerPressed{id,position})=>{
                 if bounds.contains(position)&&s.touches.len()<2&&!s.touches.iter().any(|(finger,_)|*finger==id){
-                    s.drag=None;s.touches.push((id,position));return (Captured,None);
+                    s.drag=None;s.touches.push((id,position));return Some(shader::Action::capture());
                 }
             },
-            shader::Event::Touch(iced::touch::Event::FingerMoved{id,position})=>{
+            iced::Event::Touch(iced::touch::Event::FingerMoved{id,position})=>{
                 if let Some(i)=s.touches.iter().position(|(finger,_)|*finger==id){
                     let before:Vec<_>=s.touches.iter().map(|(_,p)|*p).collect();
                     s.touches[i].1=position;
                     let after:Vec<_>=s.touches.iter().map(|(_,p)|*p).collect();
                     if let Some(g)=gesture(&before,&after){
-                        return (Captured,Some(ViewerEvent::Gesture(self.owner,self.asset,g.dx,g.dy,g.ratio,g.pan)));
+                        return Some(shader::Action::publish(ViewerEvent::Gesture(self.owner,self.asset,g.dx,g.dy,g.ratio,g.pan)).and_capture());
                     }
-                    return (Captured,None);
+                    return Some(shader::Action::capture());
                 }
             },
-            shader::Event::Touch(iced::touch::Event::FingerLifted{id,..}|iced::touch::Event::FingerLost{id,..})=>{
-                if let Some(i)=s.touches.iter().position(|(finger,_)|*finger==id){s.touches.remove(i);return (Captured,None);}
+            iced::Event::Touch(iced::touch::Event::FingerLifted{id,..}|iced::touch::Event::FingerLost{id,..})=>{
+                if let Some(i)=s.touches.iter().position(|(finger,_)|*finger==id){s.touches.remove(i);return Some(shader::Action::capture());}
             },
-            shader::Event::Mouse(_) if !s.touches.is_empty()=>return (Captured,None),
-            shader::Event::Mouse(Event::ButtonPressed(button @ (Button::Left|Button::Right|Button::Middle))) if over=>{
-                if let Some(p)=cursor.position(){s.drag=Some((button,p));return (Captured,None);}
+            iced::Event::Mouse(_) if !s.touches.is_empty()=>return Some(shader::Action::capture()),
+            iced::Event::Mouse(Event::ButtonPressed(button @ (Button::Left|Button::Right|Button::Middle))) if over=>{
+                if let Some(p)=cursor.position(){s.drag=Some((button,p));return Some(shader::Action::capture());}
             },
-            shader::Event::Mouse(Event::ButtonReleased(button))=>{
-                if s.drag.is_some_and(|(b,_)|b==button){s.drag=None;return (Captured,None);}
+            iced::Event::Mouse(Event::ButtonReleased(button))=>{
+                if s.drag.is_some_and(|(b,_)|b==button){s.drag=None;return Some(shader::Action::capture());}
             },
-            shader::Event::Mouse(Event::CursorLeft)=>{s.drag=None;},
-            shader::Event::Mouse(Event::CursorMoved{position})=>{
+            iced::Event::Mouse(Event::CursorLeft)=>{s.drag=None;},
+            iced::Event::Mouse(Event::CursorMoved{position})=>{
                 if let Some((button,last))=s.drag{
                     s.drag=Some((button,position));
                     let dx=(position.x-last.x).clamp(-100.0,100.0);
                     let dy=(position.y-last.y).clamp(-100.0,100.0);
-                    if dx.is_finite()&&dy.is_finite(){return (Captured,Some(ViewerEvent::Drag(self.owner,self.asset,dx,dy,pans(button))));}
+                    if dx.is_finite()&&dy.is_finite(){return Some(shader::Action::publish(ViewerEvent::Drag(self.owner,self.asset,dx,dy,pans(button))).and_capture());}
                 }
             },
-            shader::Event::Mouse(Event::WheelScrolled{delta}) if over=>{
+            iced::Event::Mouse(Event::WheelScrolled{delta}) if over=>{
                 let steps=match delta{ScrollDelta::Lines{y,..}=>y,ScrollDelta::Pixels{y,..}=>y/40.0};
-                if steps.is_finite()&&steps!=0.0{return (Captured,Some(ViewerEvent::Wheel(self.owner,self.asset,steps.clamp(-5.0,5.0))));}
+                if steps.is_finite()&&steps!=0.0{return Some(shader::Action::publish(ViewerEvent::Wheel(self.owner,self.asset,steps.clamp(-5.0,5.0))).and_capture());}
             },
-            shader::Event::Keyboard(iced::keyboard::Event::KeyPressed{key,modifiers,..}) if over&&!modifiers.control()&&!modifiers.alt()&&!modifiers.logo()=>{
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed{key,modifiers,..}) if over&&!modifiers.control()&&!modifiers.alt()&&!modifiers.logo()=>{
                 use iced::keyboard::{Key,key::Named};
-                if matches!(&key,Key::Named(Named::Escape))&&self.expanded{return (Captured,Some(ViewerEvent::ToggleExpanded));}
-                if matches!(&key,Key::Named(Named::Home))||matches!(&key,Key::Character(c) if c.eq_ignore_ascii_case("f")){return (Captured,Some(ViewerEvent::Reset));}
+                if matches!(&key,Key::Named(Named::Escape))&&self.expanded{return Some(shader::Action::publish(ViewerEvent::ToggleExpanded).and_capture());}
+                if matches!(&key,Key::Named(Named::Home))||matches!(&key,Key::Character(c) if c.eq_ignore_ascii_case("f")){return Some(shader::Action::publish(ViewerEvent::Reset).and_capture());}
             },
             _=>{}
         }
-        (Ignored,None)
+        None
     }
     fn draw(&self,_:&Input,_:mouse::Cursor,_:Rectangle)->Surface{
         Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection}
@@ -173,8 +172,8 @@ impl shader::Program<ViewerEvent> for ModelView{
 #[derive(Debug)]
 pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection}
 struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>}
-struct Gpu{
-    format:wgpu::TextureFormat,pipeline:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
+pub(crate) struct Gpu{
+    pipeline:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
     depth:Option<([u32;2],wgpu::TextureView)>,mesh:Option<Buffers>,
 }
 fn floats(values:&[f32])->Vec<u8>{values.iter().flat_map(|v|v.to_ne_bytes()).collect()}
@@ -237,7 +236,7 @@ impl Gpu{
         let shader=device.create_shader_module(wgpu::ShaderModuleDescriptor{label:Some("Novalab surface shader"),source:wgpu::ShaderSource::Wgsl(include_str!("surface.wgsl").into())});
         let make_pipeline=|topology,fragment:&str,translucent:bool|device.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
             label:Some("Novalab mesh"),layout:Some(&layout),
-            vertex:wgpu::VertexState{module:&shader,entry_point:"vs_main",buffers:&[wgpu::VertexBufferLayout{array_stride:STRIDE as u64,step_mode:wgpu::VertexStepMode::Vertex,attributes:&[
+            vertex:wgpu::VertexState{module:&shader,entry_point:Some("vs_main"),compilation_options:Default::default(),buffers:&[wgpu::VertexBufferLayout{array_stride:STRIDE as u64,step_mode:wgpu::VertexStepMode::Vertex,attributes:&[
                 wgpu::VertexAttribute{format:wgpu::VertexFormat::Float32x3,offset:0,shader_location:0},
                 wgpu::VertexAttribute{format:wgpu::VertexFormat::Float32x3,offset:12,shader_location:1},
                 wgpu::VertexAttribute{format:wgpu::VertexFormat::Unorm8x4,offset:24,shader_location:2}
@@ -245,13 +244,13 @@ impl Gpu{
             primitive:wgpu::PrimitiveState{topology,cull_mode:None,..Default::default()},
             depth_stencil:Some(wgpu::DepthStencilState{format:wgpu::TextureFormat::Depth32Float,depth_write_enabled:!translucent,depth_compare:wgpu::CompareFunction::LessEqual,stencil:Default::default(),bias:Default::default()}),
             multisample:wgpu::MultisampleState::default(),
-            fragment:Some(wgpu::FragmentState{module:&shader,entry_point:fragment,targets:&[Some(wgpu::ColorTargetState{format,blend:translucent.then_some(wgpu::BlendState::ALPHA_BLENDING),write_mask:wgpu::ColorWrites::ALL})]}),multiview:None
+            fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some(fragment),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState{format,blend:translucent.then_some(wgpu::BlendState::ALPHA_BLENDING),write_mask:wgpu::ColorWrites::ALL})]}),multiview:None,cache:None
         });
         let pipeline=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main",false);
         let transparent=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main",true);
         let wire=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",false);
         let wire_transparent=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",true);
-        Self{format,pipeline,transparent,wire,wire_transparent,uniform,group,depth:None,mesh:None}
+        Self{pipeline,transparent,wire,wire_transparent,uniform,group,depth:None,mesh:None}
     }
     fn upload(&mut self,device:&wgpu::Device,mesh:&Arc<Mesh>){
         if self.mesh.as_ref().and_then(|b|b.source.upgrade()).is_some_and(|m|Arc::ptr_eq(&m,mesh)){return;}
@@ -273,10 +272,15 @@ impl Gpu{
         self.depth=Some((size,texture.create_view(&wgpu::TextureViewDescriptor::default())));
     }
 }
+impl shader::Pipeline for Gpu{
+    fn new(device:&wgpu::Device,_queue:&wgpu::Queue,format:wgpu::TextureFormat)->Self{Gpu::new(device,format)}
+    fn trim(&mut self){
+        if self.mesh.as_ref().is_some_and(|b|b.source.strong_count()==0){self.mesh=None;self.depth=None;}
+    }
+}
 impl shader::Primitive for Surface{
-    fn prepare(&self,device:&wgpu::Device,queue:&wgpu::Queue,format:wgpu::TextureFormat,storage:&mut shader::Storage,bounds:&Rectangle,viewport:&Viewport){
-        if !storage.get::<Gpu>().is_some_and(|g|g.format==format){storage.store(Gpu::new(device,format));}
-        let gpu=storage.get_mut::<Gpu>().unwrap();
+    type Pipeline=Gpu;
+    fn prepare(&self,gpu:&mut Gpu,device:&wgpu::Device,queue:&wgpu::Queue,bounds:&Rectangle,viewport:&Viewport){
         let size=viewport.physical_size();if size.width==0||size.height==0{return;}
         gpu.resize(device,[size.width,size.height]);gpu.upload(device,&self.mesh);
         if self.mode==DisplayMode::Wireframe{
@@ -301,13 +305,12 @@ impl shader::Primitive for Surface{
         }
         queue.write_buffer(&gpu.uniform,0,&floats(&values));
     }
-    fn render(&self,encoder:&mut wgpu::CommandEncoder,storage:&shader::Storage,target:&wgpu::TextureView,clip:&Rectangle<u32>){
-        let Some(gpu)=storage.get::<Gpu>()else{return;};
+    fn render(&self,gpu:&Gpu,encoder:&mut wgpu::CommandEncoder,target:&wgpu::TextureView,clip:&Rectangle<u32>){
         let (Some((size,depth)),Some(mesh))=(&gpu.depth,&gpu.mesh)else{return;};
         if !mesh.source.upgrade().is_some_and(|m|Arc::ptr_eq(&m,&self.mesh)){return;}
         if clip.width==0||clip.height==0||clip.x.saturating_add(clip.width)>size[0]||clip.y.saturating_add(clip.height)>size[1]{return;}
         let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor{
-            label:Some("Novalab mesh pass"),color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:target,resolve_target:None,ops:wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store}})],
+            label:Some("Novalab mesh pass"),color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:target,depth_slice:None,resolve_target:None,ops:wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store}})],
             depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment{view:depth,depth_ops:Some(wgpu::Operations{load:wgpu::LoadOp::Clear(1.0),store:wgpu::StoreOp::Discard}),stencil_ops:None}),timestamp_writes:None,occlusion_query_set:None});
         pass.set_scissor_rect(clip.x,clip.y,clip.width,clip.height);
         pass.set_vertex_buffer(0,mesh.vertices.slice(..));

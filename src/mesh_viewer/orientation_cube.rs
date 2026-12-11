@@ -5,7 +5,7 @@ use iced::{Color,Element,Event,Length,Point,Rectangle,Size};
 use iced::advanced::{layout,Layout,widget::{self,Widget},renderer,Clipboard,Shell};
 use iced::advanced::image::{self,Renderer as _};
 use iced::advanced::text::{self,Renderer as _};
-use iced::{event,mouse,touch};
+use iced::{mouse,touch};
 use crate::Message;
 
 const SIDE:f32=104.0;
@@ -96,7 +96,7 @@ impl Widget<Message,iced::Theme,iced::Renderer> for Cube{
     fn tag(&self)->widget::tree::Tag{widget::tree::Tag::of::<RefCell<Cache>>()}
     fn state(&self)->widget::tree::State{widget::tree::State::new(RefCell::new(Cache::default()))}
     fn size(&self)->Size<Length>{Size::new(Length::Fixed(SIDE),Length::Fixed(SIDE))}
-    fn layout(&self,_:&mut widget::Tree,_:&iced::Renderer,limits:&layout::Limits)->layout::Node{
+    fn layout(&mut self,_:&mut widget::Tree,_:&iced::Renderer,limits:&layout::Limits)->layout::Node{
         layout::Node::new(limits.resolve(Length::Fixed(SIDE),Length::Fixed(SIDE),Size::new(SIDE,SIDE)))
     }
     fn draw(&self,tree:&widget::Tree,renderer:&mut iced::Renderer,_:&iced::Theme,_:&renderer::Style,layout:Layout<'_>,cursor:mouse::Cursor,viewport:&Rectangle){
@@ -110,40 +110,39 @@ impl Widget<Message,iced::Theme,iced::Renderer> for Cube{
             cache.image=Some(raster(&faces,super::gpu::current_orientation(self.yaw,self.pitch),hover));
             cache.key=Some(key);
         }
-        if let Some(handle)=&cache.image{renderer.draw_image(image::Image::new(handle.clone()),bounds);}
+        if let Some(handle)=&cache.image{renderer.draw_image(image::Image::new(handle.clone()),bounds,clip);}
         let font=renderer.default_font();
         for f in faces{
             if f.depth<0.30{continue;}
             let p=f.center();
             let position=Point::new(bounds.x+p.x*bounds.width/SIDE,bounds.y+p.y*bounds.height/SIDE);
             renderer.fill_text(text::Text{content:f.label.to_owned(),bounds:Size::new(50.0,18.0),size:11.0.into(),line_height:Default::default(),font,
-                horizontal_alignment:iced::alignment::Horizontal::Center,vertical_alignment:iced::alignment::Vertical::Center,
+                align_x:text::Alignment::Center,align_y:iced::alignment::Vertical::Center,
                 shaping:text::Shaping::Basic,wrapping:text::Wrapping::None},position,Color::WHITE,clip);
         }
     }
-    fn on_event(&mut self,tree:&mut widget::Tree,event:Event,layout:Layout<'_>,cursor:mouse::Cursor,_:&iced::Renderer,_:&mut dyn Clipboard,shell:&mut Shell<'_,Message>,_:&Rectangle)->event::Status{
+    fn update(&mut self,tree:&mut widget::Tree,event:&Event,layout:Layout<'_>,cursor:mouse::Cursor,_:&iced::Renderer,_:&mut dyn Clipboard,shell:&mut Shell<'_,Message>,_:&Rectangle){
         let bounds=layout.bounds();
         let mut cache=tree.state.downcast_ref::<RefCell<Cache>>().borrow_mut();
-        match event{
+        match event.clone(){
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))=>{
                 if let Some(view)=cursor.position().and_then(|p|self.hit(bounds,p)){
-                    shell.publish(Message::OrientMesh(view));return event::Status::Captured;
+                    shell.publish(Message::OrientMesh(view));shell.capture_event();return;
                 }
             },
             Event::Touch(touch::Event::FingerPressed{id,position})=>{
-                if let Some(view)=self.hit(bounds,position){cache.finger=Some((id,view));return event::Status::Captured;}
+                if let Some(view)=self.hit(bounds,position){cache.finger=Some((id,view));shell.capture_event();return;}
             },
             Event::Touch(touch::Event::FingerLifted{id,position})=>{
                 if let Some((finger,view))=cache.finger{
-                    if id==finger{cache.finger=None;if self.hit(bounds,position)==Some(view){shell.publish(Message::OrientMesh(view));}return event::Status::Captured;}
+                    if id==finger{cache.finger=None;if self.hit(bounds,position)==Some(view){shell.publish(Message::OrientMesh(view));}shell.capture_event();return;}
                 }
             },
             Event::Touch(touch::Event::FingerLost{id,..})=>{
-                if cache.finger.is_some_and(|(finger,_)|finger==id){cache.finger=None;return event::Status::Captured;}
+                if cache.finger.is_some_and(|(finger,_)|finger==id){cache.finger=None;shell.capture_event();return;}
             },
             _=>{}
         }
-        event::Status::Ignored
     }
     fn mouse_interaction(&self,_:&widget::Tree,layout:Layout<'_>,cursor:mouse::Cursor,_:&Rectangle,_:&iced::Renderer)->mouse::Interaction{
         if cursor.position().and_then(|p|self.hit(layout.bounds(),p)).is_some(){mouse::Interaction::Pointer}else{mouse::Interaction::default()}

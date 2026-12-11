@@ -41,5 +41,5 @@ pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
             }
         }
     }else{container(column![text(&p.status).size(14),text(if p.error{"Vous pouvez toujours ouvrir le PDF dans votre application habituelle."}else{""}).size(12)].spacing(6)).padding(12).center_x(Length::Fill).center_y(Length::Fill).into()};
-    container(column![bar,iced::widget::horizontal_rule(1),container(document).style(theme::table_heading).width(Length::Fill).height(Length::Fill)].height(Length::Fill).width(Length::Fill)).style(theme::panel).height(Length::Fill).width(Length::Fill).into()
+    container(column![bar,iced::widget::rule::horizontal(1),container(document).style(theme::table_heading).width(Length::Fill).height(Length::Fill)].height(Length::Fill).width(Length::Fill)).style(theme::panel).height(Length::Fill).width(Length::Fill).into()
 }

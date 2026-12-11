@@ -42,9 +42,9 @@ fn action_fill(base:Color)->Color{
 }
 pub fn palette(dark:bool,accent:&str)->Theme{
     let mut p=if dark{
-        iced::theme::Palette{background:rgb(32,32,32),text:rgb(235,236,240),primary:rgb(20,120,128),success:rgb(94,198,145),danger:rgb(245,135,135)}
+        iced::theme::Palette{background:rgb(32,32,32),text:rgb(235,236,240),primary:rgb(20,120,128),success:rgb(94,198,145),warning:rgb(235,185,88),danger:rgb(245,135,135)}
     }else{
-        iced::theme::Palette{background:rgb(250,250,251),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),danger:rgb(174,49,49)}
+        iced::theme::Palette{background:rgb(250,250,251),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),warning:rgb(148,95,20),danger:rgb(174,49,49)}
     };
     p.primary=match accent{"blue"=>rgb(0,95,184),"purple"=>rgb(119,76,170),"green"=>rgb(35,126,91),"slate"=>rgb(80,100,120),_=>p.primary};
     Theme::custom("Novalab".into(),p)
@@ -122,11 +122,11 @@ pub fn input(theme:&Theme,status:iced::widget::text_input::Status)->iced::widget
     if !matches!(status,Status::Disabled){
         s.background=surface(theme).into();
         s.border.color=match status{
-            Status::Focused=>focus_color(theme),
+            Status::Focused{..}=>focus_color(theme),
             Status::Hovered=>muted(theme),
             _=>control_outline(theme),
         };
-        s.border.width=if matches!(status,Status::Focused){2.0}else{1.0};
+        s.border.width=if matches!(status,Status::Focused{..}){2.0}else{1.0};
     }
     s
 }

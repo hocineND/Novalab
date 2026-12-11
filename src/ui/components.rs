@@ -11,7 +11,7 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
     for (label,arch) in ["Maxillaire","Mandibule"].into_iter().zip(crate::dental_catalogue::FDI_ARCHES) {
         let mut line=row![].spacing(3);
         for (i,n) in arch.into_iter().enumerate() {
-            if i==8{line=line.push(iced::widget::Space::with_width(8));}
+            if i==8{line=line.push(iced::widget::Space::new().width(8));}
             let active=selected.contains(&n);
             let image=iced::widget::image(crate::raster_icons::tooth(n,active,label=="Mandibule")).width(32).height(48);
             let tile=container(column![image,text(n.to_string()).size(12)].align_x(iced::Alignment::Center).spacing(3))
@@ -24,7 +24,7 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
             let area=iced::widget::mouse_area(tile).on_press(Message::ToothDragStart(n)).on_enter(Message::ToothDragEnter(n)).interaction(iced::mouse::Interaction::Pointer);
             line=line.push(area);
         }
-        teeth_chart=teeth_chart.push(line);if label=="Maxillaire"{teeth_chart=teeth_chart.push(iced::widget::horizontal_rule(1));}
+        teeth_chart=teeth_chart.push(line);if label=="Maxillaire"{teeth_chart=teeth_chart.push(iced::widget::rule::horizontal(1));}
     }
     chart=chart.push(super::controls::horizontal(teeth_chart));
     // The highlighted teeth and their FDI labels are the selection display.
@@ -32,7 +32,7 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
     container(chart.push(row![
         button("Maxillaire").style(crate::ui::theme::quiet).on_press(Message::SelectArch(false)),
         button("Mandibule").style(crate::ui::theme::quiet).on_press(Message::SelectArch(true)),
-        iced::widget::Space::with_width(Length::Fill),
+        iced::widget::Space::new().width(Length::Fill),
         button("Effacer").style(crate::ui::theme::quiet).on_press_maybe((!selected.is_empty()).then_some(Message::ClearTeeth))
     ].spacing(6).align_y(iced::Alignment::Center))).style(super::theme::panel).padding(10).width(Length::Fill).into()
 }
@@ -54,13 +54,13 @@ pub(crate) fn order_line_action(o: &Order,action:Message) -> Element<'_,Message>
     column![row![column![text(&o.reference).size(theme::BODY),text(&o.dentist).size(theme::CAPTION),text(if o.patient_ref.is_empty(){"".to_owned()}else{format!("Patient : {}",o.patient_ref)}).size(theme::CAPTION)].spacing(2).width(Length::FillPortion(3)),
         text(if o.due.is_empty(){"—".into()}else{crate::order_tools::display_date(&o.due)}).size(13).width(100),
         column![status,text(format!("{}/{}",o.delivered,o.total)).size(theme::CAPTION)].spacing(3).width(Length::FillPortion(2)),
-        button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(action)].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+        button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(action)].spacing(8).align_y(iced::Alignment::Center),iced::widget::rule::horizontal(1)].spacing(5).into()
 }
 pub(crate) fn invoice_header()->Element<'static,Message>{
     container(row![text("Facture / Client").size(theme::CAPTION).width(Length::FillPortion(3)),text("Total").size(12).width(Length::FillPortion(2)),text("Reste dû").size(12).width(Length::FillPortion(2)),text("").width(96)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
 }
 pub(crate) fn invoice_row<'a>(i:&'a database::Invoice,mode:&str)->Element<'a,Message>{
-    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(&i.client).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+    column![row![column![text(format!("{} — {}",i.number,i.date)).size(14),text(&i.client).size(12)].width(Length::FillPortion(3)),text(database::money(i.total,mode)).size(13).width(Length::FillPortion(2)),text(database::money(i.total-i.paid,mode)).size(13).width(Length::FillPortion(2)),button(row![text("Ouvrir").size(theme::BODY),text("›").size(18)].spacing(6).align_y(iced::Alignment::Center)).style(theme::secondary).padding(theme::CONTROL_PADDING).width(96).on_press(Message::OpenInvoice(i.id))].spacing(8).align_y(iced::Alignment::Center),iced::widget::rule::horizontal(1)].spacing(5).into()
 }
 
 #[derive(Debug,Clone,PartialEq,Eq)]
@@ -114,7 +114,7 @@ pub(crate) fn management_status(label:impl Into<String>,tone:Tone)->Element<'sta
     container(text(label.into()).size(theme::CAPTION)).padding([3,6]).style(move|t|theme::status_surface(t,tone)).into()
 }
 pub(crate) fn management_row<'a>(line:iced::widget::Row<'a,Message>)->Element<'a,Message>{
-    column![line.spacing(theme::SPACE).align_y(iced::Alignment::Center),iced::widget::horizontal_rule(1)].spacing(5).into()
+    column![line.spacing(theme::SPACE).align_y(iced::Alignment::Center),iced::widget::rule::horizontal(1)].spacing(5).into()
 }
 pub(crate) fn matches_query(query:&str,fields:&[&str])->bool{
     let haystack=fields.join(" ").to_lowercase();

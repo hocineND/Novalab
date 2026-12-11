@@ -38,29 +38,34 @@ pub fn main() -> iced::Result {
     if args.next().is_some_and(|arg|arg=="--viewer"){
         return viewer_utility::run(args.next().map(std::path::PathBuf::from));
     }
-    iced::application("Novalab", update, view)
-        .subscription(|_: &App| iced::Subscription::batch([iced::keyboard::on_key_press(|key, modifiers| {
-            match key {
-                iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => Some(Message::FocusTab(modifiers.shift())),
-                _ => None,
-            }
-        }),iced::event::listen_with(|event,_,_|match event{iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width)),iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::DroppedCaseFile(path)),iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))|iced::Event::Mouse(iced::mouse::Event::CursorLeft)|iced::Event::Window(iced::window::Event::Unfocused)=>Some(Message::ToothDragEnd),_=>None})]))
+    iced::application(boot, update, view)
+        .title("Novalab")
+        .subscription(|_: &App| iced::event::listen_with(|event,status,_|match event{
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed{key:iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),modifiers,..})
+                if status==iced::event::Status::Ignored&&!modifiers.control()&&!modifiers.alt()&&!modifiers.logo()=>Some(Message::FocusTab(modifiers.shift())),
+            iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width)),
+            iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::DroppedCaseFile(path)),
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))|iced::Event::Mouse(iced::mouse::Event::CursorLeft)|iced::Event::Window(iced::window::Event::Unfocused)=>Some(Message::ToothDragEnd),
+            _=>None,
+        }))
         .window(iced::window::Settings { icon: iced::window::icon::from_rgba(brand::rgba(64),64,64).ok(), ..Default::default() })
         .default_font(iced::Font::with_name("Segoe UI"))
         .theme(|a: &App| ui::theme::palette(a.dark,&a.accent))
-        .run_with(|| {
-            let mut a=start();
-            let Some(db)=a.path.clone() else{return (a,Task::none());};
-            let token=crate::pdf_viewer::next_token();
-            let (tx,rx)=futures_channel::oneshot::channel();
-            let worker=std::thread::Builder::new().name("novalab-digital-recovery".into()).spawn(move||{
-                let _=tx.send(digital_storage::reconcile(&db));
-            });
-            if worker.is_err(){a.message="Vérification du stockage numérique indisponible.".into();return (a,Task::none());}
-            a.digital_job=Some(token);
-            a.message="Vérification du stockage numérique…".into();
-            (a,Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Vérification interrompue.".into()))},move|result|Message::DigitalRecoveryFinished(token,result)))
-        })
+        .run()
+}
+
+fn boot()->(App,Task<Message>){
+    let mut a=start();
+    let Some(db)=a.path.clone() else{return (a,Task::none());};
+    let token=crate::pdf_viewer::next_token();
+    let (tx,rx)=futures_channel::oneshot::channel();
+    let worker=std::thread::Builder::new().name("novalab-digital-recovery".into()).spawn(move||{
+        let _=tx.send(digital_storage::reconcile(&db));
+    });
+    if worker.is_err(){a.message="Vérification du stockage numérique indisponible.".into();return (a,Task::none());}
+    a.digital_job=Some(token);
+    a.message="Vérification du stockage numérique…".into();
+    (a,Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Vérification interrompue.".into()))},move|result|Message::DigitalRecoveryFinished(token,result)))
 }
 
 mod app;

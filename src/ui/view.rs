@@ -28,7 +28,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         controls::icon_action("Ajuster à la vue (F)","refresh",a.dark,Some(Message::ResetMesh)),
         orientation,
         display,
-        iced::widget::Space::with_width(Length::Fill),
+        iced::widget::Space::new().width(Length::Fill),
         controls::icon_action(if a.mesh_expanded{"Réduire la visionneuse"}else{"Agrandir la visionneuse"},"expand",a.dark,Some(Message::MeshExpand)),
         controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))
     ].spacing(4).align_y(iced::Alignment::Center);
@@ -37,7 +37,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
         .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
     let projection=iced::widget::pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(a.mesh_projection),Message::MeshProjection);
-    let mut panel=column![toolbar,row![projection,iced::widget::Space::with_width(Length::Fill)].align_y(iced::Alignment::Center),viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    let mut panel=column![toolbar,row![projection,iced::widget::Space::new().width(Length::Fill)].align_y(iced::Alignment::Center),viewport,text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom").size(theme::CAPTION),text("Tactile : 1 doigt pour tourner · 2 doigts pour déplacer et zoomer").size(theme::CAPTION),text("Axes du fichier · unités non confirmées · visualisation non métrologique").size(theme::CAPTION)].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
     if !a.mesh_scene_ids.is_empty(){
         use crate::mesh_viewer::scene::Tint;
         let mut models=column![row![text("Modèles").size(theme::HEADING).width(Length::Fill),
@@ -115,20 +115,20 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             if matches!(target,Page::Production|Page::Deliveries) {
                 let previous=if target==Page::Production{Page::Orders}else{Page::Production};
                 if crate::app::permissions::page_allowed(user.role,previous){
-                    nav=nav.push(row![iced::widget::Space::with_width(if a.compact_nav{23}else{29}),container(iced::widget::Space::with_height(10)).width(2).style(|t:&iced::Theme|iced::widget::container::Style{background:Some(t.extended_palette().background.strong.color.into()),..Default::default()})]);
+                    nav=nav.push(row![iced::widget::Space::new().width(if a.compact_nav{23}else{29}),container(iced::widget::Space::new().height(10)).width(2).style(|t:&iced::Theme|iced::widget::container::Style{background:Some(t.extended_palette().background.strong.color.into()),..Default::default()})]);
                 }
             }
             nav=nav.push(super::controls::navigation(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,Message::Navigate(target)));
         }
     }
-    let mut footer=column![iced::widget::horizontal_rule(1)].spacing(6).padding(8);
+    let mut footer=column![iced::widget::rule::horizontal(1)].spacing(6).padding(8);
     footer=footer.push(super::controls::navigation("Paramètres","settings",a.dark,matches!(a.page,Page::Settings|Page::Appearance|Page::Accounts|Page::Audit|Page::MyAccount|Page::About),a.compact_nav,Message::Navigate(Page::Appearance)));
     footer=footer.push(super::controls::notification_navigation(a.dark,a.page==Page::Notifications,a.compact_nav,a.unread_notices));
     let profession=a.personnel.iter().find(|p|Some(p.id)==user.personnel_id).map(|p|p.specialty.as_str()).unwrap_or("");
     let profile=iced::widget::tooltip(iced::widget::button(crate::profiles::avatar(a.profile_photo.as_ref(),profession,user.role.key(),a.dark,28)).width(theme::ICON_TARGET).height(theme::ICON_TARGET).padding(4).style(theme::quiet).on_press(Message::Navigate(Page::MyAccount)),text("Mon compte").size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel);
     let logout=super::controls::icon_action("Déconnexion","logout",a.dark,Some(Message::Logout));
     if a.compact_nav{footer=footer.push(profile).push(logout);}else{
-        footer=footer.push(iced::widget::horizontal_rule(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
+        footer=footer.push(iced::widget::rule::horizontal(1)).push(row![profile,column![text(user.display_name.as_deref().unwrap_or(&user.username)).size(13),text(user.role.label()).size(11)].spacing(1).width(Length::Fill),logout].spacing(3).align_y(iced::Alignment::Center));
     }
     let nav=container(column![container(header).padding(8),crate::ui::controls::vertical(nav).height(Length::Fill),footer].height(Length::Fill)).style(theme::sidebar).width(nav_width).height(Length::Fill);
     let page_title=super::shell::page_title(a.page);
@@ -169,10 +169,10 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,theme::PAGE_PADDING])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
     let prescription_open=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
     if prescription_open{
-        if !a.rx.cancel_confirm{content=content.push(iced::widget::horizontal_rule(1)).push(super::prescription::save_bar(a));}
+        if !a.rx.cancel_confirm{content=content.push(iced::widget::rule::horizontal(1)).push(super::prescription::save_bar(a));}
     }else{
         if a.page==Page::Payments&&(a.billing.invoice_id.is_some()||a.billing.payment_customer.is_some()){
-            content=content.push(iced::widget::horizontal_rule(1)).push(pages::management::payment_bar(a));
+            content=content.push(iced::widget::rule::horizontal(1)).push(pages::management::payment_bar(a));
         }
 
     }

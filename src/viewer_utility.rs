@@ -115,16 +115,17 @@ fn view(state:&Utility)->Element<'_,Message>{
         .width(Length::Fill).height(Length::Fill).into()
 }
 pub(crate) fn run(path:Option<PathBuf>)->iced::Result{
-    iced::application("NovaViewer — Novalab",update,view)
+    iced::application(move||{
+        let mut state=Utility::default();
+        let task=path.clone().map_or_else(Task::none,|path|load(&mut state,path));
+        (state,task)
+    },update,view)
+        .title("NovaViewer — Novalab")
         .default_font(iced::Font::with_name("Segoe UI"))
         .theme(|_:&Utility|iced::Theme::Dark)
         .subscription(|_:&Utility|iced::event::listen_with(|event,_,_|match event{
             iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::Load(path)),
             _=>None,
         }))
-        .run_with(move||{
-            let mut state=Utility::default();
-            let task=path.map_or_else(Task::none,|path|load(&mut state,path));
-            (state,task)
-        })
+        .run()
 }

@@ -167,7 +167,7 @@ pub(crate) fn dentists<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         if admin{actions=actions.push(button(if d.active{"Archiver"}else{"Réactiver"}).style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(if d.active{database::RecordAction::ArchiveDentist(d.id)}else{database::RecordAction::RestoreDentist(d.id)}))).push(button("Supprimer").style(crate::ui::theme::quiet).on_press(Message::RequestRecordAction(database::RecordAction::DeleteDentist(d.id))));}
         let expanded=a.expanded_registry==Some(d.id);
         let mut card=registry_header(row![crate::profession_icons::dentist(a.dark,40),column![text(&d.name).size(theme::BODY),text(&d.practice).size(theme::CAPTION)].width(Length::Fill),management_status(if d.active{"Actif"}else{"Archivé"},if d.active{Tone::Success}else{Tone::Neutral})],expanded,a.dark,Some(Message::ToggleRegistry(d.id)));
-        if expanded{card=card.push(iced::widget::horizontal_rule(1)).push(text(format!("E-mail : {}",if d.email.is_empty(){"—"}else{&d.email}))).push(text(format!("Téléphone : {}",if d.phone.is_empty(){"—"}else{&d.phone}))).push(actions);}
+        if expanded{card=card.push(iced::widget::rule::horizontal(1)).push(text(format!("E-mail : {}",if d.email.is_empty(){"—"}else{&d.email}))).push(text(format!("Téléphone : {}",if d.phone.is_empty(){"—"}else{&d.phone}))).push(actions);}
         list=list.push(registry_panel(card));
     }
     body.push(management_panel(list))
@@ -197,7 +197,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Primary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
         }
         actions=actions.push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::ShowLinkedAssets(o.id))))
-            .push(iced::widget::Space::with_width(Length::Fill))
+            .push(iced::widget::Space::new().width(Length::Fill))
             .push(controls::icon_action("Modifier la commande","edit",a.dark,(editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
             .push(controls::icon_action("Impression","print",a.dark,(!busy&&o.status!="cancelled"&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,None))));
         let mut more=Vec::<ProductionAction>::new();
@@ -316,7 +316,7 @@ fn workflow_progress<'a>(a:&App,steps:&[String],stage:&str,mut inspect:impl FnMu
             crate::ui::controls::StepState::Current=>palette.palette().primary,
             _=>theme::muted(&palette),
         };
-        let segment=container(iced::widget::Space::with_height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()});
+        let segment=container(iced::widget::Space::new().height(5)).width(Length::Fill).style(move |_|iced::widget::container::Style{background:Some(color.into()),border:iced::Border{radius:2.0.into(),..Default::default()},..Default::default()});
         let target=inspect(step);
         line=line.push(iced::widget::tooltip(button(container(segment).center_y(24)).width(Length::Fill).padding(0).style(theme::quiet).on_press_maybe(target),text(database::stage_label(step).to_owned()).size(theme::CAPTION),iced::widget::tooltip::Position::Top).style(theme::panel));
     }
@@ -419,7 +419,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
         if p.stage=="reception"{menu.push(ProductionAction{label:"Modifier la prescription",message:Message::EditPrescription(p.id)});}
         if admin{menu.push(ProductionAction{label:if a.production.costing_id==Some(p.id){"Fermer les coûts"}else{"Coûts de production"},message:if a.production.costing_id==Some(p.id){Message::CloseCosting}else{Message::OpenCosting(p.id)}});}
         if admin&&p.stage=="reception"{menu.push(ProductionAction{label:"Supprimer la prescription…",message:Message::RequestRecordAction(database::RecordAction::DeletePrescription(p.id))});}
-        actions=actions.push(iced::widget::Space::with_width(Length::Fill)).push(controls::icon_action("Impression","print",a.dark,(!editing&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,Some(p.id)))));
+        actions=actions.push(iced::widget::Space::new().width(Length::Fill)).push(controls::icon_action("Impression","print",a.dark,(!editing&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,Some(p.id)))));
         let more=iced::widget::pick_list(menu,None::<ProductionAction>,|item:ProductionAction|item.message).placeholder("Plus d’actions").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
         if !editing{actions=actions.push(more);}
         actions=actions.push(controls::action_kind(if expanded{"Masquer les détails"}else{"Détails"},"eye",a.dark,ActionKind::Quiet).on_press(Message::ToggleProductionDetails(p.id)));
@@ -471,7 +471,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     text(format!("Écart complet réel / prévision (après vérification) : {}",fmt(c.full_variance()))),
                     text("Imputez le temps réellement utilisé pour cette prothèse.").size(theme::CAPTION)].spacing(8);
                 costs=costs.push(resource_usage_panel(a));
-                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Charges indirectes imputées").size(theme::HEADING));
+                costs=costs.push(iced::widget::rule::horizontal(1)).push(text("Charges indirectes imputées").size(theme::HEADING));
                 if let Some(o)=&c.overhead{costs=costs.push(text(format!("{} min · {} · {}",o.minutes,fmt(Some(o.amount)),o.reason)).size(theme::CAPTION));}
                 else{costs=costs.push(text("Non renseignées — ne signifie pas zéro.").size(theme::CAPTION));}
                 if a.production.overhead_edit{
@@ -491,7 +491,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     .push(row![text_input("Minutes (facultatif)",&a.production.cost_minutes).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostMinutes),text_input("Taux horaire ou montant (DA)",&a.production.cost_amount).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::CostAmount)].spacing(8))
                     .push(controls::form_actions(a.dark,Some(("Annuler la saisie",Some(Message::CancelManualCost))),None,"Ajouter le coût manuel","add",controls::ActionKind::Primary,Some(Message::AddRecordedCost)));
                 }
-                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Coût de revient prévisionnel").size(theme::HEADING));
+                costs=costs.push(iced::widget::rule::horizontal(1)).push(text("Coût de revient prévisionnel").size(theme::HEADING));
                 if let Some(e)=&c.production_estimate{
                     for (label,amount) in [("Matières",e.material),("Main-d’œuvre",e.labour),("Machines",e.machine),("Charges indirectes",e.overhead)]{
                         costs=costs.push(text(format!("{label} : {}",fmt(amount))).size(theme::BODY));
@@ -503,7 +503,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     if e.total().is_none(){costs=costs.push(text(format!("Sous-total connu : {} · estimation incomplète",fmt(e.known_subtotal()))).size(theme::CAPTION));}
                     costs=costs.push(text("Estimation historique, distincte du tarif convenu et des coûts réellement imputés.").size(theme::CAPTION));
                 }else{costs=costs.push(text("Aucune estimation complète historique disponible.").size(theme::CAPTION));}
-                costs=costs.push(iced::widget::horizontal_rule(1)).push(controls::action(if a.production.pricing_open{"Masquer la simulation de prix"}else{"Simuler un prix de vente"},"price",a.dark,false).on_press(Message::TogglePriceRecommendation));
+                costs=costs.push(iced::widget::rule::horizontal(1)).push(controls::action(if a.production.pricing_open{"Masquer la simulation de prix"}else{"Simuler un prix de vente"},"price",a.dark,false).on_press(Message::TogglePriceRecommendation));
                 if a.production.pricing_open{
                     let planned=c.production_estimate.as_ref().and_then(|e|e.total());
                     let actual=c.full_actual();
@@ -527,7 +527,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                         }
                     }else{costs=costs.push(text("Base de coût incomplète : aucun prix conseillé.").size(theme::CAPTION));}
                 }
-                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Plan matière à la confirmation").size(theme::HEADING));
+                costs=costs.push(iced::widget::rule::horizontal(1)).push(text("Plan matière à la confirmation").size(theme::HEADING));
                 if let Some(plan)=&c.material_plan{
                     costs=costs.push(text(format!("{} · {}",plan.created_at,plan.revision.map(|id|format!("Révision {id}")).unwrap_or_else(||"Sans modèle".into()))).size(theme::CAPTION));
                     match plan.status.as_str(){
@@ -542,7 +542,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                 }else{costs=costs.push(text("Prescription antérieure à l’intégration des modèles. Aucun plan historique.").size(theme::CAPTION));}
                 costs=costs.push(text("Le plan matière est distinct du coût total estimé du tarif. Aucun stock réservé.").size(theme::CAPTION));
                 if let Some(v)=&c.material_variance{
-                    costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Écarts de consommation").size(theme::HEADING))
+                    costs=costs.push(iced::widget::rule::horizontal(1)).push(text("Écarts de consommation").size(theme::HEADING))
                         .push(text(if v.reviewed{"Comparaison après vérification des coûts."}else{"Comparaison provisoire : les quantités non encore enregistrées ne constituent pas une économie."}).size(theme::CAPTION));
                     for line in &v.lines{
                         let quantity=crate::validation::quantity_label;
@@ -558,12 +558,12 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                     costs=costs.push(text(format!("Écart matière final : {}",fmt(v.total_delta))).size(theme::HEADING));
                 }
                 if let Some(b)=database::cost_benchmark(&a.production.cost_history,&p.kind,&p.material,&p.teeth,Some(p.id)){
-                    costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Référence historique — aide à l’estimation").size(theme::HEADING))
+                    costs=costs.push(iced::widget::rule::horizontal(1)).push(text("Référence historique — aide à l’estimation").size(theme::HEADING))
                         .push(text(format!("Médiane : {} · {} cas comparables",fmt(Some(b.median)),b.samples)))
                         .push(text(format!("Minimum : {} · Maximum : {}",fmt(Some(b.low)),fmt(Some(b.high)))).size(theme::CAPTION))
                         .push(text("Même type, matériau et nombre de dents ; coûts complets vérifiés, charges indirectes incluses. Ne remplace ni le prix convenu ni le coût estimé enregistré.").size(theme::CAPTION));
                 }
-                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Consommations matière").size(theme::HEADING));
+                costs=costs.push(iced::widget::rule::horizontal(1)).push(text("Consommations matière").size(theme::HEADING));
                 if c.materials.is_empty(){costs=costs.push(text("Aucune consommation enregistrée.").size(theme::CAPTION));}
                 for m in &c.materials{
                     costs=costs.push(text(format!("{} · lot {} · {} {}",m.name,m.batch,crate::validation::quantity_label(m.quantity),m.unit)).size(theme::BODY))
@@ -577,7 +577,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
                         }else{costs=costs.push(controls::action("Documenter le coût manquant","edit",a.dark,false).on_press(Message::ResolveMaterial(m.id)));}
                     }
                 }
-                costs=costs.push(iced::widget::horizontal_rule(1)).push(text("Main-d’œuvre et frais imputés").size(theme::HEADING));
+                costs=costs.push(iced::widget::rule::horizontal(1)).push(text("Main-d’œuvre et frais imputés").size(theme::HEADING));
                 for e in &c.entries{costs=costs.push(row![text(format!("{} · {}{} · {}",if e.category=="labour"{"Main-d’œuvre"}else{"Autres frais"},e.description,e.minutes.map(|m|format!(" ({m} min)")).unwrap_or_default(),fmt(Some(e.amount)))).width(Length::Fill),button("Annuler l’entrée").style(crate::ui::theme::quiet).on_press(Message::VoidRecordedCost(e.id))].spacing(8));}
                 costs=costs.push(text("Vérifiez que toutes les consommations et heures sont enregistrées avant de confirmer.").size(12))
                     .push(crate::ui::controls::action("Confirmer le coût complet","check",a.dark,false).on_press_maybe((p.stage=="livree"&&c.can_review()&&!c.reviewed&&!a.production.cost_draft_pending()).then_some(Message::ReviewRecordedCost)));
@@ -692,7 +692,7 @@ fn consumption_panel(a:&App)->iced::Element<'_,Message>{
     let selected=d.choices.iter().find(|x|Some(x.lot)==d.lot).cloned();
     let mut form=column![text("Consommation de matière").size(theme::HEADING),
         text("Scannez un produit ou choisissez le lot réellement utilisé. Le stock ne change qu’après confirmation.").size(theme::CAPTION),
-        row![controls::field("Code-barres (facultatif)",&d.code).id(iced::widget::text_input::Id::new("production-material-scanner")).on_input(Message::ConsumptionCode).on_submit(Message::LookupConsumption).width(Length::Fill),
+        row![controls::field("Code-barres (facultatif)",&d.code).id(iced::widget::Id::new("production-material-scanner")).on_input(Message::ConsumptionCode).on_submit(Message::LookupConsumption).width(Length::Fill),
             controls::icon_action("Identifier ou afficher les lots","barcode",a.dark,Some(Message::LookupConsumption))].spacing(theme::SPACE),
         controls::labelled("Lot utilisé",pick_list(d.choices.clone(),selected.clone(),|c:database::ConsumptionChoice|Message::ConsumptionLot(c.lot)).placeholder("Choisir un lot").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))
     ].spacing(theme::SPACE);
@@ -760,7 +760,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
                     management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
                 ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
                 if p.stage=="prete"&&admin{line=line.push(controls::action_kind("Confirmer la remise","check",a.dark,ActionKind::Primary).on_press(Message::ConfirmDelivery(o.id,p.id)));}
-                card=card.push(iced::widget::horizontal_rule(1)).push(line);
+                card=card.push(iced::widget::rule::horizontal(1)).push(line);
             }
             if !admin&&count>0{card=card.push(text("La confirmation de remise est réservée à l’administrateur.").size(theme::CAPTION));}
         }
@@ -804,7 +804,7 @@ fn scan_field(a:&App)->iced::Element<'_,Message>{
     if a.scan_open{
         field=field.push(container(column![text("Scanner une commande").size(theme::HEADING),
             text("Scannez le code-barres avec votre lecteur. La validation est automatique si le lecteur envoie Entrée.").size(theme::CAPTION),
-            controls::field("En attente du code-barres…",&a.barcode_input).id(iced::widget::text_input::Id::new("order-scanner")).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),
+            controls::field("En attente du code-barres…",&a.barcode_input).id(iced::widget::Id::new("order-scanner")).on_input(Message::BarcodeInput).on_submit(Message::ScanOrder),
             controls::action("Annuler","close",a.dark,false).on_press(Message::ToggleScan)
         ].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
