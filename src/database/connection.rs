@@ -19,6 +19,10 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
 
 pub const SCHEMA_VERSION:i64=58;
 
+fn schema_error(message:String)->rusqlite::Error{
+    rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),Some(message))
+}
+
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -77,9 +81,12 @@ pub fn initialize_connection(connection:&mut Connection)->SqlResult<()>{
          UPDATE schema_version SET version=2 WHERE version=1;"
     )?;
     if tx.query_row("SELECT COUNT(*) FROM schema_version",[],|r|r.get::<_,i64>(0))?!=1{
-        return Err(rusqlite::Error::InvalidQuery);
+        return Err(schema_error("Version de base incohérente. Conservez les données et contactez le support.".into()));
     }
     let version:i64=tx.query_row("SELECT version FROM schema_version",[],|r|r.get(0))?;
+    if version>SCHEMA_VERSION{
+        return Err(schema_error(format!("Base créée par une version plus récente (schéma {version}, maximum pris en charge {SCHEMA_VERSION}). Installez une version compatible de Novalab. Ne supprimez pas la base.")));
+    }
     if version==2 {
         tx.execute_batch("ALTER TABLE prostheses ADD COLUMN batch TEXT NOT NULL DEFAULT '';
             ALTER TABLE stage_history ADD COLUMN reason TEXT NOT NULL DEFAULT '';
@@ -90,7 +97,7 @@ pub fn initialize_connection(connection:&mut Connection)->SqlResult<()>{
                 changed_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             UPDATE schema_version SET version=3;")?;
-    } else if !(3..=SCHEMA_VERSION).contains(&version) {return Err(rusqlite::Error::InvalidQuery);}
+    } else if !(3..=SCHEMA_VERSION).contains(&version) {return Err(schema_error(format!("Version de base non prise en charge : {version}. Conservez les données.")));}
     if version<=3 {
         tx.execute_batch("CREATE TABLE invoices (
             id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
@@ -762,9 +769,12 @@ mod migration_integrity_tests{
         let mut c=Connection::open_in_memory().unwrap();initialize_connection(&mut c).unwrap();
         c.execute("UPDATE schema_version SET version=?1",[SCHEMA_VERSION+1]).unwrap();
         let before=schema(&c);
-        assert!(initialize_connection(&mut c).is_err());assert_eq!(version(&c),SCHEMA_VERSION+1);assert_eq!(schema(&c),before);
+        let error=initialize_connection(&mut c).unwrap_err().to_string();
+        assert!(error.contains("version plus récente"));assert!(error.contains(&format!("schéma {}",SCHEMA_VERSION+1)));
+        assert_eq!(version(&c),SCHEMA_VERSION+1);assert_eq!(schema(&c),before);
         c.execute("INSERT INTO schema_version VALUES(?1)",[SCHEMA_VERSION]).unwrap();
-        assert!(initialize_connection(&mut c).is_err());assert_eq!(c.query_row("SELECT COUNT(*) FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        let error=initialize_connection(&mut c).unwrap_err().to_string();assert!(error.contains("Version de base incohérente"));
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM schema_version",[],|r|r.get::<_,i64>(0)).unwrap(),2);
         assert!(c.is_autocommit());
     }
 }
