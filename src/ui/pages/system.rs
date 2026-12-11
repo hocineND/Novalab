@@ -163,9 +163,13 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         controls::action_kind(if a.cad_discovery_job.is_some(){"Détection en cours…"}else{"Détecter les logiciels installés"},"refresh",a.dark,ActionKind::Primary).on_press_maybe(available.then_some(Message::DiscoverCadApps)),
         controls::action_kind("Choisir un exécutable…","folder",a.dark,ActionKind::Secondary).on_press_maybe(available.then_some(Message::ChooseCadExecutable))
     ].spacing(theme::SPACE);
+    cad=cad.push(text(format!("{} logiciel(s) détecté(s)",a.cad_apps.len())).size(theme::HEADING));
+    if !a.cad_discovery_done && a.cad_apps.is_empty(){
+        cad=cad.push(text("Lancez une recherche pour identifier les logiciels de ce poste.").size(theme::CAPTION));
+    }
     for (index,app) in a.cad_apps.iter().enumerate(){
         cad=cad.push(column![
-            text(app.candidate.product.label()).size(theme::BODY),
+            text(format!("{} — Détecté",app.candidate.product.label())).size(theme::BODY),
             text(format!("Version : {} · {}",app.version.map(|v|v.to_string()).unwrap_or_else(||"Non déterminée".into()),app.profile.label())).size(theme::CAPTION),
             text(app.candidate.executable.display().to_string()).size(theme::CAPTION)
         ].spacing(3));
@@ -197,7 +201,18 @@ pub(crate) fn settings<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     if a.cad_discovery_partial||a.cad_discovery_unavailable>0{cad=cad.push(text("Certains emplacements n’ont pas été examinés ; la détection n’est pas exhaustive.").size(theme::CAPTION));}
     if !a.cad_discovery_error.is_empty(){cad=cad.push(text(&a.cad_discovery_error).size(theme::CAPTION));}
     if a.cad_discovery_done||!a.cad_apps.is_empty(){cad=cad.push(controls::action_kind("Effacer les résultats","close",a.dark,ActionKind::Quiet).on_press(Message::ClearCadApps));}
-    body=body.push(setting_card("Logiciels CAO / scanners","Détection locale à la demande : exocad, smart optics et Blender. Une détection ne confirme pas la compatibilité. Lancement autonome sur confirmation, sans modification de configuration.",cad));
+    let mut planned=column![text("Autres logiciels du laboratoire").size(theme::HEADING)].spacing(theme::SPACE);
+    for (group,names) in [
+        ("CAO / visualisation", &["3Shape 3D Viewer","B4D"][..]),
+        ("FAO / fabrication", &["Ceramill Match 2","Ceramill Motion","Anycubic Photon Workshop"][..])
+    ] {
+        planned=planned.push(text(group).size(theme::CAPTION));
+        for name in names {
+            planned=planned.push(row![text(*name).width(Length::Fill),text("Détection à valider").size(theme::CAPTION)].spacing(theme::SPACE));
+        }
+    }
+    cad=cad.push(management_panel(planned));
+    body=body.push(setting_card("Intégrations — logiciels installés","Recherche locale à la demande. Une détection ne confirme pas la compatibilité. Aucun lancement automatique ni modification de configuration.",cad));
     let mut dentaldb=column![controls::action_kind(if a.dentaldb_review_job.is_some(){"Analyse en cours…"}else{"Examiner une base DentalDB"},"folder",a.dark,ActionKind::Secondary).on_press_maybe(a.dentaldb_review_job.is_none().then_some(Message::ReviewDentalDb))].spacing(theme::SPACE);
     if let Some(s)=&a.dentaldb_review{
         dentaldb=dentaldb.push(text(format!("{} dossiers · {} cabinets · {} patients · {} lignes techniques",s.projects,s.clients,s.patients,s.tooth_work_rows)))
