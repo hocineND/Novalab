@@ -70,3 +70,9 @@ struct GuideVarying {
     return out;
 }
 @fragment fn fs_guides(input:GuideVarying) -> @location(0) vec4<f32> { return input.color; }
+
+// Explicit model polylines: contrast color, shared clipping and member opacity.
+@fragment fn fs_curves(input:Varying) -> @location(0) vec4<f32> {
+    if clipped(input.source_position) { discard; }
+    return vec4<f32>(1.0,0.68,0.18,input.color.a);
+}

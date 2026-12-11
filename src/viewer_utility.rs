@@ -4,7 +4,7 @@ use std::{path::PathBuf,sync::Arc};
 use iced::{Element,Length,Task};
 use iced::widget::{checkbox,column,container,pick_list,row,scrollable,slider,text};
 use crate::mesh_viewer::{self,Mesh,Source,gpu::{Camera,DisplayMode,ModelView,Projection,ViewerEvent},
-    scene::{self,Assembly,ModelStyle,Tint,MAX_MODELS},toolbar,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES};
+    scene::{self,Assembly,ModelStyle,Tint,MAX_MODELS},toolbar,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES,MAX_CURVE_SEGMENTS};
 
 #[derive(Debug,Clone)]
 struct LocalModel{path:PathBuf,name:String,mesh:Arc<Mesh>,bytes:u64,style:ModelStyle}
@@ -71,6 +71,7 @@ fn append(mut models:Vec<LocalModel>,paths:Vec<PathBuf>)->SceneResult{
     let mut bytes:u64=models.iter().map(|m|m.bytes).sum();
     let mut vertices:usize=models.iter().map(|m|m.mesh.positions().len()).sum();
     let mut triangles:usize=models.iter().map(|m|m.mesh.triangles().len()).sum();
+    let mut curves:usize=models.iter().map(|m|m.mesh.curves().len()).sum();
     for path in paths{
         let path=std::fs::canonicalize(&path).map_err(|_|format!("Impossible d’ouvrir : {}",path.display()))?;
         if models.iter().any(|m|m.path==path){continue;}
@@ -82,7 +83,8 @@ fn append(mut models:Vec<LocalModel>,paths:Vec<PathBuf>)->SceneResult{
         drop(source);
         vertices=vertices.saturating_add(mesh.positions().len());
         triangles=triangles.saturating_add(mesh.triangles().len());
-        if vertices>MAX_VERTICES||triangles>MAX_TRIANGLES{return Err("Scène trop volumineuse : limite globale de sommets ou de faces.".into());}
+        curves=curves.saturating_add(mesh.curves().len());
+        if vertices>MAX_VERTICES||triangles>MAX_TRIANGLES||curves>MAX_CURVE_SEGMENTS{return Err("Scène trop volumineuse : limite globale de sommets ou de faces.".into());}
         bytes=bytes.saturating_add(source_bytes);
         models.push(LocalModel{path,name,mesh,bytes:source_bytes,style:ModelStyle::default()});
     }
@@ -236,7 +238,7 @@ fn view(state:&Utility)->Element<'_,Message>{
         let tools=toolbar::controls(toolbar::State{
             camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
-            has_colors:mesh.colors().is_some(),dark:true,
+            has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),dark:true,
         }).map(Message::Toolbar);
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,

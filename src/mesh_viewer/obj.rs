@@ -1,6 +1,6 @@
 //! Bounded Wavefront OBJ geometry subset. Material libraries and external
-//! resources are deliberately ignored; only vertices and polygon faces render.
-use super::{Mesh,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES};
+//! resources are deliberately ignored. Embedded RGB and explicit polylines render.
+use super::{Mesh,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES,MAX_CURVE_SEGMENTS};
 const INVALID:&str="Structure OBJ invalide ou non prise en charge.";
 const MAX_LINE:usize=16*1024;
 const MAX_FACE_VERTICES:usize=4096;
@@ -18,6 +18,8 @@ pub(super) fn parse(bytes:&[u8])->Result<Mesh,String>{
     if bytes.is_empty()||bytes.len() as u64>MAX_SOURCE_BYTES||!bytes.is_ascii(){return Err(INVALID.into());}
     let mut positions=Vec::<[f64;3]>::new();
     let mut triangles=Vec::<[u32;3]>::new();
+    let mut curves=Vec::<[u32;2]>::new();
+    let mut colors:Option<Vec<[u8;3]>>=None;
     for line in bytes.split(|&b|b==b'\n'){
         if line.len()>MAX_LINE{return Err(INVALID.into());}
         let line=std::str::from_utf8(line).map_err(|_|INVALID)?;
@@ -28,8 +30,21 @@ pub(super) fn parse(bytes:&[u8])->Result<Mesh,String>{
             "v"=>{
                 let mut values=[0.0;3];
                 for value in &mut values{*value=words.next().ok_or(INVALID)?.parse::<f64>().map_err(|_|INVALID)?;}
-                if !values.iter().all(|v|v.is_finite())||words.next().is_some(){return Err(INVALID.into());}
+                if !values.iter().all(|v|v.is_finite()){return Err(INVALID.into());}
                 if positions.len()>=MAX_VERTICES{return Err("Trop de sommets OBJ.".into());}
+                // Widely used OBJ vertex-color extension: v x y z r g b, RGB in [0,1].
+                let rgb=if let Some(first)=words.next(){
+                    let mut rgb=[0u8;3];
+                    for (i,token) in [Some(first),words.next(),words.next()].into_iter().enumerate(){
+                        let v=token.ok_or(INVALID)?.parse::<f64>().map_err(|_|INVALID)?;
+                        if !(0.0..=1.0).contains(&v){return Err(INVALID.into());}
+                        rgb[i]=(v*255.0).round() as u8;
+                    }
+                    if words.next().is_some(){return Err(INVALID.into());}
+                    Some(rgb)
+                }else{None};
+                if rgb.is_some()&&colors.is_none(){colors=Some(vec![[222,212,189];positions.len()]);}
+                if let Some(colors)=&mut colors{colors.push(rgb.unwrap_or([222,212,189]));}
                 positions.try_reserve(1).map_err(|_|"Mémoire insuffisante.")?;
                 positions.push(values);
             },
@@ -48,12 +63,29 @@ pub(super) fn parse(bytes:&[u8])->Result<Mesh,String>{
                 // convenience, not a claim that non-planar polygons are valid.
                 for i in 1..face.len()-1{triangles.push([face[0],face[i],face[i+1]]);}
             },
-            // Metadata and external references do not affect this preview.
+            "l"=>{
+                let mut previous=None;
+                let mut count=0usize;
+                for token in words{
+                    let current=vertex_index(token,positions.len())?;
+                    if let Some(last)=previous{
+                        if last!=current{
+                            if curves.len()>=MAX_CURVE_SEGMENTS{return Err("Trop de segments OBJ.".into());}
+                            curves.push([last,current]);
+                        }
+                    }
+                    previous=Some(current);count+=1;
+                }
+                if count<2{return Err(INVALID.into());}
+            },
+            // Free-form curv/surf records and external references are not evaluated.
             "vt"|"vn"|"o"|"g"|"s"|"usemtl"|"mtllib"=>{},
             _=>{},
         }
     }
-    Mesh::new(positions,triangles)
+    let mut mesh=Mesh::new(positions,triangles)?.with_curves(curves)?;
+    if let Some(colors)=colors{mesh=mesh.with_colors(colors)?;}
+    Ok(mesh)
 }
 
 #[cfg(test)]
@@ -68,6 +100,13 @@ mod tests{
     #[test]fn accepts_texture_normal_faces_without_loading_resources(){
         let input=b"mtllib outside.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvn 0 0 1\nf 1/1/1 2/1/1 3/1/1\n";
         assert_eq!(parse(input).unwrap().triangles(),&[[0,1,2]]);
+    }
+    #[test]fn embedded_rgb_and_polyline_indices(){
+        let input=b"v 0 0 0 1 0 0\nv 1 0 0 0 0.5 1\nv 0 1 0\nf 1 2 3\nl 1 2 -1\n";
+        let mesh=parse(input).unwrap();
+        assert_eq!(mesh.colors().unwrap(),&[[255,0,0],[0,128,255],[222,212,189]]);
+        assert_eq!(mesh.curves(),&[[0,1],[1,2]]);
+        assert!(parse(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1 4").is_err());
     }
     #[test]fn rejects_bad_indices_nonfinite_and_limits(){
         for input in [b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 2 3".as_slice(),b"v NaN 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3",b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 4"]{assert!(parse(input).is_err());}

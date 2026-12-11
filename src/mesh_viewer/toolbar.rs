@@ -14,7 +14,7 @@ pub(crate) enum Event{
 pub(crate) struct State{
     pub camera:Camera,pub mode:DisplayMode,pub projection:Projection,
     pub inspection:inspection::Options,pub section:section::Section,
-    pub measurement:measurement::Measurement,pub can_measure:bool,pub has_colors:bool,pub dark:bool,
+    pub measurement:measurement::Measurement,pub can_measure:bool,pub has_colors:bool,pub has_curves:bool,pub dark:bool,
 }
 pub(crate) fn icon<'a,M:Clone+'a>(key:&str,label:&'static str,dark:bool,active:bool,event:Option<M>)->Element<'a,M>{
     let color=if event.is_none(){if dark{"#777777"}else{"#999999"}}
@@ -31,7 +31,7 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
     let wire=state.mode==DisplayMode::Wireframe;
     let colors=state.mode==DisplayMode::ScanColors;
     let d=state.dark;
-    let tools=row![
+    let mut tools=row![
         icon("mesh_fit","Ajuster à la vue (F)",d,false,Some(Event::Fit)),
         icon("minus","Réduire",d,false,Some(Event::Zoom(-1))),
         icon("plus","Agrandir",d,false,Some(Event::Zoom(1))),
@@ -43,6 +43,9 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
         icon("mesh_section","Coupe 3D",d,state.section.active(),Some(Event::Section(state.section.toggle_event()))),
         icon("mesh_measure","Mesurer (modèle unique et opaque)",d,state.measurement.enabled,state.can_measure.then_some(Event::Measure(measurement::Event::Toggle)))
     ].spacing(2).align_y(Alignment::Center);
+    if state.has_curves{
+        tools=tools.push(icon("mesh_curves","Afficher les polylignes",d,o.curves,Some(Event::Inspect(inspection::Event::Curves(!o.curves)))));
+    }
     let current=gpu::current_orientation(state.camera.yaw,state.camera.pitch);
     let views=pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Event::Orient).placeholder("Vue libre");
     let projection=pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Event::Projection);

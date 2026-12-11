@@ -181,9 +181,9 @@ impl shader::Program<ViewerEvent> for ModelView{
 }
 #[derive(Debug)]
 pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection,section:super::section::Section,markers:[[f32;4];2],inspection:super::inspection::Options}
-struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>,guides:Option<wgpu::Buffer>}
+struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>,guides:Option<wgpu::Buffer>,curves:Option<wgpu::Buffer>}
 pub(crate) struct Gpu{
-    pipeline:wgpu::RenderPipeline,guides:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
+    pipeline:wgpu::RenderPipeline,guides:wgpu::RenderPipeline,curves:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
     depth:Option<([u32;2],wgpu::TextureView)>,mesh:Option<Buffers>,
 }
 fn floats(values:&[f32])->Vec<u8>{values.iter().flat_map(|v|v.to_ne_bytes()).collect()}
@@ -261,10 +261,11 @@ impl Gpu{
         });
         let pipeline=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main",false);
         let guides=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_guides",false);
+        let curves=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_curves",true);
         let transparent=make_pipeline(wgpu::PrimitiveTopology::TriangleList,"fs_main",true);
         let wire=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",false);
         let wire_transparent=make_pipeline(wgpu::PrimitiveTopology::LineList,"fs_wire",true);
-        Self{pipeline,guides,transparent,wire,wire_transparent,uniform,group,depth:None,mesh:None}
+        Self{pipeline,guides,curves,transparent,wire,wire_transparent,uniform,group,depth:None,mesh:None}
     }
     fn upload(&mut self,device:&wgpu::Device,mesh:&Arc<Mesh>){
         if self.mesh.as_ref().and_then(|b|b.source.upgrade()).is_some_and(|m|Arc::ptr_eq(&m,mesh)){return;}
@@ -278,7 +279,7 @@ impl Gpu{
         let mut i=Vec::with_capacity(isize);
         for face in mesh.triangles(){for index in face{i.extend_from_slice(&index.to_ne_bytes());}}
         let indices=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("Novalab triangle indices"),contents:&i,usage:wgpu::BufferUsages::INDEX});
-        self.mesh=Some(Buffers{source:Arc::downgrade(mesh),vertices,indices,count:(mesh.triangles().len()*3) as u32,edges:None,guides:None});
+        self.mesh=Some(Buffers{source:Arc::downgrade(mesh),vertices,indices,count:(mesh.triangles().len()*3) as u32,edges:None,guides:None,curves:None});
     }
     fn resize(&mut self,device:&wgpu::Device,size:[u32;2]){
         if self.depth.as_ref().is_some_and(|(old,_)|*old==size){return;}
@@ -297,6 +298,16 @@ impl shader::Primitive for Surface{
     fn prepare(&self,gpu:&mut Gpu,device:&wgpu::Device,queue:&wgpu::Queue,bounds:&Rectangle,viewport:&Viewport){
         let size=viewport.physical_size();if size.width==0||size.height==0{return;}
         gpu.resize(device,[size.width,size.height]);gpu.upload(device,&self.mesh);
+        if self.inspection.curves&&!self.mesh.curves().is_empty(){
+            if let Some(b)=gpu.mesh.as_mut(){
+                if b.curves.is_none(){
+                    let bytes:Vec<u8>=self.mesh.curves().iter().flatten().flat_map(|i|i.to_ne_bytes()).collect();
+                    if bytes.len() as u64<=device.limits().max_buffer_size{
+                        b.curves=Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("Novalab explicit curve indices"),contents:&bytes,usage:wgpu::BufferUsages::INDEX}));
+                    }
+                }
+            }
+        }
         if self.inspection.bounds||self.inspection.axes{
             if let Some(b)=gpu.mesh.as_mut(){
                 if b.guides.is_none(){b.guides=Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("Novalab inspection guides"),contents:&super::inspection::vertices(&self.mesh),usage:wgpu::BufferUsages::VERTEX}));}
@@ -339,16 +350,27 @@ impl shader::Primitive for Surface{
         if self.mode==DisplayMode::Wireframe{
             if let Some(edges)=&mesh.edges{
                 pass.set_index_buffer(edges.slice(..),wgpu::IndexFormat::Uint32);
-                for d in draws{
+                for d in &draws{
                     pass.set_pipeline(if d.alpha<1.0{&gpu.wire_transparent}else{&gpu.wire});pass.set_bind_group(0,&gpu.group,&[]);
                     pass.draw_indexed(d.first*2..d.end*2,0,d.index..d.index+1);
                 }
             }
         }else{
             pass.set_index_buffer(mesh.indices.slice(..),wgpu::IndexFormat::Uint32);
-            for d in draws{
+            for d in &draws{
                 pass.set_pipeline(if d.alpha<1.0{&gpu.transparent}else{&gpu.pipeline});pass.set_bind_group(0,&gpu.group,&[]);
                 pass.draw_indexed(d.first..d.end,0,d.index..d.index+1);
+            }
+        }
+        if self.inspection.curves{
+            if let Some(curves)=&mesh.curves{
+                pass.set_pipeline(&gpu.curves);pass.set_bind_group(0,&gpu.group,&[]);
+                pass.set_index_buffer(curves.slice(..),wgpu::IndexFormat::Uint32);
+                for d in &draws{
+                    let (first,end)=self.mesh.members.get(d.index as usize)
+                        .map_or((0,(self.mesh.curves().len()*2) as u32),|m|(m.curve_first,m.curve_end));
+                    if first<end{pass.draw_indexed(first..end,0,d.index..d.index+1);}
+                }
             }
         }
         if (self.inspection.bounds||self.inspection.axes)&&mesh.guides.is_some(){

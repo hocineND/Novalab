@@ -41,6 +41,7 @@ fn glyph(key:&str)->&'static str{
         "mesh_isolate"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 9l4-2 4 2v6l-4 2-4-2zM8 9l4 2 4-2M12 11v6",
         "mesh_wire"=>"M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 13 9-13M3 8h18M12 3v18M3 16h18",
         "mesh_fit"=>"M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 8h8v8H8z",
+        "mesh_curves"=>"M3 19C6 3 12 3 13 12S19 21 21 5M3 17v4M1 19h4M19 5h4M21 3v4",
         "mesh_colors"=>"M12 3a9 9 0 1 0 0 18h2q3 0 2-3t2-4h1q3-1 2-4a9 9 0 0 0-9-7zM7 10h.1M10 7h.1M15 7h.1M18 10h.1",
         "expand"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
         "fit_width"=>"M3 5v14M21 5v14M5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3",

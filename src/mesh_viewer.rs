@@ -17,6 +17,7 @@ use std::sync::Arc;
 pub const MAX_SOURCE_BYTES:u64=128*1024*1024;
 pub const MAX_VERTICES:usize=2_000_000;
 pub const MAX_TRIANGLES:usize=2_000_000;
+pub(crate) const MAX_CURVE_SEGMENTS:usize=100_000;
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum Format{Stl,Ply,Obj}
 impl Format{
@@ -77,6 +78,7 @@ pub struct Mesh{
     triangles:Vec<[u32;3]>,
     bounds:Bounds,
     colors:Option<Vec<[u8;3]>>,
+    curves:Vec<[u32;2]>,
     pub(crate) members:Vec<scene::MemberRange>,
 }
 impl Mesh{
@@ -92,9 +94,16 @@ impl Mesh{
         for t in &triangles{
             if t.iter().any(|&i|i as usize>=positions.len())||t[0]==t[1]||t[1]==t[2]||t[0]==t[2]{return Err("Indice de triangle invalide.".into());}
         }
-        Ok(Self{positions,triangles,bounds,colors:None,members:Vec::new()})
+        Ok(Self{positions,triangles,bounds,colors:None,curves:Vec::new(),members:Vec::new()})
     }
     pub fn with_colors(mut self,colors:Vec<[u8;3]>)->Result<Self,String>{if colors.len()!=self.positions.len(){return Err("Couleurs de sommet incohérentes.".into());}self.colors=Some(colors);Ok(self)}
+    pub(crate) fn with_curves(mut self,curves:Vec<[u32;2]>)->Result<Self,String>{
+        if curves.len()>MAX_CURVE_SEGMENTS||curves.iter().any(|e|e[0]==e[1]||e.iter().any(|&i|i as usize>=self.positions.len())){
+            return Err("Segments de courbe invalides ou hors limites.".into());
+        }
+        self.curves=curves;Ok(self)
+    }
+    pub(crate) fn curves(&self)->&[[u32;2]]{&self.curves}
     pub fn colors(&self)->Option<&[[u8;3]]>{self.colors.as_deref()}
     pub fn positions(&self)->&[[f64;3]]{&self.positions}
     pub fn triangles(&self)->&[[u32;3]]{&self.triangles}

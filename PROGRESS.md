@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (source candidate): NV.8b current-user/all-users installer choice, scope-aware shortcuts/file associations and updater preserving registered scope; no database relocation. NV.2–NV.5 and NV.8a preserved.
-- Validation: df1bf53 Windows compile/tests passed (48850610745); subsequent source batches and Inno Setup changes require validation.
-- Next: return to NV.6 texture/curve format investigation after validating current dev; test both installer modes and upgrades before release.
-- Blockers: no local Windows compiler or installer/dispatch; machine-wide install does not share the database; UAC/Explorer acceptance pending. No release.
+- Completed (source candidate): NV.6a embedded OBJ RGB and explicit polylines with SVG visibility toggle, shared bounded curve indices and model styles. NV.2–NV.5 and installer modes preserved.
+- Validation: df1bf53 Windows compile/tests passed (48852644935); newer batches uncompiled. Added OBJ and scene curve tests.
+- Next: validate latest dev; NV.6b actual UV image textures and sample-based spline/DCM format support, then NV.7 mesh diagnostics.
+- Blockers: no local Windows compiler or dispatch; actual dental samples, GPU and installer acceptance pending. No release.

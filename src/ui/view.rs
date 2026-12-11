@@ -33,7 +33,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
     }
     let tools=toolbar::controls(toolbar::State{
         camera,mode:a.mesh_mode,projection:a.mesh_projection,inspection:a.mesh_inspection,
-        section:a.mesh_section,measurement:a.mesh_measurement,has_colors:mesh.colors().is_some(),
+        section:a.mesh_section,measurement:a.mesh_measurement,has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),
         can_measure:mesh.members.is_empty()&&a.mesh_mode!=DisplayMode::Wireframe,dark:a.dark,
     }).map(tool);
     let header=row![
