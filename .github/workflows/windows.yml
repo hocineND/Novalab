@@ -1,40 +1,38 @@
-name: Windows native build
+name: Build & Release Novalab
+run-name: 'Novalab #${{ github.run_number }} · ${{ inputs.mode }} · ${{ github.ref_name }}'
 
 # Manual validation: hosted fallback or trusted repository-scoped Windows x64 runner.
 # Never add pull_request triggers to this personal-machine workflow.
 on:
-  push:
-    branches: ['publish/1.1']
   workflow_dispatch:
     inputs:
       runner:
-        description: Build environment
+        description: Where to build?
         type: choice
         options:
-          - github-hosted
-          - self-hosted
-        default: self-hosted
+          - My computer (free)
+          - GitHub cloud (uses minutes)
+        default: My computer (free)
         required: true
-      validation_only:
-        description: Compile check and tests only (no installer or release)
-        type: boolean
-        default: true
+      mode:
+        description: What do you want to do?
+        type: choice
+        options:
+          - Check code only
+          - Build and publish a test version
+          - Prepare an official release
+        default: Check code only
         required: true
-      release_draft:
-        description: Prepare a stable release draft (main only)
-        type: boolean
-        default: false
-        required: false
 
 jobs:
   build:
-    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    runs-on: ${{ fromJSON(inputs.runner == 'My computer (free)' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: read
     timeout-minutes: 90
     steps:
       - name: Install Rust on hosted runner
-        if: inputs.runner != 'self-hosted'
+        if: inputs.runner != 'My computer (free)'
         uses: dtolnay/rust-toolchain@stable
       - name: Check local tools
         shell: pwsh
@@ -48,29 +46,29 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore hosted Rust cache
-        if: inputs.runner != 'self-hosted'
+        if: inputs.runner != 'My computer (free)'
         uses: Swatinem/rust-cache@v2
       - name: Generate dependency lockfile
         run: cargo generate-lockfile
       - name: Compile check
         run: cargo check --locked --all-targets
       - name: Clippy diagnostics
-        if: ${{ !inputs.validation_only }}
+        if: ${{ inputs.mode != 'Check code only' }}
         run: cargo clippy --locked --all-targets
         continue-on-error: true
       - name: Test
         run: cargo test --locked
       - name: Release build
-        if: ${{ !inputs.validation_only }}
+        if: ${{ inputs.mode != 'Check code only' }}
         run: cargo build --release --locked
       - name: Upload portable executable
-        if: ${{ !inputs.validation_only }}
+        if: ${{ inputs.mode != 'Check code only' }}
         uses: actions/upload-artifact@v4
         with:
           name: novalab-windows-x64
           path: target/release/novalab.exe
       - name: Prepare installer icon
-        if: ${{ !inputs.validation_only }}
+        if: ${{ inputs.mode != 'Check code only' }}
         shell: pwsh
         run: |
           # Generate independently of Cargo's cached, hashed OUT_DIR.
@@ -79,7 +77,7 @@ jobs:
           & "$env:RUNNER_TEMP\novalab-icon.exe" installer/novalab.ico
           if ($LASTEXITCODE -ne 0 -or !(Test-Path installer/novalab.ico)) { throw "Application icon generation failed" }
       - name: Build Windows installer
-        if: ${{ !inputs.validation_only }}
+        if: ${{ inputs.mode != 'Check code only' }}
         shell: pwsh
         run: |
           $candidates = @(
@@ -104,7 +102,7 @@ jobs:
       # Do not execute installers or uninstallers on a persistent personal runner.
       # Installation smoke testing requires an isolated disposable Windows environment.
       - name: Package checksums
-        if: ${{ !inputs.validation_only }}
+        if: ${{ inputs.mode != 'Check code only' }}
         shell: pwsh
         run: |
           Copy-Item target/release/novalab.exe dist/novalab.exe
@@ -113,16 +111,16 @@ jobs:
             "$hash  $($_.Name)" 
           } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - name: Upload installer
-        if: ${{ !inputs.validation_only }}
+        if: ${{ inputs.mode != 'Check code only' }}
         uses: actions/upload-artifact@v4
         with:
           name: novalab-installer-x64
           path: dist/*
           if-no-files-found: error
   development:
-    if: inputs.validation_only != true && github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/main' && inputs.release_draft != true) || github.ref == 'refs/heads/refactor/v0.10.0' || github.ref == 'refs/heads/stabilization/v0.11.0')
+    if: inputs.mode == 'Build and publish a test version' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    runs-on: ${{ fromJSON(inputs.runner == 'My computer (free)' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: write
     steps:
@@ -153,9 +151,9 @@ jobs:
           gh release create $tag $setup dist/novalab.exe dist/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --latest=false --title "Novalab Development $env:GITHUB_RUN_NUMBER" @notesArgs
           if ($LASTEXITCODE -ne 0) { throw "Development release failed" }
   release:
-    if: inputs.validation_only != true && (github.ref == 'refs/heads/publish/1.1' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_draft == true))
+    if: inputs.mode == 'Prepare an official release' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ${{ fromJSON(inputs.runner == 'self-hosted' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
+    runs-on: ${{ fromJSON(inputs.runner == 'My computer (free)' && '["self-hosted","Windows","X64"]' || '["windows-latest"]') }}
     permissions:
       contents: write
     steps:
