@@ -85,7 +85,7 @@ impl std::fmt::Display for Projection{
         f.write_str(match self{Self::Orthographic=>"Orthographique",Self::Perspective=>"Perspective"})
     }
 }
-pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>,pub projection:Projection}
+pub(crate) struct ModelView {pub mesh:Arc<Mesh>,pub camera:Camera,pub owner:Option<i64>,pub asset:i64,pub expanded:bool,pub mode:DisplayMode,pub styles:Vec<ModelStyle>,pub projection:Projection,pub section:super::section::Section}
 #[derive(Default)]
 pub(crate) struct Input {drag:Option<(mouse::Button,Point)>,model:Option<(Option<i64>,i64)>,touches:Vec<(iced::touch::Finger,Point)>}
 #[derive(Debug,Clone,Copy)]
@@ -163,14 +163,14 @@ impl shader::Program<ViewerEvent> for ModelView{
         None
     }
     fn draw(&self,_:&Input,_:mouse::Cursor,_:Rectangle)->Surface{
-        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection}
+        Surface{mesh:Arc::clone(&self.mesh),camera:self.camera,mode:self.mode,styles:self.styles.clone(),projection:self.projection,section:self.section}
     }
     fn mouse_interaction(&self,s:&Input,bounds:Rectangle,cursor:mouse::Cursor)->mouse::Interaction{
         if s.drag.is_some(){mouse::Interaction::Grabbing}else if cursor.is_over(bounds){mouse::Interaction::Grab}else{mouse::Interaction::default()}
     }
 }
 #[derive(Debug)]
-pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection}
+pub(crate) struct Surface{mesh:Arc<Mesh>,camera:Camera,mode:DisplayMode,styles:Vec<ModelStyle>,projection:Projection,section:super::section::Section}
 struct Buffers{source:Weak<Mesh>,vertices:wgpu::Buffer,indices:wgpu::Buffer,count:u32,edges:Option<wgpu::Buffer>}
 pub(crate) struct Gpu{
     pipeline:wgpu::RenderPipeline,transparent:wgpu::RenderPipeline,wire:wgpu::RenderPipeline,wire_transparent:wgpu::RenderPipeline,uniform:wgpu::Buffer,group:wgpu::BindGroup,
@@ -178,7 +178,7 @@ pub(crate) struct Gpu{
 }
 fn floats(values:&[f32])->Vec<u8>{values.iter().flat_map(|v|v.to_ne_bytes()).collect()}
 const STRIDE:usize=28;
-const CAMERA_BYTES:u64=(48+MAX_MODELS*16) as u64;
+const CAMERA_BYTES:u64=(64+MAX_MODELS*16) as u64;
 #[derive(Debug,Clone,Copy)]
 struct Draw{index:u32,first:u32,end:u32,alpha:f32,depth:f32}
 fn draw_ranges(mesh:&Mesh,camera:Camera,styles:&[ModelStyle])->Vec<Draw>{
@@ -300,6 +300,7 @@ impl shader::Primitive for Surface{
             center_x+2.0*c.pan[0]*w/size.width as f32,center_y-2.0*c.pan[1]*h/size.height as f32,
             span/size.width as f32,span/size.height as f32,if self.mode==DisplayMode::ScanColors{1.0}else{0.0},if self.projection==Projection::Perspective{1.0}else{0.0},0.0,0.0];
         let mut values=values.to_vec();
+        values.extend_from_slice(&self.section.uniform());
         for index in 0..MAX_MODELS{
             values.extend_from_slice(&self.styles.get(index).copied().unwrap_or_default().uniform());
         }
@@ -414,7 +415,7 @@ mod tests{
         let mut styles=vec![ModelStyle::default();3];styles[0].opacity=50;styles[2].visible=false;
         let d=draw_ranges(&m,c,&styles);
         assert_eq!(d.len(),2);assert_eq!(d[0].index,1);assert_eq!(d[1].index,0);assert_eq!(d[1].first,0);assert_eq!(d[1].end,3);
-        assert_eq!(CAMERA_BYTES,176);
+        assert_eq!(CAMERA_BYTES,192);
     }
     #[test]fn uniform_bytes_match_wgsl_layout(){
         let values=[1.0f32,0.0,1.0,0.0,0.0,0.0,0.5,0.5,0.0,0.0,0.0,0.0];

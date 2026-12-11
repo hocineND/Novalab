@@ -1,11 +1,12 @@
 // Native indexed mesh: smooth vertex normals, optional scan colors and line mode.
-struct Camera { rotation: vec4<f32>, screen: vec4<f32>, flags: vec4<f32>, styles: array<vec4<f32>, 8> };
+struct Camera { rotation: vec4<f32>, screen: vec4<f32>, flags: vec4<f32>, section: vec4<f32>, styles: array<vec4<f32>, 8> };
 @group(0) @binding(0) var<uniform> camera: Camera;
 struct Varying {
     @builtin(position) position: vec4<f32>,
     @location(0) view_position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) source_position: vec3<f32>,
 };
 fn rotate(p:vec3<f32>) -> vec3<f32> {
     let r=camera.rotation;
@@ -17,6 +18,7 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
     let v=rotate(p);
     var out:Varying;
     out.view_position=v;
+    out.source_position=p;
     out.normal=rotate(n);
     let style=camera.styles[min(member,7u)];
     let base=select(vec3<f32>(0.87,0.83,0.74),color.rgb,camera.flags.x>0.5);
@@ -27,6 +29,11 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
     out.position=vec4<f32>(camera.screen.xy*w+v.xy*camera.screen.zw,0.5-v.z*0.45,w);
     return out;
 }
+// Fragment-plane clipping adapted from polyscope-rs, MIT.
+// See THIRD_PARTY_POLYSCOPE.md for attribution and original shader.
+fn clipped(p:vec3<f32>) -> bool {
+    return dot(p,camera.section.xyz)-camera.section.w < 0.0;
+}
 @fragment fn fs_main(input:Varying) -> @location(0) vec4<f32> {
     let face=cross(dpdx(input.view_position),dpdy(input.view_position));
     let raw=select(face,input.normal,length(input.normal)>0.00001);
@@ -36,8 +43,11 @@ fn rotate(p:vec3<f32>) -> vec3<f32> {
     let fill=normalize(vec3<f32>(0.6,-0.25,1.0));
     let diffuse=max(dot(toward_view,light),0.0);
     let secondary=max(dot(toward_view,fill),0.0);
+    // Evaluate screen derivatives before divergent discard.
+    if clipped(input.source_position) { discard; }
     return vec4<f32>(input.color.rgb*(0.38+0.48*diffuse+0.14*secondary),input.color.a);
 }
 @fragment fn fs_wire(input:Varying) -> @location(0) vec4<f32> {
+    if clipped(input.source_position) { discard; }
     return vec4<f32>(input.color.rgb,input.color.a);
 }

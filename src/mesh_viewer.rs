@@ -6,6 +6,7 @@ mod ply;
 mod obj;
 pub(crate) mod gpu;
 pub(crate) mod scene;
+pub(crate) mod section;
 pub(crate) mod orientation_cube;
 pub fn parse(source:&Source)->Result<Mesh,String>{match source.format{Format::Stl=>stl::parse(source.bytes()),Format::Ply=>ply::parse(source.bytes()),Format::Obj=>obj::parse(source.bytes())}}
 use std::sync::Arc;

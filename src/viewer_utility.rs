@@ -13,6 +13,7 @@ struct Utility{
     camera:Camera,
     mode:DisplayMode,
     projection:Projection,
+    section:mesh_viewer::section::Section,
     generation:i64,
     loading:bool,
 }
@@ -25,6 +26,7 @@ enum Message{
     Mode(DisplayMode),
     Projection(Projection),
     Orient(&'static str),
+    Section(mesh_viewer::section::Event),
     Reset,
 }
 fn load(state:&mut Utility,path:PathBuf)->Task<Message>{
@@ -32,6 +34,7 @@ fn load(state:&mut Utility,path:PathBuf)->Task<Message>{
     let id=state.generation;
     let name=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
     state.mesh=None;
+    state.section=Default::default();
     state.name.clear();
     state.loading=true;
     state.status="Chargement du modèle…".into();
@@ -81,6 +84,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             if mode!=DisplayMode::ScanColors||state.mesh.as_ref().is_some_and(|m|m.colors().is_some()){state.mode=mode;}
         },
         Message::Projection(projection)=>state.projection=projection,
+        Message::Section(event)=>state.section.update(event),
         Message::Orient(name)=>state.camera.orient(name),
         Message::Reset=>state.camera=Camera::default(),
     }
@@ -98,13 +102,13 @@ fn view(state:&Utility)->Element<'_,Message>{
             .push(pick_list(vec![Projection::Orthographic,Projection::Perspective],Some(state.projection),Message::Projection));
         let surface:Element<'_,ViewerEvent>=iced::widget::shader(ModelView{
             mesh:mesh.clone(),camera:state.camera,owner:None,asset:state.generation,expanded:false,
-            mode:state.mode,styles:Vec::new(),projection:state.projection,
+            mode:state.mode,styles:Vec::new(),projection:state.projection,section:state.section,
         }).width(Length::Fill).height(Length::Fill).into();
         let viewport=container(surface.map(Message::Input)).width(Length::Fill).height(Length::Fill)
             .style(|_:&iced::Theme|iced::widget::container::Style{
                 background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()
             });
-        column![viewport,text(format!("{} · {} sommets · {} faces",state.name,mesh.positions().len(),mesh.triangles().len())).size(13),
+        column![mesh_viewer::section::controls(state.section).map(Message::Section),viewport,text(format!("{} · {} sommets · {} faces",state.name,mesh.positions().len(),mesh.triangles().len())).size(13),
             text("Clic droit : rotation · Clic gauche ou milieu : déplacement · Molette : zoom · Unités non confirmées").size(12)]
             .spacing(4).height(Length::Fill).into()
     }else{
