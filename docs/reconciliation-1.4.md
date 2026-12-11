@@ -2,7 +2,7 @@
 
 ## Branch ancestry and source audit (11 December 2026)
 
-The remote heads at the start were `main` d1f8628, `feature/1.3` 8a6473b and `feature/1.4` 78cedae. Both feature heads shared the earlier 1.3 foundation but had diverged: 29 commits were unique to 1.3 and seven to 1.4. `release/1.1` was already deleted remotely; its historical commit f970e72 remains in Git history. `main` had nine unique workflow/version commits. The 1.3 history has been merged into the local 1.4-based `dev` line with both parents retained; the current main workflow changes were already propagated into both feature heads. Branch deletion is deliberately deferred until archival tags and a validated release exist.
+The remote heads at the start were `main` d1f8628, `feature/1.3` 8a6473b and `feature/1.4` 78cedae. Both feature heads shared the earlier 1.3 foundation but had diverged: 29 commits were unique to 1.3 and seven to 1.4. `release/1.1` was already deleted remotely; its historical commit f970e72 remains in Git history. `main` had nine unique workflow/version commits. The published `dev` merge dc5707f retains all three branch heads as ancestors; fd75ae8 fixes responsive layout handling. Branch deletion is deliberately deferred until remote archival tags and interactive acceptance exist.
 
 | Area | Finding | Reconciliation / remaining gate |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The remote heads at the start were `main` d1f8628, `feature/1.3` 8a6473b and `fe
 | Integrations | 1.3 import policy was absent from 1.4; acceptance tests were moved to `tests/`. | Restored import policy and its module wiring; retained the 1.4 test module placement. Blender handoff is contextual in the order dossier. Direct exocad transfer remains unverified; technical JSON is explicitly a Novalab reference. |
 | Costing | Local recipes, stock mappings, production estimates and price recommendations exist, with incomplete inputs explicitly unknown. | Preserved the editors and added reception context. Actual consumption remains separately confirmed. Do not equate catalogue/CAD identity with physical stock. |
 | Accounts, permissions, backup | Both branches share local accounts, role checks and backup modules. | No schema reset. Tests and interactive Windows acceptance still required for regression claims. |
-| Updates and release | Run 161 built the installer, then release creation received HTTP 403. Retrying publication tried an artifact suffixed `.2` though the build uploaded `.1`. | The new workflow carries the actual artifact name from the build job to publication. It limits releases to `dev` and `main`, uses Cargo major/minor, and checks branch before Windows compilation. Repository token/release permissions still need a successful publication run. |
+| Updates and release | Run 161 built the installer, then release creation received HTTP 403. Retrying publication tried an artifact suffixed `.2` though the build uploaded `.1`. | The new workflow carries the actual artifact name from the build job to publication. It limits releases to `dev` and `main`, uses Cargo major/minor, and checks branch before Windows compilation. Run 164 successfully published the 1.4.164 development installer and SHA-256 manifest. Updater installation still needs testing on Windows. |
 
 ## Workflow acceptance checklist
 
@@ -22,4 +22,6 @@ For every feature, verify UI entry → message → permission check → business
 
 ## Release and branch gate
 
-Keep `feature/1.3` and `feature/1.4` until each head is protected by a remote archival tag and the `dev` merge has passed consolidated Windows checks. Keep historical Releases. `main` remains stable. Only after these gates, retire obsolete branches; never force-push `main` over development work.
+Run 163 passed Windows `cargo check --all-targets` and automated tests on fd75ae8. Run 164 passed tests, release compilation, Inno Setup packaging, checksum verification and GitHub publication. The development prerelease is `dev-build-164` with `Novalab-Setup-1.4.164-x64.exe` and `SHA256SUMS.txt`. This confirms build and publication, not real laboratory operation or vendor interoperability.
+
+Keep `feature/1.3` and `feature/1.4` until each head is protected by a remote archival tag and interactive Windows acceptance has been performed. Keep historical Releases. `main` remains stable. Only after these gates, retire obsolete branches; never force-push `main` over development work.
