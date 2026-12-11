@@ -917,3 +917,47 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
     }
     iced::widget::container(content.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel).into()
 }
+
+pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
+    use iced::widget::{column,container,pick_list};
+    use super::super::{theme,controls};
+    #[derive(Debug,Clone,PartialEq,Eq)]
+    struct Cabinet(i64,String);
+    impl std::fmt::Display for Cabinet{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.1)}}
+    let mut cabinets=std::collections::BTreeMap::new();
+    for o in &a.orders{cabinets.entry(o.dentist_id).or_insert_with(||o.dentist.clone());}
+    let choices:Vec<_>=cabinets.into_iter().map(|(id,name)|Cabinet(id,name)).collect();
+    let selected=choices.iter().find(|c|Some(c.0)==a.dossier_dentist).cloned();
+    let mut patients=column![text("Cabinet dentaire").size(theme::CAPTION),
+        pick_list(choices,selected,|c|Message::DossierDentist(c.0)).placeholder("Choisir un cabinet").width(Length::Fill).style(theme::dropdown),
+        controls::field("Référence patient ou commande",&a.search).on_input(Message::Search),
+        text("Références patient").size(theme::HEADING)].spacing(theme::SPACE);
+    let orders:Vec<_>=a.orders.iter().filter(|o|Some(o.dentist_id)==a.dossier_dentist).collect();
+    let mut refs=std::collections::BTreeSet::new();
+    for o in &orders{if !o.patient_ref.trim().is_empty()&&matches_query(&a.search,&[&o.patient_ref,&o.reference]){refs.insert(o.patient_ref.clone());}}
+    for patient in refs{
+        let selected=a.dossier_patient.as_ref()==Some(&patient);
+        patients=patients.push(button(text(patient.clone())).width(Length::Fill).style(if selected{theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(patient)));
+    }
+    let mut jobs=column![text("Travaux du cabinet").size(theme::HEADING)].spacing(theme::SPACE);
+    for o in orders.iter().filter(|o|a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)&&matches_query(&a.search,&[&o.patient_ref,&o.reference])){
+        let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
+        let title=items.iter().map(|p|p.kind.as_str()).collect::<Vec<_>>().join(" / ");
+        jobs=jobs.push(button(column![text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::BODY),
+            text(format!("{} · Patient : {}",o.reference,if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref})).size(theme::CAPTION),order_status(o)].spacing(4)).width(Length::Fill).style(if a.inspected_order==Some(o.id){theme::primary}else{theme::secondary}).on_press(Message::DossierOrder(o.id)));
+    }
+    let mut details=column![text("Détail du travail").size(theme::HEADING)].spacing(theme::SPACE);
+    if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
+        details=details.push(text(&o.reference).size(theme::TITLE)).push(text(format!("{} · {}",o.dentist,o.patient_ref))).push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION));
+        for p in &a.inspected_prostheses{
+            details=details.push(management_panel(column![text(&p.kind).size(theme::HEADING),text(format!("{} · FDI {}",p.material,p.teeth)),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {}",p.shade)),text(database::stage_label(&p.stage)).size(theme::BODY)].spacing(theme::SPACE)));
+        }
+        details=details.push(text("Fichiers numériques : consultez le dossier associé à la commande.").size(theme::CAPTION)).push(button("Boîte numérique").style(theme::secondary).on_press(Message::Navigate(crate::Page::DigitalInbox)));
+    }else{details=details.push(text("Sélectionnez un travail pour afficher sa prescription.").size(theme::CAPTION));}
+    let left=container(patients).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(2));
+    let middle=container(jobs).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(3));
+    let right=container(details).padding(theme::PAGE_PADDING).style(theme::panel).width(Length::FillPortion(4));
+    if a.window_width>=1100.0{body=body.push(row![left,middle,right].spacing(theme::SPACE));}
+    else{body=body.push(column![left,middle,right].spacing(theme::SPACE));}
+    body
+}

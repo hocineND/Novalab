@@ -79,6 +79,12 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let mut nav=column![].spacing(4).padding(8).width(Length::Fill);
     for group in super::shell::MAIN {
         if let Some(target)=group.destination(user.role,a.page){
+            if matches!(target,Page::Production|Page::Deliveries) {
+                let previous=if target==Page::Production{Page::Orders}else{Page::Production};
+                if crate::app::permissions::page_allowed(user.role,previous){
+                    nav=nav.push(row![iced::widget::Space::with_width(if a.compact_nav{23}else{29}),container(iced::widget::Space::with_height(10)).width(2).style(|t:&iced::Theme|iced::widget::container::Style{background:Some(t.extended_palette().background.strong.color.into()),..Default::default()})]);
+                }
+            }
             nav=nav.push(super::controls::navigation(group.label,group.icon,a.dark,group.contains(a.page),a.compact_nav,Message::Navigate(target)));
         }
     }
@@ -97,6 +103,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let page_header=super::controls::page_header(page_title,super::controls::icon_action("Actualiser","refresh",a.dark,Some(Message::Refresh)));
     let mut body=column![].spacing(theme::SECTION);
     body=match a.page {
+        Page::Dossiers=>pages::workspace::dossiers(a,body),
         Page::DigitalInbox=>digital_inbox(a,body),
         Page::Home=>pages::workspace::home(a,body),
         Page::Agenda=>pages::workspace::agenda(a,body),

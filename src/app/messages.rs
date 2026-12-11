@@ -1,7 +1,7 @@
 use crate::auth::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) enum Page { #[default] Home, DigitalInbox, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Notifications, Agenda, About, Appearance }
+pub(crate) enum Page { #[default] Home, Dossiers, DigitalInbox, Dentists, Orders, Production, Catalogue, Deliveries, Invoices, Payments, Settings, Prices, Expenses, Statistics, Stock, Personnel, Accounts, Audit, MyAccount, Notifications, Agenda, About, Appearance }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum OrderFilter { #[default] All, Overdue, Today, Ready, Delivered }
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
@@ -12,6 +12,7 @@ impl std::fmt::Display for StockFilter{
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     WindowResized(f32),
+    DossierDentist(i64), DossierPatient(String), DossierOrder(i64),
     ReviewCadCatalogue, CadCatalogueReviewed(u64,Result<Option<(crate::integrations::catalogue::inventory_mapping::CatalogueReview,Vec<crate::database::CadStockChoice>)>,String>),
     CadMappingWork(String), CadMappingMaterial(String), CadMappingStock(crate::database::CadStockChoice), CadMappingEvidence(String), SaveCadMapping, ClearCadMapping,
     RequestCadLaunch(usize), ConfirmCadLaunch, CancelCadLaunch,

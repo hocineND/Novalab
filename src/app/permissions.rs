@@ -3,7 +3,7 @@ use super::{Page,Message};
 
 pub(crate) fn page_allowed(role:Role,page:Page)->bool {
     role==Role::Admin || matches!(page,Page::MyAccount|Page::Notifications|Page::About|Page::Appearance|Page::DigitalInbox) || match role {
-        Role::Secretary=>matches!(page,Page::Home|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments|Page::Agenda),
+        Role::Secretary=>matches!(page,Page::Home|Page::Dossiers|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments|Page::Agenda),
         Role::Technician=>matches!(page,Page::Home|Page::Production|Page::Stock),
         Role::Admin=>true
     }
@@ -15,6 +15,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)|Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>true,
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::ShowMoreRecords|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact|Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::IdentityName(_)|Message::IdentityFunction(_)|Message::SubmitIdentity|Message::MarkNoticeRead(_)=>true,
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
+        Message::DossierDentist(_)|Message::DossierPatient(_)|Message::DossierOrder(_)=>role==Role::Secretary,
         Message::HomeNewOrder|Message::HomeInvoice(_)=>role==Role::Secretary,
         Message::HomeOpenOrder(_,_,page)=>page_allowed(role,*page)&&matches!(page,Page::Orders|Page::Production|Page::Deliveries),
         Message::HomeStock(_)=>role==Role::Technician,
@@ -57,6 +58,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
         Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>matches!(page,Page::Orders|Page::Production),
         Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)=>page==Page::DigitalInbox,
+        Message::DossierDentist(_)|Message::DossierPatient(_)|Message::DossierOrder(_)=>page==Page::Dossiers,
         Message::RepeatOrder(..)=>page==Page::Orders,
         Message::ShowMoreRecords=>matches!(page,Page::Orders|Page::Production|Page::Deliveries|Page::Stock|Page::Invoices|Page::Payments),
         Message::HomeNewOrder|Message::HomeOpenOrder(_,_,_)|Message::HomeStock(_)|Message::HomeInvoice(_)=>page==Page::Home,

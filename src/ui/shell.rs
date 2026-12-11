@@ -33,6 +33,7 @@ const SETTINGS:Group=Group{label:"Paramètres",icon:"settings",pages:&[
 ]};
 pub(super) const MAIN:&[Group]=&[
     Group{label:"Accueil",icon:"home",pages:&[(Page::Home,"home","Accueil")]},
+    Group{label:"Dossiers",icon:"folder",pages:&[(Page::Dossiers,"folder","Dossiers")]},
     Group{label:"Commandes",icon:"list",pages:&[(Page::Orders,"list","Commandes")]},
     Group{label:"Production",icon:"tooth",pages:&[(Page::Production,"tooth","Production")]},
     Group{label:"Livraisons",icon:"truck",pages:&[(Page::Deliveries,"truck","Livraisons")]},
@@ -54,7 +55,7 @@ pub(super) fn section_tabs(group:Group,role:Role,current:Page,dark:bool)->Elemen
 }
 pub(super) fn page_title(page:Page)->&'static str{
     match page{
-        Page::DigitalInbox=>"Boîte numérique",Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",
+        Page::Dossiers=>"Dossiers",Page::DigitalInbox=>"Boîte numérique",Page::Home=>"Accueil",Page::Dentists=>"Dentistes",Page::Orders=>"Commandes",
         Page::Production=>"Production",Page::Catalogue=>"Catalogue",Page::Deliveries=>"Livraisons",
         Page::Invoices=>"Facturation",Page::Payments=>"Règlements",Page::Settings=>"Général et données",
         Page::Prices=>"Tarifs clients",Page::Expenses=>"Dépenses",Page::Statistics=>"Statistiques financières",
