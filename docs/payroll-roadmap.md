@@ -1,0 +1,195 @@
+# Novalab — Paie & charges sociales (Algeria)
+
+**Status:** future design proposal; not implemented or legally certified.  
+**Priority:** after the architectural refactoring (R1–R6). Do not start payroll during R1.  
+**Target:** small Algerian dental laboratories; native Windows, Rust, Iced, SQLite, French UI, offline-first, lightweight. Release number to be decided later.
+
+## 1. Product scope and navigation
+
+Extend the existing Personnel workspace rather than create a separate ERP or duplicate employee identities.
+
+| Section | Purpose |
+| --- | --- |
+| Employés | Existing employee identity, qualifications and production assignments |
+| Contrats | Effective-dated employment terms and remuneration |
+| Présences & congés | Work time, absences, overtime and leave |
+| Paie | Monthly calculation, review, approval and payslips |
+| Déclarations | CNAS and DGI reporting and export preparation |
+| Coûts du personnel | Employer cost and productive-hour labour rates |
+
+Maintain one personnel identity and employment history. Separate an employee's payroll permissions from access to production, even when the employee also has an application account.
+
+## 2. Reference materials and statutory research
+
+The owner supplied the following private working references, retained outside the public repository:
+
+- Historical salary workbook and 2023 payslip examples: workflow, recurring components and presentation; not evidence of legally correct calculations.
+- DGI IRG 2022 table and user manual: historical reference values and documented calculator use.
+- Supplied Java source (`irg_f.java`, titled IRG 2020 in its GUI) and executable: reference implementation to compare against legislation and official tables. The source is Java, not JavaScript; do not assume the source and executable are identical or their results correct.
+- Annual individual income declaration G1 spreadsheet: distinguish it from employer payroll declarations.
+- Online 2026 Algerian payslip workbook: configurable fiscal parameters, absences, overtime, bonuses, employee/employer contributions and total employer cost. Its formulas and legal assumptions require independent review.
+
+Use official DGI, CNAS and Journal officiel publications as authoritative references. Record publication, legal article, effective period, scope and verification date for each rule. Verify the legal status and reuse rights of all reference materials before extracting or redistributing data. No dependency on Java, Excel, or the supplied executable; do not execute or bundle the executable.
+
+**Research candidates, not approved defaults:**
+
+| Item | Working reference to verify |
+| --- | --- |
+| SNMG | 24,000 DA from January 2026; verify decree and applicability |
+| Standard working time | 40 hours/week; 173.33 monthly reference hours where applicable |
+| Overtime | Minimum premium of 50% where applicable |
+| General social contributions | 9% employee, 25% employer, 0.5% social works; verify bases, exceptions, minimums and allocation |
+| Monthly IRG exemption | Taxable income up to 30,000 DA under the relevant rules |
+| First IRG abatement | 40%, subject to statutory monthly limits |
+| Additional abatements | General and eligible special categories; verify income thresholds, formulas and rounding |
+| Non-monthly remuneration | Verify the separate applicable withholding regime |
+| Allowances | Verify separate CNAS and IRG treatment for meals, transport, reimbursements and other benefits |
+
+Do not silently apply 2022 rules to 2026 or later. Resolve discrepancies between historical payslips, spreadsheet formulas and official tables. Verify contribution floors, caps if applicable, exemptions, remuneration classification, employment categories, declarations and rounding. Record unresolved questions as blockers. Unverified rule versions must not be used to approve live payroll.
+
+## 3. Monthly workflow
+
+1. **Ouvrir la période:** retrieve employees with active contracts for the selected period; carry forward recurring components and effective terms.
+2. **Saisir les variables:** record hours, absences, leave, overtime, exceptional bonuses and deductions. Do not copy one-off variables automatically into the next month.
+3. **Calculer:** deterministic preview of gross salary, contribution bases, deductions, tax, net due and employer costs, with rule version.
+4. **Contrôler:** identify incomplete inputs, invalid contracts, inconsistent bases and unusual changes compared with the preceding period; show explainable calculation details.
+5. **Valider et clôturer:** authorized explicit approval; freeze inputs, applied rule version, results and audit record.
+6. **Payer et déclarer:** create individual payslips, track payments and prepare statutory reporting. Approval, payment and filing are distinct statuses.
+
+Allow authorized corrections through linked correction records; do not overwrite validated historical payroll. Prevent duplicate payroll runs for the same employee and period. Provide explicit review of retroactive contract or rule changes.
+
+## 4. Native interface proposal
+
+Reuse existing theme, form controls, cards, PDF viewer, printing, notifications, accessibility and responsive conventions. One workspace under Personnel, not additional permanent main-navigation entries.
+
+- Period selector with overview: active employees, calculations ready, missing information, validated payroll, amounts due and paid.
+- Employee list with search and status, selected employee's salary inputs and calculation detail.
+- Recurring remuneration from contracts, editable monthly variables, and visible bases and breakdowns.
+- Calculation trace: gross, CNAS base, employee contributions, taxable income, IRG, other deductions, net due, employer contributions and total employer cost.
+- Clear simulation vs validated status; preview payslip before approval, explicit save/confirm, clear warnings and correction workflow.
+- On narrow windows, stack sections; use contextual toolbars and scrollbars only where needed.
+- Protect compensation totals and salary details from unauthorized users.
+
+Illustrative synthetic payroll example (not a legal calculation or acceptance fixture):
+
+| Input or result | DA |
+| --- | ---: |
+| Base salary | 60,000.00 |
+| Performance bonus | 5,000.00 |
+| Meal allowance | 3,000.00 |
+| Transport allowance | 2,000.00 |
+| Gross | 70,000.00 |
+| Assumed social base | 65,000.00 |
+| Employee contribution at 9% | 5,850.00 |
+| Assumed taxable income | 64,150.00 |
+| Employer contributions at assumed 25% + 0.5% | 16,575.00 |
+| Illustrative employer cost before other obligations | 86,575.00 |
+
+The example assumes the allowances are excluded from the social base but included in taxable pay; that assumption is not legally established. IRG and net pay must be calculated using verified rules, not copied from an unverified spreadsheet or prototype.
+
+## 5. Salary rubric catalogue
+
+Define stable internal codes and structured classifications rather than hardcoding one payslip layout.
+
+| Proposed code | Rubrique | Calculation basis |
+| --- | --- | --- |
+| R100 | Salaire de base | Monthly or hourly |
+| R110 | Absences | Days or hours |
+| R120 | Heures supplémentaires | Hours and applicable premium |
+| R130 | Prime de rendement | Fixed or percentage |
+| R140 | Prime d'ancienneté | Applicable rule |
+| R200 | CNAS salarié | Statutory contribution |
+| R300 | Panier | Daily/monthly |
+| R310 | Transport | Daily/monthly |
+| R400 | IRG | Statutory tax |
+| R500 | Prime exceptionnelle | Applicable non-monthly treatment |
+| R600 | Allocations familiales | Eligibility and payment responsibility |
+| R700 | Acompte sur salaire | Payment reconciliation |
+
+Each rubric has an effective-dated identity, description, earning/deduction/reimbursement type, recurring or exceptional frequency, calculation method, CNAS treatment, IRG treatment, statutory source and validation state. Classification depends on legal substance, not the label. Distinguish employer-paid amounts from benefits merely administered on behalf of another body. Limit customization to valid, reviewed combinations; never permit silent overrides of statutory rules.
+
+## 6. Production costing integration
+
+Reuse the existing personnel/resource costing, production plans, actual usage and historical rate records.
+
+- Calculate total employer cost using the validated payroll plus any applicable employer obligations. Distinguish payroll expense, employee withholding liabilities and employer charges.
+- Derive a reviewed labour rate from employer cost and eligible productive hours, not simply paid contractual hours. Account for leave, training, downtime and administrative activities; define a consistent allocation period and method.
+- Keep planned and actual labour rates separate. Approve an effective-dated rate snapshot before using it in production estimates or actual cost records.
+- Allocate labour to recorded production time. Do not expose individual salary details to production users.
+- Avoid double counting payroll expenses and allocated production costs in financial reporting.
+- Historical recorded costs must remain unchanged after salary increases or payroll corrections; use explicit adjustments when necessary.
+
+Illustration: 86,575 DA monthly employer cost / 120 productive hours = approximately 721.46 DA/hour; 90 minutes of production = 1,082.19 DA. These are synthetic inputs, not verified legal payroll outputs.
+
+## 7. Documents and declarations
+
+| Output | Proposed support |
+| --- | --- |
+| Bulletin de paie | Individual monthly PDF |
+| Livre de paie | Consolidated payroll register |
+| État des salaires | Monthly employee summary |
+| G50 | Applicable IRG withholding reporting data |
+| G29 | Employer annual salary declaration |
+| DAC | CNAS contribution declaration |
+| DAS | Annual CNAS salary declaration |
+| Attestation de salaire | Employee certificate |
+| État des paiements | Salary payment reconciliation |
+
+Verify official forms, mandatory fields, submission deadlines, filing frequencies, employer eligibility, electronic formats and retention requirements before implementation. G1 is an individual income declaration, not a substitute for an employer declaration.
+
+Initial scope: native printable PDFs and reviewed exports; no automatic government-portal submission. Track preparation/export and user-confirmed filing separately. Reconcile totals with approved payroll and contribution liabilities.
+
+## 8. Technical architecture
+
+```text
+Existing Personnel + effective-dated contracts + time/attendance
+                         |
+     Versioned fiscal and social rules + salary rubrics
+                         |
+            Pure deterministic Rust payroll engine
+                         |
+        SQLite approved payroll snapshots + audit trail
+                         |
+       PDF documents / declaration exports / labour rates
+                         |
+          Existing production costing and finance
+```
+
+- Pure computation module independent of Iced, SQLite and network access. No embedded web UI, Java runtime or external calculator.
+- Integer centimes for storage; checked arithmetic and exact rational/fixed-point intermediate rates with legally specified rounding stages. Avoid binary floating point for fiscal results.
+- Effective-dated rules and version identifiers; prevent overlapping ambiguous active versions. Missing rules block approval.
+- Conceptual data entities: employment terms, payroll rubrics, rule versions, attendance records, periods, payroll runs, line items, approved snapshots, payment events, correction links and declaration records. Final schema depends on existing personnel/costing architecture after R1–R6; reuse existing tables where appropriate.
+- Atomic validation, idempotent calculation and record creation, explicit correction/reversal, audit and reconciliation.
+- Payroll-specific role permissions enforced in handlers, database operations, exports and UI. Separate viewing, editing, approving, payment recording and declaration access as appropriate to a small lab. Verify session and permissions before sensitive operations.
+- Protect backups, exports and payroll files; verify recovery, migration and access controls. Never write sensitive information into logs, public issues, source fixtures or the repository.
+
+## 9. Development roadmap (P — Paie)
+
+| Phase | Deliverable and completion gate |
+| --- | --- |
+| P1 — Legal research | Verified effective-dated rule matrix, official references, declaration requirements, approved synthetic/reference test cases and unresolved questions. |
+| P2 — Calculation engine | Pure Rust IRG, CNAS and employer-cost calculations, classification and rounding; validated against reference values and independently calculated cases. |
+| P3 — Contracts | Integrate employment terms and remuneration history with the existing Personnel identity; effective dates and migration tests. |
+| P4 — Time and attendance | Attendance, absences, leave and overtime; validated period inputs and applicable labour rules. |
+| P5 — Rubrics | Structured, reviewed earnings, deductions, allowances and recurring/exceptional components; prevent illegal combinations. |
+| P6 — Monthly workspace | Batch preview, editable variables, explanation of results, missing-input checks and clear status. |
+| P7 — Approval and corrections | Explicit approval/closing, immutable snapshots, authorization, duplicate prevention and linked corrections. |
+| P8 — Documents | Native PDF payslips, payroll register, certificates and print/export acceptance. |
+| P9 — Payment | Amount due, advances, partial or full payment records, reversals and financial reconciliation. |
+| P10 — Declarations | Verify and implement applicable DGI/CNAS reporting formats and totals; reviewed exports, no automatic filing. |
+| P11 — Cost integration | Reviewed effective labour rates connected to existing production costing; no double counting or historical mutation. |
+| P12 — Acceptance | Security, regression, migration, backup/restore and Windows tests; Algerian payroll professional review and pilot validation before release. |
+
+### P1/P2 test strategy
+
+Use the supplied historical DGI table as a candidate numerical regression reference after verifying provenance and reuse rights. Extract relevant numeric cases in a reproducible manner; do not commit the original PDF or Java/executable. Use independently derived synthetic fixtures where necessary.
+
+Test threshold boundaries (including immediately below, at and above each threshold), first and additional abatements, special category eligibility, high incomes, zero and invalid inputs, fractional values, rounding and contribution bases. Verify the historic reference formula separately from any current rule version. Compare mismatches against primary legal sources rather than assuming the old software is correct. Include monthly versus exceptional remuneration, contribution-floor cases, period transitions, retroactive corrections, and reconciliation. The original historical payslips contain private employee information and are not authoritative test data.
+
+## 10. Scope and release boundaries
+
+Initial scope excludes biometric attendance, full general ledger/accounting ERP, automated bank transfers, government portal automation and complex enterprise HR management. Do not introduce additional runtime dependencies without a demonstrated need. No live payroll until applicable legal rules and outputs are reviewed and validated by a qualified Algerian payroll professional.
+
+Development remains on dev, with coherent batches, one validation per batch, concise progress checkpoints and no unvalidated stable merge. Do not start P1 while R1–R6 remain active unless the owner explicitly changes priorities.
+
+**Privacy:** the repository is public. Do not upload original owner-supplied payroll files, personal names, social security numbers, private identifiers, employee records, executable or proprietary source. Only public legal references, independently written code, appropriately licensed data and synthetic or genuinely anonymized fixtures may enter the repository.
