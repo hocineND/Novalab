@@ -46,6 +46,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         .height(if a.mesh_expanded{Length::Fill}else{Length::Fixed(400.0)}))
         .width(Length::Fill).style(|_:&iced::Theme|iced::widget::container::Style{background:Some(iced::Color::from_rgb8(26,34,45).into()),..Default::default()});
     let mut panel=column![header,tools].spacing(6).width(Length::Fill).height(if a.mesh_expanded{Length::Fill}else{Length::Shrink});
+    if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(theme::CAPTION));}
     if a.mesh_inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,a.mesh_measurement).map(tool));}
     panel=panel.push(viewport);
     if a.mesh_section.contour_active(){

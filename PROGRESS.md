@@ -1,5 +1,5 @@
 # R1 — Dossier maître
-- Completed (source candidate): NV.6b explicit PNG/JPEG UV texture for a single local OBJ, bounded decoder, per-corner UV seams, lazy GPU upload and show/hide/remove. Existing geometry path preserved.
-- Validation: last verified Windows compile/tests df1bf53 (48852644935); all newer candidates uncompiled. Added UV and texture validation tests.
-- Next: validate current dev, then NV.6c sample-based spline/DCM investigation and NV.7 mesh diagnostics.
-- Blockers: no local Windows compiler or dispatch; shader/runtime and real lab texture samples needed; no automatic MTL or multi-texture support. No release.
+- Completed (source candidate): NV.6c bounded degree 1–3 non-rational OBJ Bézier/B-spline tessellation, existing curve toggle and unsupported-geometry warning in both hosts.
+- Validation: last verified Windows compile/tests df1bf53 (48852644935); newer candidates uncompiled. Added spline math, limits and relative-index regression tests.
+- Next: validate current dev, then NV.7 on-demand mesh integrity diagnostics; NV.9 performance and Windows acceptance.
+- Blockers: no local Windows compiler/dispatch; proprietary DCM and rational/surface splines require documented reader and actual samples. No release.

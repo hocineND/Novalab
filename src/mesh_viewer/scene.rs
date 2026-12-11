@@ -37,6 +37,7 @@ pub(crate) struct Assembly{
     positions:Vec<[f64;3]>,
     triangles:Vec<[u32;3]>,
     curves:Vec<[u32;2]>,
+    curve_warning:bool,
     colors:Vec<[u8;3]>,
     models:usize,
     members:Vec<MemberRange>,
@@ -58,12 +59,13 @@ impl Assembly{
         self.members.push(MemberRange{first,end:(self.triangles.len()*3) as u32,curve_first,curve_end:(self.curves.len()*2) as u32,center:mesh.bounds().center()});
         if let Some(colors)=mesh.colors(){self.colors.extend_from_slice(colors);}
         else{self.colors.extend(std::iter::repeat(tint).take(mesh.positions().len()));}
+        self.curve_warning|=mesh.curve_warning;
         self.models+=1;Ok(())
     }
     pub(crate) fn finish(self)->Result<Mesh,String>{
         if self.models<2{return Err("Sélectionnez au moins deux modèles.".into());}
         let mut mesh=Mesh::new(self.positions,self.triangles)?.with_colors(self.colors)?.with_curves(self.curves)?;
-        mesh.members=self.members;Ok(mesh)
+        mesh.members=self.members;mesh.curve_warning=self.curve_warning;Ok(mesh)
     }
 }
 #[cfg(test)]

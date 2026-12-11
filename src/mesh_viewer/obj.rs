@@ -23,11 +23,13 @@ pub(super) fn parse(bytes:&[u8])->Result<Mesh,String>{
     let mut colors:Option<Vec<[u8;3]>>=None;
     let mut texcoords=Vec::<Option<[f32;2]>>::new();
     let mut face_uv=Some(Vec::<[[f32;2];3]>::new());
+    let mut splines=super::spline::Parser::default();
     for line in bytes.split(|&b|b==b'\n'){
         if line.len()>MAX_LINE{return Err(INVALID.into());}
         let line=std::str::from_utf8(line).map_err(|_|INVALID)?;
         let mut words=line.split_ascii_whitespace();
         let Some(kind)=words.next()else{continue};
+        if splines.record(kind,words.clone(),&positions,curves.len()){continue;}
         match kind{
             "#"=>continue,
             "v"=>{
@@ -95,12 +97,15 @@ pub(super) fn parse(bytes:&[u8])->Result<Mesh,String>{
                 }
                 if count<2{return Err(INVALID.into());}
             },
-            // Free-form curv/surf records and external references are not evaluated.
+            // External references are never evaluated.
             "vn"|"o"|"g"|"s"|"usemtl"|"mtllib"=>{},
             _=>{},
         }
     }
+    let warning=splines.finish(&mut positions,&mut curves);
+    if let Some(rgb)=&mut colors{rgb.resize(positions.len(),[222,212,189]);}
     let mut mesh=Mesh::new(positions,triangles)?.with_curves(curves)?;
+    mesh.curve_warning=warning;
     if let Some(colors)=colors{mesh=mesh.with_colors(colors)?;}
     if let Some(uv)=face_uv{if !uv.is_empty(){mesh=mesh.with_uv(uv)?;}}
     Ok(mesh)
@@ -133,6 +138,15 @@ mod tests{
         assert_eq!(mesh.colors().unwrap(),&[[255,0,0],[0,128,255],[222,212,189]]);
         assert_eq!(mesh.curves(),&[[0,1],[1,2]]);
         assert!(parse(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1 4").is_err());
+    }
+    #[test]fn spline_sampling_keeps_obj_relative_indices_and_uv_faces(){
+        let mesh=parse(b"v 0 0 0\nv 0 2 0\nv 2 2 0\nv 2 0 0\ncstype bezier\ndeg 3\ncurv 0 1 1 2 3 4\nparm u 0 1\nend\nf -4 -3 -2\n").unwrap();
+        assert_eq!(mesh.triangles(),&[[0,1,2]]);
+        assert_eq!(mesh.curves().len(),24);
+        assert_eq!(mesh.positions()[16],[1.,1.5,0.]);
+        assert!(!mesh.curve_warning);
+        let mesh=parse(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\ncstype rat bspline\ndeg 3\ncurv 0 1 1 2 3\nend\n").unwrap();
+        assert!(mesh.curves().is_empty());assert!(mesh.curve_warning);
     }
     #[test]fn rejects_bad_indices_nonfinite_and_limits(){
         for input in [b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 2 3".as_slice(),b"v NaN 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3",b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 4"]{assert!(parse(input).is_err());}

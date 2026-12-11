@@ -4,6 +4,7 @@ use sha2::{Digest,Sha256};
 mod stl;
 mod ply;
 mod obj;
+mod spline;
 pub(crate) mod gpu;
 pub(crate) mod scene;
 pub(crate) mod section;
@@ -81,6 +82,7 @@ pub struct Mesh{
     colors:Option<Vec<[u8;3]>>,
     curves:Vec<[u32;2]>,
     uv:Option<Vec<[[f32;2];3]>>,
+    pub(crate) curve_warning:bool,
     pub(crate) members:Vec<scene::MemberRange>,
 }
 impl Mesh{
@@ -96,7 +98,7 @@ impl Mesh{
         for t in &triangles{
             if t.iter().any(|&i|i as usize>=positions.len())||t[0]==t[1]||t[1]==t[2]||t[0]==t[2]{return Err("Indice de triangle invalide.".into());}
         }
-        Ok(Self{positions,triangles,bounds,colors:None,curves:Vec::new(),uv:None,members:Vec::new()})
+        Ok(Self{positions,triangles,bounds,colors:None,curves:Vec::new(),uv:None,curve_warning:false,members:Vec::new()})
     }
     pub fn with_colors(mut self,colors:Vec<[u8;3]>)->Result<Self,String>{if colors.len()!=self.positions.len(){return Err("Couleurs de sommet incohérentes.".into());}self.colors=Some(colors);Ok(self)}
     pub(crate) fn with_curves(mut self,curves:Vec<[u32;2]>)->Result<Self,String>{

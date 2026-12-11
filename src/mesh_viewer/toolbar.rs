@@ -44,7 +44,7 @@ pub(crate) fn controls(state:State)->Element<'static,Event>{
         icon("mesh_measure","Mesurer (modèle unique et opaque)",d,state.measurement.enabled,state.can_measure.then_some(Event::Measure(measurement::Event::Toggle)))
     ].spacing(2).align_y(Alignment::Center);
     if state.has_curves{
-        tools=tools.push(icon("mesh_curves","Afficher les polylignes",d,o.curves,Some(Event::Inspect(inspection::Event::Curves(!o.curves)))));
+        tools=tools.push(icon("mesh_curves","Afficher les courbes et polylignes",d,o.curves,Some(Event::Inspect(inspection::Event::Curves(!o.curves)))));
     }
     let current=gpu::current_orientation(state.camera.yaw,state.camera.pitch);
     let views=pick_list(gpu::VIEWS.to_vec(),(current!="Libre").then_some(current),Event::Orient).placeholder("Vue libre");

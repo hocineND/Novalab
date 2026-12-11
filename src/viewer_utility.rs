@@ -302,6 +302,7 @@ fn view(state:&Utility)->Element<'_,Message>{
             }
             panel=panel.push(bar);
         }
+        if mesh.curve_warning{panel=panel.push(text("Certaines courbes ou surfaces libres ne sont pas prises en charge.").size(12));}
         if state.inspection.bounds{panel=panel.push(toolbar::dimensions(mesh,state.measurement).map(Message::Toolbar));}
         panel.push(row![workspace,models_panel(state)].spacing(8).height(Length::Fill))
             .push(text(format!("{} modèle(s) · {} sommets · {} faces",state.models.len(),mesh.positions().len(),mesh.triangles().len())).size(13))
