@@ -1030,7 +1030,19 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
         .push(management_panel(column![text(if database::INSPECTION_CATEGORIES.contains(&a.catalog.ref_category.as_str()){"Modifier les observations prédéfinies"}else{"Référentiel du laboratoire"}).size(18),
             text("Suggestions de prescription, indépendantes des tarifs. Les dossiers existants gardent leurs valeurs.").size(theme::CAPTION),
             pick_list(database::CATEGORIES.iter().map(|s|s.to_string()).collect::<Vec<_>>(),(!a.catalog.ref_category.is_empty()).then(||a.catalog.ref_category.clone()),Message::ReferenceCategory).padding(crate::ui::theme::FIELD_PADDING).text_size(crate::ui::theme::BODY).style(crate::ui::theme::dropdown).placeholder("Catégorie").width(Length::Fill),
-            crate::ui::controls::labelled("Libellé",crate::ui::controls::field("",&a.catalog.ref_label).on_input(Message::ReferenceLabel)),
+            if a.catalog.ref_category==database::DEFAULT_ZIRCONIA_CATEGORY {
+                let products=crate::product_templates::TEMPLATES.iter().filter(|t|t.identity().material=="Zircone").collect::<Vec<_>>();
+                let names=products.iter().map(|t|format!("{} — {}",t.brand,t.name)).collect::<Vec<_>>();
+                let selected=products.iter().position(|t|t.key==a.catalog.ref_label).map(|i|names[i].clone());
+                let choices=products.iter().zip(names.iter()).map(|(t,n)|(n.clone(),t.key.to_owned())).collect::<Vec<_>>();
+                let field:iced::Element<'_,Message>=column![
+                    text("Choisissez un produit. Une seule préférence active est nécessaire ; archivez les anciennes préférences.").size(theme::CAPTION),
+                    pick_list(names,selected,move |name|Message::ReferenceLabel(choices.iter().find(|(n,_)|n==&name).map(|(_,k)|k.clone()).unwrap_or_default())).placeholder("Produit de zircone").width(Length::Fill).style(theme::dropdown),
+                    button("Amann Girrbach — Ceramill Zolid Bion").style(theme::secondary).on_press(Message::ReferenceLabel("seed-195".into()))
+                ].spacing(theme::SPACE).into();field
+            }else{
+                let field:iced::Element<'_,Message>=crate::ui::controls::labelled("Libellé",crate::ui::controls::field("",&a.catalog.ref_label).on_input(Message::ReferenceLabel)).into();field
+            },
             crate::ui::controls::save_actions(a.dark,Some(("Annuler",Some(Message::CancelReference))),if a.catalog.ref_edit.is_some(){"Enregistrer"}else{"Ajouter au référentiel"},(!a.catalog.ref_label.trim().is_empty()&&!a.catalog.ref_category.is_empty()).then_some(Message::SaveReference))]));
     let entries:Vec<_>=a.catalog.dental_references.iter().filter(|e|(a.catalog.ref_category.is_empty()||a.catalog.ref_category==e.category)&&(Some(e.id)==a.catalog.ref_edit||matches_query(&a.search,&[&e.category,&e.label]))).collect();
     body=body.push(crate::ui::controls::field("Rechercher dans le référentiel",&a.search).on_input(Message::Search))
@@ -1038,7 +1050,7 @@ pub(crate) fn catalogue<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
     let mut list=column![];
     if entries.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucune référence","Modifiez la catégorie ou la recherche."));}
     for e in entries{
-        list=list.push(management_row(row![column![text(&e.label).size(theme::BODY),text(&e.category).size(theme::CAPTION)].width(Length::Fill),
+        list=list.push(management_row(row![column![text(if e.category==database::DEFAULT_ZIRCONIA_CATEGORY{crate::product_templates::get(&e.label).map(|t|format!("{} — {}",t.brand,t.name)).unwrap_or_else(||e.label.clone())}else{e.label.clone()}).size(theme::BODY),text(&e.category).size(theme::CAPTION)].width(Length::Fill),
             management_status(if e.active{"Actif"}else{"Archivé"},if e.active{Tone::Success}else{Tone::Neutral}),
             crate::ui::controls::icon_action("Modifier le référentiel","edit",a.dark,Some(Message::EditReference(e.id))),
             button(if e.active{"Archiver"}else{"Réactiver"}).style(crate::ui::theme::quiet).on_press(Message::ReferenceActive(e.id,!e.active))]));
