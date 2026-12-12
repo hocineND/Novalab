@@ -524,6 +524,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         _=>None,
     };
     if let Some((order,id))=preview_request{
+        if order.is_none(){a.digital_selected=None;a.digital_discard=None;a.digital_target=None;a.digital_target_job=None;}
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
@@ -1609,7 +1610,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.digital_selected=None;a.digital_target=None;a.digital_discard=None;a.digital_preview=None;
             a.digital_preview_job=None;a.digital_target_job=None;a.mesh_expanded=false;
         },
-        Message::RequestDigitalDiscard(asset)=>{if a.digital_job.is_some()||a.digital_preview_job.is_some(){a.message="Attendez la fin de l’import ou de l’aperçu.".into();return;}if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){a.digital_discard=Some(asset);}},
+        Message::RequestDigitalDiscard(asset)=>{if a.digital_job.is_some()||a.digital_preview_job.is_some(){a.message="Attendez la fin de l’import ou de l’aperçu.".into();return;}if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=None;a.digital_target=None;a.digital_target_job=None;a.digital_discard=Some(asset);}},
         Message::CancelDigitalDiscard=>a.digital_discard=None,
         Message::ConfirmDigitalDiscard=>{
             if let Some(asset)=a.digital_discard.take(){
@@ -1622,7 +1623,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 }
             }
         },
-        Message::SelectDigitalAsset(asset)=>{a.digital_target_job=None;if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target_page=0;a.digital_target_more=false;a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_target_page(p,account,"",0){Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_more=more;},Err(e)=>a.message=e}}}},
+        Message::SelectDigitalAsset(asset)=>{a.digital_target_job=None;a.digital_discard=None;
+            if a.digital_preview.as_ref().is_some_and(|(owner,id,_)|owner.is_none()&&*id!=asset){
+                a.digital_preview=None;a.digital_preview_job=None;if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}
+            }
+if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target_page=0;a.digital_target_more=false;a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_target_page(p,account,"",0){Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_more=more;},Err(e)=>a.message=e}}}},
         Message::DigitalTargetsFinished(..)=>{},
         Message::DigitalTargetSearch(query)=>{a.digital_target_query=query.chars().take(120).collect();a.digital_target=None;a.digital_targets.clear();a.digital_target_page=0;a.digital_target_more=false;},
         Message::SearchDigitalTargets|Message::DigitalTargetPage(_)=>{
