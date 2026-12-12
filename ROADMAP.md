@@ -72,6 +72,23 @@ Use the pinned project-local [Icon Design skill](.agents/skills/icon-design/SKIL
 
 Before finalizing NovaDoro and client-facing case workflows, extend the dentist-only commercial identity model to support Dentiste, Laboratoire / Prothésiste and Patient particulier (only legally permitted services). Keep the billed customer, independent patient and prescribing dentist separate; a dentist may be both client and prescriber. Do not require fake dentist records for laboratory subcontracting or direct customers. Preserve optional external references and explicitly reviewed source/client-scoped aliases without automatically merging names or identities. Additive, reviewed migration with stable IDs and preserved historical financial snapshots; all customer pricing, balances, invoices/payments, delivery, search and digital associations must follow the correct identity. Review actual Algerian professional/legal scope before exposing direct clinical services; customer registration does not authorize them. No schema change in this documentation commit.
 
+### NovaViewer — contextual dental media roadmap (approved 12 December 2026)
+
+Extend the existing native NovaViewer utility and authorized Dossiers/Fichiers/À classer previews, not a second application or universal office editor. Keep the existing interactive WGPU dental renderer and shared bounded preview services; prefer proven existing components or license-compatible FOSS libraries for new decoders. See the [detailed media roadmap](docs/native-3d-viewer-1.4.md#approved-contextual-dental-media-extension). Bug-first corrections remain first, including BH-017 touch input and BH-018 Explorer preview registration/acceptance.
+
+| Priority | Deliverable | Approach |
+|---|---|---|
+| P0 | Windows Explorer 3D thumbnails/preview | Existing isolated shell bridge; BH-018; validate before registration |
+| P1 | Photo mode: JPEG/PNG | Reuse existing bounded Rust image decoder, extend beyond thumbnail-only viewing |
+| P1 | PDF mode and imported PDF preview | Existing native Windows PDF engine; BH-008, shared case/file ownership |
+| P1 | HEIC/HEIF photos | Evaluate Windows WIC/available HEIF codec; graceful unsupported fallback |
+| P2 | Technical viewer: XML, dentalProject, constructionInfo, TXT/CSV | Existing XML and native text/data foundations; read-only, no invented vendor schema |
+| P2 | Archive contents: ZIP/RAR/7Z | Evaluate established bounded archive libraries; browse without automatic extraction |
+| P3 | 3MF and additional relevant 3D formats | Evaluate FOSS parsers, preserve current mesh limits and dental inspection |
+| P3 | DOC/DOCX/ODT/XLSX and other office previews | Evaluate FOSS read-only options only where practical; external opening/storage fallback |
+
+One floating dock with file-specific icons/actions (3D, Photo, PDF, Technique, Archive); retain theme, touch, keyboard and compact responsive behavior. Photo comparison is non-destructive; no calibrated clinical color or measurement claims. No arbitrary CAD/CAM execution, automatic extraction, medical DICOM expansion, new WebView, unreviewed dependencies or full office editing. Existing imported-file support must not be confused with native rendering. Complete P0/P1 in 1.4 as feasible; P2/P3 are subsequent scoped extensions after core workflow and higher-priority work, not permission to delay the remaining roadmap or introduce new dependencies without review.
+
 ### Remaining 1.4 functional scope
 - Finish NovaViewer (see [native viewer plan](docs/native-3d-viewer-1.4.md)): native and standalone inspection, multi-model views, dental DCM support, sections, measurement, textures, curves, integrity checks, Windows opening, performance and practical validation.
 - Complete usable catalogue/stock/material consumption, production-based cost estimation and price suggestions, payment and document/printing workflows. Never infer actual consumption, change agreed prices or create arbitrary standard tariffs.
