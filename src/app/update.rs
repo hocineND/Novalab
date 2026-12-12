@@ -435,12 +435,26 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DigitalPreviewFinished(token,order,id,result)=&msg{
         if a.digital_preview_job!=Some((*token,*order,*id)){return Task::none();}
         a.digital_preview_job=None;
-        if !preview_visible(a,*order,*id){return Task::none();}
+        if !preview_visible(a,*order,*id){a.digital_preview=None;return Task::none();}
         if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,actor)|{
             let current=match order{Some(order)=>database::linked_payload(db,actor,*order,*id),None=>database::inbox_payload(db,actor,*id)};
-            current.is_ok_and(|identity|result.as_ref().ok().and_then(|p|p.revision.as_ref()).map_or(true,|r|r==&identity))
+            current.is_ok_and(|identity|{
+                let previous=a.digital_preview.as_ref().filter(|(o,i,_)|o==order&&i==id).and_then(|(_,_,p)|p.revision.as_ref());
+                result.as_ref().ok().and_then(|p|p.revision.as_ref()).or(previous).map_or(true,|r|r==&identity)
+            })
         }){a.digital_preview=None;return Task::none();}
-        match result{Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.digital_preview=Some((*order,*id,p.clone()));},Err(e)=>a.message=e.clone()}
+        match result{
+            Ok(p)=>{
+                let mut p=p.clone();
+                if let Some((o,i,previous))=a.digital_preview.as_ref().filter(|(o,i,_)|o==order&&i==id){
+                    let _=(o,i);
+                    p.bitmap_actual=previous.bitmap_actual;p.bitmap_expanded=previous.bitmap_expanded;
+                }
+                p.bitmap_epoch=*token;
+                a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();
+                a.digital_preview=Some((*order,*id,p));
+            },Err(e)=>a.message=e.clone()
+        }
         return Task::none();
     }
     if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
@@ -497,6 +511,24 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
                 }
                 // Camera-only updates; the shader reuses the uploaded indexed geometry.
             }
+        }
+        return Task::none();
+    }
+    if let Message::DigitalBitmapFit(order,id,_)|Message::DigitalBitmapExpand(order,id)=&msg{
+        if !preview_visible(a,*order,*id)||!pdf_session_valid(a){a.digital_preview=None;return Task::none();}
+        let Some((owner,asset,p))=a.digital_preview.as_ref()else{return Task::none();};
+        if (owner,asset)!=(order,id)||p.image.is_none(){return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,actor)|{
+            let current=match order{Some(order)=>database::linked_payload(db,actor,*order,*id),None=>database::inbox_payload(db,actor,*id)};
+            current.is_ok_and(|v|p.revision.as_ref()==Some(&v))
+        }){a.digital_preview=None;return Task::none();}
+        if let Some((_,_,p))=a.digital_preview.as_mut(){
+            match &msg{
+                Message::DigitalBitmapFit(_,_,actual)=>p.bitmap_actual=*actual,
+                Message::DigitalBitmapExpand(..)=>p.bitmap_expanded=!p.bitmap_expanded,
+                _=>{}
+            }
+            p.bitmap_epoch=crate::pdf_viewer::next_token();
         }
         return Task::none();
     }

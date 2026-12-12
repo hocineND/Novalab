@@ -260,6 +260,9 @@ pub(crate) struct AssetPreview{
     pub image:Option<iced::widget::image::Handle>,
     pub pdf:Option<PdfPreview>,
     pub revision:Option<PreviewRevision>,
+    pub bitmap_actual:bool,
+    pub bitmap_expanded:bool,
+    pub bitmap_epoch:u64,
     pub mesh:Option<std::sync::Arc<crate::mesh_viewer::Mesh>>,
     pub yaw:f32,
     pub pitch:f32,
@@ -293,7 +296,7 @@ pub(crate) fn preview_scene(db:&Path,actor:&crate::auth::Account,order:i64,ids:&
     let mesh=assembly.finish()?;
     Ok(AssetPreview{glyph:crate::integrations::file_recognition::FileGlyph::Mesh,
         detail:format!("{} modèles · {} sommets · {} triangles · coordonnées source communes supposées, alignement non vérifié",ids.len(),mesh.positions().len(),mesh.triangles().len()),
-        image:None,pdf:None,revision:None,mesh:Some(std::sync::Arc::new(mesh)),yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
+        image:None,pdf:None,revision:None,bitmap_actual:false,bitmap_expanded:false,bitmap_epoch:0,mesh:Some(std::sync::Arc::new(mesh)),yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
 }
 fn preview_with_mesh(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<AssetPreview,String>{
     let mut preview=preview_asset(db,actor,order,id,0,None)?;
@@ -338,7 +341,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64,p
             if let Some(name)=item.relative.file_name().and_then(|n|n.to_str()){evidence.observe(name,item.bytes);}
         }
         if resolve()? != (key,name,size,expected){return Err("Fichier indisponible.".into());}
-        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,pdf:None,revision:Some(original),mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
+        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,pdf:None,revision:Some(original),bitmap_actual:false,bitmap_expanded:false,bitmap_epoch:0,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
     }
     if !m.is_file()||m.len()!=size{return Err("Taille du fichier non confirmée.".into());}
     let ext=Path::new(&name).extension().and_then(|e|e.to_str()).unwrap_or("");
@@ -355,7 +358,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64,p
         return Ok(AssetPreview{glyph:FileGlyph::Document,detail:"PDF · Lecture seule".into(),
             image:Some(iced::widget::image::Handle::from_bytes(frame.png)),
             pdf:Some(PdfPreview{page:frame.page,count:frame.count,revision:original.clone()}),
-            revision:Some(original),mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
+            revision:Some(original),bitmap_actual:false,bitmap_expanded:false,bitmap_epoch:0,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
     }
     if required.is_some(){return Err("Le document PDF a changé.".into());}
     let mut file=std::fs::File::open(&path).map_err(|_|"Lecture impossible.")?;
@@ -399,7 +402,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64,p
         if evidence.has_hints(){detail.push_str(" · ");detail.push_str(&evidence.description());}
     }
     if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
-    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image,pdf:None,revision:Some(original),mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
+    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image,pdf:None,revision:Some(original),bitmap_actual:false,bitmap_expanded:false,bitmap_epoch:0,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
 }
 /// On-demand verified single-file mesh input. Never reads arbitrary external paths.
 pub(crate) fn load_mesh_source(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<crate::mesh_viewer::Source,String>{

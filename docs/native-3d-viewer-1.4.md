@@ -175,3 +175,6 @@ Shared PNG/JPEG full-resolution decode uses existing signature, EXIF orientation
 
 ### Managed-file P1 checkpoint
 Imported PDF previews reuse Windows.Data.Pdf via an in-memory stream of the exact authorized, hash-verified payload (128 MiB limit); no suffix-dependent path or temporary copy. Dossiers and À classer share page controls and Iced image zoom/pan; full-size managed JPEG/PNG decoding reuses the bounded photo decoder. Page requests preserve active asset/revision and results are checked against the current authorized payload. Existing generated PDF workflow retains the shared page renderer. BH-008 remains partial pending fit/expand/fallback and BH-003/007 workspace layout; Windows acceptance unperformed.
+
+### Preview workspace checkpoint
+Inbox and linked-file previews use a shared adjacent pane instead of prepended inline cards; narrow windows use a detail-only fallback, wide list remains mounted when opening/closing preview. Bitmap fit/reset and expansion are explicit and revision-checked, page changes retain display preference, and Iced 0.14 keyed-column uses a Copy numeric epoch. Existing generated PDF and expanded mesh paths retained. Precise scroll restoration on narrow/expanded return, selected-row action movement and external fallback remain open; do not mark BH-003/007/008 accepted. Windows validation remains separate.

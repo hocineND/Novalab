@@ -254,7 +254,7 @@ Append new findings below using the same structure: **ID · area · observed beh
 - [ ] Repeat with linked dossier PDFs; generated invoices/labels and existing print/export workflows remain unchanged.
 - [ ] Permission changes, removal and association during an outstanding render cannot disclose unauthorized content or leave unmanaged sensitive copies. Original file and managed asset remain unchanged.
 
-**Status:** Partial source correction — validation pending. Shared inbox/linked preview now routes verified managed PDF bytes through existing Windows.Data.Pdf stream rendering, with page navigation and native image zoom/pan; no temporary clinical files. Exact revision and visible case/asset checked again on result acceptance. BH-003/007 list/detail placement, explicit fit/reset and expand/fallback, and real Windows acceptance remain pending.
+**Status:** Partial source correction — validation pending. Shared inbox/linked preview now routes verified managed PDF bytes through existing Windows.Data.Pdf stream rendering, with page navigation and native image zoom/pan; no temporary clinical files. Exact revision and visible case/asset checked again on result acceptance. Dedicated non-prepended preview pane, numeric-key fit/reset and expansion now added; explicit permitted external fallback, narrow return-scroll and actual Windows/touch acceptance remain pending.
 
 ## BH-009 — Compact icon-only dock with three functional groups
 

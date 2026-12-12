@@ -224,8 +224,8 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     if a.page==Page::DigitalInbox{
         let destination=if crate::app::permissions::page_allowed(user.role,Page::Dossiers){Page::Dossiers}else{Page::Home};
         let shelf=column![row![crate::nav_icons::icon("inbox",a.dark,false),text(format!("À classer · {}",a.shelf_pending)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer le tiroir","close",a.dark,Some(Message::Navigate(destination)))].spacing(theme::SPACE).align_y(iced::Alignment::Center),controls::vertical(body.padding(theme::SPACE)).spacing(theme::SPACE).height(Length::Fill)].spacing(theme::SPACE).padding(theme::PAGE_PADDING);
-        let drawer=container(shelf).width(Length::Fill).max_width(640).height(Length::Fill).style(theme::panel);
-        return container(drawer).padding(theme::PAGE_PADDING).align_x(iced::alignment::Horizontal::Right).width(Length::Fill).height(Length::Fill).into();
+        let drawer=container(shelf).width(Length::Fill).height(Length::Fill).style(theme::panel);
+        return container(drawer).padding(theme::PAGE_PADDING).width(Length::Fill).height(Length::Fill).into();
     }
     if !contextual{content=content.push(page_header);}
     let wide_settings=settings_tab.is_some()&&a.documents.pdf.is_none()&&(a.window_width-if a.compact_nav{64.0}else{208.0})>=760.0;
@@ -260,7 +260,26 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
             }).spacing(5).on_resize(9,|e|Message::PdfResize(e.split,e.ratio)).width(Length::Fill).height(Length::Fill);
             container(row![nav,split].height(Length::Fill)).into()
         }
-    }else{container(row![nav,workspace()].height(Length::Fill)).into()};
+    }else{
+        // Keep the workspace as the first child whether a preview is open
+        // or closed. The selected file no longer inserts a card above rows.
+        let preview=visible_digital_preview(a);
+        let available=a.window_width-if a.compact_nav{64.0}else{208.0};
+        let narrow=available<820.0;
+        let expanded=preview.is_some_and(|(_,_,p,_)|p.bitmap_expanded)||narrow&&preview.is_some();
+        let mut layout=row![].height(Length::Fill).width(Length::Fill);
+        if !expanded{layout=layout.push(container(workspace()).width(Length::Fill).height(Length::Fill));}
+        if let Some((owner,id,p,name))=preview{
+            let pane=asset_preview_panel(a,owner,id,p,name);
+            let width=if expanded{Length::Fill}else{Length::FillPortion(2)};
+            layout=layout.push(container(pane).width(width).height(Length::Fill).padding(theme::SPACE).style(theme::panel));
+        }else if let Some((_,owner,id))=a.digital_preview_job{
+            if preview_name(a,owner,id).is_some()&&!narrow{
+                layout=layout.push(container(text("Chargement de l’aperçu…")).center_x(Length::FillPortion(2)).center_y(Length::Fill).style(theme::panel));
+            }
+        }
+        container(row![nav,layout].height(Length::Fill)).into()
+    };
     if a.message.is_empty()||matches!(a.message.as_str(),"Connecté."|"Base locale prête."){return main;}
     let notification=container(row![container(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).width(Length::Fill),controls::icon_action("Fermer le message","close",a.dark,Some(Message::DismissFeedback(a.feedback_token)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).max_width(420).style(theme::floating_panel);
     // Use a floating notification at the top right, outside the fixed save bar.
@@ -344,14 +363,6 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
     if a.digital_assets.is_empty(){
         body=body.push(container(column![text("Aucun fichier à afficher").size(theme::HEADING),text("Déposez des fichiers dans Novalab ou modifiez les filtres.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
-    if let Some((None,id,p))=&a.digital_preview{
-        if let Some(asset)=a.digital_assets.iter().find(|f|f.id==*id){
-            let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
-            if p.image.is_some(){preview=preview.push(digital_bitmap_preview(a,None,*id,p));}
-            if p.mesh.is_some(){preview=preview.push(mesh_controls(a));}
-            body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::card));
-        }
-    }
     for asset in &a.digital_assets{
         let size=if asset.bytes>=1024*1024{format!("{:.1} Mio",asset.bytes as f64/1048576.0)}else{format!("{:.1} Kio",asset.bytes as f64/1024.0)};
         let id=asset.id;
@@ -370,17 +381,46 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
 /// Shared imported PDF/photo surface. No generated invoice/label actions.
 pub(crate) fn digital_bitmap_preview<'a>(a:&'a App,order:Option<i64>,id:i64,p:&'a crate::digital_storage::AssetPreview)->Element<'a,Message>{
     let Some(bitmap)=p.image.as_ref()else{return column![].into();};
-    let mut body=column![].spacing(6);
+    let mut tools=row![
+        controls::icon_action("Ajuster à la fenêtre","fit_page",a.dark,Some(Message::DigitalBitmapFit(order,id,false))),
+        controls::icon_action("Pixels de rendu sans ajustement","expand",a.dark,Some(Message::DigitalBitmapFit(order,id,true))),
+    ].spacing(6).align_y(iced::Alignment::Center);
     if let Some(pdf)=p.pdf.as_ref(){
         let idle=a.digital_preview_job.is_none();
-        body=body.push(row![
-            controls::icon_action("Page précédente","back",a.dark,(idle&&pdf.step(-1).is_some()).then_some(Message::DigitalPdfStep(order,id,-1))),
-            text(if idle{format!("{} / {}",pdf.page+1,pdf.count)}else{"Chargement…".into()}).size(theme::CAPTION),
-            controls::icon_action("Page suivante","forward",a.dark,(idle&&pdf.step(1).is_some()).then_some(Message::DigitalPdfStep(order,id,1))),
-        ].spacing(6).align_y(iced::Alignment::Center));
+        tools=tools.push(controls::icon_action("Page précédente","back",a.dark,(idle&&pdf.step(-1).is_some()).then_some(Message::DigitalPdfStep(order,id,-1))))
+            .push(text(if idle{format!("{} / {}",pdf.page+1,pdf.count)}else{"Chargement…".into()}).size(theme::CAPTION))
+            .push(controls::icon_action("Page suivante","forward",a.dark,(idle&&pdf.step(1).is_some()).then_some(Message::DigitalPdfStep(order,id,1))));
     }
-    let surface:Element<'a,Message>=iced::widget::image::viewer(bitmap.clone()).width(Length::Fill).height(420)
-        .content_fit(iced::ContentFit::Contain).min_scale(0.25).max_scale(8.0).into();
-    let key=(order,id,p.pdf.as_ref().map(|pdf|pdf.page),p.revision.as_ref().map(|r|r.3.clone()));
-    body.push(iced::widget::keyed_column([(key,surface)]).width(Length::Fill)).into()
+    let surface:Element<'a,Message>=iced::widget::image::viewer(bitmap.clone()).width(Length::Fill).height(Length::Fill)
+        .content_fit(if p.bitmap_actual{iced::ContentFit::None}else{iced::ContentFit::Contain}).min_scale(0.25).max_scale(8.0).into();
+    // iced 0.14 keyed columns require Copy + PartialEq. Each accepted frame
+    // and fit/reset action carries a fresh numeric epoch.
+    let key=(order,id,p.bitmap_epoch);
+    column![tools,iced::widget::keyed_column([(key,surface)]).width(Length::Fill).height(Length::Fill)].spacing(6).height(Length::Fill).into()
+}
+
+fn preview_name(a:&App,owner:Option<i64>,id:i64)->Option<&str>{
+    if !a.account.as_ref().is_some_and(|u|crate::app::permissions::page_allowed(u.role,a.page)){return None;}
+    match owner{
+        None if a.page==Page::DigitalInbox=>a.digital_assets.iter().find(|f|f.id==id).map(|f|f.original_name.as_str()),
+        Some(order) if a.digital_order==Some(order)&&matches!(a.page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries)
+            &&(if a.page==Page::Production{a.production.order}else{a.inspected_order})==Some(order)=>
+            a.digital_linked.iter().find(|f|f.id==id).map(|f|f.name.as_str()),
+        _=>None,
+    }
+}
+fn visible_digital_preview(a:&App)->Option<(Option<i64>,i64,&crate::digital_storage::AssetPreview,&str)>{
+    let (owner,id,p)=a.digital_preview.as_ref()?;
+    Some((*owner,*id,p,preview_name(a,*owner,*id)?))
+}
+fn asset_preview_panel<'a>(a:&'a App,owner:Option<i64>,id:i64,p:&'a crate::digital_storage::AssetPreview,name:&'a str)->Element<'a,Message>{
+    let mut header=row![file_icon(p.glyph,a.dark),text(name).size(theme::BODY).width(Length::Fill)].spacing(6).align_y(iced::Alignment::Center);
+    if p.image.is_some(){
+        header=header.push(controls::icon_action(if p.bitmap_expanded{"Réduire l’aperçu"}else{"Agrandir l’aperçu"},"expand",a.dark,Some(Message::DigitalBitmapExpand(owner,id))));
+    }
+    header=header.push(controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview)));
+    let mut body=column![header,text(&p.detail).size(theme::CAPTION)].spacing(6).width(Length::Fill).height(Length::Fill);
+    if p.mesh.is_some(){body=body.push(controls::vertical(mesh_controls(a)).height(Length::Fill));}
+    else if p.image.is_some(){body=body.push(digital_bitmap_preview(a,owner,id,p));}
+    body.into()
 }
