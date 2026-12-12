@@ -22,6 +22,7 @@ mod case_files;
 mod digital_storage;
 mod mesh_viewer;
 mod viewer_utility;
+mod viewer_media;
 mod integrations;
 mod order_tools;
 mod calendar;
@@ -62,12 +63,12 @@ fn viewer_arguments(args:impl IntoIterator<Item=std::ffi::OsString>)->Option<Vec
     use std::path::PathBuf;
     let mut args=args.into_iter();
     let first=args.next()?;
-    let limit=mesh_viewer::scene::MAX_MODELS+1;
+    let limit=viewer_media::MAX_PHOTOS.max(mesh_viewer::scene::MAX_MODELS)+1;
     if first=="--viewer"{
         return Some(args.take(limit).map(PathBuf::from).collect());
     }
     let path=PathBuf::from(first);
-    mesh_viewer::Format::from_name(path.to_str()?)?;
+    if mesh_viewer::Format::from_name(path.to_str().unwrap_or("")).is_none()&&viewer_media::kind(&path).is_none(){return None;}
     let mut paths=vec![path];
     paths.extend(args.take(limit-1).map(PathBuf::from));
     Some(paths)
@@ -85,13 +86,15 @@ mod viewer_launch_tests{
             Some(vec![PathBuf::from("Maxillaire.stl"),PathBuf::from("Mandibule.ply")]));
         assert_eq!(parse(&["Scan A.OBJ"]),Some(vec![PathBuf::from("Scan A.OBJ")]));
         assert_eq!(parse(&[]),None);
-        assert_eq!(parse(&["report.pdf"]),None);
+        assert_eq!(parse(&["report.pdf"]),Some(vec![PathBuf::from("report.pdf")]));
+        assert_eq!(parse(&["Photo.JPG"]),Some(vec![PathBuf::from("Photo.JPG")]));
+        assert_eq!(parse(&["unknown.docx"]),None);
         assert_eq!(parse(&["--unrelated"]),None);
     }
     #[test]fn shell_input_count_is_bounded(){
         let args=std::iter::once(OsString::from("--viewer")).chain(
             (0..100).map(|i|OsString::from(format!("{i}.stl"))));
-        assert_eq!(viewer_arguments(args).unwrap().len(),crate::mesh_viewer::scene::MAX_MODELS+1);
+        assert_eq!(viewer_arguments(args).unwrap().len(),crate::viewer_media::MAX_PHOTOS.max(crate::mesh_viewer::scene::MAX_MODELS)+1);
     }
 }
 

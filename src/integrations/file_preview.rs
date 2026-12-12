@@ -55,6 +55,14 @@ pub struct Thumbnail{
 /// Accept immutable bytes for a previously authorized asset revision.
 /// Never open paths or invoke a system codec from an imported file.
 pub fn thumbnail(ext:&str,bytes:&[u8],expected_digest:[u8;32])->Result<Thumbnail,Error>{
+    decode_photo(ext,bytes,expected_digest,Some(THUMBNAIL_EDGE))
+}
+/// Full-resolution display pixels, subject to the same 32 MiB/16 MP and
+/// orientation gates as thumbnails. Never modifies original bytes.
+pub(crate) fn full_image(ext:&str,bytes:&[u8],expected_digest:[u8;32])->Result<Thumbnail,Error>{
+    decode_photo(ext,bytes,expected_digest,None)
+}
+fn decode_photo(ext:&str,bytes:&[u8],expected_digest:[u8;32],edge:Option<u32>)->Result<Thumbnail,Error>{
     if bytes.len()>MAX_IMAGE_BYTES{return Err(Error::TooLarge);}
     let actual:[u8;32]=Sha256::digest(bytes).into();
     if actual!=expected_digest||expected_digest==[0;32]{return Err(Error::DigestMismatch);}
@@ -77,7 +85,7 @@ pub fn thumbnail(ext:&str,bytes:&[u8],expected_digest:[u8;32])->Result<Thumbnail
     reader.limits(limits);
     let decoded=reader.decode().map_err(|_|Error::Decode)?;
     if decoded.width()!=dims.width||decoded.height()!=dims.height{return Err(Error::Dimensions);}
-    let small=decoded.thumbnail(THUMBNAIL_EDGE,THUMBNAIL_EDGE);
+    let small=match edge{Some(edge)=>decoded.thumbnail(edge,edge),None=>decoded};
     let small=match facts.orientation{
         OrientationEvidence::Declared(Orientation::MirrorHorizontal)=>small.fliph(),
         OrientationEvidence::Declared(Orientation::Rotate180)=>small.rotate180(),
@@ -110,6 +118,8 @@ mod tests{
         assert!(matches!(thumbnail("png",&data,[9;32]),Err(Error::DigestMismatch)));
         let t=thumbnail("png",&data,hash).unwrap();
         assert_eq!((t.width,t.height),(320,160));assert_eq!(t.rgba.len(),320*160*4);assert!(!t.color_calibrated);
+        let full=full_image("png",&data,hash).unwrap();assert_eq!((full.width,full.height),(640,320));assert_eq!(full.rgba.len(),640*320*4);
+        assert!(full_image("png",&data,[9;32]).is_err());
         assert!(thumbnail("jpg",&data,hash).is_err());
     }
 }
