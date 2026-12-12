@@ -228,4 +228,51 @@ pub fn assign_order_patient_reviewed(path:&Path,order_id:i64,patient_id:i64,acto
     tx.commit()
 }
 
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn setup()->(std::path::PathBuf,std::path::PathBuf){
+        let root=std::env::temp_dir().join(format!("novalab-patient-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&root).unwrap();let db=root.join("novalab.db");crate::database::initialize(&db).unwrap();
+        open(&db).unwrap().execute_batch("INSERT INTO dentists(id,name) VALUES(1,'Cabinet A'),(2,'Cabinet B');").unwrap();(root,db)
+    }
+    fn draft()->crate::database::PrescriptionDraft{crate::database::PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),..Default::default()}}
+    fn order(db:&Path,reference:&str,dentist:i64,patient_ref:&str,patient_id:Option<i64>)->i64{
+        crate::database::register_order_with_patient(db,reference,dentist,"2026-12-11","",patient_ref,patient_id,None,"",&[draft()],"review-test").unwrap()
+    }
+    #[test]
+    fn one_patient_can_have_distinct_aliases_for_two_dentists(){
+        let(root,db)=setup();let patient=create_patient(&db,"Patient de test","review-test").unwrap();
+        let first=order(&db,"CASE-A",1,"REF-A",Some(patient));let second=order(&db,"CASE-B",2,"REF-B",Some(patient));
+        assert_eq!(crate::database::load_orders(&db).unwrap().iter().filter(|o|o.id==first||o.id==second).map(|o|o.patient_id).collect::<Vec<_>>(),vec![Some(patient),Some(patient)]);
+        let aliases=load_patient_aliases(&db,Some(patient)).unwrap();assert_eq!(aliases.len(),2);
+        assert_eq!(patient_for_dentist_reference(&db,1,"REF-B").unwrap(),None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn alias_conflict_does_not_reassign_patient_or_create_partial_order(){
+        let(root,db)=setup();let first_patient=create_patient(&db,"Patient A","review-test").unwrap();
+        let first=order(&db,"CASE-A",1,"REF-SHARED",Some(first_patient));
+        assert!(crate::database::register_order_with_patient(&db,"CASE-B",1,"2026-12-11","","REF-SHARED",None,Some("Patient B"),"",&[draft()],"review-test").is_err());
+        assert_eq!(patient_for_dentist_reference(&db,1,"REF-SHARED").unwrap(),Some(first_patient));
+        assert_eq!(crate::database::order_id_by_reference(&db,"CASE-A").unwrap(),first);
+        assert!(crate::database::order_id_by_reference(&db,"CASE-B").is_err());
+        assert_eq!(crate::database::load_patients(&db).unwrap().len(),1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn reviewed_project_identity_is_source_scoped_and_conflicts_are_immutable(){
+        use crate::integrations::{dentaldb::DatabaseIdentity,external_identity::{EntityKey,ExternalKey,ProjectGuid}};
+        let(root,db)=setup();let first=order(&db,"CASE-A",1,"",None);let second=order(&db,"CASE-B",1,"",None);
+        let guid=ProjectGuid::parse("12345678-1234-5678-90ab-123456789abc").unwrap();
+        let key=|source|ExternalKey{source:DatabaseIdentity::from_bytes([source;16]).unwrap(),entity:EntityKey::Project(guid)};
+        save_reviewed_external_identity(&db,key(1),ExternalIdentityTarget::Order(first),"review-test").unwrap();
+        save_reviewed_external_identity(&db,key(2),ExternalIdentityTarget::Order(second),"review-test").unwrap();
+        assert_eq!(reviewed_external_identity(&db,key(1)).unwrap(),Some(ExternalIdentityTarget::Order(first)));
+        assert!(save_reviewed_external_identity(&db,key(1),ExternalIdentityTarget::Order(second),"review-test").is_err());
+        assert!(save_reviewed_external_identity(&db,key(3),ExternalIdentityTarget::Order(i64::MAX),"review-test").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 use rusqlite::OptionalExtension;

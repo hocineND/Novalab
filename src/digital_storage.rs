@@ -150,6 +150,23 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn corrected_target_reuses_the_verified_inbox_copy_without_duplicate_import(){
+        let root=std::env::temp_dir().join(format!("novalab-target-retry-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(root.join("lab/data")).unwrap();let db=root.join("lab/data/novalab.db");
+        crate::database::initialize(&db).unwrap();crate::auth::create(&db,None,"targetadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        crate::database::add_dentist(&db,"Dentiste test").unwrap();let dentist=crate::database::load_dentists(&db).unwrap()[0].id;
+        let order=crate::database::register_order(&db,"TARGET-1",dentist,"2026-12-11","","","",&[crate::database::PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),..Default::default()}]).unwrap();
+        let actor=crate::auth::login(&db,"targetadmin","Test-only-password-123").unwrap();let source=root.join("reviewed.stl");std::fs::write(&source,b"reviewed mesh").unwrap();
+        let incorrect=crate::database::AssetTarget{order:order+1,prosthesis:None,label:"Cible devenue indisponible".into()};
+        let(count,failures)=import_target_batch(&db,&actor,&incorrect,vec![ImportEntry::new(source.clone())]);
+        assert_eq!(count,0);assert_eq!(failures.len(),1);assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
+        let corrected=crate::database::AssetTarget{order,prosthesis:None,label:"Commande confirmée".into()};
+        let(count,failures)=import_target_batch(&db,&actor,&corrected,failures.into_iter().map(|(entry,_)|entry).collect());
+        assert_eq!(count,1);assert!(failures.is_empty());assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
+        assert_eq!(crate::database::linked_assets(&db,&actor,order).unwrap().len(),1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn imports_preserve_sources_and_distinct_identity(){
         let root=std::env::temp_dir().join(format!("novalab-digital-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("lab/data")).unwrap();
