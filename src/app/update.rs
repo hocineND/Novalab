@@ -23,6 +23,13 @@ fn dentaldb_context_valid(a:&App)->bool{
 }
 pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
+    // Scroll notifications are presentation state only: no database round trip.
+    if let Message::InboxListScrolled(offset)=&msg{
+        if a.page==Page::DigitalInbox&&offset.is_finite(){a.digital_list_scroll=offset.max(0.0);}
+        return Task::none();
+    }
+    let restore_inbox_scroll=matches!(&msg,Message::InboxBackToList|Message::CloseDigitalPreview|Message::CancelDigitalLink|Message::CancelDigitalDiscard|Message::PdfExpand|Message::PdfClose|Message::WindowResized(_));
+    let reset_inbox_scroll=matches!(&msg,Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_));
     let before=a.message.clone();
     let previous_page=a.page;
     let previous_pending=a.shelf_pending;
@@ -63,6 +70,10 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     }
     if previous_nav!=(a.compact_nav,a.nav_expanded)&&a.account.is_some(){
         if let Err(e)=appearance::save_navigation(a.path.as_deref(),a.compact_nav,a.nav_expanded){a.message=format!("Préférences de navigation : {e}");}
+    }
+    if a.page==Page::DigitalInbox&&(restore_inbox_scroll||reset_inbox_scroll){
+        if reset_inbox_scroll{a.digital_list_scroll=0.0;}
+        task=Task::batch([task,iced::widget::operation::scroll_to(iced::widget::Id::new("inbox-file-list"),iced::widget::scrollable::AbsoluteOffset{x:0.0,y:a.digital_list_scroll})]);
     }
     if a.message!=before{
         a.feedback_token=crate::pdf_viewer::next_token();
@@ -1605,6 +1616,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
             if selected==a.digital_order&&selected.is_some()&&a.case.tab==super::state::CaseTab::Files&&category.is_none_or(|value|a.digital_linked.iter().any(|file|file.category==value.key())){a.linked_category=category;}
         },
+        Message::InboxListScrolled(_)=>{},
         Message::InboxBackToList=>{
             if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}
             a.digital_selected=None;a.digital_target=None;a.digital_discard=None;a.digital_preview=None;

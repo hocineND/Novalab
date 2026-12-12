@@ -72,7 +72,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.revision_source=None;a.revision_comparison=None;a.digital_order=None;a.digital_linked.clear();
     a.linked_category=None;
     a.digital_selected=None;a.digital_target_query.clear();a.digital_targets.clear();a.digital_target=None;
-    a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_total=0;
+    a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_list_scroll=0.0;a.digital_total=0;
     clear_rx(a);a.documents.print_choice=None;a.documents.pdf=None;a.calendar=None;a.record_action=None;
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.registry_prostheses.clear();
     a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();

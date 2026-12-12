@@ -397,7 +397,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),
         text(format!("{}–{} / {}",a.digital_offset+1,a.digital_offset+a.digital_assets.len(),a.digital_total)),
         controls::action_kind("Suivant","forward",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset+50<a.digital_total).then_some(Message::DigitalInboxPage(true)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));}
-    let list=controls::vertical(body).id(iced::widget::Id::new("inbox-file-list")).height(Length::Fill);
+    let list=controls::vertical(body).id(iced::widget::Id::new("inbox-file-list")).on_scroll(|viewport|Message::InboxListScrolled(viewport.absolute_offset().y)).height(Length::Fill);
     if !has_detail{return column![list].height(Length::Fill);}
     let detail=controls::vertical(detail).id(iced::widget::Id::new("inbox-file-detail")).height(Length::Fill);
     if a.window_width>=1000.0{

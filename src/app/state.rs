@@ -94,6 +94,7 @@ pub(crate) struct App {
     pub(crate) digital_query:String,
     pub(crate) digital_filter:Option<database::AssetCategory>,
     pub(crate) digital_offset:usize,
+    pub(crate) digital_list_scroll:f32,
     pub(crate) digital_total:usize,
     pub(crate) digital_drop:Vec<crate::digital_storage::ImportEntry>,
     pub(crate) digital_drop_order:Option<(i64,String)>,
