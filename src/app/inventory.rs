@@ -17,6 +17,23 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};let p=db.as_path();
     if a.inventory.recipe.open && matches!(&msg,Message::ToggleStockScan|Message::ToggleStockCreate|Message::StartStockTemplate(_)){a.message="Fermez le modèle avant une réception ou création d’article.".into();return;}
     match msg{
+        Message::ToggleSuppliers=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.suppliers_open=!a.inventory.suppliers_open;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();}},
+        Message::SelectSupplier(id)=>{if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.suppliers_open{return;}let Some(s)=a.inventory.supplier_records.iter().find(|s|s.id==id)else{return;};a.inventory.supplier_id=Some(id);a.inventory.supplier_name=s.name.clone();a.inventory.supplier_contact=s.contact_name.clone();a.inventory.supplier_phone=s.phone.clone();a.inventory.supplier_email=s.email.clone();a.inventory.supplier_address=s.address.clone();a.inventory.supplier_registration=s.registration_reference.clone();a.inventory.supplier_notes=s.notes.clone();},
+        Message::NewSupplier=>{if role!=Role::Admin||a.page!=Page::Stock{return;}a.inventory.suppliers_open=true;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();},
+        Message::SupplierName(v)=>{if role==Role::Admin&&a.page==Page::Stock&&a.inventory.supplier_id.is_none(){a.inventory.supplier_name=v.chars().take(160).collect();}},
+        Message::SupplierContact(v)=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.supplier_contact=v.chars().take(500).collect();}},
+        Message::SupplierPhone(v)=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.supplier_phone=v.chars().take(500).collect();}},
+        Message::SupplierEmail(v)=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.supplier_email=v.chars().take(500).collect();}},
+        Message::SupplierAddress(v)=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.supplier_address=v.chars().take(500).collect();}},
+        Message::SupplierRegistration(v)=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.supplier_registration=v.chars().take(500).collect();}},
+        Message::SupplierNotes(v)=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.supplier_notes=v.chars().take(500).collect();}},
+        Message::SaveSupplier=>{
+            if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.suppliers_open{return;}
+            match database::save_stock_supplier(p,a.account.as_ref().unwrap(),a.inventory.supplier_id,&a.inventory.supplier_name,&a.inventory.supplier_contact,&a.inventory.supplier_phone,&a.inventory.supplier_email,&a.inventory.supplier_address,&a.inventory.supplier_registration,&a.inventory.supplier_notes){
+                Ok(id)=>{a.inventory.supplier_id=Some(id);a.message="Fiche fournisseur enregistrée. Les achats passés restent inchangés.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e,
+            }
+        },
+        Message::CancelSupplier=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.suppliers_open=false;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();}},
         Message::ToggleRecipe=>{
             if role!=Role::Admin||a.page!=Page::Stock{return;}
             if a.inventory.recipe.open{

@@ -192,6 +192,31 @@ pub fn supplier_names(path:&Path)->SqlResult<Vec<String>>{
     let rows=q.query_map([],|r|r.get(0))?;rows.collect()
 }
 #[derive(Debug,Clone)]
+pub struct StockSupplier{pub id:i64,pub name:String,pub contact_name:String,pub phone:String,pub email:String,pub address:String,pub registration_reference:String,pub notes:String}
+pub fn stock_suppliers(path:&Path)->SqlResult<Vec<StockSupplier>>{
+    let c=open(path)?;let mut q=c.prepare("SELECT id,name,contact_name,phone,email,address,registration_reference,notes FROM stock_suppliers ORDER BY name")?;
+    let rows=q.query_map([],|r|Ok(StockSupplier{id:r.get(0)?,name:r.get(1)?,contact_name:r.get(2)?,phone:r.get(3)?,email:r.get(4)?,address:r.get(5)?,registration_reference:r.get(6)?,notes:r.get(7)?}))?;rows.collect()
+}
+pub fn save_stock_supplier(path:&Path,actor:&crate::auth::Account,id:Option<i64>,name:&str,contact:&str,phone:&str,email:&str,address:&str,registration:&str,notes:&str)->Result<i64,String>{
+    use rusqlite::OptionalExtension;
+    let err=|e:rusqlite::Error|e.to_string();
+    let name=name.trim();let fields=[contact.trim(),phone.trim(),email.trim(),address.trim(),registration.trim(),notes.trim()];
+    if name.is_empty()||name.chars().count()>160||name.chars().any(char::is_control)||fields.iter().any(|v|v.chars().count()>500||v.chars().any(char::is_control)){return Err("Vérifiez le nom et les coordonnées du fournisseur.".into());}
+    let mut c=open(path).map_err(err)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    if actor.role!=crate::auth::Role::Admin||!tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Accès refusé ou session expirée.".into());}
+    let supplier=if let Some(id)=id{
+        if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_suppliers WHERE id=?1 AND name=?2 COLLATE NOCASE)",params![id,name],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Le fournisseur sélectionné n’existe plus.".into());}
+        id
+    }else{
+        let duplicate:Option<i64>=tx.query_row("SELECT id FROM stock_suppliers WHERE name=?1 COLLATE NOCASE",[name],|r|r.get(0)).optional().map_err(err)?;
+        if duplicate.is_some(){return Err("Ce fournisseur existe déjà. Sélectionnez sa fiche pour la compléter.".into());}
+        tx.execute("INSERT INTO stock_suppliers(name) VALUES(?1)",[name]).map_err(err)?;tx.last_insert_rowid()
+    };
+    tx.execute("UPDATE stock_suppliers SET contact_name=?1,phone=?2,email=?3,address=?4,registration_reference=?5,notes=?6 WHERE id=?7",params![fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],supplier]).map_err(err)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Fiche fournisseur mise à jour',?2)",params![actor.username,format!("fournisseur #{supplier}")]).map_err(err)?;
+    tx.commit().map_err(err)?;Ok(supplier)
+}
+#[derive(Debug,Clone)]
 pub struct PurchaseRecord{pub supplier:String,pub total:Option<i64>,pub quantity:i64,pub date:String}
 pub fn stock_purchases(path:&Path,lot:i64)->SqlResult<Vec<PurchaseRecord>>{
     let c=open(path)?;let mut q=c.prepare("SELECT r.supplier_name,r.purchase_total_minor,m.delta,datetime(r.created_at,'localtime') FROM stock_receipts r JOIN stock_movements m ON m.id=r.movement_id WHERE m.lot_id=?1 ORDER BY r.id DESC")?;
@@ -349,6 +374,17 @@ mod barcode_tests{
         let tech=crate::auth::login(&path,"tech","Test-only-password-456").unwrap();
         assert!(receive_scanned_stock(&path,&tech,StockReceipt{code:"001234",item:ReceiptItem::Existing(item),batch:"L01",expiry:"",quantity:1000}).is_err());
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]fn supplier_contact_updates_are_scoped_and_do_not_rename_receipt_identity(){
+        let path=std::env::temp_dir().join(format!("novalab-supplier-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::database::initialize(&path).unwrap();
+        crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let admin=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        let id=save_stock_supplier(&path,&admin,None,"Fournisseur local","Contact","0550000000","contact@example.test","Alger","ID fourni","Notes").unwrap();
+        assert!(save_stock_supplier(&path,&admin,None,"fournisseur LOCAL","","","","","","" ).is_err());
+        save_stock_supplier(&path,&admin,Some(id),"Fournisseur local","Autre contact","","","","","modifié").unwrap();
+        let rows=stock_suppliers(&path).unwrap();assert_eq!(rows.len(),1);assert_eq!(rows[0].name,"Fournisseur local");assert_eq!(rows[0].contact_name,"Autre contact");
+        let _=std::fs::remove_file(path);
     }
 }
 

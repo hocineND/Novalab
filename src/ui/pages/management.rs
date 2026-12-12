@@ -109,12 +109,31 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     body=body.push(column![text(format!("{} matériaux · {} stock(s) bas · {} rupture(s)",stock.len(),low,empty)).size(theme::HEADING),
         text(format!("{expiry} article(s) avec des lots expirés ou à échéance sous 30 jours.")).size(theme::CAPTION)].spacing(4));
     let mut toolbar=row![crate::nav_icons::icon("search",a.dark,false),controls::field("Matériau, fabricant ou unité…",&a.search).on_input(Message::Search).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    if admin{toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate)));}
+    if admin{toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate))).push(controls::action("Fournisseurs","users",a.dark,false).on_press(Message::ToggleSuppliers));}
     if admin&&a.plan_editor.open{return body.push(controls::action("Retour au stock","close",a.dark,false).on_press(Message::ToggleProductionPlan)).push(production_plan_panel(a));}
     if admin&&!a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open{body=body.push(controls::action("Modèles de production et charges","edit",a.dark,false).on_press(Message::ToggleProductionPlan));}
     if admin{body=body.push(controls::action(if a.inventory.recipe.open{"Fermer les modèles"}else{"Modèles de consommation"},"edit",a.dark,false).on_press(Message::ToggleRecipe));}
     if admin&&a.inventory.recipe.open{return body.push(recipe_panel(a));}
-    body=body.push(toolbar).push(controls::labelled("État du stock",pick_list(vec![StockFilter::All,StockFilter::Low,StockFilter::Empty,StockFilter::Expiring,StockFilter::Expired],Some(a.inventory.filter),Message::StockFilter).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+    body=body.push(toolbar);
+    if admin&&a.inventory.suppliers_open{
+        let i=&a.inventory;
+        let choices:Vec<String>=i.supplier_records.iter().map(|s|format!("{} · #{}",s.name,s.id)).collect();
+        let selected=i.supplier_id.and_then(|id|i.supplier_records.iter().find(|s|s.id==id).map(|s|format!("{} · #{}",s.name,s.id)));
+        let mut supplier=column![row![text("Fournisseurs").size(theme::HEADING).width(Length::Fill),controls::action("Nouveau fournisseur","add",a.dark,false).on_press(Message::NewSupplier)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
+            text("Les fiches complètent les coordonnées sans modifier les noms ni l’historique des achats. Une référence légale n’est enregistrée que si elle est fournie par le fournisseur.").size(theme::CAPTION),
+            controls::labelled("Fiche existante",pick_list(choices,selected,|v:String|Message::SelectSupplier(v.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Choisir un fournisseur").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))].spacing(theme::SPACE);
+        if i.supplier_id.is_none(){supplier=supplier.push(controls::labelled("Nom du fournisseur",controls::field("Nom indiqué sur ses documents",&i.supplier_name).on_input(Message::SupplierName)));}
+        else if !i.supplier_name.is_empty(){supplier=supplier.push(text(&i.supplier_name).size(theme::BODY));}
+        supplier=supplier.push(controls::labelled("Contact",controls::field("Nom de la personne (facultatif)",&i.supplier_contact).on_input(Message::SupplierContact)))
+            .push(controls::labelled("Téléphone",controls::field("Téléphone fourni par le fournisseur",&i.supplier_phone).on_input(Message::SupplierPhone)))
+            .push(controls::labelled("E-mail",controls::field("Adresse communiquée",&i.supplier_email).on_input(Message::SupplierEmail)))
+            .push(controls::labelled("Adresse",controls::field("Adresse communiquée",&i.supplier_address).on_input(Message::SupplierAddress)))
+            .push(controls::labelled("Identifiant légal ou fiscal (facultatif)",controls::field("Copié depuis un document vérifié",&i.supplier_registration).on_input(Message::SupplierRegistration)))
+            .push(controls::labelled("Notes internes",controls::field("Conditions ou précisions utiles",&i.supplier_notes).on_input(Message::SupplierNotes)))
+            .push(row![controls::action_kind("Enregistrer la fiche","save",a.dark,ActionKind::Primary).on_press_maybe((!i.supplier_name.trim().is_empty()).then_some(Message::SaveSupplier)),controls::action("Fermer","close",a.dark,false).on_press(Message::CancelSupplier)].spacing(theme::SPACE));
+        body=body.push(management_panel(supplier));
+    }
+    body=body.push(controls::labelled("État du stock",pick_list(vec![StockFilter::All,StockFilter::Low,StockFilter::Empty,StockFilter::Expiring,StockFilter::Expired],Some(a.inventory.filter),Message::StockFilter).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
     if admin&&a.inventory.scan_open{body=body.push(stock_receipt(a));}
     if admin&&a.inventory.create_item_open{
         body=body.push(management_panel(column![text("Créer un article").size(theme::HEADING),

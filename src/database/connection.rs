@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=59;
+pub const SCHEMA_VERSION:i64=60;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -657,6 +657,15 @@ UPDATE schema_version SET version=22;")?;}
         super::patients::migrate(&tx)?;
         tx.execute("UPDATE schema_version SET version=59", [])?;
     }
+    if version <= 59 {
+        tx.execute_batch("ALTER TABLE stock_suppliers ADD COLUMN contact_name TEXT NOT NULL DEFAULT '';
+            ALTER TABLE stock_suppliers ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+            ALTER TABLE stock_suppliers ADD COLUMN email TEXT NOT NULL DEFAULT '';
+            ALTER TABLE stock_suppliers ADD COLUMN address TEXT NOT NULL DEFAULT '';
+            ALTER TABLE stock_suppliers ADD COLUMN registration_reference TEXT NOT NULL DEFAULT '';
+            ALTER TABLE stock_suppliers ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+            UPDATE schema_version SET version=60;")?;
+    }
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -673,6 +682,7 @@ UPDATE schema_version SET version=22;")?;}
 // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
 pub(crate) fn synthetic_legacy(c:&Connection,target:i64){
     for (v,sql) in [
+        (60,"ALTER TABLE stock_suppliers DROP COLUMN notes; ALTER TABLE stock_suppliers DROP COLUMN registration_reference; ALTER TABLE stock_suppliers DROP COLUMN address; ALTER TABLE stock_suppliers DROP COLUMN email; ALTER TABLE stock_suppliers DROP COLUMN phone; ALTER TABLE stock_suppliers DROP COLUMN contact_name;"),
         (59,"UPDATE orders SET patient_id=NULL; DROP TABLE external_identity_mappings; DROP INDEX IF EXISTS orders_patient; ALTER TABLE orders DROP COLUMN patient_id; DROP TABLE patient_aliases; DROP TABLE patients;"),
         (58,"ALTER TABLE prostheses DROP COLUMN product_line; ALTER TABLE prostheses DROP COLUMN product_series; ALTER TABLE prostheses DROP COLUMN material_structure;"),
         (57,"DROP TABLE material_recipe_cad_sources;"),
