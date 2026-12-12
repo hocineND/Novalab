@@ -6,6 +6,7 @@ use super::prescription::clear_rx;
 use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
+    if a.preparation.dirty{a.message="Enregistrez ou annulez les modifications de la fiche en cours.".into();return false;}
     if !a.digital_drop.is_empty(){a.message="Terminez ou annulez l’examen des fichiers avant de quitter.".into();return false;}
     if a.expense_edit_id.is_some(){a.message="Enregistrez ou annulez la correction de dépense avant de quitter.".into();return false;}
     if !a.inventory.obligation_reference.is_empty()||!a.inventory.obligation_issued_on.is_empty()||!a.inventory.obligation_due_on.is_empty()||!a.inventory.obligation_total.is_empty()||!a.inventory.obligation_note.is_empty()||a.inventory.supplier_payment_id.is_some()||a.inventory.supplier_void_payment.is_some()||a.inventory.supplier_void_obligation.is_some(){a.message="Enregistrez ou annulez la saisie financière fournisseur avant de quitter.".into();return false;}
@@ -44,6 +45,7 @@ pub(super) fn clear_dossier_selection(a:&mut App){
     a.revision_source=None;a.revision_comparison=None;a.documents.pdf=None;
 }
 pub(super) fn leave_workspace(a:&mut App){
+    a.preparation=Default::default();
     if a.page==super::Page::Dossiers{
         let legacy_pdf=a.path.as_ref().zip(a.inspected_order).zip(a.documents.pdf.as_ref()).and_then(|((db,order),pdf)|{
             let reference=crate::database::order_reference(db,order).ok()?;

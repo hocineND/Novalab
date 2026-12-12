@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=63;
+pub const SCHEMA_VERSION:i64=64;
 
 fn schema_error(message:String)->rusqlite::Error{
     rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),Some(message))
@@ -728,6 +728,17 @@ UPDATE schema_version SET version=22;")?;}
         CREATE INDEX supplier_settlements_obligation ON supplier_settlements(obligation_id,id);
         UPDATE schema_version SET version=63;")?;
     }
+    if version<=63 {
+        tx.execute_batch("CREATE TABLE preparation_records(
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL CHECK(kind IN ('contract','month','issuer','customer','rule')),
+            subject INTEGER NOT NULL CHECK(subject>=0),period TEXT NOT NULL,rule_key TEXT NOT NULL,
+            previous_id INTEGER UNIQUE REFERENCES preparation_records(id),
+            actor_id INTEGER NOT NULL REFERENCES accounts(id),
+            created_at TEXT NOT NULL DEFAULT(datetime('now')),content TEXT NOT NULL);
+            CREATE INDEX preparation_history ON preparation_records(kind,subject,period,rule_key,id);
+            UPDATE schema_version SET version=64;")?;
+    }
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -744,6 +755,7 @@ UPDATE schema_version SET version=22;")?;}
 // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
 pub(crate) fn synthetic_legacy(c:&Connection,target:i64){
     for (v,sql) in [
+        (64,"DROP TABLE preparation_records;"),
         (63,"DROP INDEX supplier_settlements_obligation; DROP INDEX supplier_obligation_reference_active; DROP INDEX supplier_obligations_due; DROP TABLE supplier_settlements; DROP TABLE supplier_obligations;"),
         (62,"ALTER TABLE stock_receipts DROP COLUMN received_on; ALTER TABLE stock_receipts DROP COLUMN supplier_invoice_reference; ALTER TABLE stock_receipts DROP COLUMN delivery_reference;"),
         (61,"DROP INDEX stock_count_lines_session; DROP TABLE stock_count_lines; DROP INDEX stock_counts_one_open; DROP TABLE stock_counts;"),

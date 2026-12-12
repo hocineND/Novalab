@@ -1074,7 +1074,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{if a.account.is_none()&&a.selected_login.is_none(){a.login_name=s.clone();}return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez la saisie avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.preparation.dirty{a.message="Enregistrez ou annulez la fiche avant de vous déconnecter.".into();return;}if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez la saisie avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -1642,6 +1642,30 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             else if page==Page::Dossiers{super::navigation::restore_dossier(a);}
         },
         Message::ExpenseCategory(s)=>a.expense_category=s.chars().take(120).collect(), Message::ExpenseDescription(s)=>a.expense_description=s.chars().take(500).collect(), Message::ExpenseAmount(s)=>a.expense_amount=s.chars().take(32).collect(), Message::ExpenseDate(s)=>a.expense_date=s.chars().take(10).collect(),
+        Message::Prepare(kind)=>{
+            if role!=Role::Admin||a.preparation.dirty||a.resource_editor.open{return;}
+            a.preparation=database::PreparationForm{kind:Some(kind),..Default::default()};
+        },
+        Message::ClosePreparation=>a.preparation=Default::default(),
+        Message::PreparationSubject(id)=>if !a.preparation.loaded{a.preparation.subject=id;},
+        Message::PreparationPeriod(s)=>if !a.preparation.loaded{a.preparation.period=s;},
+        Message::PreparationValue(key,value)=>{
+            let f=&mut a.preparation;
+            if !f.loaded&&key=="rule_key"&&f.kind==Some(database::Preparation::Rule){f.rule_key=value;return;}
+            if f.loaded&&f.kind.is_some_and(|k|k.fields().iter().any(|&(name,_)|name==key)){
+                f.values.insert(key.to_owned(),value);f.dirty=true;
+            }
+        },
+        Message::ReadPreparation|Message::SavePreparation=>{
+            let save=matches!(msg,Message::SavePreparation);
+            let Some(actor)=a.account.as_ref()else{return;};
+            if role!=Role::Admin||!a.preparation.kind.is_some_and(|k|k.personnel()==(a.page==Page::Personnel)){return;}
+            a.message=match database::prepare_record(p,actor,&mut a.preparation,save){
+                Ok(()) if save=>"Version enregistrée pour examen. Aucune écriture comptable.".into(),
+                Ok(()) if a.preparation.revision.is_none()=>"Nouvelle fiche à renseigner.".into(),
+                Ok(())=>"Dernière version chargée.".into(),Err(e)=>e,
+            };
+        },
         Message::FinanceMonth(s)=>{a.finance_month=s.chars().take(7).collect();},
         action @ (Message::ToggleResources|Message::ResourceKind(_)|Message::ResourceName(_)|Message::ResourcePerson(_)|Message::CreateResource|Message::SelectResource(_)|Message::ResourceMode(_)|Message::ResourceField(_,_)|Message::SaveResourceRate|Message::ResourceActive(_,_)|Message::CancelResourceEdit)=>super::resources::handle(a,action,role),
         Message::StaffFromAccount(account)=>{a.staff_account=account; if let Some(u)=a.accounts.iter().find(|u|Some(u.id)==account){if a.staff_name.trim().is_empty(){a.staff_name=u.username.clone();}}},

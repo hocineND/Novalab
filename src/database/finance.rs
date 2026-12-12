@@ -513,7 +513,7 @@ pub fn change_client_price(path:&Path,dentist:i64,item:i64,amount:Option<i64>,ac
 pub struct SupplierSettlement{pub id:i64,pub amount:i64,pub paid_on:String,pub method:String,pub reference:String,pub voided:bool}
 #[derive(Debug,Clone)]
 pub struct SupplierObligation{pub id:i64,pub supplier_id:i64,pub supplier:String,pub reference:String,pub issued_on:String,pub due_on:String,pub total:i64,pub settled:i64,pub balance:i64,pub voided:bool,pub overdue:bool,pub payments:Vec<SupplierSettlement>}
-fn finance_admin(tx:&rusqlite::Transaction<'_>,actor:&crate::auth::Account)->SqlResult<bool>{
+pub(super) fn finance_admin(tx:&rusqlite::Transaction<'_>,actor:&crate::auth::Account)->SqlResult<bool>{
     Ok(actor.role==crate::auth::Role::Admin&&tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get(0))?)
 }
 fn supplier_document_valid(reference:&str,note:&str,total:i64,issued:&str,due:&str)->bool{

@@ -8,6 +8,11 @@ pub(crate) fn personnel<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Me
     use iced::widget::column;
     use super::super::theme::{self,Tone};
     if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+        if a.preparation.kind.is_some(){return body.push(preparation_panel(a));}
+        if !a.resource_editor.open{
+            body=body.push(row![button("Contrats").style(theme::secondary).on_press(Message::Prepare(database::Preparation::Contract)),
+                button("Préparer la paie").style(theme::secondary).on_press(Message::Prepare(database::Preparation::Month))].spacing(theme::SPACE));
+        }
         body=body.push(crate::ui::controls::action(if a.resource_editor.open{"Retour au personnel"}else{"Ressources et coûts horaires"},"edit",a.dark,false).on_press(Message::ToggleResources));
         if a.resource_editor.open{return body.push(resource_panel(a));}
     }
@@ -748,6 +753,7 @@ pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
 pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,container};
     use super::super::theme;
+    if a.preparation.kind.is_some(){return body.push(preparation_panel(a));}
     let f=&a.finance;
     let money=|v|database::money(v,&a.money_mode);
     let metric=|label:&'static str,value:String|container(column![text(label).size(13),text(value).size(23)].spacing(5)).style(theme::panel).padding(12).width(Length::Fill);
@@ -755,6 +761,7 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     for (tab,label) in [(0,"Vue d’ensemble"),(1,"Rentabilité"),(2,"Détail clients"),(3,"Rapprochement")]{
         tabs=tabs.push(button(label).style(if a.finance_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::FinanceTab(tab)));
     }
+    tabs=tabs.push(button("Fiscalité").style(theme::secondary).on_press(Message::Prepare(database::Preparation::Issuer)));
     let month_valid=crate::month_valid(&a.finance_month);
     body=body.push(tabs).push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FinanceMonth),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press_maybe(month_valid.then_some(Message::Refresh))].spacing(8));
     if !month_valid{body=body.push(text("Période invalide : utilisez AAAA-MM, par exemple 2026-12.").size(theme::CAPTION));}
@@ -1246,4 +1253,52 @@ fn invoice_registry<'a>(a:&'a App,i:&'a database::Invoice,expanded:bool)->Column
     use super::super::theme::{self,Tone};
     let (status,tone)=if i.paid>=i.total{("Réglée",Tone::Success)}else if i.paid==0{("Non réglée",Tone::Warning)}else{("Partiellement réglée",Tone::Warning)};
     registry_header(row![crate::profession_icons::dentist(a.dark,32),column![text(&i.number).size(theme::HEADING),text(format!("{} · {}",i.client,crate::order_tools::display_date(&i.date))).size(theme::CAPTION),management_status(status,tone)].spacing(3).width(Length::Fill),column![text(database::money(i.total,&a.money_mode)).size(theme::BODY),text(format!("Reste : {}",database::money(i.total-i.paid,&a.money_mode))).size(theme::CAPTION)].spacing(3)],expanded,a.dark,Some(if expanded{Message::CloseBillingDetail}else{Message::OpenInvoice(i.id)}))
+}
+
+fn preparation_panel<'a>(a:&'a App)->iced::Element<'a,Message>{
+    use iced::widget::{column,pick_list};
+    use super::super::{controls,theme};
+    use database::Preparation as Kind;
+    let f=&a.preparation;
+    let Some(kind)=f.kind else{return text("Choisissez une fiche.").into();};
+    let close=button(if f.dirty{"Annuler les modifications"}else{"Retour"}).style(theme::secondary).on_press(Message::ClosePreparation);
+    let mut panel=column![row![text(format!("{} · préparation",kind.label())).size(theme::HEADING).width(Length::Fill),close].spacing(8),
+        text(if kind.personnel(){"Saisie interne uniquement. Aucun bulletin, calcul de cotisations ou paiement."}else{"Données à vérifier avec le comptable. Aucune règle activée ni facture émise."}).size(theme::CAPTION)].spacing(10);
+    if !kind.personnel()&&!f.loaded{
+        let mut tabs=row![].spacing(6);
+        for k in [Kind::Issuer,Kind::Customer,Kind::Rule]{
+            tabs=tabs.push(button(k.label()).style(if kind==k{theme::primary}else{theme::secondary}).on_press_maybe((kind!=k).then_some(Message::Prepare(k))));
+        }
+        panel=panel.push(tabs);
+    }
+    let choices:Vec<String>=if kind.personnel(){
+        a.personnel.iter().map(|p|format!("{} · #{}",p.name,p.id)).collect()
+    }else if kind==Kind::Customer{
+        a.dentists.iter().map(|p|format!("{} · #{}",p.name,p.id)).collect()
+    }else{Vec::new()};
+    let selected=choices.iter().find(|s|s.ends_with(&format!(" · #{}",f.subject))).cloned();
+    if !f.loaded{
+        if kind.personnel()||kind==Kind::Customer{
+            panel=panel.push(pick_list(choices,selected,|s:String|Message::PreparationSubject(s.rsplit_once('#').and_then(|(_,id)|id.parse().ok()).unwrap_or(0)))
+                .placeholder(if kind.personnel(){"Choisir un salarié"}else{"Choisir un client"}).style(theme::dropdown));
+        }
+        if kind==Kind::Rule{panel=panel.push(controls::labelled("Code de la règle",controls::field("",&f.rule_key).on_input(|s|Message::PreparationValue("rule_key",s))));}
+        let label=if kind==Kind::Month{"Mois (AAAA-MM)"}else{"Date d’effet (AAAA-MM-JJ)"};
+        return management_panel(panel.push(controls::labelled(label,controls::field(label,&f.period).on_input(Message::PreparationPeriod)))
+            .push(controls::action("Ouvrir ou créer la fiche","open",a.dark,true).on_press(Message::ReadPreparation)));
+    }
+    panel=panel.push(text(format!("{} · {} · {}",selected.unwrap_or_else(||kind.label().into()),f.period,
+        f.revision.map(|id|format!("Version #{id}")).unwrap_or_else(||"Nouvelle fiche non enregistrée".into()))));
+    for pair in kind.fields().chunks(2){
+        let mut line=row![].spacing(8);
+        for &(key,label) in pair{
+            let value=f.values.get(key).map(String::as_str).unwrap_or("");
+            line=line.push(container(controls::labelled(label,controls::field("",value).on_input(move|s|Message::PreparationValue(key,s)))).width(Length::Fill));
+        }
+        panel=panel.push(line);
+    }
+    panel=panel.push(controls::action("Enregistrer une version pour examen","save",a.dark,true).on_press_maybe(f.dirty.then_some(Message::SavePreparation)));
+    if !f.history.is_empty(){panel=panel.push(text("Dernières versions").size(theme::HEADING));}
+    for entry in &f.history{panel=panel.push(text(entry).size(theme::CAPTION));}
+    management_panel(panel)
 }

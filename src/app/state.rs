@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct App {
+    pub(crate) preparation:database::PreparationForm,
     pub(crate) window_width:f32,
     pub(crate) case:CaseState,
     pub(crate) dossier_dentist:Option<i64>,pub(crate) dossier_patient:Option<i64>,pub(crate) dossier_patient_reference:Option<String>,pub(crate) dossier_unlinked:bool,

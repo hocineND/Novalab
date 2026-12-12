@@ -18,6 +18,8 @@ pub use patients::*;
 mod production;
 pub use production::*;
 mod finance;
+mod preparation;
+pub use preparation::*;
 pub use finance::*;
 mod pricing;
 pub use pricing::*;
