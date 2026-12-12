@@ -474,8 +474,8 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
     use iced::widget::{column,pick_list};
     use super::super::{theme,controls::{self,ActionKind}};
     let i=&a.inventory;
-    let mut form=column![text("Réception par code-barres").size(theme::HEADING),
-        text("Scannez le code produit, puis confirmez le lot et la quantité. Aucun mouvement avant validation.").size(theme::CAPTION),
+    let mut form=column![row![text("Réception par code-barres").size(theme::HEADING).width(Length::Fill),controls::action("Terminer la réception","close",a.dark,false).on_press(Message::ToggleStockScan)].align_y(iced::Alignment::Center),
+        text("Scannez et confirmez chaque article reçu. Après chaque ligne, le fournisseur et les références du document restent prêts pour l’article suivant. Chaque ligne est enregistrée séparément; aucun mouvement avant confirmation.").size(theme::CAPTION),
         row![controls::field("Code produit",&i.scan_code).id(iced::widget::text_input::Id::new("stock-scanner")).on_input(Message::StockScanCode).on_submit(Message::LookupStockBarcode),
             controls::action("Identifier","search",a.dark,false).on_press_maybe((!i.scan_code.trim().is_empty()).then_some(Message::LookupStockBarcode))].spacing(theme::SPACE)
     ];

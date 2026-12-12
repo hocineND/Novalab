@@ -6,6 +6,11 @@ use crate::{quantity,date_valid};
 fn clear_purchase(i:&mut super::state::InventoryState){
     i.receipt_supplier.clear();i.receipt_manufacturer.clear();i.receipt_pack_size.clear();i.receipt_pack_count.clear();i.receipt_purchase_total.clear();i.receipt_delivery_reference.clear();i.receipt_supplier_invoice_reference.clear();i.receipt_received_on.clear();i.receipt_packages=false;
 }
+fn clear_receipt_line(i:&mut super::state::InventoryState){
+    i.online_job=None;i.online_result=None;i.online_source=None;i.product=Default::default();i.scan_match=None;i.receipt_item=None;i.receipt_new=false;
+    i.receipt_manufacturer.clear();i.receipt_pack_size.clear();i.receipt_pack_count.clear();i.receipt_purchase_total.clear();i.receipt_packages=false;
+    i.receipt_name.clear();i.receipt_unit.clear();i.receipt_threshold.clear();i.receipt_batch.clear();i.receipt_expiry.clear();i.receipt_quantity.clear();
+}
 pub(super) fn clear_scan(a:&mut App){
     let i=&mut a.inventory;clear_purchase(i);
     i.online_job=None;i.online_result=None;i.online_source=None;i.product=Default::default();i.scan_open=false;i.scan_code.clear();i.scan_match=None;i.receipt_item=None;i.receipt_new=false;
@@ -138,13 +143,13 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             if a.page!=Page::Stock||role!=Role::Admin{return;}
             let opening=!a.inventory.scan_open;a.inventory.create_item_open=false;clear_scan(a);a.inventory.scan_open=opening;
         },
-        Message::StockScanCode(s)=>{if a.inventory.scan_open{clear_purchase(&mut a.inventory);a.inventory.online_job=None;a.inventory.online_result=None;a.inventory.online_source=None;a.inventory.product=Default::default();a.inventory.scan_code=s;a.inventory.scan_match=None;a.inventory.receipt_item=None;a.inventory.receipt_new=false;a.inventory.receipt_batch.clear();a.inventory.receipt_expiry.clear();a.inventory.receipt_quantity.clear();}},
+        Message::StockScanCode(s)=>{if a.inventory.scan_open{clear_receipt_line(&mut a.inventory);a.inventory.scan_code=s;}},
         Message::LookupStockBarcode=>{
             if !a.inventory.scan_open||role!=Role::Admin{return;}
             a.inventory.online_job=None;a.inventory.online_result=None;a.inventory.online_source=None;
             match database::find_stock_barcode(p,&a.inventory.scan_code){
                 Ok(found)=>{
-                    clear_purchase(&mut a.inventory);
+                    clear_receipt_line(&mut a.inventory);
                     a.inventory.receipt_item=found.item_id;a.inventory.receipt_new=false;
                     a.inventory.receipt_manufacturer=a.inventory.stock.iter().find(|i|Some(i.id)==found.item_id).map(|i|i.manufacturer.clone()).unwrap_or_default();
                     if let Some(size)=found.package_quantity{a.inventory.receipt_packages=true;a.inventory.receipt_pack_size=crate::validation::quantity_label(size);a.inventory.receipt_pack_count="1".into();}
@@ -225,7 +230,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 database::ReceiptItem::Structured{draft:database::ProductDraft{family:&a.inventory.product.family,name:&a.inventory.receipt_name,manufacturer:&a.inventory.receipt_manufacturer,brand:&a.inventory.product.brand,line:&a.inventory.product.line,reference:&a.inventory.product.reference,attributes:&attrs},unit:&a.inventory.receipt_unit,threshold,source:a.inventory.online_source.as_ref(),template:a.inventory.product.template_key.as_deref()}
             }else{return;};
             let result=database::receive_stock_purchase(p,a.account.as_ref().unwrap(),database::StockReceipt{code:&found.code,item,batch:&a.inventory.receipt_batch,expiry:&a.inventory.receipt_expiry,quantity:n},database::PurchaseDetails{supplier:&a.inventory.receipt_supplier,manufacturer:&a.inventory.receipt_manufacturer,package,total,delivery_reference:&a.inventory.receipt_delivery_reference,supplier_invoice_reference:&a.inventory.receipt_supplier_invoice_reference,received_on:&a.inventory.receipt_received_on});
-            match result{Ok((item,lot))=>{clear_scan(a);a.inventory.stock_item=Some(item);a.inventory.stock_lot=Some(lot);a.message="Réception enregistrée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+            match result{Ok((item,lot))=>{let i=&mut a.inventory;clear_receipt_line(i);i.scan_code.clear();i.scan_open=true;i.stock_item=Some(item);i.stock_lot=Some(lot);a.message="Ligne reçue. Scannez l’article suivant ou terminez la réception. Les références du document restent renseignées.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
         },
         Message::AddStockItem=>{
             if role!=Role::Admin||!a.inventory.create_item_open{return;}
