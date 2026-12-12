@@ -12,9 +12,10 @@ pub enum Error{Session,Limit,InvalidEvidence}
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub struct Session{pub account:i64,pub generation:[u8;16]}
 impl Session{fn valid(self)->bool{self.account>0&&self.generation!=[0;16]}}
-/// Trusted adapter contract, not an authenticated grant. Implementation must
-/// enforce live role/session, permitted roots, local drive and handle identity,
-/// reparse protection, bounded reads and immutable snapshot/revision evidence.
+/// Adapter contract, not an authenticated grant. Implementations must enforce
+/// live role/session, permitted roots, local drive, reparse protection and
+/// bounded reads. This is advisory review: the later storage action must reopen
+/// the source and verify the full copied revision before it becomes usable.
 /// No filesystem reads before authorization; never emit paths in errors/logs.
 pub trait SourceAdapter{
     fn authorized(&mut self,session:Session,origin:Origin)->bool;

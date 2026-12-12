@@ -422,6 +422,24 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         };
         return Task::none();
     }
+    if let Message::DigitalReviewFinished(token,result)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.active&&new.session_version==old.session_version&&new.role==old.role));
+        if !authorized{*a=start();return Task::none();}
+        match result{
+            Ok(reviews) if reviews.len()==a.digital_drop.len()=>{
+                for (entry,review) in a.digital_drop.iter_mut().zip(reviews){
+                    if review.category!=database::AssetCategory::Unclassified{entry.category=review.category;}
+                    entry.review=Some(review.clone());
+                }
+                a.digital_error.clear();a.message="Examen terminé. Vérifiez le classement et la destination avant l’import.".into();
+            },
+            Ok(_)=>a.digital_error="La sélection a changé ; relancez son examen.".into(),
+            Err(error)=>a.digital_error=error.clone(),
+        }
+        return Task::none();
+    }
     if let Message::DigitalImportFinished(token,count,failures)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
@@ -620,10 +638,19 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         Message::DigitalAllowDuplicate(i,allow)=>{if let Some(entry)=a.digital_drop.get_mut(*i){if entry.duplicate_detected{entry.allow_duplicate=*allow;}}return Task::none();},
         Message::DigitalCategory(i,category)=>{if let Some(entry)=a.digital_drop.get_mut(*i){entry.category=*category;}return Task::none();},
         Message::ConfirmDigitalImport=>{
-            if a.digital_drop.is_empty()||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
+            if a.digital_drop.is_empty()||a.update_busy||a.digital_job.is_some()||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
             if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){a.digital_error="Session indisponible.".into();return Task::none();}
             let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+            if entries.iter().any(|entry|entry.review.is_none()){
+                let worker=std::thread::Builder::new().name("novalab-import-review".into()).spawn(move||{let _=tx.send(super::import_intake::review(&db,&account,&entries));});
+                if let Err(error)=worker{a.digital_error=format!("Examen impossible : {error}");return Task::none();}
+                a.digital_job=Some(token);
+                return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Examen interrompu.".into()))},move|result|Message::DigitalReviewFinished(token,result));
+            }
+            if entries.iter().any(|entry|entry.review.as_ref().is_some_and(|review|!review.can_import)){
+                a.digital_error="Retirez les éléments non vérifiés ou choisissez une source compatible.".into();return Task::none();
+            }
             let context=a.digital_drop_order.clone();
             if context.as_ref().is_some_and(|(order,_)|!case_order_selected(a,*order)){a.digital_error="Commande non sélectionnée.".into();return Task::none();}
             let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match context{Some((order,reference))=>crate::digital_storage::import_order_batch(&db,&account,order,&reference,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
@@ -813,7 +840,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         },
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
-        Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::DigitalAllowDuplicate(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)|Message::DigitalRecoveryFinished(..)=>return Task::none(),
+        Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::DigitalAllowDuplicate(..)|Message::ConfirmDigitalImport|Message::DigitalReviewFinished(..)|Message::DigitalImportFinished(..)|Message::DigitalRecoveryFinished(..)=>return Task::none(),
         Message::CaseJobFinished(token,order,folder,result)=>{
             if a.documents.case_job!=Some(token){return Task::none();}
             a.documents.case_job=None;

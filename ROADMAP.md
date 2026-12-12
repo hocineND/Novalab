@@ -1,6 +1,6 @@
 # Novalab — incremental architecture roadmap
 
-Current focus: connect the patient registry to the Dossiers browsing perspectives (P2), then reviewed case intake. Continue in coherent local commits on `dev`; source-only work excludes compilation, tests, runtime checks and Actions.
+Current focus: consolidate the reviewed import flow into one contextual dialog (P4), then reconcile the authorized DentalDB/CAD handoff (P5). Continue in coherent local commits on `dev`; source-only work excludes compilation, tests, runtime checks and Actions.
 
 - B0 — Record the approved shared-dossier architecture and source-only workflow.
 - B1 — Add shared selected-case identity and tab semantics; keep existing order contexts as adapters while migrating.
@@ -13,6 +13,6 @@ Current focus: connect the patient registry to the Dossiers browsing perspective
 - B8 — Remove only code proven obsolete after migration and record honest remaining limitations.
 - V — Separate validation phase, started only at the user's explicit request. No merge or release unless explicitly requested.
 
-The shared-dossier source batches B0–B8 are complete at the current local checkpoint; they remain uncompiled and unvalidated. Next implementation order follows the master roadmap: P1–P6 (patient identity and case intake), remaining 1.4 workflow connections and stock/finance, then R (recovery), M (manufacturing/connectivity), and H (personnel/payroll foundations). Do not begin a later batch while an earlier feasible dependency remains unfinished. Legal, vendor and device acceptance gates remain explicit and cannot be inferred from source changes.
+The shared-dossier source batches B0–B8 and patient identity/browsing P1–P2 are complete at the current local checkpoint. P3 now reviews explicit file selections off the UI thread, presents signature confidence and a non-binding route suggestion, blocks executables/conflicting formats, and improves role-aware case targeting. It remains source-only and is not externally validated; vendor-specific project field extraction and interoperability remain evidence-gated. Continue P4–P6 before moving to remaining workflows, stock/finance, recovery, manufacturing/connectivity and payroll. Do not begin a later batch while an earlier feasible dependency remains unfinished. Legal, vendor and device acceptance gates remain explicit and cannot be inferred from source changes.
 
 Detailed product roadmap: [docs/version-roadmap.md](docs/version-roadmap.md).

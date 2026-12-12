@@ -173,10 +173,12 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
 }
 
 #[derive(Debug,Clone)]
-pub(crate) struct ImportEntry{pub path:PathBuf,pub category:crate::database::AssetCategory,pub allow_duplicate:bool,pub duplicate_detected:bool}
+pub(crate) struct ImportReviewSummary{pub format:String,pub confidence:String,pub category:crate::database::AssetCategory,pub detail:String,pub can_import:bool}
+#[derive(Debug,Clone)]
+pub(crate) struct ImportEntry{pub path:PathBuf,pub category:crate::database::AssetCategory,pub allow_duplicate:bool,pub duplicate_detected:bool,pub review:Option<ImportReviewSummary>}
 impl ImportEntry{
     pub fn new(path:PathBuf)->Self{
-        let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category,allow_duplicate:false,duplicate_detected:false}
+        let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category,allow_duplicate:false,duplicate_detected:false,review:None}
     }
 }
 /// Destination is captured at selection time and revalidated by import_for_order.
@@ -261,6 +263,20 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
     if size>preview::MAX_IMAGE_BYTES as u64{data.truncate(limit as usize);}
     let p=preview::inspect(ext,&data[..data.len().min(crate::integrations::photo_metadata::MAX_PREFIX)],size).map_err(|_|"Format à vérifier.")?;
     let mut detail=file_art::french_label(p.recognition.glyph).to_owned();
+    let routing=crate::integrations::file_routing::suggest(&p,[0;32],crate::integrations::file_routing::Context{workflow:None,prescription:None,active_target:None,reviewed_target:None});
+    let route_label=match routing.route{
+        crate::integrations::file_routing::Route::Inbox=>"à classer",
+        crate::integrations::file_routing::Route::Documents=>"document",
+        crate::integrations::file_routing::Route::Photos=>"photo clinique",
+        crate::integrations::file_routing::Route::Archives=>"archive",
+        crate::integrations::file_routing::Route::Prescription=>"prescription",
+        crate::integrations::file_routing::Route::Scan=>"scan",
+        crate::integrations::file_routing::Route::Cad=>"conception CAO",
+        crate::integrations::file_routing::Route::Cam=>"fabrication",
+    };
+    detail.push_str(&format!(" · Classement suggéré : {route_label}, à confirmer."));
+    if routing.route==crate::integrations::file_routing::Route::Inbox{detail.push_str(" Le format ne permet pas de proposer un classement sûr.");}
+    detail.push_str(" Aucun patient ni contenu de prescription n’est déduit du fichier.");
     let mut image=None;
     if size<=preview::MAX_IMAGE_BYTES as u64{
         let hash:[u8;32]=Sha256::digest(&data).into();

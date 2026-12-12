@@ -4,6 +4,7 @@ mod loading;
 mod update;
 mod pdf;
 mod documents;
+mod import_intake;
 mod navigation;
 pub(crate) mod prescription;
 mod commercial;

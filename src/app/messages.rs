@@ -60,7 +60,7 @@ pub(crate) enum Message {
     SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
     DigitalInboxSearch(String), DigitalInboxFilter(Option<crate::database::AssetCategory>), DigitalInboxPage(bool), ClassifyInboxAsset(i64,crate::database::AssetCategory),
     PickCaseFiles, CaseFilesPicked(u64,i64,String,Vec<std::path::PathBuf>), DroppedCaseFile(std::path::PathBuf), CancelDigitalDrop, RemoveDigitalDrop(usize), DigitalAllowDuplicate(usize,bool),
-    DigitalCategory(usize,crate::database::AssetCategory), ConfirmDigitalImport, DigitalImportFinished(u64,usize,Vec<(crate::digital_storage::ImportEntry,String)>), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
+    DigitalCategory(usize,crate::database::AssetCategory), ConfirmDigitalImport, DigitalReviewFinished(u64,Result<Vec<crate::digital_storage::ImportReviewSummary>,String>), DigitalImportFinished(u64,usize,Vec<(crate::digital_storage::ImportEntry,String)>), CaseJobFinished(u64,i64,crate::case_files::Folder,Result<(usize,Vec<String>),String>),
     OpenCaseFolder(i64,crate::case_files::Folder),
     MigrateLegacy(crate::case_files::Folder,String), LegacyMigrated(u64,i64,Result<bool,String>),
     BrowseCase(i64,crate::case_files::Folder), CaseSource(String), ImportCaseFile, RevealCaseFile(crate::case_files::Folder,String), CloseCase, RefreshCase,

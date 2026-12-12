@@ -169,18 +169,23 @@ pub struct AssetTarget{pub order:i64,pub prosthesis:Option<i64>,pub label:String
 impl std::fmt::Display for AssetTarget{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
 pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Result<Vec<AssetTarget>,String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    let mut q=c.prepare("SELECT o.id,o.reference,d.name FROM orders o JOIN dentists d ON d.id=o.dentist_id WHERE o.cancelled=0 AND (instr(lower(o.reference),?1)>0 OR instr(lower(d.name),?1)>0) ORDER BY o.id DESC LIMIT 50").map_err(error)?;
-    let rows=q.query_map([query.trim().to_lowercase()],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+    let registry_access=matches!(actor.role,crate::auth::Role::Admin|crate::auth::Role::Secretary);
+    let mut q=c.prepare("SELECT o.id,o.reference,d.name,o.patient_ref,COALESCE(p.name,'') FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN patients p ON p.id=o.patient_id WHERE o.cancelled=0 AND (instr(lower(o.reference),?1)>0 OR instr(lower(d.name),?1)>0 OR instr(lower(o.patient_ref),?1)>0 OR (?2 AND instr(lower(COALESCE(p.name,'')),?1)>0)) ORDER BY o.id DESC LIMIT 50").map_err(error)?;
+    let rows=q.query_map(params![query.trim().to_lowercase(),registry_access],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
     let mut result=Vec::new();
-    for (order,reference,dentist) in rows{
+    for (order,reference,dentist,patient_ref,patient_name) in rows{
+        // Technicians can search the order's dentist-scoped reference, but not
+        // the independent patient registry name.
+        let patient=if registry_access&&!patient_name.trim().is_empty(){patient_name}else{patient_ref};
+        let patient_label=if patient.trim().is_empty(){String::new()}else{format!("Patient : {patient} · ")};
         let mut ps=c.prepare("SELECT id,kind,tooth_numbers FROM prostheses WHERE order_id=?1 ORDER BY id").map_err(error)?;
         let items=ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
         match items.as_slice(){
-            [(_,kind,teeth)]=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · {kind} · {}",crate::dental_catalogue::format_fdi(teeth))}),
-            []=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist}")}),
+            [(_,kind,teeth)]=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist} · {kind} · {}",crate::dental_catalogue::format_fdi(teeth))}),
+            []=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist}")}),
             _=>{
-                result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {dentist} · Fichier commun (ancien dossier)")});
-                for (id,kind,teeth) in items{result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {kind} · {}",crate::dental_catalogue::format_fdi(&teeth))});}
+                result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist} · Fichier commun (ancien dossier)")});
+                for (id,kind,teeth) in items{result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {patient_label}{kind} · {}",crate::dental_catalogue::format_fdi(&teeth))});}
             }
         }
     }
@@ -190,6 +195,7 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     let mut c=super::open(db).map_err(error)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
     authorize(&tx,actor)?;
+    require_order_access(&tx,actor,target.order)?;
     if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0)",[target.order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande indisponible.".into());}
     if !tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?2 OR imported_by=?3))",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Fichier indisponible.".into());}
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
