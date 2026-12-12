@@ -1,4 +1,4 @@
-use rusqlite::{params,Result as SqlResult};
+use rusqlite::{params,OptionalExtension,Result as SqlResult};
 use std::path::Path;
 use super::open;
 
@@ -510,17 +510,31 @@ pub fn change_client_price(path:&Path,dentist:i64,item:i64,amount:Option<i64>,ac
     tx.commit()
 }
 #[derive(Debug,Clone)]
-pub struct Expense {pub category:String,pub description:String,pub amount:i64,pub date:String}
+pub struct Expense {pub id:i64,pub category:String,pub description:String,pub amount:i64,pub date:String}
+fn valid_expense(category:&str,description:&str,amount:i64,date:&str)->bool{
+    !category.trim().is_empty()&&category.chars().count()<=120&&!description.trim().is_empty()&&description.chars().count()<=500&&amount>0
+        &&![category,description].iter().any(|s|s.chars().any(char::is_control))&&(date.is_empty()||crate::date_valid(date))
+}
 pub fn add_expense(path:&Path,category:&str,description:&str,amount:i64,date:&str)->SqlResult<()> {
-    if category.trim().is_empty() || description.trim().is_empty() || amount<=0{return Err(rusqlite::Error::InvalidQuery);}
+    if !valid_expense(category,description,amount,date){return Err(rusqlite::Error::InvalidQuery);}
     let c=open(path)?;
     c.execute("INSERT INTO expenses(category,description,amount_minor,spent_on) VALUES(?1,?2,?3,COALESCE(NULLIF(?4,''),date('now','localtime')))",params![category.trim(),description.trim(),amount,date.trim()])?;
     Ok(())
 }
+pub fn update_expense(path:&Path,id:i64,category:&str,description:&str,amount:i64,date:&str,actor:&str)->SqlResult<()> {
+    if id<=0||actor.trim().is_empty()||!valid_expense(category,description,amount,date){return Err(rusqlite::Error::InvalidQuery);}
+    let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let old:Option<(String,String,i64,String)>=tx.query_row("SELECT category,description,amount_minor,spent_on FROM expenses WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+    let Some((old_category,old_description,old_amount,old_date))=old else{return Err(rusqlite::Error::QueryReturnedNoRows);};
+    let next_date=if date.trim().is_empty(){old_date.as_str()}else{date.trim()};
+    tx.execute("UPDATE expenses SET category=?1,description=?2,amount_minor=?3,spent_on=?4 WHERE id=?5",params![category.trim(),description.trim(),amount,next_date,id])?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Dépense corrigée',?2)",params![actor.trim(),format!("Dépense #{id} : [{}] [{}] {} centimes / {} → [{}] [{}] {} centimes / {}",old_category,old_description,old_amount,old_date,category.trim(),description.trim(),amount,next_date)])?;
+    tx.commit()
+}
 pub fn load_expenses(path:&Path)->SqlResult<Vec<Expense>> {
     let c=open(path)?;
-    let mut s=c.prepare("SELECT category,description,amount_minor,spent_on FROM expenses ORDER BY spent_on DESC,id DESC")?;
-    let rows=s.query_map([],|r|Ok(Expense{category:r.get(0)?,description:r.get(1)?,amount:r.get(2)?,date:r.get(3)?}))?;
+    let mut s=c.prepare("SELECT id,category,description,amount_minor,spent_on FROM expenses ORDER BY spent_on DESC,id DESC")?;
+    let rows=s.query_map([],|r|Ok(Expense{id:r.get(0)?,category:r.get(1)?,description:r.get(2)?,amount:r.get(3)?,date:r.get(4)?}))?;
     let result=rows.collect();result
 }
 /// One native invoice line; legacy invoice details have no reliable prosthesis link.

@@ -50,7 +50,7 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
     match msg{
         Message::AddAgenda=>"Événement créé",Message::CompleteAgenda(_,_)=>"État agenda modifié",Message::AddStaff=>"Personnel créé",Message::StaffActive(_,_)=>"Statut personnel modifié",Message::AssignStaff(_,_)=>"Affectation technicien",
         Message::AddStockItem=>"Article créé",Message::AddStockLot=>"Lot créé",Message::MoveStock(_)=>"Mouvement stock",
-        Message::SavePrice=>"Tarif client enregistré",Message::RemovePrice(_,_)=>"Tarif client retiré",Message::AddExpense=>"Dépense enregistrée",
+        Message::SavePrice=>"Tarif client enregistré",Message::RemovePrice(_,_)=>"Tarif client retiré",Message::AddExpense=>"Dépense enregistrée",Message::SaveExpenseEdit=>"Dépense corrigée",
         Message::IssueInvoice=>"Facture créée",Message::RecordCustomerPayment=>"Règlement enregistré",Message::MoneyMode(_)=>"Affichage monétaire modifié",
         Message::SaveWorkflow=>"Circuit de production enregistré",Message::SaveReference=>"Référentiel dentaire enregistré",Message::ReferenceActive(_,_)=>"Statut du référentiel modifié",Message::AddDentist=>"Dentiste créé",Message::AddCatalogue=>"Prestation créée",
         Message::SaveDue=>"Échéance modifiée",Message::SaveTrace(_,_)=>"Traçabilité modifiée",Message::Approve(_)=>"Contrôle qualité validé",Message::Rework(_,_,_)=>"Retouche",Message::Advance(_,_)=>"Étape avancée",_=>"Opération"
@@ -102,6 +102,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::ConfirmCancelPrescription|Message::KeepEditingPrescription=>matches!(page,Page::Orders|Page::Production|Page::Dossiers),
         Message::AddAgenda|Message::CompleteAgenda(_,_)=>page==Page::Agenda,
         Message::AddExpense=>page==Page::Expenses,
+        Message::EditExpense(_)|Message::SaveExpenseEdit|Message::CancelExpenseEdit=>page==Page::Expenses,
         Message::IssueInvoice|Message::ExportWorkStatement=>page==Page::Invoices,
         Message::ChequeOpen(_)=>matches!(page,Page::Home|Page::Payments),
         Message::PaymentDate(_)|Message::PaymentEvidenceChoose|Message::PaymentEvidenceRemove|Message::ChequeInstitution(_)|Message::ChequeSeries(_)|Message::ChequeHolder(_)|Message::ChequeIssued(_)|Message::ChequeAction(_)|Message::ChequeDate(_)|Message::ChequeReason(_)|Message::ChequeConfirm|Message::ChequeClose|Message::RecordCustomerPayment|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PaymentBack|Message::PaymentCancel|Message::PaymentKeep|Message::PaymentDiscard|Message::PaymentFinish|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentRefundMode|Message::PaymentRefundReason(_)|Message::PaymentToCustomer|Message::PreviewCustomerPayment=>page==Page::Payments,

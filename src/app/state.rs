@@ -104,7 +104,7 @@ pub(crate) struct App {
 
        pub(crate) money_mode:String,
        
-    pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
+    pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_edit_id:Option<i64>,pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
     pub(crate) finance:database::Finance, pub(crate) finance_month:String,
       
         

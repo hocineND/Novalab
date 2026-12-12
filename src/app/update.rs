@@ -1175,6 +1175,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
+        Message::EditExpense(id)=>{
+            if role!=Role::Admin||a.page!=Page::Expenses{return;}
+            if let Some(expense)=a.expenses.iter().find(|e|e.id==id){a.expense_edit_id=Some(id);a.expense_category=expense.category.clone();a.expense_description=expense.description.clone();a.expense_amount=super::commercial::price_input(Some(expense.amount));a.expense_date=expense.date.clone();}
+        },
+        Message::CancelExpenseEdit=>{if role==Role::Admin&&a.page==Page::Expenses{a.expense_edit_id=None;a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
         Message::BarcodeInput(s)=>{if a.scan_open{a.barcode_input=s;}},
@@ -1449,7 +1454,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if page==Page::Deliveries{a.filter=super::OrderFilter::Ready;}else if page==Page::Orders{a.filter=super::OrderFilter::All;}
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
-        Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
+        Message::ExpenseCategory(s)=>a.expense_category=s.chars().take(120).collect(), Message::ExpenseDescription(s)=>a.expense_description=s.chars().take(500).collect(), Message::ExpenseAmount(s)=>a.expense_amount=s.chars().take(32).collect(), Message::ExpenseDate(s)=>a.expense_date=s.chars().take(10).collect(),
         Message::FinanceMonth(s)=>{a.finance_month=s;},
         action @ (Message::ToggleResources|Message::ResourceKind(_)|Message::ResourceName(_)|Message::ResourcePerson(_)|Message::CreateResource|Message::SelectResource(_)|Message::ResourceMode(_)|Message::ResourceField(_,_)|Message::SaveResourceRate|Message::ResourceActive(_,_)|Message::CancelResourceEdit)=>super::resources::handle(a,action,role),
         Message::StaffFromAccount(account)=>{a.staff_account=account; if let Some(u)=a.accounts.iter().find(|u|Some(u.id)==account){if a.staff_name.trim().is_empty(){a.staff_name=u.username.clone();}}},
@@ -1484,12 +1489,13 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
+                Message::SaveExpenseEdit if role==Role::Admin&&a.page==Page::Expenses&&date_valid(a.expense_date.trim())&&database::parse_price(&a.expense_amount).is_some()=>match a.expense_edit_id{Some(id)=>database::update_expense(&p,id,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date,&a.account.as_ref().unwrap().username),None=>Err(rusqlite::Error::InvalidQuery)},
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
                 Message::AddDentist if !a.name.trim().is_empty()=>database::save_titled_dentist(&p,a.edit_dentist,a.dentist_title.as_deref().unwrap_or("Dr"),&a.name,&a.first_name,&a.practice,&a.email,&a.phone),
 
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),_=>{}}});
+            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense|Message::SaveExpenseEdit=>{a.expense_edit_id=None;a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),_=>{}}});
         }
     }
 }

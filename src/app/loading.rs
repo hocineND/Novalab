@@ -4,6 +4,7 @@ use super::{App,Page};
 pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     let Some(p)=&a.path else{return Ok(());};
     let page=a.page;
+    if page!=Page::Expenses{a.expense_edit_id=None;}
     let role=a.account.as_ref().map(|u|u.role);
     a.digital_assets.clear();a.digital_total=0;
     if page==Page::DigitalInbox&&role.is_some(){

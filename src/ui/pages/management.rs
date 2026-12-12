@@ -655,19 +655,22 @@ pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     use super::super::theme;
     let entries:Vec<_>=a.expenses.iter().filter(|e|matches_query(&a.search,&[&e.date,&e.category,&e.description])).collect();
     let total=entries.iter().try_fold(0i64,|sum,e|sum.checked_add(e.amount));
-    body=body.push(management_panel(column![text("Nouvelle dépense").size(theme::HEADING),
+    let valid=!a.expense_category.trim().is_empty()&&!a.expense_description.trim().is_empty()&&database::parse_price(&a.expense_amount).is_some_and(|n|n>0)&&crate::date_valid(a.expense_date.trim());
+    let mut form=column![text(if a.expense_edit_id.is_some(){"Corriger la dépense"}else{"Nouvelle dépense"}).size(theme::HEADING),
         crate::ui::controls::labelled("Catégorie (matériaux, loyer, transport…)",crate::ui::controls::field("",&a.expense_category).on_input(Message::ExpenseCategory)),
         crate::ui::controls::labelled("Description",crate::ui::controls::field("",&a.expense_description).on_input(Message::ExpenseDescription)),
         crate::ui::controls::labelled("Montant (DA)",crate::ui::controls::field("",&a.expense_amount).on_input(Message::ExpenseAmount)),
-        crate::ui::controls::labelled("Date AAAA-MM-JJ (vide = aujourd’hui)",crate::ui::controls::field("",&a.expense_date).on_input(Message::ExpenseDate)),
-        crate::ui::controls::action("Enregistrer","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddExpense)]))
+        crate::ui::controls::labelled(if a.expense_edit_id.is_some(){"Date AAAA-MM-JJ (vide = conserver la date actuelle)"}else{"Date AAAA-MM-JJ (vide = aujourd’hui)"},crate::ui::controls::field("",&a.expense_date).on_input(Message::ExpenseDate)),
+        crate::ui::controls::action(if a.expense_edit_id.is_some(){"Enregistrer la correction"}else{"Enregistrer la dépense"},"save",a.dark,true).padding(theme::CONTROL_PADDING).on_press_maybe(valid.then_some(if a.expense_edit_id.is_some(){Message::SaveExpenseEdit}else{Message::AddExpense}))];
+    if a.expense_edit_id.is_some(){form=form.push(crate::ui::controls::action("Annuler la correction","close",a.dark,false).on_press(Message::CancelExpenseEdit));}
+    body=body.push(management_panel(form))
         .push(crate::ui::controls::field("Rechercher par catégorie, description ou date",&a.search).on_input(Message::Search))
         .push(management_heading("Dépenses enregistrées",entries.len()))
         .push(text(format!("Total des résultats : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))).size(18));
     let mut list=column![];
     if entries.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucune dépense","Ajoutez une dépense ou modifiez la recherche."));}
     for e in entries{
-        list=list.push(management_row(row![column![text(&e.description).size(theme::BODY),text(format!("{} · {}",e.date,e.category)).size(theme::CAPTION)].width(Length::Fill),text(database::money(e.amount,&a.money_mode))]));
+        list=list.push(management_row(row![column![text(&e.description).size(theme::BODY),text(format!("{} · {}",e.date,e.category)).size(theme::CAPTION)].width(Length::Fill),text(database::money(e.amount,&a.money_mode)),crate::ui::controls::icon_action("Modifier la dépense","edit",a.dark,Some(Message::EditExpense(e.id)))]));
     }
     body.push(management_panel(list))
 }
