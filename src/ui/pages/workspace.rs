@@ -844,16 +844,18 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
     let open=a.digital_order==Some(order);
     let mut content=if embedded{column![].spacing(theme::SPACE)}else{column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE)};
     if open{
-        content=content.push(controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)));
+        let can_prepare=a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician));
+        let mut tools=Vec::new();
+        if can_prepare&&!prostheses.is_empty(){tools.push(ProductionAction{label:"Exporter la référence technique (JSON)…",message:Message::ExportTechnicalReference(order)});}
+        if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){tools.push(ProductionAction{label:"Vérifier les logiciels CAO installés…",message:Message::Navigate(crate::Page::Settings)});}
+        let mut file_toolbar=row![controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        if !tools.is_empty(){file_toolbar=file_toolbar.push(iced::widget::pick_list(tools,None::<ProductionAction>,|item|item.message).placeholder("Préparer ou configurer…").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
+        content=content.push(file_toolbar);
         if a.documents.case_order==Some(order)&&!a.documents.case_entries.is_empty(){content=content.push(super::super::case_panel::panel(a,order));}
-        if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){
-            content=content.push(text("Préparer pour exocad : vérifiez la prescription, exportez une référence technique Novalab, puis créez le cas dans DentalDB/DentalCAD et importez ici les fichiers résultants. Le JSON n’est pas un import exocad ; aucune donnée DentalDB n’est modifiée.").size(theme::CAPTION))
-                .push(controls::action_kind("Préparer la référence technique (JSON)…","download",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&!prostheses.is_empty()).then_some(Message::ExportTechnicalReference(order))));
-            if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
-                content=content.push(controls::action_kind("Vérifier les logiciels CAO installés…","settings",a.dark,ActionKind::Quiet).on_press(Message::Navigate(crate::Page::Settings)));
-            }
+        if can_prepare{
+            content=content.push(text("La référence JSON aide à ressaisir le cas dans DentalDB. Elle ne s’importe pas directement dans exocad et ne modifie pas sa base de données.").size(theme::CAPTION));
             if a.digital_linked.iter().any(|f|crate::integrations::blender::format(&f.name).is_some()){
-                content=content.push(text("Blender : choisissez Ouvrir une copie sur un fichier compatible, travaillez dans Blender, utilisez le panneau Novalab pour le retour, puis examinez et enregistrez la nouvelle révision ici. L’original reste intact.").size(theme::CAPTION));
+                content=content.push(text("Blender ouvre une copie de travail ; le fichier retourné est examiné avant d’être enregistré comme nouvelle révision.").size(theme::CAPTION));
             }
         }
         if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier enregistré. Ajoutez des fichiers à cette commande.").size(theme::CAPTION));}
@@ -864,14 +866,23 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
             let target=match f.prosthesis{None=>"Commande entière".into(),Some(id)=>prostheses.iter().find(|p|p.id==id).map(|p|format!("{} · {}",p.kind,crate::dental_catalogue::format_fdi(&p.teeth))).unwrap_or_else(||format!("Prothèse #{id}"))};
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
             let selected=a.digital_preview.as_ref().is_some_and(|(owner,id,_)|*owner==Some(order)&&*id==f.id);
-            let label=format!("{} · {category} · {target} · {:.1} Mio",f.name,f.bytes as f64/1048576.0);
-            let entry=row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),
-                controls::action_kind(label,"open",a.dark,if selected{ActionKind::Primary}else{ActionKind::Quiet}).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+            let size=if f.bytes>=1024*1024{format!("{:.1} Mio",f.bytes as f64/1048576.0)}else{format!("{:.1} Kio",f.bytes as f64/1024.0)};
+            let entry=button(row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),column![text(format!("Aperçu · {}",f.name)).size(theme::BODY),text(format!("{category} · {target} · {size}")).size(theme::CAPTION)].spacing(3).width(Length::Fill),crate::nav_icons::icon("open",a.dark,false)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
+                .width(Length::Fill).style(if selected{theme::primary}else{theme::quiet})
+                .on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id)));
             if !selected{content=content.push(entry);continue;}
-            let mut item=column![entry,
-                controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE);
+            let mut file_actions=vec![ProductionAction{label:"Exporter une copie…",message:Message::ExportLinkedAsset(order,f.id)}];
+            let can_blender=a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician))&&crate::integrations::blender::format(&f.name).is_some();
+            let blender_session=a.blender_returns.iter().find(|s|s.order==order&&s.asset==f.id&&a.account.as_ref().is_some_and(|u|s.actor==u.id&&s.session_version==u.session_version));
+            if can_blender&&blender_session.is_none(){file_actions.push(ProductionAction{label:"Ouvrir une copie dans Blender…",message:Message::OpenLinkedInBlender(order,f.id)});}
+            if matches!(f.category.as_str(),"cad"|"scan"|"cam"|"prescription"|"unclassified"){
+                file_actions.push(ProductionAction{label:"Comparer avec un fichier…",message:Message::CompareLinkedRevision(order,f.id,false)});
+                file_actions.push(ProductionAction{label:"Comparer avec un dossier…",message:Message::CompareLinkedRevision(order,f.id,true)});
+            }
+            let more=iced::widget::pick_list(file_actions,None::<ProductionAction>,|item|item.message).placeholder("Actions du fichier…").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
+            let mut item=column![entry,more].spacing(theme::SPACE);
             if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician))&&crate::integrations::blender::format(&f.name).is_some(){
-                if let Some(session)=a.blender_returns.iter().find(|s|s.order==order&&s.asset==f.id&&a.account.as_ref().is_some_and(|u|s.actor==u.id&&s.session_version==u.session_version)){
+                if let Some(session)=blender_session{
                     item=item.push(text("Examiner le retour Blender — choisissez le format envoyé").size(theme::CAPTION));
                     let mut choices=iced::widget::row![].spacing(theme::SPACE);
                     for kind in crate::integrations::blender::Format::ALL{
@@ -879,7 +890,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                         choices=choices.push(controls::action_kind(label,"refresh",a.dark,if kind==session.kind{ActionKind::Primary}else{ActionKind::Secondary}).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::ReviewBlenderReturn(order,f.id,kind))));
                     }
                     item=item.push(choices).push(controls::action_kind("Fermer le transfert","close",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CloseBlenderReturn(order,f.id))));
-                }else{item=item.push(controls::action_kind("Ouvrir une copie dans Blender…","open",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::OpenLinkedInBlender(order,f.id))));}
+                }
             }
             if let Some(parent)=f.parent_asset{
                 let label=a.digital_linked.iter().find(|old|old.id==parent&&old.prosthesis==f.prosthesis).map(|old|old.name.as_str()).unwrap_or("Fichier associé");
@@ -890,12 +901,6 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 if f.child_count>1{item=item.push(text("Révisions concurrentes : comparez les versions avant utilisation. Aucune version n’est choisie automatiquement.").size(theme::BODY));}
             }
             if let Some(parent)=f.parent_asset{if a.digital_linked.iter().any(|old|old.id==parent&&old.prosthesis==f.prosthesis&&old.child_count>1){item=item.push(text("Branche parallèle · choix métier requis").size(theme::CAPTION));}}
-            if matches!(f.category.as_str(),"cad"|"scan"|"cam"|"prescription"|"unclassified"){
-                item=item.push(row![
-                    controls::action_kind("Comparer un fichier…","refresh",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,false))),
-                    controls::action_kind("Comparer un dossier…","folder",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,true)))
-                ].spacing(theme::SPACE));
-            }
             if let Some((owner,id,status))=a.revision_comparison{
                 if owner==order&&id==f.id{
                     use crate::digital_storage::RevisionComparison::*;
