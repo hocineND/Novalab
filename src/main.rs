@@ -48,7 +48,7 @@ pub fn main() -> iced::Result {
                 if modifiers.alt()&&!modifiers.control()&&!modifiers.logo()&&matches!(key,iced::keyboard::key::Named::ArrowDown|iced::keyboard::key::Named::ArrowUp)=>Some(Message::MoveDigitalTarget(key==iced::keyboard::key::Named::ArrowDown)),
             iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width)),
             iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::DroppedCaseFile(path)),
-            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))|iced::Event::Mouse(iced::mouse::Event::CursorLeft)|iced::Event::Window(iced::window::Event::Unfocused)=>Some(Message::ToothDragEnd),
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))|iced::Event::Mouse(iced::mouse::Event::CursorLeft)|iced::Event::Touch(iced::touch::Event::FingerLifted{..}|iced::touch::Event::FingerLost{..})|iced::Event::Window(iced::window::Event::Unfocused)=>Some(Message::ToothDragEnd),
             _=>None,
         }))
         .window(iced::window::Settings { icon: iced::window::icon::from_rgba(brand::rgba(64),64,64).ok(), ..Default::default() })

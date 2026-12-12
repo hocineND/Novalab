@@ -115,6 +115,9 @@ impl shader::Program<ViewerEvent> for ModelView{
         if s.model!=Some(model){s.model=Some(model);s.drag=None;s.touches.clear();}
         let over=cursor.is_over(bounds);
         match event.clone(){
+            iced::Event::Window(iced::window::Event::Unfocused)=>{
+                s.drag=None;s.touches.clear();
+            },
             iced::Event::Touch(iced::touch::Event::FingerPressed{id,position})=>{
                 if bounds.contains(position)&&s.touches.len()<2&&!s.touches.iter().any(|(finger,_)|*finger==id){
                     s.drag=None;s.touches.push((id,position));return Some(shader::Action::capture());

@@ -1,5 +1,5 @@
 # NovaLab — validated baseline d5480c0 (#187)
-- Inbox now remembers list scroll across preview/detail return and resets it for search/filter/page changes. Prior touch replay and preview cleanup: 3133917.
-- Source only; no compilation, tests or runtime acceptance. Iced scroll restoration and touch require Windows verification.
-- Next: viewer touch arbitration and shared workbench interaction gaps from Revision 5.
-- Local cycle remains synchronized at d2c38f9; no remote reads until submission, no pushes/releases. Preserve recovery.
+- Routed embedded mesh touch gestures past workspace tap replay; clear renderer gestures on focus loss and end tooth selection on touch release/loss.
+- Source only; no compilation/tests/runtime acceptance. Earlier tap replay: 3133917; inbox scroll restoration: 8571b9f.
+- Next: viewer contextual controls and workbench gaps; then commercial identity and remaining Revision 5 scope.
+- Current cycle synchronized at d2c38f9. No remote access until submission; preserve recovery and external validation gates.

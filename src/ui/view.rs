@@ -240,7 +240,13 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let wide_workspace=choices.is_some()&&a.documents.pdf.is_none()&&(a.window_width-if a.compact_nav{64.0}else{208.0})>=760.0;
     if let Some(tab)=settings_tab.filter(|_|!wide_settings){content=content.push(super::shell::settings_navigation(a,user.role,tab,false));}
     if let Some((label,tabs,current))=choices.as_ref().filter(|_|!wide_workspace){content=content.push(super::shell::workspace_navigation(a,*label,tabs.clone(),*current,false));}
-    content=content.push(super::touch_scroll::workspace(a.page,crate::ui::controls::vertical(body.padding([theme::SPACE,f32::from(theme::PAGE_PADDING)])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill)));
+    let scroller=crate::ui::controls::vertical(body.padding([theme::SPACE,f32::from(theme::PAGE_PADDING)])).spacing(theme::SPACE).width(Length::Fill).height(Length::Fill);
+    // The renderer owns one/two-finger gestures. The workspace tap arbiter
+    // must not turn its rotation/pinch into page scrolling or replayed taps.
+    let scrolling:Element<'_,Message>=if a.digital_preview.as_ref().is_some_and(|(_,_,preview)|preview.mesh.is_some()){
+        scroller.into()
+    }else{super::touch_scroll::workspace(a.page,scroller)};
+    content=content.push(scrolling);
     let prescription_open=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&a.rx.editor.is_open()&&a.order_metadata_edit.is_none();
     if prescription_open{
         if !a.rx.cancel_confirm{content=content.push(iced::widget::rule::horizontal(1)).push(super::prescription::save_bar(a));}
