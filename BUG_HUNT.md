@@ -33,6 +33,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-012 | 3D viewport | Bounding box contrast and axis legibility | Medium | Open |
 | BH-013 | Measurement tools | Contextual layout and overlay collision | High | Open |
 | BH-014 | Application-wide theme | Flat, border-dependent surface hierarchy | Medium | Partial source implementation |
+| BH-015 | Appearance / NovaViewer | Automatic Windows theme does not update live | Medium | Open |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -386,4 +387,30 @@ Append new findings below using the same structure: **ID · area · observed beh
 - 2026-12-12: Initial source batch establishes borderless content/card styles, a separate elevated surface, a more distinct light workspace background and stronger control-outline/focus contrast. `src/ui/theme.rs`: content_surface, card_surface, elevated_surface, panel, card, floating_panel, focus_color, palette, table_heading and semantic_surfaces_are_distinct_and_readable test source. `src/ui/view.rs::digital_inbox` distinguishes inbox record/form/preview cards from the enclosing drawer; notification uses floating_panel. `src/ui/components.rs` registry_panel and metric cards; `src/ui/controls.rs` confirmation/tooltips; `src/ui/pages/workspace.rs` linked preview; `src/ui/pages/system.rs::setting_card`; `src/ui/pages/management.rs` finance/registry cards; `src/viewer_utility.rs::floating_style` and `src/mesh_viewer/toolbar.rs` preserve elevated viewer surfaces. No interaction, data or layout architecture changes. Fix commit: [`a617eb2`](https://github.com/hocineND/Novalab/commit/a617eb21574d45c27bd09a7cb193bc70825fc67c).
 - **Status:** Partial source implementation — compilation, tests and Windows appearance pending. Broader nested-panel review and compact inbox rows/master-detail (BH-003/004/007) remain open. No acceptance criterion is claimed verified.
 
-<!-- Append BH-015 here. -->
+## BH-015 — Follow Windows app theme changes without restarting
+
+**Observed in 1.4.187 (12 December 2026):** Changing Windows between light and dark application mode while NovaLab is running does not update its appearance. Closing and reopening NovaLab applies the new theme. Verify with NovaLab set to Automatique; explicit Clair/Sombre overrides must intentionally remain independent of Windows.
+
+**Source evidence:** `src/appearance.rs::is_dark` resolves explicit modes or queries the Windows HKCU Themes\\Personalize AppsUseLightTheme value using reg.exe. `src/app/update.rs` resolves automatic appearance when the AppearanceMode message is handled. `src/main.rs` subscribes to application events but has no live system-theme change subscription in the inspected baseline. `src/viewer_utility.rs` resolves stored appearance at startup and has a local ToggleTheme action, but no observed live system-theme watcher. This is missing runtime synchronization, not an issue with the palette colors themselves.
+
+### Requested correction
+
+- In Automatique, detect Windows application light/dark theme changes while running and update the effective theme promptly without restarting. Observe the application theme (AppsUseLightTheme), not merely the taskbar/system-shell theme.
+- Prefer a lightweight native event-driven Windows theme notification or existing supported framework mechanism, with a safe native preference read. Do not repeatedly spawn reg.exe or run an aggressive polling loop. Handle unavailable settings and notification failures gracefully.
+- Keep persisted appearance preference (auto/light/dark) distinct from effective dark/light state. System notifications must not overwrite auto with an explicit mode, alter the accent, or write redundant preference files.
+- Respect explicit Clair and Sombre selections; changing back to Automatique immediately resolves the current system preference. Apply to login, application pages, dialogs, file previews and theme-aware SVGs, including shared semantic surfaces introduced by BH-014.
+- Standalone NovaViewer follows Windows when automatic appearance is active and respects an explicit local override. Coordinate the direct sun/moon toggle and a discoverable return-to-system action with BH-009. Do not silently overwrite NovaLab preferences from the standalone viewer.
+- Preserve open forms, unsaved edits, navigation, selected records, preview sessions, model visibility and camera state when the effective theme changes. Avoid duplicate subscriptions and unnecessary GPU/asset reloads.
+
+### Acceptance criteria
+
+- [ ] With Automatique selected, switch Windows application mode light -> dark -> light while NovaLab remains open; appearance updates without restart or manual refresh.
+- [ ] Repeat at login, in an unsaved editor, in a dialog and with an embedded file/model preview open; no data or interaction state is lost.
+- [ ] Explicit Clair/Sombre remain unchanged when Windows theme changes; selecting Automatique immediately matches the current Windows application theme.
+- [ ] Theme-aware SVGs, surface colors, control contrast and active/disabled states update consistently without stale cached colors.
+- [ ] Standalone NovaViewer follows system changes when automatic, respects explicit overrides, and offers a way to restore automatic following.
+- [ ] No recurring child-process spawning, excessive CPU usage, unsafe registry writes or persistent background service is introduced.
+
+**Status:** Open; user-reported runtime defect supported by source inspection. Fix and Windows acceptance pending.
+
+<!-- Append BH-016 here. -->
