@@ -28,6 +28,27 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
         row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),custom_choice(kinds,&a.rx.kind,a.rx.rx_custom_kind,"Choisir un type","Précisez le type de restauration…","rx-custom-kind",Message::Kind,Message::CustomKindText,Message::CustomKind)].spacing(5),
         text("Matériau — suggestions, à confirmer selon le cas").size(14),
         custom_choice(materials,&a.rx.material,a.rx.rx_custom_material,"Choisir un matériau","Précisez le matériau…","rx-custom-material",Message::Material,Message::CustomMaterialText,Message::CustomMaterial)].spacing(9);
+    if a.rx.editor.is_new_order()&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+        let mut source=column![row![text("Référence DentalDB").size(theme::HEADING).width(Length::Fill),controls::action_kind(if a.dentaldb_review_job.is_some(){"Lecture…"}else{"Examiner une base"},"folder",a.dark,ActionKind::Secondary).on_press_maybe(a.dentaldb_review_job.is_none().then_some(Message::ReviewDentalDb))].align_y(iced::Alignment::Center),
+            text("La base exocad est ouverte en lecture seule. Les identités et prescriptions ne sont jamais copiées automatiquement.").size(theme::CAPTION)].spacing(6);
+        if let Some(summary)=&a.dentaldb_review{
+            source=source.push(text(format!("{} dossiers examinés · {} lignes techniques",summary.projects,summary.tooth_work_rows)).size(theme::CAPTION));
+        }
+        if !a.dentaldb_cases.is_empty(){
+            source=source.push(pick_list(a.dentaldb_cases.clone(),a.dentaldb_case.as_ref().map(|case|case.case_id),Message::DentalDbCase).placeholder("Choisir un dossier exocad à vérifier").style(theme::dropdown));
+            if a.dentaldb_more{source=source.push(text("Liste limitée aux 50 premiers dossiers.").size(theme::CAPTION));}
+        }
+        if let Some(case)=&a.dentaldb_case{
+            source=source.push(text(format!("Dossier #{} · {} lignes à vérifier",case.case_id,case.rows.iter().filter(|line|!line.reference).count())).size(theme::BODY));
+            for line in case.rows.iter().filter(|line|!line.reference).take(6){
+                source=source.push(text(format!("{} · {} · {}{}",line.position,line.work,line.material,if line.shades.is_empty(){String::new()}else{format!(" · {}",line.shades)})).size(theme::CAPTION));
+            }
+            if case.truncated{source=source.push(text("Lecture incomplète : cette référence ne peut pas être jointe.").size(theme::CAPTION));}
+            else{source=source.push(controls::action_kind("Joindre cette référence à la saisie…","check",a.dark,ActionKind::Secondary).on_press_maybe((case.rows.iter().any(|line|!line.reference)).then_some(Message::DentalDbUseReference)));}
+        }
+        if !a.dentaldb_review_error.is_empty(){source=source.push(text(&a.dentaldb_review_error).size(theme::CAPTION));}
+        body=body.push(container(source).style(theme::panel).padding(theme::FIELD_PADDING).width(Length::Fill));
+    }
     let details=&a.rx.prescription;
     if a.rx.material=="Zircone"{
         let product=[details.manufacturer.as_str(),details.line.as_str(),details.series.as_str()].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" · ");
@@ -197,6 +218,40 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
     container(actions).padding([8,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
 }
 
+fn patient_selection(a:&App)->Element<'_,Message>{
+    use crate::auth::Role;
+    let authorized=a.account.as_ref().is_some_and(|u|matches!(u.role,Role::Admin|Role::Secretary));
+    if !a.rx.editor.is_new_order()||!authorized{return text("Référence patient : —").size(theme::CAPTION).into();}
+    let mut section=column![text("Patient (facultatif)").size(theme::BODY)].spacing(5);
+    if let Some(id)=a.rx.patient_id{
+        let name=a.patients.iter().find(|p|p.id==id).and_then(|p|p.name.as_deref()).unwrap_or("Nom non renseigné");
+        section=section.push(row![text(name).width(Length::Fill),controls::action_kind("Changer","edit",a.dark,ActionKind::Secondary).on_press(Message::ClearOrderPatient)].align_y(iced::Alignment::Center));
+    }else if !a.rx.new_patient_name.is_empty(){
+        section=section.push(row![text(format!("{} · créé avec la commande",a.rx.new_patient_name)).width(Length::Fill),controls::action_kind("Modifier","edit",a.dark,ActionKind::Secondary).on_press(Message::ClearOrderPatient)].align_y(iced::Alignment::Center));
+    }else{
+        section=section.push(controls::field("Nom ou référence patient",&a.rx.patient_search).on_input(Message::PatientSearch));
+        let query=a.rx.patient_search.trim().to_lowercase();
+        if !query.is_empty(){
+            let candidates=a.patients.iter().filter(|p|{
+                p.name.as_deref().is_some_and(|name|name.to_lowercase().contains(&query))||
+                a.patient_aliases.iter().any(|alias|alias.patient_id==p.id&&alias.reference.to_lowercase().contains(&query))
+            }).take(5);
+            let mut count=0usize;
+            for patient in candidates{
+                count+=1;
+                let name=patient.name.as_deref().unwrap_or("Nom non renseigné");
+                let aliases=a.patient_aliases.iter().filter(|v|v.patient_id==patient.id).count();
+                section=section.push(button(row![text(name).width(Length::Fill),text(format!("{aliases} référence(s)")).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)).width(Length::Fill).style(theme::secondary).on_press(Message::SelectOrderPatient(patient.id)));
+            }
+            if count==0{
+                section=section.push(button(text(format!("Créer « {} » avec la commande",a.rx.patient_search.trim()))).width(Length::Fill).style(theme::secondary).on_press(Message::CreateOrderPatient));
+            }
+        }
+    }
+    section=section.push(text("Une nouvelle identité est enregistrée uniquement avec la commande. La référence ci-dessous reste propre au dentiste.").size(theme::CAPTION));
+    section.into()
+}
+
 fn unit_panel(a:&App)->Element<'_,Message>{
     let selected=dc::selected_teeth(&a.rx.teeth);
     let mut body=column![text("Détails par dent").size(18),text("Un bridge correspond à une prothèse ; les dents de ce groupe peuvent avoir des rôles et teintes distincts.").size(12)].spacing(8);
@@ -222,7 +277,8 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     left=left.push(controls::labelled("Technicien responsable",responsible_field(a)));
     if a.rx.editor.is_new_order(){
         left=left.push(controls::labelled("Dentiste",super::components::dentist_picker(a,a.rx.dentist,Message::Dentist)))
-            .push(controls::labelled("Référence patient",controls::field("Code du cabinet",&a.rx.patient_ref).on_input(Message::PatientRef)))
+            .push(patient_selection(a))
+            .push(controls::labelled("Référence chez ce dentiste",controls::field("Code du cabinet",&a.rx.patient_ref).on_input(Message::PatientRef)))
             .push(super::date_field::field(a,crate::calendar::Target::Reception))
             .push(super::date_field::field(a,crate::calendar::Target::Order))
             .push(controls::labelled("Observations administratives",controls::field("Facultatif",&a.rx.notes).on_input(Message::Notes)))

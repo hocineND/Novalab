@@ -5,7 +5,7 @@ use super::{App,Message,Page,refresh};
 use crate::auth::Role;
 use super::navigation::clear_case_selection;
 
-pub(super) fn clear_rx(a:&mut App){a.rx.staged_files.clear();a.rx.file_picker=None;a.rx.custom_commercial.clear();a.rx.external_reference=None;a.rx.cancel_confirm=false;a.rx.agreed_price.clear();a.rx.tooth_drag=None;a.rx.rx_units_open=false;a.rx.editor=PrescriptionEditor::Closed;a.rx.rx_advanced=false;a.rx.rx_custom_kind=false;a.rx.rx_custom_material=false;a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();}
+pub(super) fn clear_rx(a:&mut App){a.rx.staged_files.clear();a.rx.file_picker=None;a.rx.custom_commercial.clear();a.rx.external_reference=None;a.rx.cancel_confirm=false;a.rx.agreed_price.clear();a.rx.tooth_drag=None;a.rx.rx_units_open=false;a.rx.editor=PrescriptionEditor::Closed;a.rx.rx_advanced=false;a.rx.rx_custom_kind=false;a.rx.rx_custom_material=false;a.rx.patient_id=None;a.rx.patient_search.clear();a.rx.new_patient_name.clear();a.rx.kind.clear();a.rx.material.clear();a.rx.teeth.clear();a.rx.shade.clear();a.rx.technician.clear();a.rx.rx_personnel_id=None;a.rx.prescription=Default::default();}
 
 pub(super) fn stage_files(a:&mut App, paths:impl IntoIterator<Item=std::path::PathBuf>) {
     if a.page!=Page::Orders || !a.rx.editor.is_new_order() || a.rx.cancel_confirm {return;}
@@ -113,6 +113,26 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             }
             clear_rx(a);a.message.clear();a.rx.editor=PrescriptionEditor::Editing(if new_order{PrescriptionTask::NewOrder}else{PrescriptionTask::AddProsthesis});a.rx.prescription.shade_system="VITA Classical".into();
         },
+        Message::PatientSearch(value)=>{if a.page==Page::Orders&&a.rx.editor.is_new_order()&&matches!(role,Role::Admin|Role::Secretary){a.rx.patient_search=value;a.rx.patient_id=None;a.rx.new_patient_name.clear();}},
+        Message::SelectOrderPatient(id)=>{
+            if a.page==Page::Orders&&a.rx.editor.is_new_order()&&matches!(role,Role::Admin|Role::Secretary)&&a.patients.iter().any(|p|p.id==id){
+                a.rx.patient_id=Some(id);a.rx.patient_search.clear();a.rx.new_patient_name.clear();
+            }
+        },
+        Message::CreateOrderPatient=>{
+            if a.page==Page::Orders&&a.rx.editor.is_new_order()&&matches!(role,Role::Admin|Role::Secretary){
+                let name=a.rx.patient_search.trim();
+                if !name.is_empty()&&name.chars().count()<=200&&!name.chars().any(char::is_control){
+                    a.rx.new_patient_name=name.to_owned();a.rx.patient_id=None;a.rx.patient_search.clear();
+                }
+            }
+        },
+        Message::ClearOrderPatient=>{
+            if a.page==Page::Orders&&a.rx.editor.is_new_order()&&matches!(role,Role::Admin|Role::Secretary){
+                let query=if !a.rx.new_patient_name.is_empty(){a.rx.new_patient_name.clone()}else{a.rx.patient_id.and_then(|id|a.patients.iter().find(|p|p.id==id).and_then(|p|p.name.clone())).unwrap_or_default()};
+                a.rx.patient_id=None;a.rx.new_patient_name.clear();a.rx.patient_search=query;
+            }
+        },
         Message::DentalDbPrefill(index)=>{
             if a.page!=Page::Orders||!a.rx.editor.is_new_order(){return;}
             let Some(row)=a.rx.external_reference.as_ref().and_then(|source|source.rows.get(index)) else{return;};
@@ -152,11 +172,11 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
             let Some(item)=database::load_prostheses(p,order).ok().and_then(|items|items.into_iter().find(|item|item.id==prosthesis)) else{
                 a.message="Prescription source indisponible.".into();return;
             };
-            let patient=source.patient_ref.clone();
+            let patient=source.patient_ref.clone();let patient_id=source.patient_id;
             handle_prescription(a,Message::OpenPrescription(true),role);
             if !a.rx.editor.is_new_order(){return;}
             a.rx.dentist=Some(dentist);
-            a.rx.patient_ref=patient;
+            a.rx.patient_ref=patient;a.rx.patient_id=patient_id;
             a.rx.kind=item.kind;
             a.rx.material=item.material;
             a.rx.teeth=item.teeth;
@@ -197,6 +217,15 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
         Message::SavePrescription=>{
             if !a.rx.editor.is_open()||a.rx.cancel_confirm||(a.rx.editor.is_new_order()&&a.page!=Page::Orders)||(!a.rx.editor.is_new_order()&&!matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)){return;}
             if !prescription_save_ready(a){a.message="Complétez la prescription avant enregistrement.".into();return;}
+            if a.rx.editor.is_new_order()&&(a.rx.patient_id.is_some()||!a.rx.new_patient_name.is_empty())&&!a.rx.patient_ref.trim().is_empty(){
+                if let Some(dentist)=a.rx.dentist{
+                    match database::patient_for_dentist_reference(p,dentist,&a.rx.patient_ref){
+                        Ok(Some(existing)) if a.rx.patient_id!=Some(existing)=>{a.message="Cette référence est déjà associée à un autre patient pour ce dentiste. Vérifiez la référence ou choisissez le patient correspondant.".into();return;},
+                        Err(e)=>{a.message=format!("Vérification de la référence impossible : {e}");return;},
+                        _=>{}
+                    }
+                }
+            }
             if role==Role::Technician&&!a.rx.agreed_price.trim().is_empty(){a.message="Prix réservé au personnel administratif.".into();return;}
             let current=current_prescription(a);
             if (a.page==Page::Orders&&role==Role::Technician)||(a.page==Page::Production&&role==Role::Secretary)||(a.page==Page::Orders&&a.rx.editor.edit_id().is_some())||(a.page==Page::Dossiers&&(role!=Role::Admin||a.rx.editor.edit_id().is_none())){return;}
@@ -206,7 +235,7 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                     let due=crate::order_tools::iso_date(&a.rx.due).ok_or(rusqlite::Error::InvalidQuery)?;
                     if a.rx.reference.trim().is_empty(){return Err(rusqlite::Error::InvalidQuery);}
                     let received=crate::order_tools::iso_date(&a.rx.received).ok_or(rusqlite::Error::InvalidQuery)?;
-                    database::register_order(p,&a.rx.reference,dentist,&received,&due,&a.rx.patient_ref,&a.rx.notes,std::slice::from_ref(&current))
+                    database::register_order_with_patient(p,&a.rx.reference,dentist,&received,&due,&a.rx.patient_ref,a.rx.patient_id,(!a.rx.new_patient_name.is_empty()).then_some(a.rx.new_patient_name.as_str()),&a.rx.notes,std::slice::from_ref(&current),&a.account.as_ref().unwrap().username)
                 }else{
                     let order=(if matches!(a.page,Page::Orders|Page::Dossiers){a.inspected_order}else{a.production.order}).ok_or(rusqlite::Error::InvalidQuery)?;
                     if let Some(id)=a.rx.editor.edit_id(){
@@ -224,9 +253,10 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 let mut warning=String::new();
                 if a.rx.editor.is_new_order(){
                     if !a.rx.staged_files.is_empty(){
-                        a.digital_drop_order=Some((id,a.rx.reference.trim().to_owned()));
+                        let reference=a.rx.reference.trim().to_owned();
+                        a.digital_drop_order=Some((id,reference.clone()));a.digital_drop_inbox=false;a.digital_target_query=reference.clone();a.digital_error.clear();
+                        if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&reference){Ok(rows)=>{let candidates:Vec<_>=rows.iter().filter(|target|target.order==id).cloned().collect();if candidates.len()==1{a.digital_target=candidates.into_iter().next();}a.digital_targets=rows;if a.digital_target.is_none(){a.digital_error="Vérifiez la prothèse à associer avant l’import.".into();}},Err(error)=>{a.digital_target=None;a.digital_targets.clear();a.digital_error=error;}}}
                         a.digital_drop=std::mem::take(&mut a.rx.staged_files);
-                        a.digital_error.clear();
                         a.inspected_order=Some(id);
                     }
                     if let Err(e)=crate::case_files::ensure(p,id,a.rx.reference.trim()){warning=format!(" | Dossier numérique : {e}");}a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();}

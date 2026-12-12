@@ -8,6 +8,10 @@ pub struct StockItem {pub id:i64,pub variant_id:Option<i64>,pub family:Option<St
 pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool,pub unit_cost:Option<i64>,pub expiring:bool}
 #[derive(Debug,Clone)]
 pub struct StockMovement {pub delta:i64,pub reason:String,pub date:String,pub prosthesis:Option<i64>}
+#[derive(Debug,Clone)]
+pub struct InventoryCountLine{pub id:i64,pub item:String,pub unit:String,pub batch:String,pub expiry:String,pub expected:i64,pub counted:Option<i64>}
+#[derive(Debug,Clone,Copy)]
+pub struct InventoryCountDraft{pub id:i64,pub started:String}
 pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
     let c=open(path)?;
     let mut s=c.prepare("SELECT i.id,i.name,i.unit,i.threshold,COALESCE(SUM(CASE WHEN l.expiry='' OR l.expiry>=date('now','localtime') THEN l.balance ELSE 0 END),0),i.manufacturer,COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry>=date('now','localtime') AND l.expiry<=date('now','localtime','+30 days') THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry<date('now','localtime') THEN 1 ELSE 0 END),0)  ,i.variant_id,(SELECT family FROM product_variants WHERE id=i.variant_id) FROM stock_items i LEFT JOIN stock_lots l ON l.item_id=i.id GROUP BY i.id ORDER BY i.name")?;
@@ -25,6 +29,60 @@ pub fn stock_movements(path:&Path,lot:i64)->SqlResult<Vec<StockMovement>>{
     let mut s=c.prepare("SELECT delta,reason,datetime(changed_at,'localtime'),prosthesis_id FROM stock_movements WHERE lot_id=?1 ORDER BY id DESC")?;
     let rows=s.query_map([lot],|r|Ok(StockMovement{delta:r.get(0)?,reason:r.get(1)?,date:r.get(2)?,prosthesis:r.get(3)?}))?;
     let result=rows.collect();result
+}
+pub fn open_inventory_count(path:&Path)->SqlResult<Option<InventoryCountDraft>>{
+    use rusqlite::OptionalExtension;
+    let c=open(path)?;c.query_row("SELECT id,started_at FROM stock_counts WHERE status='open'",[],|r|Ok(InventoryCountDraft{id:r.get(0)?,started:r.get(1)?})).optional()
+}
+pub fn inventory_count_lines(path:&Path,count:i64)->SqlResult<Vec<InventoryCountLine>>{
+    let c=open(path)?;let mut q=c.prepare("SELECT x.id,i.name,i.unit,l.batch,l.expiry,x.expected_balance,x.counted_balance FROM stock_count_lines x JOIN stock_lots l ON l.id=x.lot_id JOIN stock_items i ON i.id=l.item_id WHERE x.count_id=?1 ORDER BY i.name,l.expiry='',l.expiry,l.batch")?;
+    let rows=q.query_map([count],|r|Ok(InventoryCountLine{id:r.get(0)?,item:r.get(1)?,unit:r.get(2)?,batch:r.get(3)?,expiry:r.get(4)?,expected:r.get(5)?,counted:r.get(6)?}))?;rows.collect()
+}
+fn check_inventory_admin(tx:&rusqlite::Transaction<'_>,actor:&crate::auth::Account)->Result<(),String>{
+    if actor.role!=crate::auth::Role::Admin||!tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Accès refusé ou session expirée.".into());}Ok(())
+}
+pub fn start_inventory_count(path:&Path,actor:&crate::auth::Account)->Result<i64,String>{
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_counts WHERE status='open')",[],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Un inventaire est déjà en cours. Reprenez-le ou annulez-le.".into());}
+    tx.execute("INSERT INTO stock_counts(started_by) VALUES(?1)",[actor.id]).map_err(|e|e.to_string())?;let id=tx.last_insert_rowid();
+    tx.execute("INSERT INTO stock_count_lines(count_id,lot_id,expected_balance) SELECT ?1,id,balance FROM stock_lots",[id]).map_err(|e|e.to_string())?;
+    if tx.query_row("SELECT COUNT(*) FROM stock_count_lines WHERE count_id=?1",[id],|r|r.get::<_,i64>(0)).map_err(|e|e.to_string())?==0{return Err("Ajoutez d’abord un article avec un lot à inventorier.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Inventaire physique démarré',?2)",params![actor.username,format!("session #{id}")]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())?;Ok(id)
+}
+pub fn save_inventory_count_entries(path:&Path,actor:&crate::auth::Account,count:i64,counts:&[(i64,Option<i64>)])->Result<(),String>{
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_counts WHERE id=?1 AND status='open')",[count],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Cet inventaire n’est plus ouvert.".into());}
+    let expected_count:i64=tx.query_row("SELECT COUNT(*) FROM stock_count_lines WHERE count_id=?1",[count],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if i64::try_from(counts.len()).ok()!=Some(expected_count){return Err("La liste des lots a changé. Rechargez l’inventaire.".into());}
+    let mut seen=std::collections::BTreeSet::new();
+    for (line,counted) in counts{
+        if counted.is_some_and(|n|n<0)||!seen.insert(*line){return Err("Quantités invalides ou ligne répétée.".into());}
+        let (lot,expected):(i64,i64)=tx.query_row("SELECT lot_id,expected_balance FROM stock_count_lines WHERE id=?1 AND count_id=?2",params![line,count],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Ligne d’inventaire introuvable.")?;
+        let balance:i64=tx.query_row("SELECT balance FROM stock_lots WHERE id=?1",[lot],|r|r.get(0)).map_err(|_|"Lot introuvable.")?;
+        if balance!=expected{return Err("Le stock a changé depuis le début du comptage. Annulez puis recommencez l’inventaire.".into());}
+        tx.execute("UPDATE stock_count_lines SET counted_balance=?1 WHERE id=?2 AND count_id=?3",params![counted,line,count]).map_err(|e|e.to_string())?;
+    }
+    tx.commit().map_err(|e|e.to_string())
+}
+pub fn post_inventory_count(path:&Path,actor:&crate::auth::Account,count:i64,reason:&str)->Result<(),String>{
+    let reason=reason.trim();if reason.is_empty()||reason.chars().count()>500||reason.chars().any(char::is_control){return Err("Expliquez l’origine de cet inventaire avant validation.".into());}
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_counts WHERE id=?1 AND status='open')",[count],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Cet inventaire n’est plus ouvert.".into());}
+    let lines={let mut q=tx.prepare("SELECT id,lot_id,expected_balance,counted_balance FROM stock_count_lines WHERE count_id=?1 ORDER BY id").map_err(|e|e.to_string())?;let rows=q.query_map([count],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,Option<i64>>(3)?))).map_err(|e|e.to_string())?;rows.collect::<SqlResult<Vec<_>>>().map_err(|e|e.to_string())?};
+    if lines.is_empty()||lines.iter().any(|line|line.3.is_none()){return Err("Enregistrez une quantité pour chaque lot avant de confirmer.".into());}
+    for (_,lot,expected,counted) in &lines{
+        let counted=counted.unwrap();let balance:i64=tx.query_row("SELECT balance FROM stock_lots WHERE id=?1",[lot],|r|r.get(0)).map_err(|_|"Lot introuvable.")?;
+        if balance!=*expected{return Err("Le stock a changé depuis le début du comptage. Annulez puis recommencez l’inventaire.".into());}
+        let delta=counted.checked_sub(*expected).ok_or("Écart de quantité hors limites.")?;
+        if delta!=0{move_stock_tx(&tx,*lot,delta,&format!("Ajustement d’inventaire #{count}: {reason}"),None).map_err(|_|"Ajustement impossible : vérifiez la quantité et l’unité du lot.")?;}
+    }
+    tx.execute("UPDATE stock_counts SET status='posted',reason=?1,confirmed_by=?2,closed_at=datetime('now') WHERE id=?3 AND status='open'",params![reason,actor.id,count]).map_err(|e|e.to_string())?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Inventaire physique confirmé',?2)",params![actor.username,format!("session #{count} · {} lot(s)",lines.len())]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())
+}
+pub fn cancel_inventory_count(path:&Path,actor:&crate::auth::Account,count:i64)->Result<(),String>{
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if tx.execute("UPDATE stock_counts SET status='cancelled',confirmed_by=?1,closed_at=datetime('now') WHERE id=?2 AND status='open'",params![actor.id,count]).map_err(|e|e.to_string())?!=1{return Err("Cet inventaire n’est plus ouvert.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Inventaire physique annulé',?2)",params![actor.username,format!("session #{count}")]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())
 }
 pub fn add_stock_item(path:&Path,name:&str,unit:&str,threshold:i64)->SqlResult<()>{
     if name.trim().is_empty() || unit.trim().is_empty() || threshold<0{return Err(rusqlite::Error::InvalidQuery);}
@@ -179,7 +237,7 @@ pub enum ReceiptItem<'a>{Existing(i64),New{name:&'a str,unit:&'a str,threshold:i
 pub struct StockReceipt<'a>{pub code:&'a str,pub item:ReceiptItem<'a>,pub batch:&'a str,pub expiry:&'a str,pub quantity:i64}
 #[derive(Default)]
 pub struct PurchaseDetails<'a>{
-    pub supplier:&'a str,pub manufacturer:&'a str,pub package:Option<(i64,i64)>,pub total:Option<i64>,
+    pub supplier:&'a str,pub manufacturer:&'a str,pub package:Option<(i64,i64)>,pub total:Option<i64>,pub delivery_reference:&'a str,pub supplier_invoice_reference:&'a str,pub received_on:&'a str,
 }
 pub fn package_total(size:i64,count:i64)->Option<i64>{
     if size<=0||count<=0{return None;}
@@ -192,10 +250,35 @@ pub fn supplier_names(path:&Path)->SqlResult<Vec<String>>{
     let rows=q.query_map([],|r|r.get(0))?;rows.collect()
 }
 #[derive(Debug,Clone)]
-pub struct PurchaseRecord{pub supplier:String,pub total:Option<i64>,pub quantity:i64,pub date:String}
+pub struct StockSupplier{pub id:i64,pub name:String,pub contact_name:String,pub phone:String,pub email:String,pub address:String,pub registration_reference:String,pub notes:String}
+pub fn stock_suppliers(path:&Path)->SqlResult<Vec<StockSupplier>>{
+    let c=open(path)?;let mut q=c.prepare("SELECT id,name,contact_name,phone,email,address,registration_reference,notes FROM stock_suppliers ORDER BY name")?;
+    let rows=q.query_map([],|r|Ok(StockSupplier{id:r.get(0)?,name:r.get(1)?,contact_name:r.get(2)?,phone:r.get(3)?,email:r.get(4)?,address:r.get(5)?,registration_reference:r.get(6)?,notes:r.get(7)?}))?;rows.collect()
+}
+pub fn save_stock_supplier(path:&Path,actor:&crate::auth::Account,id:Option<i64>,name:&str,contact:&str,phone:&str,email:&str,address:&str,registration:&str,notes:&str)->Result<i64,String>{
+    use rusqlite::OptionalExtension;
+    let err=|e:rusqlite::Error|e.to_string();
+    let name=name.trim();let fields=[contact.trim(),phone.trim(),email.trim(),address.trim(),registration.trim(),notes.trim()];
+    if name.is_empty()||name.chars().count()>160||name.chars().any(char::is_control)||fields.iter().any(|v|v.chars().count()>500||v.chars().any(char::is_control)){return Err("Vérifiez le nom et les coordonnées du fournisseur.".into());}
+    let mut c=open(path).map_err(err)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    if actor.role!=crate::auth::Role::Admin||!tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Accès refusé ou session expirée.".into());}
+    let supplier=if let Some(id)=id{
+        if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_suppliers WHERE id=?1 AND name=?2 COLLATE NOCASE)",params![id,name],|r|r.get::<_,bool>(0)).map_err(err)?{return Err("Le fournisseur sélectionné n’existe plus.".into());}
+        id
+    }else{
+        let duplicate:Option<i64>=tx.query_row("SELECT id FROM stock_suppliers WHERE name=?1 COLLATE NOCASE",[name],|r|r.get(0)).optional().map_err(err)?;
+        if duplicate.is_some(){return Err("Ce fournisseur existe déjà. Sélectionnez sa fiche pour la compléter.".into());}
+        tx.execute("INSERT INTO stock_suppliers(name) VALUES(?1)",[name]).map_err(err)?;tx.last_insert_rowid()
+    };
+    tx.execute("UPDATE stock_suppliers SET contact_name=?1,phone=?2,email=?3,address=?4,registration_reference=?5,notes=?6 WHERE id=?7",params![fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],supplier]).map_err(err)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Fiche fournisseur mise à jour',?2)",params![actor.username,format!("fournisseur #{supplier}")]).map_err(err)?;
+    tx.commit().map_err(err)?;Ok(supplier)
+}
+#[derive(Debug,Clone)]
+pub struct PurchaseRecord{pub supplier:String,pub total:Option<i64>,pub quantity:i64,pub date:String,pub delivery_reference:String,pub supplier_invoice_reference:String,pub received_on:String}
 pub fn stock_purchases(path:&Path,lot:i64)->SqlResult<Vec<PurchaseRecord>>{
-    let c=open(path)?;let mut q=c.prepare("SELECT r.supplier_name,r.purchase_total_minor,m.delta,datetime(r.created_at,'localtime') FROM stock_receipts r JOIN stock_movements m ON m.id=r.movement_id WHERE m.lot_id=?1 ORDER BY r.id DESC")?;
-    let rows=q.query_map([lot],|r|Ok(PurchaseRecord{supplier:r.get(0)?,total:r.get(1)?,quantity:r.get(2)?,date:r.get(3)?}))?;rows.collect()
+    let c=open(path)?;let mut q=c.prepare("SELECT r.supplier_name,r.purchase_total_minor,m.delta,datetime(r.created_at,'localtime'),r.delivery_reference,r.supplier_invoice_reference,r.received_on FROM stock_receipts r JOIN stock_movements m ON m.id=r.movement_id WHERE m.lot_id=?1 ORDER BY r.id DESC")?;
+    let rows=q.query_map([lot],|r|Ok(PurchaseRecord{supplier:r.get(0)?,total:r.get(1)?,quantity:r.get(2)?,date:r.get(3)?,delivery_reference:r.get(4)?,supplier_invoice_reference:r.get(5)?,received_on:r.get(6)?}))?;rows.collect()
 }
 #[cfg(test)]
 pub fn receive_scanned_stock(path:&Path,actor:&crate::auth::Account,receipt:StockReceipt<'_>)->Result<(i64,i64),String>{
@@ -207,7 +290,7 @@ pub fn receive_stock_purchase(path:&Path,actor:&crate::auth::Account,receipt:Sto
     let code=clean_code(receipt.code)?;
     let batch=receipt.batch.trim();let expiry=receipt.expiry.trim();
     let supplier=purchase.supplier.trim();let manufacturer=purchase.manufacturer.trim();
-    if [supplier,manufacturer].iter().any(|s|s.chars().count()>160||s.chars().any(char::is_control))||purchase.total.is_some_and(|t|t<0){return Err("Informations d’achat invalides.".into());}
+    if [supplier,manufacturer,purchase.delivery_reference.trim(),purchase.supplier_invoice_reference.trim()].iter().any(|s|s.chars().count()>160||s.chars().any(char::is_control))||purchase.total.is_some_and(|t|t<0)||!crate::date_valid(purchase.received_on.trim()){return Err("Vérifiez les références, la date de réception et le montant d’achat.".into());}
     if let Some((size,count))=purchase.package{if package_total(size,count)!=Some(receipt.quantity){return Err("Quantité de conditionnement incohérente.".into());}}
     let rate=match purchase.total{Some(total)=>Some(purchase_unit_rate(total,receipt.quantity).ok_or("Coût unitaire hors limites.")?),None=>None};
     if batch.is_empty()||batch.chars().count()>120||batch.chars().any(char::is_control)||!crate::date_valid(expiry)||receipt.quantity<=0{
@@ -284,7 +367,7 @@ pub fn receive_stock_purchase(path:&Path,actor:&crate::auth::Account,receipt:Sto
     tx.execute("UPDATE stock_lots SET balance=?1,unit_cost_minor=?2 WHERE id=?3",params![next,new_rate,lot]).map_err(err)?;
     tx.execute("INSERT INTO stock_movements(lot_id,delta,reason) VALUES(?1,?2,'Réception par code-barres')",params![lot,receipt.quantity]).map_err(err)?;
     let movement=tx.last_insert_rowid();
-    tx.execute("INSERT INTO stock_receipts(movement_id,supplier_id,supplier_name,manufacturer,barcode,package_quantity,package_count,purchase_total_minor) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![movement,supplier_id,supplier,actual_manufacturer,code,package_size,package_count,purchase.total]).map_err(err)?;
+    tx.execute("INSERT INTO stock_receipts(movement_id,supplier_id,supplier_name,manufacturer,barcode,package_quantity,package_count,purchase_total_minor,delivery_reference,supplier_invoice_reference,received_on) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,CASE WHEN ?11='' THEN date('now','localtime') ELSE ?11 END)",params![movement,supplier_id,supplier,actual_manufacturer,code,package_size,package_count,purchase.total,purchase.delivery_reference.trim(),purchase.supplier_invoice_reference.trim(),purchase.received_on.trim()]).map_err(err)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Réception stock par code-barres',?2)",params![actor.username,format!("article #{item}, lot #{lot}")]).map_err(err)?;
     tx.commit().map_err(err)?;
     Ok((item,lot))
@@ -334,7 +417,7 @@ mod barcode_tests{
         let gs=find_stock_barcode(&path,"(01)09504000059118(17)991231(10)GS1-A").unwrap();
         assert_eq!(gs.item_id,Some(gs_item));assert_eq!(gs.code,"09504000059118");
         assert_eq!(gs.gs1.unwrap().batch.as_deref(),Some("GS1-A"));
-        let (purchased,new_lot)=receive_stock_purchase(&path,&admin,StockReceipt{code:"PACK25",item:ReceiptItem::Existing(item),batch:"L02",expiry:"",quantity:100000},PurchaseDetails{supplier:"Fournisseur A",manufacturer:"Fabricant A",package:Some((25000,4)),total:Some(120000)}).unwrap();
+        let (purchased,new_lot)=receive_stock_purchase(&path,&admin,StockReceipt{code:"PACK25",item:ReceiptItem::Existing(item),batch:"L02",expiry:"",quantity:100000},PurchaseDetails{supplier:"Fournisseur A",manufacturer:"Fabricant A",package:Some((25000,4)),total:Some(120000),..Default::default()}).unwrap();
         assert_eq!(purchased,item);
         assert_eq!(find_stock_barcode(&path,"PACK25").unwrap().package_quantity,Some(25000));
         assert_eq!(stock_lots(&path,item).unwrap().iter().find(|l|l.id==new_lot).unwrap().unit_cost,Some(1200));
@@ -349,6 +432,25 @@ mod barcode_tests{
         let tech=crate::auth::login(&path,"tech","Test-only-password-456").unwrap();
         assert!(receive_scanned_stock(&path,&tech,StockReceipt{code:"001234",item:ReceiptItem::Existing(item),batch:"L01",expiry:"",quantity:1000}).is_err());
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]fn supplier_contact_updates_are_scoped_and_do_not_rename_receipt_identity(){
+        let path=std::env::temp_dir().join(format!("novalab-supplier-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::database::initialize(&path).unwrap();
+        crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let admin=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        let id=save_stock_supplier(&path,&admin,None,"Fournisseur local","Contact","0550000000","contact@example.test","Alger","ID fourni","Notes").unwrap();
+        assert!(save_stock_supplier(&path,&admin,None,"fournisseur LOCAL","","","","","","" ).is_err());
+        save_stock_supplier(&path,&admin,Some(id),"Fournisseur local","Autre contact","","","","","modifié").unwrap();
+        let rows=stock_suppliers(&path).unwrap();assert_eq!(rows.len(),1);assert_eq!(rows[0].name,"Fournisseur local");assert_eq!(rows[0].contact_name,"Autre contact");
+        let _=std::fs::remove_file(path);
+    }
+    #[test]fn receipt_document_references_are_preserved_separately_from_payment(){
+        let path=std::env::temp_dir().join(format!("novalab-receipt-doc-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::database::initialize(&path).unwrap();crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();let admin=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        let (_,lot)=receive_stock_purchase(&path,&admin,StockReceipt{code:"DOC-1",item:ReceiptItem::New{name:"Résine",unit:"mL",threshold:0},batch:"LOT-1",expiry:"",quantity:1000},PurchaseDetails{supplier:"Fournisseur test",delivery_reference:"BL-17",supplier_invoice_reference:"F-88",received_on:"2026-12-10",..Default::default()}).unwrap();
+        let rows=stock_purchases(&path,lot).unwrap();assert_eq!(rows.len(),1);assert_eq!(rows[0].received_on,"2026-12-10");assert_eq!(rows[0].delivery_reference,"BL-17");assert_eq!(rows[0].supplier_invoice_reference,"F-88");assert_eq!(rows[0].total,None);
+        assert!(receive_stock_purchase(&path,&admin,StockReceipt{code:"DOC-2",item:ReceiptItem::Existing(stock_items(&path).unwrap()[0].id),batch:"LOT-2",expiry:"",quantity:1000},PurchaseDetails{received_on:"2026-02-31",..Default::default()}).is_err());
+        let _=std::fs::remove_file(path);
     }
 }
 
@@ -542,5 +644,35 @@ mod alert_refresh_performance_tests{
         assert_eq!(c.query_row("SELECT severity FROM stock_alert_state WHERE account_id=?1 AND alert_key=?2",params![actor.id,format!("stock:{item}")],|r|r.get::<_,i64>(0)).unwrap(),1);
         assert_eq!(c.query_row("SELECT COUNT(*) FROM test_alert_writes",[],|r|r.get::<_,i64>(0)).unwrap(),2);
         drop(c);
+    }
+}
+
+#[cfg(test)]
+mod physical_inventory_count_tests{
+    use super::*;
+    fn setup()->(std::path::PathBuf,crate::auth::Account,i64){
+        let path=std::env::temp_dir().join(format!("novalab-count-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::database::initialize(&path).unwrap();crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let actor=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();crate::database::add_stock_item(&path,"Plâtre","g",0).unwrap();
+        let item=stock_items(&path).unwrap()[0].id;crate::database::add_stock_lot(&path,item,"LOT-1","").unwrap();let lot=stock_lots(&path,item).unwrap()[0].id;
+        crate::database::move_stock(&path,lot,5000,"Réception",None).unwrap();(path,actor,lot)
+    }
+    #[test]fn count_preview_is_non_mutating_and_confirmation_posts_audited_adjustment(){
+        let (path,actor,lot)=setup();let count=start_inventory_count(&path,&actor).unwrap();let rows=inventory_count_lines(&path,count).unwrap();assert_eq!(rows.len(),1);
+        save_inventory_count_entries(&path,&actor,count,&[(rows[0].id,Some(4200))]).unwrap();
+        assert_eq!(stock_lots(&path,stock_items(&path).unwrap()[0].id).unwrap()[0].balance,5000);
+        assert_eq!(inventory_count_lines(&path,count).unwrap()[0].counted,Some(4200));
+        post_inventory_count(&path,&actor,count,"Comptage périodique").unwrap();
+        assert_eq!(stock_lots(&path,stock_items(&path).unwrap()[0].id).unwrap()[0].balance,4200);assert!(open_inventory_count(&path).unwrap().is_none());
+        let movements=stock_movements(&path,lot).unwrap();assert_eq!(movements[0].delta,-800);assert!(movements[0].reason.contains("Comptage périodique"));assert!(movements[0].prosthesis.is_none());
+        let _=std::fs::remove_file(path);
+    }
+    #[test]fn stale_snapshot_and_missing_count_cannot_post(){
+        let (path,actor,lot)=setup();let count=start_inventory_count(&path,&actor).unwrap();let line=inventory_count_lines(&path,count).unwrap().remove(0);
+        assert!(post_inventory_count(&path,&actor,count,"Contrôle").is_err());
+        crate::database::move_stock(&path,lot,-500,"Mouvement concurrent",None).unwrap();
+        assert!(save_inventory_count_entries(&path,&actor,count,&[(line.id,Some(4500))]).is_err());
+        assert!(cancel_inventory_count(&path,&actor,count).is_ok());assert_eq!(stock_lots(&path,stock_items(&path).unwrap()[0].id).unwrap()[0].balance,4500);
+        let _=std::fs::remove_file(path);
     }
 }

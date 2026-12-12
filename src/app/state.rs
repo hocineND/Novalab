@@ -7,7 +7,10 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub(crate) struct App {
     pub(crate) window_width:f32,
-    pub(crate) dossier_dentist:Option<i64>,pub(crate) dossier_patient:Option<String>,
+    pub(crate) case:CaseState,
+    pub(crate) dossier_dentist:Option<i64>,pub(crate) dossier_patient:Option<i64>,pub(crate) dossier_patient_reference:Option<String>,pub(crate) dossier_unlinked:bool,
+    pub(crate) dossier_perspective:DossierPerspective,
+    pub(crate) patients:Vec<database::Patient>,pub(crate) patient_aliases:Vec<database::PatientAlias>,
     pub(crate) dossier_resume:Option<DossierResume>,
     pub(crate) cad_mapping:CadMappingEditor,
     pub(crate) cad_configuration:Option<crate::integrations::configuration_report::Report>,
@@ -35,7 +38,7 @@ pub(crate) struct App {
     pub(crate) rx:ReceptionState,
     pub(crate) documents:DocumentState,
     pub(crate) billing:BillingState,
-    pub(crate) registry_prostheses:std::collections::BTreeMap<i64,Vec<database::RegistryProsthesis>>,pub(crate) inspected_step:Option<(i64,String)>,pub(crate) inspected_history:Vec<database::HistoryEntry>,pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
+    pub(crate) registry_prostheses:std::collections::BTreeMap<i64,Vec<database::RegistryProsthesis>>,pub(crate) inspected_step:Option<(i64,String)>,pub(crate) inspected_history:Vec<database::HistoryEntry>,pub(crate) case_history_order:Option<i64>,pub(crate) case_history:Vec<CaseHistoryRecord>,pub(crate) case_history_error:String,pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
     pub(crate) order_metadata_edit:Option<i64>,
     
     
@@ -65,6 +68,7 @@ pub(crate) struct App {
     pub(crate) revision_comparison:Option<(i64,i64,crate::digital_storage::RevisionComparison)>,
     pub(crate) digital_order:Option<i64>,
     pub(crate) digital_linked:Vec<database::LinkedAsset>,
+    pub(crate) linked_category:Option<database::AssetCategory>,
     pub(crate) digital_selected:Option<i64>,
     pub(crate) digital_preview:Option<(Option<i64>,i64,crate::digital_storage::AssetPreview)>,
     pub(crate) mesh_expanded:bool,
@@ -88,6 +92,7 @@ pub(crate) struct App {
     pub(crate) digital_total:usize,
     pub(crate) digital_drop:Vec<crate::digital_storage::ImportEntry>,
     pub(crate) digital_drop_order:Option<(i64,String)>,
+    pub(crate) digital_drop_inbox:bool,
     pub(crate) digital_job:Option<u64>,
     pub(crate) digital_error:String,
     pub(crate) profile_photo_job:Option<u64>,
@@ -110,7 +115,7 @@ pub(crate) struct App {
 
        pub(crate) money_mode:String,
        
-    pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
+    pub(crate) expenses:Vec<database::Expense>, pub(crate) expense_edit_id:Option<i64>,pub(crate) expense_category:String, pub(crate) expense_description:String, pub(crate) expense_amount:String, pub(crate) expense_date:String,
     pub(crate) finance:database::Finance, pub(crate) finance_month:String,
       
         
@@ -123,6 +128,15 @@ pub(crate) struct App {
     pub(crate) search: String,
     pub(crate) list_extra:usize,
 }
+
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) struct CaseState { pub(crate) order:Option<i64>, pub(crate) restoration:Option<i64>, pub(crate) tab:CaseTab }
+#[derive(Debug)]
+pub(crate) struct CaseHistoryRecord{pub(crate) label:String,pub(crate) entries:Vec<database::HistoryEntry>,pub(crate) assignments:Vec<database::Assignment>,pub(crate) consumption:Vec<database::ConsumptionEntry>}
+#[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
+pub(crate) enum CaseTab { #[default] Summary, Prescription, Files, Production, Traceability, History }
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
+pub(crate) enum DossierPerspective { #[default] ByDentist, ByPatient }
 
 #[derive(Default)]
 pub(crate) struct BillingState {
@@ -177,6 +191,7 @@ pub(crate) struct BillingState {
 /// Session-local identifiers only; never retain an arbitrary path or cached clinical bytes.
 #[derive(Debug,Clone)]
 pub(crate) struct DossierResume {
+    pub(crate) perspective:DossierPerspective,pub(crate) patient:Option<i64>,pub(crate) reference:Option<String>,pub(crate) unlinked:bool,
     pub(crate) dentist:Option<i64>,pub(crate) order:Option<i64>,pub(crate) search:String,
     pub(crate) linked_open:bool,pub(crate) asset:Option<i64>,
     pub(crate) legacy_pdf:Option<(crate::case_files::Folder,String)>,
@@ -199,6 +214,7 @@ pub(crate) struct ReceptionState {
     pub(crate) external_reference:Option<crate::integrations::dentaldb::TechnicalReview>,
     pub(crate) received:String,
     pub(crate) patient_ref:String,
+    pub(crate) patient_id:Option<i64>,pub(crate) patient_search:String,pub(crate) new_patient_name:String,
     pub(crate) agreed_price:String,
     pub(crate) cancel_confirm:bool,
     pub(crate) tooth_drag:Option<(u8,bool)>,
@@ -297,8 +313,11 @@ pub(crate) struct InventoryState {
     pub(crate) lot_uses:Vec<database::LotUse>,
     pub(crate) filter:crate::app::messages::StockFilter,pub(crate) create_item_open:bool,
     pub(crate) scan_open:bool,pub(crate) scan_code:String,pub(crate) scan_match:Option<database::BarcodeMatch>,pub(crate) receipt_item:Option<i64>,pub(crate) receipt_new:bool,
-    pub(crate) receipt_supplier:String,pub(crate) receipt_manufacturer:String,pub(crate) receipt_pack_size:String,pub(crate) receipt_pack_count:String,pub(crate) receipt_purchase_total:String,pub(crate) receipt_packages:bool,
-    pub(crate) suppliers:Vec<String>,pub(crate) purchases:Vec<database::PurchaseRecord>,
+    pub(crate) receipt_supplier:String,pub(crate) receipt_manufacturer:String,pub(crate) receipt_pack_size:String,pub(crate) receipt_pack_count:String,pub(crate) receipt_purchase_total:String,pub(crate) receipt_delivery_reference:String,pub(crate) receipt_supplier_invoice_reference:String,pub(crate) receipt_received_on:String,pub(crate) receipt_packages:bool,
+    pub(crate) suppliers:Vec<String>,pub(crate) supplier_records:Vec<database::StockSupplier>,pub(crate) suppliers_open:bool,pub(crate) supplier_id:Option<i64>,pub(crate) supplier_name:String,pub(crate) supplier_contact:String,pub(crate) supplier_phone:String,pub(crate) supplier_email:String,pub(crate) supplier_address:String,pub(crate) supplier_registration:String,pub(crate) supplier_notes:String,pub(crate) purchases:Vec<database::PurchaseRecord>,
+    pub(crate) supplier_obligations_open:bool,pub(crate) supplier_obligations:Vec<database::SupplierObligation>,pub(crate) supplier_obligation_filter:Option<i64>,pub(crate) obligation_supplier:Option<i64>,pub(crate) obligation_reference:String,pub(crate) obligation_issued_on:String,pub(crate) obligation_due_on:String,pub(crate) obligation_total:String,pub(crate) obligation_note:String,
+    pub(crate) supplier_payment_id:Option<i64>,pub(crate) supplier_payment_amount:String,pub(crate) supplier_payment_date:String,pub(crate) supplier_payment_method:String,pub(crate) supplier_payment_reference:String,pub(crate) supplier_void_payment:Option<i64>,pub(crate) supplier_void_obligation:Option<i64>,pub(crate) supplier_void_reason:String,
+    pub(crate) count_session:Option<database::InventoryCountDraft>,pub(crate) count_lines:Vec<database::InventoryCountLine>,pub(crate) count_values:std::collections::BTreeMap<i64,String>,pub(crate) count_reason:String,pub(crate) count_cancel_confirm:bool,
     pub(crate) receipt_name:String,pub(crate) receipt_unit:String,pub(crate) receipt_threshold:String,pub(crate) receipt_batch:String,pub(crate) receipt_expiry:String,pub(crate) receipt_quantity:String,
     pub(crate) stock:Vec<database::StockItem>,
     pub(crate) lots:Vec<database::StockLot>,

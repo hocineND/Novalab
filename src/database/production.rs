@@ -1,4 +1,4 @@
-use rusqlite::{params,Result as SqlResult};
+use rusqlite::{params,OptionalExtension,Result as SqlResult};
 use std::path::Path;
 use super::open;
 
@@ -7,7 +7,7 @@ pub struct Order {
     pub id: i64,
     pub reference: String,
     pub dentist: String,
-    pub dentist_id:i64,pub received:String,pub notes:String,pub patient_ref:String,
+    pub dentist_id:i64,pub patient_id:Option<i64>,pub received:String,pub notes:String,pub patient_ref:String,
     pub due: String,
     pub status: String,
     pub overdue: bool,
@@ -53,8 +53,8 @@ pub fn order_id_by_reference(path:&Path,reference:&str)->SqlResult<i64>{open(pat
 
 pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN o.cancelled=1 THEN 'cancelled' WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, o.cancelled=0 AND COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), o.cancelled=0 AND COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0),o.dentist_id,o.received_on,o.notes,o.patient_ref FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
-    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?,dentist_id:r.get(9)?,received:r.get(10)?,notes:r.get(11)?,patient_ref:r.get(12)?}))?;
+    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN o.cancelled=1 THEN 'cancelled' WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, o.cancelled=0 AND COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), o.cancelled=0 AND COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0),o.dentist_id,o.received_on,o.notes,o.patient_ref,o.patient_id FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
+    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?,dentist_id:r.get(9)?,received:r.get(10)?,notes:r.get(11)?,patient_ref:r.get(12)?,patient_id:r.get(13)?}))?;
     let result = rows.collect();
     result
 }
@@ -126,10 +126,42 @@ pub fn create_order_with_prescriptions(path:&Path,reference:&str,dentist:i64,due
     register_order(path,reference,dentist,&received,due,"",notes,items)
 }
 pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient:&str,notes:&str,items:&[PrescriptionDraft])->SqlResult<i64>{
-    if !crate::barcode::label_reference_valid(reference)||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control)||items.is_empty()||!items.iter().all(PrescriptionDraft::valid){return Err(rusqlite::Error::InvalidQuery);}
+    register_order_with_patient(path,reference,dentist,received,due,patient,None,None,notes,items,"")
+}
+pub fn register_order_with_patient(path:&Path,reference:&str,dentist:i64,received:&str,due:&str,patient_ref:&str,patient_id:Option<i64>,new_patient_name:Option<&str>,notes:&str,items:&[PrescriptionDraft],actor:&str)->SqlResult<i64>{
+    if !crate::barcode::label_reference_valid(reference)||!crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient_ref.chars().count()>120||patient_ref.chars().any(char::is_control)||items.is_empty()||!items.iter().all(PrescriptionDraft::valid)||patient_id.is_some()&&new_patient_name.is_some(){return Err(rusqlite::Error::InvalidQuery);}
+    let new_patient_name=new_patient_name.map(str::trim);
+    if new_patient_name.is_some_and(|name|name.is_empty()||name.chars().count()>200||name.chars().any(char::is_control)){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6)",params![reference.trim(),dentist,received,due,notes.trim(),patient.trim()])?;
+    let selected_patient=match (patient_id,new_patient_name){
+        (Some(id),None)=>{
+            let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM patients WHERE id=?1)",[id],|r|r.get(0))?;
+            if !exists{return Err(rusqlite::Error::QueryReturnedNoRows);}Some(id)
+        }
+        (None,Some(name))=>{
+            tx.execute("INSERT INTO patients(name) VALUES(?1)",[name])?;
+            let id=tx.last_insert_rowid();
+            if !actor.trim().is_empty(){tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Patient créé',?2)",params![actor.trim(),id.to_string()])?;}
+            Some(id)
+        }
+        (None,None)=>None,
+        (Some(_),Some(_))=>return Err(rusqlite::Error::InvalidQuery),
+    };
+    let reference=patient_ref.trim();
+    if let Some(selected)=selected_patient.filter(|_|!reference.is_empty()){
+        let alias:Option<i64>=tx.query_row("SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2",params![dentist,reference],|r|r.get(0)).optional()?;
+        match alias{
+            Some(existing) if existing!=selected=>return Err(rusqlite::Error::InvalidQuery),
+            Some(_)=>{},
+            None=>{tx.execute("INSERT INTO patient_aliases(patient_id,dentist_id,reference,source) VALUES(?1,?2,?3,'manual')",params![selected,dentist,reference])?;}
+        }
+    }
+    let resolved_patient=selected_patient;
+    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref,patient_id) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6,?7)",params![reference.trim(),dentist,received,due,notes.trim(),reference,resolved_patient])?;
     let id=tx.last_insert_rowid();
+    if resolved_patient.is_none()&&!reference.is_empty(){
+        tx.execute("UPDATE orders SET patient_id=(SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2) WHERE id=?3",params![dentist,reference,id])?;
+    }
     for item in items{
         insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
         // Use the inserted prosthesis ID, not a subsequent history row ID.
@@ -356,7 +388,19 @@ pub fn save_trace(path:&Path,id:i64,expected:&str,batch:&str,technician:&str)->S
 pub fn edit_order_metadata(path:&Path,id:i64,received:&str,due:&str,patient:&str,notes:&str,actor:&str)->SqlResult<()>{
     if !crate::date_valid(received)||(!due.is_empty()&&(!crate::date_valid(due)||due<received))||patient.chars().count()>120||patient.chars().any(char::is_control){return Err(rusqlite::Error::InvalidQuery);}
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if tx.execute("UPDATE orders SET received_on=?1,due_on=NULLIF(?2,''),patient_ref=?3,notes=?4 WHERE id=?5 AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?5) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?5 AND stage='livree')",params![received,due,patient.trim(),notes.trim(),id])?!=1{return Err(rusqlite::Error::InvalidQuery);}
+    let dentist_id:i64=tx.query_row("SELECT dentist_id FROM orders WHERE id=?1",[id],|r|r.get(0))?;
+    let patient_id:Option<i64>=tx.query_row("SELECT patient_id FROM orders WHERE id=?1",[id],|r|r.get(0))?;
+    let reference=patient.trim();
+    if let Some(selected)=patient_id.filter(|_|!reference.is_empty()){
+        let alias:Option<i64>=tx.query_row("SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2",params![dentist_id,reference],|r|r.get(0)).optional()?;
+        match alias{
+            Some(existing) if existing!=selected=>return Err(rusqlite::Error::InvalidQuery),
+            Some(_)=>{},
+            None=>{tx.execute("INSERT INTO patient_aliases(patient_id,dentist_id,reference,source) VALUES(?1,?2,?3,'manual')",params![selected,dentist_id,reference])?;}
+        }
+    }
+    let resolved=patient_id.or(tx.query_row("SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2",params![dentist_id,reference],|r|r.get::<_,Option<i64>>(0)).optional()?.flatten());
+    if tx.execute("UPDATE orders SET received_on=?1,due_on=NULLIF(?2,''),patient_ref=?3,patient_id=?4,notes=?5 WHERE id=?6 AND NOT EXISTS(SELECT 1 FROM invoice_orders WHERE order_id=?6) AND NOT EXISTS(SELECT 1 FROM prostheses WHERE order_id=?6 AND stage='livree')",params![received,due,reference,resolved,notes.trim(),id])?!=1{return Err(rusqlite::Error::InvalidQuery);}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Commande modifiée',?2)",params![actor,id.to_string()])?;tx.commit()
 }
 

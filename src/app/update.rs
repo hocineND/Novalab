@@ -18,6 +18,9 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
         }
     }
 }
+fn dentaldb_context_valid(a:&App)->bool{
+    a.page==Page::Settings||(a.page==Page::Orders&&a.rx.editor.is_new_order())
+}
 pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
     let before=a.message.clone();
@@ -316,7 +319,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DentalDbReviewed(token,result)=&msg{
         if a.dentaldb_review_job!=Some(*token){return Task::none();}
         a.dentaldb_review_job=None;
-        if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        if !dentaldb_context_valid(a)||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
         match result{Ok(Some((path,summary,cases,next)))=>{a.dentaldb_source=Some(path.clone());a.dentaldb_review=Some(*summary);a.dentaldb_cases=cases.clone();a.dentaldb_more=next.is_some();},Ok(None)=>{},Err(e)=>a.dentaldb_review_error=e.clone()}
         return Task::none();
     }
@@ -324,7 +327,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         a.dentaldb_review=None;a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;a.dentaldb_review_job=None;a.dentaldb_review_error.clear();return Task::none();
     }
     if matches!(&msg,Message::ReviewDentalDb){
-        if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy{return Task::none();}
+        if !dentaldb_context_valid(a)||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy{return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
         a.dentaldb_review=None;a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;a.dentaldb_review_error.clear();
@@ -347,6 +350,14 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::DentalDbReviewed(token,result));
     }
     if matches!(&msg,Message::DentalDbHideReference){a.rx.external_reference=None;return Task::none();}
+    if matches!(&msg,Message::DentalDbUseReference){
+        if a.page!=Page::Orders||!a.rx.editor.is_new_order()||a.dentaldb_review_job.is_some(){return Task::none();}
+        let Some((db,account))=a.path.as_ref().zip(a.account.as_ref())else{return Task::none();};
+        if account.role!=Role::Admin||!auth::current(db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
+        let Some(review)=a.dentaldb_case.clone()else{return Task::none();};
+        if review.truncated||!review.rows.iter().any(|r|!r.reference)||!a.dentaldb_cases.contains(&review.case_id){return Task::none();}
+        a.rx.external_reference=Some(review);a.message="Référence DentalDB jointe. Vérifiez chaque information avant de l’utiliser.".into();return Task::none();
+    }
     if matches!(&msg,Message::DentalDbOpenOrder){
         if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||a.profile_photo_job.is_some()||a.documents.case_job.is_some(){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
@@ -366,12 +377,12 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DentalDbCaseReviewed(token,result)=&msg{
         if a.dentaldb_review_job!=Some(*token){return Task::none();}
         a.dentaldb_review_job=None;
-        if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        if !dentaldb_context_valid(a)||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
         match result{Ok(case)=>a.dentaldb_case=Some(case.clone()),Err(e)=>a.dentaldb_review_error=e.clone()}
         return Task::none();
     }
     if let Message::DentalDbCase(id)=&msg{
-        if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||!a.dentaldb_cases.contains(id){return Task::none();}
+        if !dentaldb_context_valid(a)||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||!a.dentaldb_cases.contains(id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
         let Some(source)=a.dentaldb_source.clone()else{return Task::none();};
@@ -518,6 +529,24 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         };
         return Task::none();
     }
+    if let Message::DigitalReviewFinished(token,result)=&msg{
+        if a.digital_job!=Some(*token){return Task::none();}
+        a.digital_job=None;
+        let authorized=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,old)|auth::current(p,old.id).is_ok_and(|new|new.active&&new.session_version==old.session_version&&new.role==old.role));
+        if !authorized{*a=start();return Task::none();}
+        match result{
+            Ok(reviews) if reviews.len()==a.digital_drop.len()=>{
+                for (entry,review) in a.digital_drop.iter_mut().zip(reviews){
+                    if review.category!=database::AssetCategory::Unclassified{entry.category=review.category;}
+                    entry.review=Some(review.clone());
+                }
+                a.digital_error.clear();a.message="Examen terminé. Vérifiez le classement et la destination avant l’import.".into();
+            },
+            Ok(_)=>a.digital_error="La sélection a changé ; relancez son examen.".into(),
+            Err(error)=>a.digital_error=error.clone(),
+        }
+        return Task::none();
+    }
     if let Message::DigitalImportFinished(token,count,failures)=&msg{
         if a.digital_job!=Some(*token){return Task::none();}
         a.digital_job=None;
@@ -525,11 +554,11 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if !authorized{*a=start();return Task::none();}
         a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
         a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
-        if let Some((order,_))=a.digital_drop_order.clone(){
-            if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
-            a.message=format!("{count} élément(s) associé(s) à la commande. {} échec(s).",failures.len());
+        if let Some(target)=a.digital_target.as_ref().filter(|_|!a.digital_drop_inbox){
+            if case_order_selected(a,target.order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,target.order){Ok(rows)=>{a.digital_order=Some(target.order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
+            a.message=format!("{count} élément(s) associé(s) à {}. {} échec(s).",target.label,failures.len());
         }else{a.message=format!("{count} élément(s) importé(s) dans À classer. {} échec(s).",failures.len());}
-        if failures.is_empty(){a.digital_drop_order=None;}
+        if failures.is_empty(){a.digital_drop_order=None;a.digital_drop_inbox=false;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();}
         let result=if matches!(a.page,Page::DigitalInbox|Page::Dossiers){refresh(a)}else{super::loading::refresh_shelf_count(a)};
         if let Err(e)=result{a.message.push_str(&format!(" | {e}"));}
         return Task::none();
@@ -698,7 +727,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         Message::DroppedCaseFile(path)=>{
             if a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
-            if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+            if !allowed(account.role,&Message::ImportCaseFile)||!auth::current(db,account.id).is_ok_and(|new|new.active&&new.session_version==account.session_version&&new.role==account.role){return Task::none();}
             if a.page==Page::Orders && a.rx.editor.is_new_order(){
                 super::prescription::stage_files(a,std::iter::once(path.clone()));
                 return Task::none();
@@ -707,23 +736,39 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if a.digital_drop.is_empty(){
                 let order=selected_case_order(a);
                 a.digital_drop_order=match order{Some(id)=>match database::order_reference(db,id){Ok(reference)=>Some((id,reference)),Err(_)=>{a.message="Commande indisponible.".into();return Task::none();}},None=>None};
-                a.digital_error.clear();
+                a.digital_error.clear();a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.digital_drop_inbox=order.is_none();
+                if let Some((id,reference))=a.digital_drop_order.as_ref(){
+                    a.digital_target_query=reference.clone();
+                    match database::asset_targets(db,account,reference){
+                        Ok(rows)=>{let candidates:Vec<_>=rows.iter().filter(|target|target.order==*id).cloned().collect();if candidates.len()==1{a.digital_target=candidates.into_iter().next();}a.digital_targets=rows;if a.digital_target.is_none(){a.digital_error="Vérifiez la prothèse à associer, ou choisissez À classer.".into();}},
+                        Err(error)=>{a.digital_error=error;a.digital_drop_inbox=false;}
+                    }
+                }
             }
             if !a.digital_drop.iter().any(|entry|&entry.path==path){if a.digital_drop.len()<crate::digital_storage::max_items(){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path.clone()));}else{a.message="Limite de 500 éléments atteinte.".into();}}
             return Task::none();
         },
-        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_drop_order=None;a.digital_error.clear();return Task::none();},
-        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}if a.digital_drop.is_empty(){a.digital_drop_order=None;a.digital_error.clear();}return Task::none();},
+        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_drop_order=None;a.digital_drop_inbox=false;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.digital_error.clear();return Task::none();},
+        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}if a.digital_drop.is_empty(){a.digital_drop_order=None;a.digital_drop_inbox=false;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.digital_error.clear();}return Task::none();},
         Message::DigitalAllowDuplicate(i,allow)=>{if let Some(entry)=a.digital_drop.get_mut(*i){if entry.duplicate_detected{entry.allow_duplicate=*allow;}}return Task::none();},
         Message::DigitalCategory(i,category)=>{if let Some(entry)=a.digital_drop.get_mut(*i){entry.category=*category;}return Task::none();},
         Message::ConfirmDigitalImport=>{
-            if a.digital_drop.is_empty()||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
+            if a.digital_drop.is_empty()||a.update_busy||a.digital_job.is_some()||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
             if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){a.digital_error="Session indisponible.".into();return Task::none();}
             let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-            let context=a.digital_drop_order.clone();
-            if context.as_ref().is_some_and(|(order,_)|!case_order_selected(a,*order)){a.digital_error="Commande non sélectionnée.".into();return Task::none();}
-            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match context{Some((order,reference))=>crate::digital_storage::import_order_batch(&db,&account,order,&reference,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
+            if entries.iter().any(|entry|entry.review.is_none()){
+                let worker=std::thread::Builder::new().name("novalab-import-review".into()).spawn(move||{let _=tx.send(super::import_intake::review(&db,&account,&entries));});
+                if let Err(error)=worker{a.digital_error=format!("Examen impossible : {error}");return Task::none();}
+                a.digital_job=Some(token);
+                return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Examen interrompu.".into()))},move|result|Message::DigitalReviewFinished(token,result));
+            }
+            if entries.iter().any(|entry|entry.review.as_ref().is_some_and(|review|!review.can_import)){
+                a.digital_error="Retirez les éléments non vérifiés ou choisissez une source compatible.".into();return Task::none();
+            }
+            if !a.digital_drop_inbox&&a.digital_target.is_none(){a.digital_error="Choisissez une commande ou À classer comme destination.".into();return Task::none();}
+            let target=if a.digital_drop_inbox{None}else{a.digital_target.clone()};
+            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match target{Some(target)=>crate::digital_storage::import_target_batch(&db,&account,&target,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
             if let Err(e)=worker{a.digital_error=e.to_string();return Task::none();}
             a.digital_job=Some(token);a.digital_error.clear();
             let retry=a.digital_drop.clone();
@@ -914,13 +959,14 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role)||database::order_reference(db,order).ok().as_deref()!=Some(reference.as_str()){return Task::none();}
             if paths.is_empty(){return Task::none();}
             if paths.len()>crate::digital_storage::max_items(){a.message="Limite de 500 éléments par import.".into();return Task::none();}
-            a.digital_drop_order=Some((order,reference));a.digital_error.clear();
+            a.digital_drop_order=Some((order,reference.clone()));a.digital_error.clear();a.digital_drop_inbox=false;a.digital_target=None;a.digital_target_query=reference.clone();
+            match database::asset_targets(db,account,&reference){Ok(rows)=>{let candidates:Vec<_>=rows.iter().filter(|target|target.order==order).cloned().collect();if candidates.len()==1{a.digital_target=candidates.into_iter().next();}a.digital_targets=rows;if a.digital_target.is_none(){a.digital_error="Vérifiez la prothèse à associer avant l’import.".into();}},Err(error)=>a.digital_error=error}
             for path in paths{if !a.digital_drop.iter().any(|e|e.path==path){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path));}}
             return Task::none();
         },
         Message::PickCaseFiles=>return start_case_job(a,None),
         Message::ImportCaseFile=>return start_case_job(a,Some(vec![PathBuf::from(a.documents.case_source.trim().trim_matches('"'))])),
-        Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::DigitalAllowDuplicate(..)|Message::ConfirmDigitalImport|Message::DigitalImportFinished(..)|Message::DigitalRecoveryFinished(..)=>return Task::none(),
+        Message::ExportLinkedAsset(..)|Message::LinkedExportFinished(..)|Message::DroppedCaseFile(_)|Message::CancelDigitalDrop|Message::RemoveDigitalDrop(_)|Message::DigitalCategory(..)|Message::DigitalAllowDuplicate(..)|Message::ConfirmDigitalImport|Message::DigitalReviewFinished(..)|Message::DigitalImportFinished(..)|Message::DigitalRecoveryFinished(..)=>return Task::none(),
         Message::CaseJobFinished(token,order,folder,result)=>{
             if a.documents.case_job!=Some(token){return Task::none();}
             a.documents.case_job=None;
@@ -947,7 +993,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.documents.pdf{v.io_status=status.clone();}a.message=status;}
         },
         Message::OpenPrintChooser(order,prosthesis)=>{
-            if !pdf_session_valid(a)||!matches!(a.page,Page::Orders|Page::Production)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some()||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.production.editor.is_open(){return Task::none();}
+            if !pdf_session_valid(a)||!matches!(a.page,Page::Orders|Page::Production|Page::Deliveries)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some()||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.production.editor.is_open(){return Task::none();}
             a.documents.print_choice=Some((order,prosthesis,crate::pdf_viewer::PrintFormat::A4));
             return Task::none();
         },
@@ -1101,8 +1147,9 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if prosthesis.is_some_and(|id|!items.iter().any(|p|p.id==id&&p.stage!="livree")){a.message="Prothèse indisponible ; actualisez les priorités.".into();return;}
             if destination==Page::Deliveries&&!items.iter().any(|p|p.stage=="prete"){a.message="Aucune prothèse prête à livrer.".into();return;}
             leave_workspace(a);a.page=destination;a.search=found.reference.clone();a.filter=if destination==Page::Deliveries{super::OrderFilter::Ready}else{super::OrderFilter::All};a.show_cancelled_orders=false;
-            if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);}
-            else{a.inspected_order=Some(order);}
+            if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);super::navigation::select_case_order(a,order,super::state::CaseTab::Production);}
+            else{a.inspected_order=Some(order);a.inspected_prostheses=items;super::navigation::select_case_order(a,order,if destination==Page::Orders{super::state::CaseTab::Prescription}else{super::state::CaseTab::Summary});}
+            a.case.restoration=prosthesis;
             if let Err(e)=refresh(a){a.message=e.to_string();return;}
             if destination==Page::Production{a.production.detail_id=prosthesis;}
         },
@@ -1130,7 +1177,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::OpenDelivery(order)=>{
             if role!=Role::Admin||a.page!=Page::Production||a.production.order!=Some(order)||!can_leave_editor(a){return;}
-            leave_workspace(a);a.page=Page::Deliveries;a.filter=super::OrderFilter::Ready;a.inspected_order=Some(order);
+            let items=match database::load_prostheses(p,order){Ok(items)=>items,Err(e)=>{a.message=e.to_string();return;}};
+            leave_workspace(a);a.page=Page::Deliveries;a.filter=super::OrderFilter::Ready;a.inspected_order=Some(order);a.inspected_prostheses=items;super::navigation::select_case_order(a,order,super::state::CaseTab::Summary);
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::ConfirmDelivery(order,prosthesis)=>{
@@ -1142,18 +1190,18 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if a.page!=Page::Orders||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
             if !a.orders.iter().any(|o|o.id==order)||!a.registry_prostheses.get(&order).is_some_and(|items|items.iter().any(|p|p.id==prosthesis&&p.workflow.contains(&step))){return;}
             let result=(||->rusqlite::Result<_>{let items=database::load_prostheses(p,order)?;if !items.iter().any(|item|item.id==prosthesis&&item.workflow.contains(&step)){return Err(rusqlite::Error::InvalidQuery);}let history=database::load_history(p,prosthesis)?;Ok((items,history))})();
-            match result{Ok((items,history))=>{if a.inspected_order!=Some(order){a.documents.pdf=None;a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();}a.inspected_order=Some(order);a.inspected_prostheses=items;a.inspected_step=Some((prosthesis,step));a.inspected_history=history;},Err(e)=>a.message=e.to_string()}
+            match result{Ok((items,history))=>{if a.inspected_order!=Some(order){a.documents.pdf=None;a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();}a.inspected_order=Some(order);a.inspected_prostheses=items;a.inspected_step=Some((prosthesis,step));a.inspected_history=history;super::navigation::select_case_order(a,order,super::state::CaseTab::Prescription);a.case.restoration=Some(prosthesis);},Err(e)=>a.message=e.to_string()}
         },
         Message::InspectOrder(id)=>{
             if !matches!(a.page,Page::Orders|Page::Deliveries)||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
             if !a.orders.iter().any(|o|o.id==id){return;}
-            match database::load_prostheses(p,id){Ok(items)=>{if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();},Err(e)=>a.message=e.to_string()}
+            match database::load_prostheses(p,id){Ok(items)=>{if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();super::navigation::select_case_order(a,id,if a.page==Page::Deliveries{super::state::CaseTab::Summary}else{super::state::CaseTab::Prescription});},Err(e)=>a.message=e.to_string()}
         },
         Message::CloseOrderInspection=>{
             if a.documents.case_job.is_some(){a.message="Import en cours.".into();return;}
-            a.documents.pdf=None;a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
+            a.documents.pdf=None;a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.case=Default::default();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();
         },
-        Message::ShowCancelledOrders=>{if a.page!=Page::Orders||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some(){return;}a.show_cancelled_orders=true;a.list_extra=0;a.filter=super::OrderFilter::All;a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();},
+        Message::ShowCancelledOrders=>{if a.page!=Page::Orders||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some(){return;}a.show_cancelled_orders=true;a.list_extra=0;a.filter=super::OrderFilter::All;a.inspected_order=None;a.case=Default::default();a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();},
         Message::RequestRecordAction(action)=>{
             if role!=Role::Admin{return;}
             let valid=match action{
@@ -1192,25 +1240,100 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 match result{Ok(())=>{a.order_metadata_edit=None;a.rx.received.clear();a.rx.due.clear();a.rx.patient_ref.clear();a.rx.notes.clear();a.calendar=None;a.message="Commande modifiée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=format!("Modification impossible (commande livrée, facturée ou données invalides) : {e}")}
             }
         },
-        action @ (Message::RepeatOrder(..)|Message::OpenPrescription(_)|Message::DentalDbPrefill(_)|Message::EditPrescription(_)|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::ApplyZirconiaPreference(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
+        action @ (Message::RepeatOrder(..)|Message::OpenPrescription(_)|Message::DentalDbPrefill(_)|Message::EditPrescription(_)|Message::PatientSearch(_)|Message::SelectOrderPatient(_)|Message::CreateOrderPatient|Message::ClearOrderPatient|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::ApplyZirconiaPreference(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
+        Message::DossierPerspective(perspective)=>{
+            if !dossier_can_switch(a)||a.page!=Page::Dossiers||!matches!(role,Role::Admin|Role::Secretary){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_perspective=perspective;
+            a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=false;
+            if perspective==super::state::DossierPerspective::ByPatient{a.dossier_dentist=None;}
+        },
         Message::DossierDentist(id)=>{
-            if a.page==Page::Dossiers&&(a.dentists.iter().any(|d|d.id==id&&d.active)||a.orders.iter().any(|o|o.dentist_id==id))&&a.dossier_dentist!=Some(id)&&dossier_can_switch(a){
-                a.dossier_dentist=Some(id);a.dossier_patient=None;clear_dossier_order(a);
-            }
+            if !dossier_can_switch(a)||a.page!=Page::Dossiers||!a.orders.iter().any(|o|o.dentist_id==id){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_perspective=super::state::DossierPerspective::ByDentist;
+            a.dossier_dentist=Some(id);a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=false;
         },
         Message::DossierPatient(patient)=>{
-            if a.page==Page::Dossiers&&a.orders.iter().any(|o|Some(o.dentist_id)==a.dossier_dentist&&o.patient_ref==patient&&!patient.trim().is_empty())&&a.dossier_patient.as_ref()!=Some(&patient)&&dossier_can_switch(a){
-                a.dossier_patient=Some(patient);clear_dossier_order(a);
-            }
+            if !dossier_can_switch(a)||a.page!=Page::Dossiers||!matches!(role,Role::Admin|Role::Secretary)||!a.orders.iter().any(|o|o.patient_id==Some(patient)&&(a.dossier_perspective==super::state::DossierPerspective::ByPatient||Some(o.dentist_id)==a.dossier_dentist)){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_patient=Some(patient);a.dossier_patient_reference=None;a.dossier_unlinked=false;
         },
-        Message::DossierOrder(id)=>{
-            if a.page==Page::Dossiers&&a.inspected_order!=Some(id)&&a.orders.iter().any(|o|o.id==id&&Some(o.dentist_id)==a.dossier_dentist){
-                let result=database::load_prostheses(p,id);
-                if !dossier_can_switch(a){return;}
-                match result{Ok(items)=>{clear_dossier_order(a);a.inspected_order=Some(id);a.inspected_prostheses=items;open_linked_case(a,id);},Err(e)=>a.message=e.to_string()}
+        Message::DossierPatientReference(reference)=>{
+            if !dossier_can_switch(a)||a.page!=Page::Dossiers||role!=Role::Technician||a.dossier_perspective!=super::state::DossierPerspective::ByDentist||reference.trim().is_empty()||!a.orders.iter().any(|o|Some(o.dentist_id)==a.dossier_dentist&&o.patient_ref==reference){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_patient=None;a.dossier_patient_reference=Some(reference);a.dossier_unlinked=false;
+        },
+        Message::DossierUnlinked=>{
+            if !dossier_can_switch(a)||a.page!=Page::Dossiers||!a.orders.iter().any(|o|o.patient_id.is_none()&&(a.dossier_perspective==super::state::DossierPerspective::ByPatient||Some(o.dentist_id)==a.dossier_dentist)){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=true;
+        },
+        Message::DossierOrder(id)=>{let dossier_path=p.clone();if !dossier_can_switch(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.id==id&&super::navigation::dossier_order_matches(a,o)){match database::load_prostheses(&dossier_path,id){Ok(items)=>{super::navigation::clear_dossier_selection(a);super::navigation::select_case_order(a,id,super::state::CaseTab::Summary);a.inspected_order=Some(id);a.inspected_prostheses=items;},Err(e)=>a.message=e.to_string()}}},
+        Message::DossierTab(tab)=>{
+            let path=p.clone();let p=&path;
+            if !dossier_can_switch(a){return;}
+            let selected=selected_case_order(a);
+            if matches!(a.page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries)&&a.case.order==selected{
+                if let Some(order)=selected{
+                    a.case.tab=tab;
+                    if tab==super::state::CaseTab::Files{
+                        a.linked_category=None;
+                        open_linked_case(a,order);
+                    }else{
+                        close_linked_case(a);
+                        if tab==super::state::CaseTab::History{
+                            let items=if a.page==Page::Production{&a.production.prostheses}else{&a.inspected_prostheses};
+                            let records:rusqlite::Result<Vec<_>>=items.iter().map(|prosthesis|Ok(super::state::CaseHistoryRecord{
+                                label:format!("{} · FDI {}",prosthesis.kind,crate::dental_catalogue::format_fdi(&prosthesis.teeth)),
+                                entries:database::load_history(p,prosthesis.id)?,assignments:database::load_assignments(p,prosthesis.id)?,consumption:database::prosthesis_consumption(p,prosthesis.id)?,
+                            })).collect();
+                            a.case_history_order=Some(order);
+                            match records{Ok(records)=>{a.case_history=records;a.case_history_error.clear();},Err(error)=>{a.case_history.clear();a.case_history_error=format!("Historique indisponible : {error}");}}
+                        }
+                    }
+                }
             }
         },
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
+        Message::EditExpense(id)=>{
+            if role!=Role::Admin||a.page!=Page::Expenses{return;}
+            if a.expense_edit_id.is_some_and(|editing|editing!=id){a.message="Enregistrez ou annulez la correction en cours avant d’en ouvrir une autre.".into();return;}
+            if let Some(expense)=a.expenses.iter().find(|e|e.id==id){a.expense_edit_id=Some(id);a.expense_category=expense.category.clone();a.expense_description=expense.description.clone();a.expense_amount=super::commercial::price_input(Some(expense.amount));a.expense_date=expense.date.clone();}
+        },
+        Message::CancelExpenseEdit=>{if role==Role::Admin&&a.page==Page::Expenses{a.expense_edit_id=None;a.expense_category.clear();a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();}},
+        Message::ExportExpensesCsv=>{
+            if role!=Role::Admin||a.page!=Page::Expenses{return;}
+            let Some(destination)=rfd::FileDialog::new().set_title("Exporter le registre interne des dépenses — CSV non fiscal").set_file_name("novalab-depenses.csv").add_filter("CSV",&["csv"]).save_file()else{return;};
+            match std::fs::write(&destination,database::expenses_csv(&a.expenses)){
+                Ok(())=>{
+                    a.message=format!("Registre interne exporté : {} (document non fiscal).",destination.display());
+                    if let Some(actor)=a.account.as_ref(){if let Err(e)=database::audit(p,&actor.username,"Registre des dépenses exporté",&format!("{} ligne(s)",a.expenses.len())){a.message.push_str(&format!(" Journal incomplet : {e}."));}}
+                },
+                Err(e)=>a.message=format!("Export CSV impossible : {e}"),
+            }
+        },
+        Message::ExportSupplierFinanceCsv=>{
+            if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.supplier_obligations_open{return;}
+            let Some(destination)=rfd::FileDialog::new().set_title("Exporter le registre interne des pièces fournisseurs — CSV non fiscal").set_file_name("novalab-fournisseurs.csv").add_filter("CSV",&["csv"]).save_file()else{return;};
+            match std::fs::write(&destination,database::supplier_finance_csv(&a.inventory.supplier_obligations)){
+                Ok(())=>{
+                    a.message=format!("Registre interne des fournisseurs exporté : {} (document non fiscal).",destination.display());
+                    if let Some(actor)=a.account.as_ref(){if let Err(e)=database::audit(p,&actor.username,"Registre des obligations fournisseurs exporté",&format!("{} pièce(s)",a.inventory.supplier_obligations.len())){a.message.push_str(&format!(" Journal incomplet : {e}."));}}
+                },
+                Err(e)=>a.message=format!("Export CSV impossible : {e}"),
+            }
+        },
+        Message::ExportCashflowCsv=>{
+            if role!=Role::Admin||a.page!=Page::Statistics||!crate::month_valid(&a.finance_month){return;}
+            let filename=if a.finance_month.is_empty(){"novalab-tresorerie.csv".to_owned()}else{format!("novalab-tresorerie-{}.csv",a.finance_month)};
+            let Some(destination)=rfd::FileDialog::new().set_title("Exporter le journal interne de trésorerie — CSV non fiscal").set_file_name(&filename).add_filter("CSV",&["csv"]).save_file()else{return;};
+            match database::cashflow_csv(p,&a.finance_month){
+                Ok(csv)=>match std::fs::write(&destination,csv){
+                    Ok(())=>{
+                        a.message=format!("Journal interne de trésorerie exporté : {} (document non fiscal).",destination.display());
+                        if let Some(actor)=a.account.as_ref(){if let Err(e)=database::audit(p,&actor.username,"Journal interne de trésorerie exporté",if a.finance_month.is_empty(){"toutes les périodes"}else{&a.finance_month}){a.message.push_str(&format!(" Journal incomplet : {e}."));}}
+                    },
+                    Err(e)=>a.message=format!("Écriture du CSV impossible : {e}"),
+                },
+                Err(e)=>a.message=format!("Préparation du CSV impossible : {e}"),
+            }
+        },
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
         Message::BarcodeInput(s)=>{if a.scan_open{a.barcode_input=s;}},
@@ -1224,16 +1347,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                     if found.status=="cancelled"{a.message="Commande annulée : réactivation requise.".into();return;}
                     let destination=match a.page{Page::Orders|Page::Production|Page::Deliveries=>a.page,_ if role==Role::Secretary=>Page::Orders,_=>Page::Production};
                     if !super::permissions::page_allowed(role,destination){return;}
-                    if destination==Page::Deliveries{
-                        match database::load_prostheses(&db,order){
-                            Ok(items) if items.iter().any(|p|matches!(p.stage.as_str(),"prete"|"livree"))=>{},
-                            Ok(_)=>{a.message="Aucune prothèse prête ou livrée pour cette commande.".into();return;},
-                            Err(e)=>{a.message=e.to_string();return;}
-                        }
-                    }
+                    let inspected_items=if destination==Page::Production{None}else{match database::load_prostheses(&db,order){Ok(items)=>Some(items),Err(e)=>{a.message=e.to_string();return;}}};
+                    if destination==Page::Deliveries&&!inspected_items.as_ref().is_some_and(|items|items.iter().any(|p|matches!(p.stage.as_str(),"prete"|"livree"))){a.message="Aucune prothèse prête ou livrée pour cette commande.".into();return;}
                     leave_workspace(a);a.page=destination;a.search=reference;
-                    if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);}
-                    else{a.inspected_order=Some(order);a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;}
+                    if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);super::navigation::select_case_order(a,order,super::state::CaseTab::Production);}
+                    else{a.inspected_order=Some(order);a.inspected_prostheses=inspected_items.unwrap_or_default();a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;super::navigation::select_case_order(a,order,if destination==Page::Orders{super::state::CaseTab::Prescription}else{super::state::CaseTab::Summary});}
                     match refresh(a){Ok(())=>a.message="Commande retrouvée.".into(),Err(e)=>a.message=e.to_string()}
                 },
                 Err(rusqlite::Error::QueryReturnedNoRows)=>a.message="Aucune commande ne correspond à cette référence.".into(),
@@ -1351,7 +1469,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             let (order,cancelled)=(r.order,r.cancelled);
             let items=match database::load_prostheses(p,order){Ok(items)=>items,Err(e)=>{a.message=e.to_string();return;}};
             if !items.iter().any(|p|p.id==prosthesis){return;}
-            leave_workspace(a);a.page=Page::Orders;a.show_cancelled_orders=cancelled;a.filter=super::OrderFilter::All;a.inspected_order=Some(order);
+            leave_workspace(a);a.page=Page::Orders;a.show_cancelled_orders=cancelled;a.filter=super::OrderFilter::All;a.inspected_order=Some(order);a.inspected_prostheses=items;super::navigation::select_case_order(a,order,super::state::CaseTab::Traceability);a.case.restoration=Some(prosthesis);
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::OpenStockNotice(id)=>{
@@ -1460,9 +1578,18 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::ShowLinkedAssets(order)=>open_linked_case(a,order),
         Message::CloseLinkedAssets=>close_linked_case(a),
+        Message::LinkedCategory(category)=>{
+            let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+            if selected==a.digital_order&&selected.is_some()&&a.case.tab==super::state::CaseTab::Files&&category.is_none_or(|value|a.digital_linked.iter().any(|file|file.category==value.key())){a.linked_category=category;}
+        },
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
-        Message::DigitalTargetSearch(query)=>{if a.digital_selected.is_some(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
-        Message::ChooseDigitalTarget(target)=>{if a.digital_selected.is_some()&&a.digital_targets.contains(&target){a.digital_target=Some(target);}},
+        Message::DigitalTargetSearch(query)=>{
+            if a.digital_selected.is_some()||!a.digital_drop.is_empty(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if !a.digital_drop.is_empty(){a.digital_drop_inbox=false;}
+                if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}
+            }
+        },
+        Message::ChooseDigitalTarget(target)=>{if (a.digital_selected.is_some()||!a.digital_drop.is_empty())&&a.digital_targets.contains(&target){a.digital_target=Some(target);a.digital_drop_inbox=false;}},
+        Message::DigitalDropInbox=>{if !a.digital_drop.is_empty(){a.digital_target=None;a.digital_drop_inbox=true;a.digital_targets.clear();a.digital_target_query.clear();}},
         Message::CancelDigitalLink=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();},
         Message::ConfirmDigitalLink=>{if let (Some(asset),Some(target),Some(account))=(a.digital_selected,a.digital_target.as_ref(),a.account.as_ref()){if a.digital_assets.iter().any(|f|f.id==asset)&&a.digital_targets.contains(target){match database::link_inbox_asset(p,account,asset,target){Ok(())=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.message="Fichier associé.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}}}},
         Message::DigitalInboxSearch(value)=>{a.digital_query=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
@@ -1511,18 +1638,20 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if let Err(e)=refresh(a){a.message=e.to_string();}
             else if page==Page::Dossiers{super::navigation::restore_dossier(a);}
         },
-        Message::ExpenseCategory(s)=>a.expense_category=s, Message::ExpenseDescription(s)=>a.expense_description=s, Message::ExpenseAmount(s)=>a.expense_amount=s, Message::ExpenseDate(s)=>a.expense_date=s,
-        Message::FinanceMonth(s)=>{a.finance_month=s;},
+        Message::ExpenseCategory(s)=>a.expense_category=s.chars().take(120).collect(), Message::ExpenseDescription(s)=>a.expense_description=s.chars().take(500).collect(), Message::ExpenseAmount(s)=>a.expense_amount=s.chars().take(32).collect(), Message::ExpenseDate(s)=>a.expense_date=s.chars().take(10).collect(),
+        Message::FinanceMonth(s)=>{a.finance_month=s.chars().take(7).collect();},
         action @ (Message::ToggleResources|Message::ResourceKind(_)|Message::ResourceName(_)|Message::ResourcePerson(_)|Message::CreateResource|Message::SelectResource(_)|Message::ResourceMode(_)|Message::ResourceField(_,_)|Message::SaveResourceRate|Message::ResourceActive(_,_)|Message::CancelResourceEdit)=>super::resources::handle(a,action,role),
         Message::StaffFromAccount(account)=>{a.staff_account=account; if let Some(u)=a.accounts.iter().find(|u|Some(u.id)==account){if a.staff_name.trim().is_empty(){a.staff_name=u.username.clone();}}},
         Message::LinkPersonnel(account,person)=>{match auth::link_personnel(p,id,account,person){Ok(())=>{a.account=auth::current(p,id).ok();a.message="Identité associée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}},
         Message::AddStaff if a.staff_account.is_some()=>{let account=a.staff_account.unwrap();match auth::create_personnel_for_account(p,id,account,&a.staff_name,&a.staff_specialty){Ok(())=>{a.staff_account=None;a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;a.account=auth::current(p,id).ok();a.message="Membre ajouté et compte associé.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}},
         Message::StaffName(s)=>a.staff_name=s, Message::StaffSpecialty(s)=>a.staff_specialty=s,
         Message::StaffFunctionChoice(choice)=>{if a.page==Page::Personnel{a.staff_custom_function=choice.is_none();a.staff_specialty=choice.unwrap_or_default();}},
-        action @ (Message::PayInvoice(_)|Message::CloseBillingDetail|Message::ExportStatement(_)|Message::ExportInvoice(_)|Message::InvoiceTab(_)|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::FinanceTab(_)|Message::ProfitDentist(_)|Message::ProfitOrder(_)|Message::InvoiceDiscount(_)|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PaymentBack|Message::PaymentCancel|Message::PaymentKeep|Message::PaymentDiscard|Message::PaymentFinish|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentRefundMode|Message::PaymentRefundReason(_)|Message::PaymentToCustomer|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::IssueInvoice|Message::InvoiceNumber(_)|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentDate(_)|Message::PaymentEvidenceChoose|Message::PaymentEvidenceRemove|Message::ChequeInstitution(_)|Message::ChequeSeries(_)|Message::ChequeHolder(_)|Message::ChequeIssued(_)|Message::ChequeAction(_)|Message::ChequeDate(_)|Message::ChequeReason(_)|Message::ChequeConfirm|Message::ChequeClose|Message::ChequeOpen(_))=>super::commercial::handle_billing(a,action),
+        action @ (Message::PayInvoice(_)|Message::CloseBillingDetail|Message::ExportStatement(_)|Message::ExportInvoice(_)|Message::ExportWorkStatement|Message::InvoiceTab(_)|Message::OpenCustomerAccount(_)|Message::SelectPaymentCustomer(_)|Message::FinanceTab(_)|Message::ProfitDentist(_)|Message::ProfitOrder(_)|Message::InvoiceDiscount(_)|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PaymentBack|Message::PaymentCancel|Message::PaymentKeep|Message::PaymentDiscard|Message::PaymentFinish|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentRefundMode|Message::PaymentRefundReason(_)|Message::PaymentToCustomer|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::InvoiceOrder(_)|Message::ToggleInvoiceOrder(_)|Message::SelectInvoiceDentist(_)|Message::ClearInvoiceSelection|Message::IssueInvoice|Message::InvoiceNumber(_)|Message::OpenInvoice(_)|Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentDate(_)|Message::PaymentEvidenceChoose|Message::PaymentEvidenceRemove|Message::ChequeInstitution(_)|Message::ChequeSeries(_)|Message::ChequeHolder(_)|Message::ChequeIssued(_)|Message::ChequeAction(_)|Message::ChequeDate(_)|Message::ChequeReason(_)|Message::ChequeConfirm|Message::ChequeClose|Message::ChequeOpen(_))=>super::commercial::handle_billing(a,action),
         action @ (Message::CancelManualCost|Message::TogglePriceRecommendation|Message::RecommendationMargin(_)|Message::RecommendationIncrement(_)|Message::RecommendationActual(_)|Message::EditActualOverhead|Message::ActualOverheadMinutes(_)|Message::ActualOverheadReason(_)|Message::SaveActualOverhead|Message::CancelActualOverhead|Message::UsageSelect(_,_)|Message::UsageMinutes(_)|Message::UsageDescription(_)|Message::RecordUsage|Message::CancelUsage|Message::RequestVoidUsage(_)|Message::ConfirmVoidUsage|Message::CancelVoidUsage|Message::ToggleManualCost|Message::OpenConsumption(_)|Message::CloseConsumption|Message::ConsumptionCode(_)|Message::LookupConsumption|Message::ConsumptionLot(_)|Message::ConsumptionQuantity(_)|Message::ConfirmConsumption|Message::CloseProductionHistory|Message::InspectProductionStep(_,_)|Message::ToggleProductionDetails(_)|Message::CloseTraceEditor|Message::ResolveMaterial(_)|Message::ResolveMaterialAmount(_)|Message::ResolveMaterialReason(_)|Message::CancelMaterialResolution|Message::SaveMaterialResolution|Message::OpenCosting(_)|Message::CloseCosting|Message::CostDescription(_)|Message::CostMinutes(_)|Message::CostAmount(_)|Message::AddRecordedCost|Message::VoidRecordedCost(_)|Message::ReviewRecordedCost|Message::CloseProductionOrder|Message::EditTrace(_)|Message::OpenQuality(_)|Message::OpenRework(_)|Message::QualityCheck(_,_)|Message::QualityAll|Message::RetouchCheck(_,_)|Message::ReworkTarget(_)|Message::EditBatch(_)|Message::EditTech(_)|Message::Reason(_)|Message::History(_)|Message::RevisedDue(_)|Message::Order(_)|Message::AssignStaff(_,_)|Message::SaveDue|Message::SaveTrace(_,_)|Message::Approve(_)|Message::Rework(_,_,_)|Message::Advance(_,_))=>super::production::handle_production(a,action,role),
         action @ (Message::ToggleProductionPlan|Message::PlanKind(_)|Message::PlanMaterial(_)|Message::PlanMethod(_)|Message::LoadProductionPlan|Message::PlanAdd(_)|Message::PlanRemove(_)|Message::PlanTime(_,_,_)|Message::PlanComplete(_,_)|Message::PlanOverheadTime(_,_)|Message::PlanElements(_)|Message::PreviewProductionPlan|Message::SaveProductionPlan|Message::CancelProductionPlan|Message::OverheadAnnual(_)|Message::OverheadHours(_)|Message::SaveOverheadRate|Message::CancelOverheadRate)=>super::plans::handle(a,action,role),
-        action @ (Message::RecipePriceMargin(_)|Message::RecipePriceIncrement(_)|Message::RecipeCadQuery(_)|Message::RecipeCadSearch|Message::RecipeCadAdd(_)|Message::ToggleRecipe|Message::RecipeKind(_)|Message::RecipeMaterial(_)|Message::RecipeMethod(_)|Message::LoadRecipe|Message::RecipeQuery(_)|Message::RecipeAdd(_)|Message::RecipeRemove(_)|Message::RecipeQty(_,_)|Message::RecipeWaste(_,_)|Message::RecipePerElement(_,_)|Message::RecipeElements(_)|Message::PreviewRecipe|Message::SaveRecipe|Message::DisableRecipe|Message::CancelRecipe|Message::ProductTemplateQuery(_)|Message::UseProductTemplate(_)|Message::StartStockTemplate(_)|Message::InitialStockQuantity(_)|Message::InitialStockBatch(_)|Message::InitialStockExpiry(_)|Message::ProductFamily(_)|Message::ProductBrand(_)|Message::ProductLine(_)|Message::ProductReference(_)|Message::ProductManufacturer(_)|Message::ProductAttribute(_,_)|Message::StockFilter(_)|Message::ToggleStockCreate|Message::CloseStockLot|Message::ToggleStockScan|Message::StockScanCode(_)|Message::LookupStockBarcode|Message::ReceiptItem(_)|Message::ReceiptName(_)|Message::ReceiptUnit(_)|Message::ReceiptThreshold(_)|Message::ReceiptBatch(_)|Message::ReceiptExpiry(_)|Message::ReceiptQuantity(_)|Message::ReceiptSupplier(_)|Message::ReceiptManufacturer(_)|Message::ReceiptPackSize(_)|Message::ReceiptPackCount(_)|Message::ReceiptPurchaseTotal(_)|Message::ReceiptPackages(_)|Message::ConfirmStockReceipt|Message::StockName(_)|Message::StockUnit(_)|Message::StockThreshold(_)|Message::LotBatch(_)|Message::LotExpiry(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::CloseStockDetail|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::LotCost(_)|Message::SaveLotCost|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_))=>super::inventory::handle(a,action,role),
+        action @ (Message::StartInventoryCount|Message::InventoryCountQuantity(_,_)|Message::InventoryCountReason(_)|Message::SaveInventoryCount|Message::ConfirmInventoryCount|Message::RequestCancelInventoryCount|Message::KeepInventoryCount|Message::CancelInventoryCount)=>super::inventory::handle(a,action,role),
+        action @ (Message::ReceiptDeliveryReference(_)|Message::ReceiptSupplierInvoiceReference(_)|Message::ReceiptReceivedOn(_))=>super::inventory::handle(a,action,role),
+        action @ (Message::RecipePriceMargin(_)|Message::RecipePriceIncrement(_)|Message::RecipeCadQuery(_)|Message::RecipeCadSearch|Message::RecipeCadAdd(_)|Message::ToggleRecipe|Message::RecipeKind(_)|Message::RecipeMaterial(_)|Message::RecipeMethod(_)|Message::LoadRecipe|Message::RecipeQuery(_)|Message::RecipeAdd(_)|Message::RecipeRemove(_)|Message::RecipeQty(_,_)|Message::RecipeWaste(_,_)|Message::RecipePerElement(_,_)|Message::RecipeElements(_)|Message::PreviewRecipe|Message::SaveRecipe|Message::DisableRecipe|Message::CancelRecipe|Message::ProductTemplateQuery(_)|Message::UseProductTemplate(_)|Message::StartStockTemplate(_)|Message::InitialStockQuantity(_)|Message::InitialStockBatch(_)|Message::InitialStockExpiry(_)|Message::ProductFamily(_)|Message::ProductBrand(_)|Message::ProductLine(_)|Message::ProductReference(_)|Message::ProductManufacturer(_)|Message::ProductAttribute(_,_)|Message::ToggleSuppliers|Message::SelectSupplier(_)|Message::NewSupplier|Message::SupplierName(_)|Message::SupplierContact(_)|Message::SupplierPhone(_)|Message::SupplierEmail(_)|Message::SupplierAddress(_)|Message::SupplierRegistration(_)|Message::SupplierNotes(_)|Message::SaveSupplier|Message::CancelSupplier|Message::ToggleSupplierObligations|Message::FilterSupplierObligations(_)|Message::ObligationSupplier(_)|Message::ObligationReference(_)|Message::ObligationIssued(_)|Message::ObligationDue(_)|Message::ObligationTotal(_)|Message::ObligationNote(_)|Message::SaveSupplierObligation|Message::CancelSupplierObligationDraft|Message::OpenSupplierPayment(_)|Message::SupplierPaymentAmount(_)|Message::SupplierPaymentDate(_)|Message::SupplierPaymentMethod(_)|Message::SupplierPaymentReference(_)|Message::RecordSupplierPayment|Message::CancelSupplierPayment|Message::RequestVoidSupplierSettlement(_)|Message::RequestVoidSupplierObligation(_)|Message::SupplierVoidReason(_)|Message::CancelSupplierVoid|Message::ConfirmSupplierVoid|Message::StockFilter(_)|Message::ToggleStockCreate|Message::CloseStockLot|Message::ToggleStockScan|Message::StockScanCode(_)|Message::LookupStockBarcode|Message::ReceiptItem(_)|Message::ReceiptName(_)|Message::ReceiptUnit(_)|Message::ReceiptThreshold(_)|Message::ReceiptBatch(_)|Message::ReceiptExpiry(_)|Message::ReceiptQuantity(_)|Message::ReceiptSupplier(_)|Message::ReceiptManufacturer(_)|Message::ReceiptPackSize(_)|Message::ReceiptPackCount(_)|Message::ReceiptPurchaseTotal(_)|Message::ReceiptPackages(_)|Message::ConfirmStockReceipt|Message::StockName(_)|Message::StockUnit(_)|Message::StockThreshold(_)|Message::LotBatch(_)|Message::LotExpiry(_)|Message::StockQuantity(_)|Message::StockReason(_)|Message::StockProsthesis(_)|Message::CloseStockDetail|Message::SelectStockItem(_)|Message::SelectStockLot(_)|Message::LotCost(_)|Message::SaveLotCost|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_))=>super::inventory::handle(a,action,role),
         Message::Filter(f)=>{if matches!(a.page,Page::Orders|Page::Deliveries)&&!can_leave_editor(a){return;}a.filter=f;a.list_extra=0;if matches!(a.page,Page::Orders|Page::Deliveries){a.show_cancelled_orders=false;a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.documents.pdf=None;super::navigation::clear_case_selection(a);}},
         Message::Refresh=>{if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::Theme=>{a.dark=!a.dark;a.appearance_mode=if a.dark{"dark"}else{"light"}.into();if let Err(e)=appearance::save_preferences(a.path.as_deref(),&a.appearance_mode,&a.accent){a.message=e;}},
@@ -1544,12 +1673,13 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Message::AddStaff=>database::add_personnel(&p,&a.staff_name,&a.staff_specialty),
                 Message::StaffActive(id,active)=>database::set_personnel_active(&p,*id,*active),
                 Message::AddExpense if date_valid(a.expense_date.trim()) && database::parse_price(&a.expense_amount).is_some()=>database::add_expense(&p,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date),
+                Message::SaveExpenseEdit if role==Role::Admin&&a.page==Page::Expenses&&date_valid(a.expense_date.trim())&&database::parse_price(&a.expense_amount).is_some()=>match a.expense_edit_id{Some(id)=>database::update_expense(&p,id,&a.expense_category,&a.expense_description,database::parse_price(&a.expense_amount).unwrap(),&a.expense_date,&a.account.as_ref().unwrap().username),None=>Err(rusqlite::Error::InvalidQuery)},
                 Message::MoneyMode(s)=>database::set_money_mode(&p,s),
                 Message::AddDentist if !a.name.trim().is_empty()=>database::save_titled_dentist(&p,a.edit_dentist,a.dentist_title.as_deref().unwrap_or("Dr"),&a.name,&a.first_name,&a.practice,&a.email,&a.phone),
 
                 _=>{a.message="Vérifiez les champs obligatoires et la date.".into();return;}
             };
-            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense=>{a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),_=>{}}});
+            super::mutation::finish(a,&p,&action,result,|a|{match &action {Message::AddAgenda=>{a.agenda_title.clear();a.agenda_date.clear();a.agenda_time.clear();a.calendar=None;},Message::AddStaff=>{a.staff_name.clear();a.staff_specialty.clear();a.staff_custom_function=false;},Message::AddExpense|Message::SaveExpenseEdit=>{a.expense_edit_id=None;a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();},Message::AddDentist=>clear_dentist(a),_=>{}}});
         }
     }
 }
@@ -1583,4 +1713,21 @@ fn thermal_ticket(a:&App,order:i64,prosthesis:Option<i64>)->Result<PathBuf,Strin
     let mut items=database::load_prostheses(db,order).map_err(|e|e.to_string())?;
     if let Some(id)=prosthesis{items.retain(|p|p.id==id);if items.is_empty(){return Err("Prothèse introuvable.".into());}}
     crate::barcode::export_thermal(db,&o,&items,a.thermal_saved.width)
+}
+
+#[cfg(test)]
+mod dentaldb_context_tests{
+    use super::*;
+    #[test]
+    fn dentaldb_case_review_is_scoped_to_settings_or_new_order_entry(){
+        let mut app=App::default();
+        assert!(!dentaldb_context_valid(&app));
+        app.page=Page::Settings;assert!(dentaldb_context_valid(&app));
+        app.page=Page::Orders;assert!(!dentaldb_context_valid(&app));
+        app.rx.editor=super::super::state::PrescriptionEditor::Editing(super::super::state::PrescriptionTask::NewOrder);
+        assert!(dentaldb_context_valid(&app));
+        app.rx.editor=super::super::state::PrescriptionEditor::Editing(super::super::state::PrescriptionTask::AddProsthesis);
+        assert!(!dentaldb_context_valid(&app));
+        app.page=Page::Dossiers;assert!(!dentaldb_context_valid(&app));
+    }
 }

@@ -18,7 +18,7 @@ pub(super) fn reload_case(a:&mut App){
 
 pub(super) fn selected_case_order(a:&App)->Option<i64>{
     match a.page{
-        Page::Orders|Page::Dossiers=>a.inspected_order,
+        Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,
         Page::Production=>a.production.order,
         _=>None,
     }
@@ -27,8 +27,8 @@ pub(super) fn case_order_selected(a:&App,order:i64)->bool{
     selected_case_order(a)==Some(order)
 }
 pub(super) fn close_linked_case(a:&mut App){
-    a.revision_source=None;a.revision_comparison=None;
-    a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_scene_selection.clear();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
+    a.linked_category=None;a.revision_source=None;a.revision_comparison=None;
+    a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_selection.clear();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
     a.digital_order=None;a.digital_linked.clear();
     super::navigation::clear_case_selection(a);
 }

@@ -9,7 +9,7 @@ use super::permissions::audit_action;
 pub(super) fn finish(a:&mut App,p:&Path,action:&Message,result:rusqlite::Result<()>,cleanup:impl FnOnce(&mut App)){
     match result{
         Ok(())=>{
-            let audit=if let Some(u)=&a.account{database::audit(p,&u.username,audit_action(action),"")}else{Ok(())};
+            let audit=if matches!(action,Message::SaveExpenseEdit){Ok(())}else if let Some(u)=&a.account{database::audit(p,&u.username,audit_action(action),"")}else{Ok(())};
             cleanup(a);
             let refreshed=refresh_after(a,p,action);
             a.message=completion_message(audit,refreshed);
@@ -30,7 +30,7 @@ enum Reload { Full, Agenda, Expenses, Personnel, Workflow, References }
 fn reload_scope(page:Page,action:&Message)->Reload{
     match (page,action){
         (Page::Agenda,Message::AddAgenda)=>Reload::Agenda,
-        (Page::Expenses,Message::AddExpense)=>Reload::Expenses,
+        (Page::Expenses,Message::AddExpense|Message::SaveExpenseEdit)=>Reload::Expenses,
         (Page::Personnel,Message::AddStaff|Message::StaffActive(_,_))=>Reload::Personnel,
         (Page::Catalogue,Message::SaveWorkflow)=>Reload::Workflow,
         (Page::Catalogue,Message::SaveReference|Message::ReferenceActive(_,_))=>Reload::References,

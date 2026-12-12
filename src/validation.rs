@@ -9,6 +9,14 @@ pub(crate) fn date_valid(s: &str) -> bool {
     y>0 && d>0 && d<=max
 }
 
+pub(crate) fn month_valid(s:&str)->bool{
+    if s.is_empty(){return true;}
+    let b=s.as_bytes();
+    b.len()==7&&b[4]==b'-'&&b.iter().enumerate().all(|(i,c)|i==4||c.is_ascii_digit())
+        &&s[..4].parse::<u32>().is_ok_and(|year|year>0)
+        &&s[5..].parse::<u32>().is_ok_and(|month|(1..=12).contains(&month))
+}
+
 pub(crate) fn quantity(s:&str)->Option<i64>{
     let s=s.trim().replace(',',".");
     let (w,f)=s.split_once('.').unwrap_or((&s,""));

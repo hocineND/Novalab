@@ -14,6 +14,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     refresh_shelf_count(a)?;
     let Some(p)=&a.path else{return Ok(());};
     let page=a.page;
+    if page!=Page::Expenses{a.expense_edit_id=None;}
     let role=a.account.as_ref().map(|u|u.role);
     a.digital_assets.clear();a.digital_total=0;
     if page==Page::DigitalInbox&&role.is_some(){
@@ -44,7 +45,10 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if (matches!(page,Page::Catalogue|Page::Production|Page::Dossiers|Page::Orders|Page::Prices|Page::Personnel|Page::Accounts|Page::Stock)||a.rx.editor.is_open()){a.catalog.dental_references=database::reference_entries(p)?;}else{a.catalog.dental_references.clear();}
     if matches!(page,Page::Home|Page::Dossiers|Page::Orders|Page::Production|Page::Deliveries|Page::Invoices){a.orders=database::load_orders(p)?;}else{a.orders.clear();}
     if matches!(page,Page::Home|Page::Dossiers|Page::Dentists|Page::Orders|Page::Prices){a.dentists=database::load_dentists(p)?;}else{a.dentists.clear();}
-    if matches!(page,Page::Catalogue|Page::Production|Page::Prices|Page::Dossiers|Page::Orders|Page::Dentists|Page::Home){a.catalog.catalogue=database::load_catalogue(p)?;}else{a.catalog.catalogue.clear();}
+    if matches!(page,Page::Dossiers|Page::Orders)&&role.is_some_and(|r|matches!(r,Role::Admin|Role::Secretary)){
+        a.patients=database::load_patients(p)?;a.patient_aliases=database::load_patient_aliases(p,None)?;
+    }else{a.patients.clear();a.patient_aliases.clear();}
+    if matches!(page,Page::Catalogue|Page::Dossiers|Page::Production|Page::Prices|Page::Orders|Page::Dentists|Page::Home){a.catalog.catalogue=database::load_catalogue(p)?;}else{a.catalog.catalogue.clear();}
     a.registry_prostheses=if matches!(page,Page::Home|Page::Dossiers|Page::Orders|Page::Deliveries|Page::Production){database::registry_prostheses(p)?}else{Default::default()};
     a.inspected_step=None;a.inspected_history.clear();
     a.inspected_prostheses=if matches!(page,Page::Dossiers|Page::Orders|Page::Deliveries){match a.inspected_order{Some(id)=>database::load_prostheses(p,id)?,None=>vec![]}}else{vec![]};
@@ -53,7 +57,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.production.history=match a.production.history_id{Some(id)=>database::load_history(p,id)?,None=>vec![]};
         a.production.assignments=match a.production.history_id{Some(id)=>database::load_assignments(p,id)?,None=>vec![]};
     }else{a.production.prostheses.clear();a.production.history.clear();a.production.assignments.clear();}
-    a.production.cost_history=if role==Some(Role::Admin)&&matches!(page,Page::Orders|Page::Production){database::historical_costs(p)?}else{vec![]};
+    a.production.cost_history=if role==Some(Role::Admin)&&matches!(page,Page::Dossiers|Page::Orders|Page::Production){database::historical_costs(p)?}else{vec![]};
     if page==Page::Production&&role==Some(Role::Admin)&&a.production.costing_id.is_some_and(|id|a.production.prostheses.iter().any(|p|p.id==id)){a.production.costing=database::recorded_cost(p,a.production.costing_id.unwrap())?;}else{a.production.reset_cost_workspace();}
     if matches!(page,Page::Personnel|Page::Accounts|Page::Production|Page::Dossiers|Page::Orders|Page::Settings|Page::Home)||a.account.as_ref().is_some_and(|u|u.personnel_id.is_some()){a.personnel=database::load_personnel(p)?;}else{a.personnel.clear();}
     a.resources=if role==Some(Role::Admin)&&matches!(page,Page::Personnel|Page::Production|Page::Stock){database::cost_resources(p)?}else{vec![]};
@@ -61,11 +65,25 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
     if page==Page::Stock||(page==Page::Home&&matches!(role,Some(Role::Admin|Role::Technician))){
         a.inventory.stock=database::stock_items(p)?;
         a.inventory.suppliers=if role==Some(Role::Admin){database::supplier_names(p)?}else{vec![]};
+        a.inventory.supplier_records=if role==Some(Role::Admin)&&page==Page::Stock{database::stock_suppliers(p)?}else{vec![]};
+        a.inventory.supplier_obligations=if role==Some(Role::Admin)&&page==Page::Stock{database::supplier_obligations(p)?}else{vec![]};
+        if role==Some(Role::Admin)&&page==Page::Stock{
+            let session=database::open_inventory_count(p)?;
+            if let Some(session)=session{
+                if a.inventory.count_session.map(|old|old.id)!=Some(session.id){
+                    a.inventory.count_session=Some(session);a.inventory.count_lines=database::inventory_count_lines(p,session.id)?;
+                    a.inventory.count_values=a.inventory.count_lines.iter().map(|line|(line.id,line.counted.map(crate::validation::quantity_label).unwrap_or_default())).collect();
+                    a.inventory.count_reason.clear();a.inventory.count_cancel_confirm=false;
+                }else{a.inventory.count_lines=database::inventory_count_lines(p,session.id)?;}
+            }else{
+                a.inventory.count_session=None;a.inventory.count_lines.clear();a.inventory.count_values.clear();a.inventory.count_reason.clear();a.inventory.count_cancel_confirm=false;
+            }
+        }else{a.inventory.count_session=None;a.inventory.count_lines.clear();a.inventory.count_values.clear();a.inventory.count_reason.clear();a.inventory.count_cancel_confirm=false;}
         a.inventory.purchases=if role==Some(Role::Admin){match a.inventory.stock_lot{Some(id)=>database::stock_purchases(p,id)?,None=>vec![]}}else{vec![]};
         a.inventory.lots=match a.inventory.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
         a.inventory.lot_uses=match a.inventory.stock_lot{Some(id)=>database::lot_uses(p,id)?,None=>vec![]};
         a.inventory.movements=match a.inventory.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
-    }else{a.inventory.lot_uses.clear();a.inventory.stock.clear();a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.suppliers.clear();a.inventory.purchases.clear();}
+    }else{a.inventory.lot_uses.clear();a.inventory.stock.clear();a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.suppliers.clear();a.inventory.supplier_records.clear();a.inventory.supplier_obligations.clear();a.inventory.purchases.clear();}
     if matches!(page,Page::Orders|Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
         a.billing.invoices=database::load_invoices(p)?;
         a.billing.issued_discount=match a.billing.invoice_id{Some(id)=>database::invoice_discount(p,id)?,None=>0};

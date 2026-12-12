@@ -150,6 +150,23 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn corrected_target_reuses_the_verified_inbox_copy_without_duplicate_import(){
+        let root=std::env::temp_dir().join(format!("novalab-target-retry-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(root.join("lab/data")).unwrap();let db=root.join("lab/data/novalab.db");
+        crate::database::initialize(&db).unwrap();crate::auth::create(&db,None,"targetadmin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        crate::database::add_dentist(&db,"Dentiste test").unwrap();let dentist=crate::database::load_dentists(&db).unwrap()[0].id;
+        let order=crate::database::register_order(&db,"TARGET-1",dentist,"2026-12-11","","","",&[crate::database::PrescriptionDraft{kind:"Couronne".into(),material:"Zircone".into(),teeth:"11".into(),..Default::default()}]).unwrap();
+        let actor=crate::auth::login(&db,"targetadmin","Test-only-password-123").unwrap();let source=root.join("reviewed.stl");std::fs::write(&source,b"reviewed mesh").unwrap();
+        let incorrect=crate::database::AssetTarget{order:order+1,prosthesis:None,label:"Cible devenue indisponible".into()};
+        let(count,failures)=import_target_batch(&db,&actor,&incorrect,vec![ImportEntry::new(source.clone())]);
+        assert_eq!(count,0);assert_eq!(failures.len(),1);assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
+        let corrected=crate::database::AssetTarget{order,prosthesis:None,label:"Commande confirmée".into()};
+        let(count,failures)=import_target_batch(&db,&actor,&corrected,failures.into_iter().map(|(entry,_)|entry).collect());
+        assert_eq!(count,1);assert!(failures.is_empty());assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
+        assert_eq!(crate::database::linked_assets(&db,&actor,order).unwrap().len(),1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn imports_preserve_sources_and_distinct_identity(){
         let root=std::env::temp_dir().join(format!("novalab-digital-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("lab/data")).unwrap();
@@ -173,10 +190,12 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
 }
 
 #[derive(Debug,Clone)]
-pub(crate) struct ImportEntry{pub path:PathBuf,pub category:crate::database::AssetCategory,pub allow_duplicate:bool,pub duplicate_detected:bool}
+pub(crate) struct ImportReviewSummary{pub format:String,pub confidence:String,pub category:crate::database::AssetCategory,pub detail:String,pub can_import:bool}
+#[derive(Debug,Clone)]
+pub(crate) struct ImportEntry{pub path:PathBuf,pub category:crate::database::AssetCategory,pub allow_duplicate:bool,pub duplicate_detected:bool,pub review:Option<ImportReviewSummary>}
 impl ImportEntry{
     pub fn new(path:PathBuf)->Self{
-        let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category,allow_duplicate:false,duplicate_detected:false}
+        let category=crate::database::AssetCategory::suggested(&path.to_string_lossy());Self{path,category,allow_duplicate:false,duplicate_detected:false,review:None}
     }
 }
 /// Destination is captured at selection time and revalidated by import_for_order.
@@ -184,6 +203,21 @@ pub(crate) fn import_order_batch(db:&Path,actor:&crate::auth::Account,order:i64,
     let mut count=0;let mut failures=Vec::new();
     for mut entry in entries{
         match import_for_order(db,actor,order,reference,&entry.path,entry.category){Ok(())=>count+=1,Err(e)=>{entry.allow_duplicate=false;entry.duplicate_detected=false;failures.push((entry,e));}}
+    }
+    (count,failures)
+}
+/// Import and associate each reviewed item with one explicit order/prosthesis.
+/// A failed link leaves the verified copy in the inbox for safe recovery.
+pub(crate) fn import_target_batch(db:&Path,actor:&crate::auth::Account,target:&crate::database::AssetTarget,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
+    let mut count=0;let mut failures=Vec::new();
+    for mut entry in entries{
+        let result=(||->Result<(),String>{
+            let approved=revision_identity(&entry.path)?;
+            if !entry.allow_duplicate&&crate::database::link_existing_target_import(db,actor,target,approved.1,&approved.2,entry.category)?.is_some(){return Ok(());}
+            let asset=import_with_fingerprint(db,actor,&entry.path,entry.category,entry.allow_duplicate,Some(&approved))?;
+            crate::database::link_inbox_asset(db,actor,asset,target).map_err(|error|format!("{error} Copie vérifiée #{asset} conservée dans la boîte à classer."))
+        })();
+        match result{Ok(())=>count+=1,Err(error)=>{entry.duplicate_detected=error==crate::database::DUPLICATE_MESSAGE;entry.allow_duplicate=false;failures.push((entry,error));}}
     }
     (count,failures)
 }
@@ -284,6 +318,20 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
     if size>preview::MAX_IMAGE_BYTES as u64{data.truncate(limit as usize);}
     let p=preview::inspect(ext,&data[..data.len().min(crate::integrations::photo_metadata::MAX_PREFIX)],size).map_err(|_|"Format à vérifier.")?;
     let mut detail=file_art::french_label(p.recognition.glyph).to_owned();
+    let routing=crate::integrations::file_routing::suggest(&p,[0;32],crate::integrations::file_routing::Context{workflow:None,prescription:None,active_target:None,reviewed_target:None});
+    let route_label=match routing.route{
+        crate::integrations::file_routing::Route::Inbox=>"à classer",
+        crate::integrations::file_routing::Route::Documents=>"document",
+        crate::integrations::file_routing::Route::Photos=>"photo clinique",
+        crate::integrations::file_routing::Route::Archives=>"archive",
+        crate::integrations::file_routing::Route::Prescription=>"prescription",
+        crate::integrations::file_routing::Route::Scan=>"scan",
+        crate::integrations::file_routing::Route::Cad=>"conception CAO",
+        crate::integrations::file_routing::Route::Cam=>"fabrication",
+    };
+    detail.push_str(&format!(" · Classement suggéré : {route_label}, à confirmer."));
+    if routing.route==crate::integrations::file_routing::Route::Inbox{detail.push_str(" Le format ne permet pas de proposer un classement sûr.");}
+    detail.push_str(" Aucun patient ni contenu de prescription n’est déduit du fichier.");
     let mut image=None;
     if size<=preview::MAX_IMAGE_BYTES as u64{
         let hash:[u8;32]=Sha256::digest(&data).into();

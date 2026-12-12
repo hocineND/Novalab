@@ -1,6 +1,6 @@
 use crate::{App,Message,Page};
 use iced::{Element,Length};
-use iced::widget::{column,container,row,text};
+use iced::widget::{button,column,container,row,text};
 use super::{pages,theme,controls};
 
 /// Shared native mesh viewport for the dossier and inbox.
@@ -79,7 +79,7 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
 pub(crate) fn view(a: &App) -> Element<'_,Message> {
     theme::set_art_accent(&a.accent);
     if a.digital_job.is_some(){
-        return container(container(column![text("Opération numérique en cours…").size(theme::TITLE),text("Copie et vérification des fichiers. Les originaux sont conservés.")].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
+        return container(container(column![text("Opération numérique en cours…").size(theme::TITLE),text("Examen, copie ou vérification des fichiers. Les originaux sont conservés.")].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     if a.backup_job.is_some(){
         return container(container(column![text("Sauvegarde en cours…").size(theme::TITLE),text("Copie et vérification des données. Les autres opérations reprendront après la sauvegarde.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).max_width(440).style(theme::panel)).center_x(Length::Fill).center_y(Length::Fill).into();
@@ -91,16 +91,24 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         let mut files=column![].spacing(theme::SPACE);
         for (i,entry) in a.digital_drop.iter().enumerate(){
             let name=entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy().into_owned();
-            let choices=if entry.path.is_dir(){vec![crate::database::AssetCategory::Cad,crate::database::AssetCategory::Scan,crate::database::AssetCategory::Cam,crate::database::AssetCategory::Unclassified,crate::database::AssetCategory::Other]}else{crate::database::AssetCategory::ALL.into_iter().filter(|c|crate::integrations::import_policy::compatible(&name,*c)).collect::<Vec<_>>()};
+            let mut choices=if entry.path.is_dir(){vec![crate::database::AssetCategory::Cad,crate::database::AssetCategory::Scan,crate::database::AssetCategory::Cam,crate::database::AssetCategory::Unclassified,crate::database::AssetCategory::Other]}else{crate::database::AssetCategory::ALL.into_iter().filter(|c|crate::integrations::import_policy::compatible(&name,*c)).collect::<Vec<_>>()};
+            if let Some(review)=&entry.review{if !choices.contains(&review.category){choices.push(review.category);}}
             let mut item=column![row![file_icon(name_glyph(&name),a.dark),text(name).width(Length::Fill),controls::icon_action("Retirer","close",a.dark,Some(Message::RemoveDigitalDrop(i)))].align_y(iced::Alignment::Center),
                 iced::widget::pick_list(choices.clone(),Some(entry.category),move|category|Message::DigitalCategory(i,category)).width(Length::Fill)].spacing(theme::SPACE);
+            if let Some(review)=&entry.review{item=item.push(text(format!("{} · {}",review.format,review.confidence)).size(theme::CAPTION)).push(text(&review.detail).size(theme::CAPTION));}
             if choices.is_empty(){item=item.push(text("Type de fichier interdit. Retirez cet élément.").size(theme::CAPTION));}
             if entry.duplicate_detected{item=item.push(text("Contenu identique détecté.").size(theme::CAPTION)).push(iced::widget::checkbox(entry.allow_duplicate).label("Importer une copie distincte").on_toggle(move|allow|Message::DigitalAllowDuplicate(i,allow)));}
             files=files.push(item);
         }
-        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),text(a.digital_drop_order.as_ref().map(|(_,reference)|format!("Destination : commande {reference}")).unwrap_or_else(||"Destination : À classer · aucune commande associée".into())),crate::ui::controls::vertical(files).height(Length::Fill),text("Catégories proposées selon le format, modifiables selon le rôle du fichier. Les exécutables et types incompatibles sont refusés.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
+        let all_reviewed=a.digital_drop.iter().all(|entry|entry.review.is_some());
+        let import_allowed=all_reviewed&&a.digital_drop.iter().all(|entry|entry.review.as_ref().is_some_and(|review|review.can_import));
+        let destination=if a.digital_drop_inbox{"Destination : À classer".to_owned()}else if let Some(target)=&a.digital_target{format!("Destination choisie : {}",target.label)}else{"Choisissez la commande ou À classer".into()};
+        let selector=column![digital_target_selector(a),row![button(text("À classer")).width(Length::Shrink).style(if a.digital_drop_inbox{theme::primary}else{theme::secondary}).on_press(Message::DigitalDropInbox),text(destination).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
+        let mut panel=column![text("Importer des fichiers et dossiers").size(theme::TITLE),text(format!("{} élément(s) en attente. Aucun fichier copié.",a.digital_drop.len())),selector,crate::ui::controls::vertical(files).height(Length::Fill),text("Examen limité aux fichiers sélectionnés. Les propositions reposent sur le format, jamais sur une identité ou une fonction clinique. Vérifiez le classement et la destination avant de continuer.").size(theme::CAPTION)].spacing(theme::SECTION).padding(theme::PAGE_PADDING);
         if !a.digital_error.is_empty(){panel=panel.push(crate::ui::controls::vertical(text(&a.digital_error).size(theme::CAPTION)).height(100));}
-        let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind("Importer","upload",a.dark,controls::ActionKind::Primary).on_press(Message::ConfirmDigitalImport)].spacing(theme::SPACE));
+        let primary=if all_reviewed{"Importer"}else{"Examiner les fichiers"};
+        let destination_confirmed=a.digital_drop_inbox||a.digital_target.is_some();
+        let panel=panel.push(row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalDrop),controls::action_kind(primary,"upload",a.dark,controls::ActionKind::Primary).on_press_maybe((!all_reviewed||(import_allowed&&destination_confirmed)).then_some(Message::ConfirmDigitalImport))].spacing(theme::SPACE));
         return container(container(panel).max_width(600).height(Length::Fill).style(theme::panel)).padding(theme::PAGE_PADDING).center_x(Length::Fill).center_y(Length::Fill).into();
     }
     if let Some((order,_,format))=a.documents.print_choice{
@@ -317,6 +325,11 @@ pub(super) fn name_glyph(name:&str)->crate::integrations::file_recognition::File
     use crate::integrations::file_recognition as r;
     r::inspect(ext,&[],0).map(|p|p.glyph).unwrap_or(r::FileGlyph::Generic)
 }
+fn digital_target_selector(a:&App)->Element<'_,Message>{
+    column![controls::field("Patient, référence, dentiste ou commande",&a.digital_target_query).on_input(Message::DigitalTargetSearch),
+        iced::widget::pick_list(a.digital_targets.clone(),a.digital_target.clone(),Message::ChooseDigitalTarget).placeholder("Choisir une commande et une prothèse, si nécessaire").style(theme::dropdown).width(Length::Fill)]
+        .spacing(theme::SPACE).into()
+}
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{
     use crate::database::AssetCategory;
     let mut filters=vec![InboxFilter(None)];filters.extend(AssetCategory::ALL.into_iter().map(|c|InboxFilter(Some(c))));
@@ -325,7 +338,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));
     if let Some(asset)=a.digital_selected.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
-        let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),controls::field("Référence de commande ou dentiste",&a.digital_target_query).on_input(Message::DigitalTargetSearch),iced::widget::pick_list(a.digital_targets.clone(),a.digital_target.clone(),Message::ChooseDigitalTarget).placeholder("Choisir une commande").style(theme::dropdown).width(Length::Fill),text("Vérifiez la référence de la commande. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
+        let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),digital_target_selector(a),text("Vérifiez le patient, la commande et la prothèse avant confirmation. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
         body=body.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_assets.is_empty(){

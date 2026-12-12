@@ -1,7 +1,18 @@
 use crate::app::ProductionEditor;
 use crate::{App,Message,database,OrderFilter};
-use iced::{Length,widget::{Column,button,row,text,text_input}};
+use iced::{Length,widget::{Column,Row,button,row,text,text_input}};
 use super::super::components::*;
+
+fn case_tabs<'a>(a:&'a App,tabs:&[(&'static str,&'static str,crate::app::state::CaseTab)])->Row<'a,Message>{
+    use super::super::{controls,theme};
+    let mut row=row![].spacing(theme::SPACE);
+    for (label,icon,tab) in tabs{
+        row=row.push(controls::action_kind(*label,*icon,a.dark,if a.case.tab==*tab{controls::ActionKind::Primary}else{controls::ActionKind::Secondary}).on_press(Message::DossierTab(*tab)));
+    }
+    let followups=vec![CaseFollowupChoice(crate::app::state::CaseTab::Traceability),CaseFollowupChoice(crate::app::state::CaseTab::History)];
+    let selected=followups.iter().find(|choice|choice.0==a.case.tab).copied();
+    row.push(iced::widget::pick_list(followups,selected,|choice|Message::DossierTab(choice.0)).placeholder("Suivi…").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))
+}
 
 pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::column;
@@ -196,8 +207,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         if admin&&o.status!="cancelled"{
             actions=actions.push(controls::action_kind("Production","tooth",a.dark,ActionKind::Primary).on_press_maybe((!busy).then_some(Message::Order(o.id))));
         }
-        actions=actions.push(controls::action_kind("Dossier numérique","open",a.dark,ActionKind::Secondary).on_press_maybe((!busy).then_some(Message::ShowLinkedAssets(o.id))))
-            .push(iced::widget::Space::new().width(Length::Fill))
+        actions=actions.push(iced::widget::Space::new().width(Length::Fill))
             .push(controls::icon_action("Modifier la commande","edit",a.dark,(editable&&!busy).then_some(Message::EditOrderMetadata(o.id))))
             .push(controls::icon_action("Impression","print",a.dark,(!busy&&o.status!="cancelled"&&a.documents.pdf_io_job.is_none()).then_some(Message::OpenPrintChooser(o.id,None))));
         let mut more=Vec::<ProductionAction>::new();
@@ -214,11 +224,15 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let total=if a.inspected_prostheses.is_empty(){None}else{a.inspected_prostheses.iter().try_fold(0i64,|sum,p|sum.checked_add(p.agreed_price?))};
         let finance=column![text("Total convenu").size(theme::CAPTION),text(total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::BODY)].spacing(theme::SPACE);
         detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
-        detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));
+        use crate::app::state::CaseTab;
+        detail=detail.push(case_tabs(a,&[("Résumé","info",CaseTab::Summary),("Prescription","tooth",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
         let mut job_header=row![text(format!("Prothèses ({})",a.inspected_prostheses.len())).size(theme::HEADING).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-        job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));
-        detail=detail.push(job_header);
-        for p in &a.inspected_prostheses{
+        if a.case.tab==CaseTab::Prescription{job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));}
+        if a.case.tab!=CaseTab::Files{detail=detail.push(job_header);}
+        if a.case.tab==CaseTab::Files{detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));}
+        if a.case.tab==CaseTab::Traceability{detail=detail.push(case_traceability(a,o.id,&a.inspected_prostheses));}
+        if a.case.tab==CaseTab::History{detail=detail.push(case_history(a,o.id));}
+        for p in a.inspected_prostheses.iter().filter(|_|a.case.tab==CaseTab::Prescription){
             if let Some((id,step))=&a.inspected_step{if *id==p.id{
                 let current=p.workflow.iter().position(|s|s==&p.stage);let selected=p.workflow.iter().position(|s|s==step);
                 let status=match (selected,current){(Some(i),Some(j)) if i<j=>"Terminée dans le circuit actuel",(Some(i),Some(j)) if i==j=>"Étape actuelle",(Some(_),Some(_))=>"À venir",_=>"État inconnu"};
@@ -240,7 +254,8 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             if !p.details.instructions.trim().is_empty(){prescription=prescription.push(text(&p.details.instructions).size(theme::BODY));}
             detail=detail.push(container(prescription).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
         }
-        if a.inspected_prostheses.is_empty(){detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
+        if a.case.tab==CaseTab::Summary{for p in &a.inspected_prostheses{detail=detail.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),workflow_progress(a,&p.workflow,&p.stage,|step|Some(Message::InspectOrderStep(o.id,p.id,step.to_owned())))].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}}
+        if a.inspected_prostheses.is_empty()&&!matches!(a.case.tab,CaseTab::Files|CaseTab::Traceability|CaseTab::History){detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
     }
     let mut visible:Vec<_>=a.orders.iter().filter(|o|order_matches_registry(o,a.show_cancelled_orders,"",a.filter)&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
     visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
@@ -386,12 +401,21 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     use iced::widget::{column,container};
     use super::super::{theme,controls::{self,ActionKind}};
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
+    use crate::app::state::CaseTab;
     let order_id=o.id;
     let mut job_header=row![text("Travail technique").size(theme::HEADING).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
     job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));
-    body=body.push(job_header);
+    if a.case.tab==CaseTab::Production{body=body.push(job_header);}
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
-    body=body.push(linked_panel(a,o.id,&a.production.prostheses));
+    body=body.push(case_tabs(a,&[("Atelier","tooth",CaseTab::Production),("Prescription","info",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
+    if a.case.tab==CaseTab::Files{return body.push(linked_panel(a,o.id,&a.production.prostheses));}
+    if a.case.tab==CaseTab::Traceability{return body.push(case_traceability(a,o.id,&a.production.prostheses));}
+    if a.case.tab==CaseTab::History{return body.push(case_history(a,o.id));}
+    if a.case.tab==CaseTab::Prescription{
+        for p in &a.production.prostheses{body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::BODY),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {} · {}",p.details.shade_system,p.shade,p.details.manufacturing_method)).size(theme::BODY),text(&p.details.instructions).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
+        if a.production.prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Les prothèses de la commande apparaîtront ici."));}
+        return body;
+    }
     for p in &a.production.prostheses{
         let current=p.workflow.iter().position(|s|s==&p.stage);
         let active_editor=a.production.editor.target()==Some(p.id);
@@ -753,16 +777,23 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         let mut card=registry_header(header,expanded,a.dark,Some(if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)}));
         if expanded{
-            for p in items{
-                let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
-                    column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
-                    crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26),
-                    management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
-                ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-                if p.stage=="prete"&&admin{line=line.push(controls::action_kind("Confirmer la remise","check",a.dark,ActionKind::Primary).on_press(Message::ConfirmDelivery(o.id,p.id)));}
-                card=card.push(iced::widget::rule::horizontal(1)).push(line);
+            use crate::app::state::CaseTab;
+            card=card.push(case_tabs(a,&[("Livraison","truck",CaseTab::Summary),("Fichiers","folder",CaseTab::Files)]));
+            card=card.push(controls::action_kind("Fiche navette et documents…","print",a.dark,ActionKind::Secondary).on_press_maybe((a.documents.pdf_io_job.is_none()&&a.documents.case_job.is_none()).then_some(Message::OpenPrintChooser(o.id,None))));
+            if a.case.tab==CaseTab::Files{card=card.push(linked_panel(a,o.id,&a.inspected_prostheses));}
+            else if a.case.tab==CaseTab::Traceability{card=card.push(case_traceability(a,o.id,&a.inspected_prostheses));}
+            else if a.case.tab==CaseTab::History{card=card.push(case_history(a,o.id));}
+            else{for p in items{
+                    let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
+                        column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+                        crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26),
+                        management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
+                    ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+                    if p.stage=="prete"&&admin{line=line.push(controls::action_kind("Confirmer la remise","check",a.dark,ActionKind::Primary).on_press(Message::ConfirmDelivery(o.id,p.id)));}
+                    card=card.push(iced::widget::rule::horizontal(1)).push(line);
+                }
+                if !admin&&count>0{card=card.push(text("La confirmation de remise est réservée à l’administrateur.").size(theme::CAPTION));}
             }
-            if !admin&&count>0{card=card.push(text("La confirmation de remise est réservée à l’administrateur.").size(theme::CAPTION));}
         }
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
@@ -821,19 +852,76 @@ impl PartialEq for ProductionAction{fn eq(&self,other:&Self)->bool{self.label==o
 impl Eq for ProductionAction{}
 impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}}
 
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+struct CaseFollowupChoice(crate::app::state::CaseTab);
+impl std::fmt::Display for CaseFollowupChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self.0{crate::app::state::CaseTab::Traceability=>"Traçabilité",_=>"Historique"})}}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct FileCategoryChoice{category:Option<database::AssetCategory>,label:String}
+impl std::fmt::Display for FileCategoryChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
+
+fn case_traceability<'a>(a:&'a App,_order:i64,prostheses:&'a[database::Prosthesis])->iced::Element<'a,Message>{
+    use iced::widget::{column,container,row};
+    use super::super::{theme,controls};
+    let mut body=column![text("Traçabilité de fabrication").size(theme::HEADING)].spacing(theme::SPACE);
+    if prostheses.is_empty(){return controls::empty_state("Aucune prothèse","La traçabilité apparaîtra après l’enregistrement d’une prescription.");}
+    for p in prostheses{
+        let current=p.workflow.iter().position(|step|step==&p.stage);
+        let mut steps=column![row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("FDI {} · {}",crate::dental_catalogue::format_fdi(&p.teeth),database::stage_label(&p.stage))).size(theme::CAPTION)].spacing(3).width(Length::Fill),crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26)].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(6);
+        for (index,step) in p.workflow.iter().enumerate(){
+            let status=match (current,p.stage.as_str()){
+                (Some(now),"livree") if index<=now=>"Terminé",
+                (Some(now),_) if index<now=>"Terminé",
+                (Some(now),_) if index==now=>"En cours",
+                (Some(_),_)=>"À venir",
+                _=>"État inconnu",
+            };
+            steps=steps.push(row![crate::workflow_icons::icon(step,a.dark,status=="Terminé",20),text(database::stage_label(step)).width(Length::Fill),text(status).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+        }
+        if !p.technician.trim().is_empty(){steps=steps.push(text(format!("Technicien : {}",p.technician)).size(theme::CAPTION));}
+        if !p.batch.trim().is_empty(){steps=steps.push(text(format!("Lot de travail : {}",p.batch)).size(theme::CAPTION));}
+        body=body.push(container(steps).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
+    body.into()
+}
+
+fn case_history<'a>(a:&'a App,order:i64)->iced::Element<'a,Message>{
+    use iced::widget::{column,container,row};
+    use super::super::{theme,controls};
+    if !a.case_history_error.is_empty(){return controls::empty_state("Historique indisponible",&a.case_history_error);}
+    if a.case_history_order!=Some(order){return controls::empty_state("Chargement de l’historique","Sélectionnez Historique pour actualiser les événements de cette commande.");}
+    if a.case_history.is_empty(){return controls::empty_state("Aucune prescription enregistrée","L’historique apparaîtra après la création d’une prothèse.");}
+    let mut body=column![text("Historique de la commande").size(theme::HEADING)].spacing(theme::SPACE);
+    for item in &a.case_history{
+        let mut events=column![text(&item.label).size(theme::BODY)].spacing(5);
+        for assignment in &item.assignments{events=events.push(text(format!("{} · Affecté à {}",assignment.date,assignment.name)).size(theme::CAPTION));}
+        for event in &item.entries{events=events.push(text(format!("{} · {} → {}{}",event.changed_at,event.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&event.next),if event.reason.is_empty(){String::new()}else{format!(" · {}",event.reason)})).size(theme::CAPTION));}
+        if !item.consumption.is_empty(){
+            events=events.push(text("Matières réellement consommées").size(theme::CAPTION));
+            for material in &item.consumption{events=events.push(text(format!("{} · lot {} · {} {} · {}",material.name,material.batch,crate::validation::quantity_label(material.quantity),material.unit,material.date)).size(theme::CAPTION));}
+        }
+        if item.assignments.is_empty()&&item.entries.is_empty()&&item.consumption.is_empty(){events=events.push(text("Aucun événement enregistré.").size(theme::CAPTION));}
+        body=body.push(container(events).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
+    body.into()
+}
+
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
-    use iced::widget::column;
+    use iced::widget::{column,container};
     use super::super::{theme,controls::{self,ActionKind}};
+    let embedded=matches!(a.page,crate::Page::Orders|crate::Page::Dossiers|crate::Page::Production|crate::Page::Deliveries)&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
     let open=a.digital_order==Some(order);
-    let mut content=column![row![text("Fichiers du travail").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE);
+    let mut content=if embedded{column![].spacing(theme::SPACE)}else{column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE)};
     if open{
-        content=content.push(controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles)));
-        if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician)){
-            content=content.push(text("Préparer pour exocad : vérifiez la prescription, exportez une référence technique Novalab, puis créez le cas dans DentalDB/DentalCAD et importez ici les fichiers résultants. Le JSON n’est pas un import exocad ; aucune donnée DentalDB n’est modifiée.").size(theme::CAPTION))
-                .push(controls::action_kind("Préparer la référence technique (JSON)…","download",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&!prostheses.is_empty()).then_some(Message::ExportTechnicalReference(order))));
-            if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
-                content=content.push(controls::action_kind("Vérifier les logiciels CAO installés…","settings",a.dark,ActionKind::Quiet).on_press(Message::Navigate(crate::Page::Settings)));
-            }
+        let can_prepare=a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician));
+        let mut tools=Vec::new();
+        if can_prepare&&!prostheses.is_empty(){tools.push(ProductionAction{label:"Exporter la référence technique (JSON)…",message:Message::ExportTechnicalReference(order)});}
+        if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){tools.push(ProductionAction{label:"Vérifier les logiciels CAO installés…",message:Message::Navigate(crate::Page::Settings)});}
+        let mut file_toolbar=row![controls::action_kind("Ajouter des fichiers…","upload",a.dark,ActionKind::Primary).on_press_maybe((a.documents.case_job.is_none()&&a.digital_job.is_none()).then_some(Message::PickCaseFiles))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        if !tools.is_empty(){file_toolbar=file_toolbar.push(iced::widget::pick_list(tools,None::<ProductionAction>,|item|item.message).placeholder("Préparer ou configurer…").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown));}
+        content=content.push(file_toolbar);
+        if can_prepare{
+            content=content.push(text("La référence JSON aide à ressaisir le cas dans DentalDB. Elle ne s’importe pas directement dans exocad et ne modifie pas sa base de données.").size(theme::CAPTION));
             if a.digital_linked.iter().any(|f|crate::integrations::blender::format(&f.name).is_some()){
                 content=content.push(text("Blender : choisissez Ouvrir une copie sur un fichier compatible, travaillez dans Blender, utilisez le panneau Novalab pour le retour, puis examinez et enregistrez la nouvelle révision ici. L’original reste intact.").size(theme::CAPTION));
             }
@@ -856,22 +944,47 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 .on_press_maybe((a.digital_preview_job.is_none()&&a.mesh_scene_selection.len()>=2).then_some(Message::MeshSceneOpen(order))));
             content=content.push(scene);
         }
-        let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
+        if let Some((Some(owner),id,preview))=&a.digital_preview{
+            if *owner==order{
+                let name=a.digital_linked.iter().find(|file|file.id==*id).map(|file|file.name.as_str()).unwrap_or("Fichier sélectionné");
+                let mut selected=column![row![text(format!("Aperçu · {name}")).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&preview.detail).size(theme::CAPTION)].spacing(theme::SPACE);
+                if let Some(image)=preview.image.as_ref().filter(|_|preview.mesh.is_none()){selected=selected.push(iced::widget::image(image.clone()).width(Length::Fill).height(360).content_fit(iced::ContentFit::Contain));}
+                if preview.mesh.is_some(){selected=selected.push(super::super::view::mesh_controls(a));}
+                content=content.push(container(selected.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+            }
+        }
+        let mut categories=vec![FileCategoryChoice{category:None,label:format!("Tous les fichiers · {}",a.digital_linked.len())}];
+        for category in database::AssetCategory::ALL{
+            let count=a.digital_linked.iter().filter(|file|file.category==category.key()).count();
+            if count>0{categories.push(FileCategoryChoice{category:Some(category),label:format!("{category} · {count}")});}
+        }
+        let selected_category=categories.iter().find(|choice|choice.category==a.linked_category).cloned();
+        content=content.push(row![text("Afficher").size(theme::CAPTION),iced::widget::pick_list(categories,selected_category,|choice|Message::LinkedCategory(choice.category)).placeholder("Catégorie").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+        let visible_files:Vec<_>=a.digital_linked.iter().filter(|file|a.linked_category.map_or(true,|category|file.category==category.key())).collect();
+        let photos=visible_files.iter().filter(|f|f.category=="photo").count();
         if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}
         // Show clinical images first; retain the explicit file-to-prosthesis association.
-        for f in a.digital_linked.iter().filter(|f|f.category=="photo").chain(a.digital_linked.iter().filter(|f|f.category!="photo")){
+        for f in visible_files.iter().filter(|f|f.category=="photo").chain(visible_files.iter().filter(|f|f.category!="photo")){
             let target=match f.prosthesis{None=>"Commande entière".into(),Some(id)=>prostheses.iter().find(|p|p.id==id).map(|p|format!("{} · {}",p.kind,crate::dental_catalogue::format_fdi(&p.teeth))).unwrap_or_else(||format!("Prothèse #{id}"))};
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
             let selected=a.digital_preview.as_ref().is_some_and(|(owner,id,_)|*owner==Some(order)&&*id==f.id);
-            let mesh=crate::mesh_viewer::Format::from_name(&f.name).is_some();
-            let label=if mesh{format!("{} · Aperçu 3D",f.name)}else{format!("{} · {category} · {target}",f.name)};
-            let entry=row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),
-                controls::action_kind(label,"open",a.dark,if selected{ActionKind::Primary}else{ActionKind::Quiet}).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+            let size=if f.bytes>=1024*1024{format!("{:.1} Mio",f.bytes as f64/1048576.0)}else{format!("{:.1} Kio",f.bytes as f64/1024.0)};
+            let entry=button(row![super::super::view::file_icon(super::super::view::name_glyph(&f.name),a.dark),column![text(format!("{} · {}",if crate::mesh_viewer::Format::from_name(&f.name).is_some(){"Aperçu 3D"}else{"Aperçu"},f.name)).size(theme::BODY),text(format!("{category} · {target} · {size}")).size(theme::CAPTION)].spacing(3).width(Length::Fill),crate::nav_icons::icon("open",a.dark,false)].spacing(theme::SPACE).align_y(iced::Alignment::Center))
+                .width(Length::Fill).style(if selected{theme::primary}else{theme::quiet})
+                .on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewLinkedAsset(order,f.id)));
             if !selected{content=content.push(entry);continue;}
-            let mut item=column![entry,
-                controls::action_kind("Exporter une copie…","download",a.dark,ActionKind::Secondary).on_press(Message::ExportLinkedAsset(order,f.id))].spacing(theme::SPACE);
+            let mut file_actions=vec![ProductionAction{label:"Exporter une copie…",message:Message::ExportLinkedAsset(order,f.id)}];
+            let can_blender=a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician))&&crate::integrations::blender::format(&f.name).is_some();
+            let blender_session=a.blender_returns.iter().find(|s|s.order==order&&s.asset==f.id&&a.account.as_ref().is_some_and(|u|s.actor==u.id&&s.session_version==u.session_version));
+            if can_blender&&blender_session.is_none(){file_actions.push(ProductionAction{label:"Ouvrir une copie dans Blender…",message:Message::OpenLinkedInBlender(order,f.id)});}
+            if matches!(f.category.as_str(),"cad"|"scan"|"cam"|"prescription"|"unclassified"){
+                file_actions.push(ProductionAction{label:"Comparer avec un fichier…",message:Message::CompareLinkedRevision(order,f.id,false)});
+                file_actions.push(ProductionAction{label:"Comparer avec un dossier…",message:Message::CompareLinkedRevision(order,f.id,true)});
+            }
+            let more=iced::widget::pick_list(file_actions,None::<ProductionAction>,|item|item.message).placeholder("Actions du fichier…").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
+            let mut item=column![entry,more].spacing(theme::SPACE);
             if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Technician))&&crate::integrations::blender::format(&f.name).is_some(){
-                if let Some(session)=a.blender_returns.iter().find(|s|s.order==order&&s.asset==f.id&&a.account.as_ref().is_some_and(|u|s.actor==u.id&&s.session_version==u.session_version)){
+                if let Some(session)=blender_session{
                     item=item.push(text("Examiner le retour Blender — choisissez le format envoyé").size(theme::CAPTION));
                     let mut choices=iced::widget::row![].spacing(theme::SPACE);
                     for kind in crate::integrations::blender::Format::ALL{
@@ -879,7 +992,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                         choices=choices.push(controls::action_kind(label,"refresh",a.dark,if kind==session.kind{ActionKind::Primary}else{ActionKind::Secondary}).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::ReviewBlenderReturn(order,f.id,kind))));
                     }
                     item=item.push(choices).push(controls::action_kind("Fermer le transfert","close",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CloseBlenderReturn(order,f.id))));
-                }else{item=item.push(controls::action_kind("Ouvrir une copie dans Blender…","open",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&a.digital_preview_job.is_none()).then_some(Message::OpenLinkedInBlender(order,f.id))));}
+                }
             }
             if let Some(parent)=f.parent_asset{
                 let label=a.digital_linked.iter().find(|old|old.id==parent&&old.prosthesis==f.prosthesis).map(|old|old.name.as_str()).unwrap_or("Fichier associé");
@@ -890,12 +1003,6 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 if f.child_count>1{item=item.push(text("Révisions concurrentes : comparez les versions avant utilisation. Aucune version n’est choisie automatiquement.").size(theme::BODY));}
             }
             if let Some(parent)=f.parent_asset{if a.digital_linked.iter().any(|old|old.id==parent&&old.prosthesis==f.prosthesis&&old.child_count>1){item=item.push(text("Branche parallèle · choix métier requis").size(theme::CAPTION));}}
-            if matches!(f.category.as_str(),"cad"|"scan"|"cam"|"prescription"|"unclassified"){
-                item=item.push(row![
-                    controls::action_kind("Comparer un fichier…","refresh",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,false))),
-                    controls::action_kind("Comparer un dossier…","folder",a.dark,ActionKind::Secondary).on_press_maybe(a.digital_job.is_none().then_some(Message::CompareLinkedRevision(order,f.id,true)))
-                ].spacing(theme::SPACE));
-            }
             if let Some((owner,id,status))=a.revision_comparison{
                 if owner==order&&id==f.id{
                     use crate::digital_storage::RevisionComparison::*;
@@ -921,13 +1028,6 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                     }
                 }
             }
-            if let Some((Some(owner),id,p))=&a.digital_preview{
-                if *owner==order&&*id==f.id{
-                    item=item.push(row![text(&p.detail).size(theme::CAPTION).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center));
-                    if let Some(image)=&p.image{item=item.push(iced::widget::image(image.clone()).width(Length::Fill).height(if p.mesh.is_some(){360}else{240}).content_fit(iced::ContentFit::Contain));}
-                    if p.mesh.is_some(){item=item.push(super::super::view::mesh_controls(a));}
-                }
-            }
             content=content.push(item);
         }
         if a.documents.case_order==Some(order)&&!a.documents.case_entries.is_empty(){content=content.push(super::super::case_panel::panel(a,order));}
@@ -937,47 +1037,124 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
 
 pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::{column,container,pick_list};
-    use super::super::{theme,controls::{self,ActionKind}};
+    use super::super::{theme,controls};
     if a.rx.editor.is_open(){return body.push(super::super::prescription::panel(a));}
+    let registry_access=a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary));
+    let by_patient=registry_access&&a.dossier_perspective==crate::app::state::DossierPerspective::ByPatient;
+    let mut patients=column![text("Dossiers").size(theme::HEADING)].spacing(theme::SPACE);
+    if registry_access{
+        patients=patients.push(row![
+            button(text("Par dentiste")).width(Length::Fill).style(if !by_patient{theme::primary}else{theme::secondary}).on_press(Message::DossierPerspective(crate::app::state::DossierPerspective::ByDentist)),
+            button(text("Par patient")).width(Length::Fill).style(if by_patient{theme::primary}else{theme::secondary}).on_press(Message::DossierPerspective(crate::app::state::DossierPerspective::ByPatient))
+        ].spacing(4));
+    }
+    patients=patients.push(controls::field("Rechercher patient, référence ou commande",&a.search).on_input(Message::Search));
     #[derive(Debug,Clone,PartialEq,Eq)]
     struct Cabinet(i64,String);
     impl std::fmt::Display for Cabinet{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.1)}}
-    let mut cabinets=std::collections::BTreeMap::new();
-    for d in &a.dentists{if d.active{cabinets.insert(d.id,d.name.clone());}}
-    for o in &a.orders{cabinets.entry(o.dentist_id).or_insert_with(||o.dentist.clone());}
-    let choices:Vec<_>=cabinets.into_iter().map(|(id,name)|Cabinet(id,name)).collect();
-    let selected=choices.iter().find(|c|Some(c.0)==a.dossier_dentist).cloned();
-    let mut patients=column![text("Cabinet dentaire").size(theme::CAPTION),
-        pick_list(choices,selected,|c|Message::DossierDentist(c.0)).placeholder("Choisir un cabinet").width(Length::Fill).style(theme::dropdown),
-        controls::field("Référence travail ou patient",&a.search).on_input(Message::Search),
-        text("Travaux du cabinet").size(theme::HEADING)].spacing(theme::SPACE);
-    let orders:Vec<_>=a.orders.iter().filter(|o|Some(o.dentist_id)==a.dossier_dentist&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).collect();
-    let mut jobs=column![].spacing(theme::SPACE);
-    if orders.is_empty(){jobs=jobs.push(text(if a.dossier_dentist.is_none(){"Choisissez un cabinet."}else{"Aucun travail correspondant."}).size(theme::CAPTION));}
-    for o in orders.iter().copied(){
+    let selected_dentist=if by_patient{None}else{a.dossier_dentist};
+    let mut visible_orders:Vec<&database::Order>=Vec::new();
+    if by_patient{
+        patients=patients.push(text("Patients").size(theme::CAPTION));
+        for patient in &a.patients{
+            let name=patient.name.as_deref().unwrap_or("Nom non renseigné");
+            let aliases:Vec<_>=a.patient_aliases.iter().filter(|v|v.patient_id==patient.id).collect();
+            let identity_match=matches_query(&a.search,&[name])||aliases.iter().any(|v|matches_query(&a.search,&[&v.reference,&v.dentist]));
+            let matched_orders:Vec<_>=a.orders.iter().filter(|o|o.patient_id==Some(patient.id)&&(identity_match||matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref]))).collect();
+            let alias_match=identity_match;
+            if matched_orders.is_empty()&&!alias_match&&!matches_query(&a.search,&[name]){continue;}
+            let count=matched_orders.len();
+            patients=patients.push(button(row![text(name).width(Length::Fill),text(format!("{count}")).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_patient==Some(patient.id){theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(patient.id)));
+        }
+        let unlinked:Vec<_>=a.orders.iter().filter(|o|o.patient_id.is_none()&&matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])).collect();
+        if !unlinked.is_empty(){patients=patients.push(button(row![text("Identité à compléter").width(Length::Fill),text(format!("{}",unlinked.len())).size(theme::CAPTION)].spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_unlinked{theme::primary}else{theme::secondary}).on_press(Message::DossierUnlinked));}
+        visible_orders=a.orders.iter().filter(|o|{
+            let selected=if a.dossier_unlinked{o.patient_id.is_none()}else{a.dossier_patient.is_some_and(|id|o.patient_id==Some(id))};
+            let identity_match=a.dossier_patient.and_then(|id|a.patients.iter().find(|p|p.id==id)).is_some_and(|p|{
+                p.name.as_deref().is_some_and(|name|matches_query(&a.search,&[name]))||a.patient_aliases.iter().any(|v|v.patient_id==p.id&&matches_query(&a.search,&[&v.reference,&v.dentist]))
+            });
+            selected&&(identity_match||matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref]))
+        }).collect();
+    }else{
+        let mut cabinets=std::collections::BTreeMap::new();
+        for o in &a.orders{cabinets.entry(o.dentist_id).or_insert_with(||o.dentist.clone());}
+        let choices:Vec<_>=cabinets.into_iter().map(|(id,name)|Cabinet(id,name)).collect();
+        let selected=choices.iter().find(|c|Some(c.0)==selected_dentist).cloned();
+        patients=patients.push(text("Cabinet dentaire").size(theme::CAPTION))
+            .push(pick_list(choices,selected,|c|Message::DossierDentist(c.0)).placeholder("Choisir un cabinet").width(Length::Fill).style(theme::dropdown));
+        let orders:Vec<_>=a.orders.iter().filter(|o|Some(o.dentist_id)==selected_dentist).collect();
+        if registry_access{
+            patients=patients.push(text("Patients du cabinet").size(theme::CAPTION));
+            let mut ids=std::collections::BTreeSet::new();
+            for o in &orders{if let Some(id)=o.patient_id{ids.insert(id);}}
+            for id in ids{
+                let patient=a.patients.iter().find(|p|p.id==id);
+                let name=patient.and_then(|p|p.name.as_deref()).unwrap_or("Nom non renseigné");
+                let alias_match=matches_query(&a.search,&[name])||a.patient_aliases.iter().any(|v|v.patient_id==id&&Some(v.dentist_id)==selected_dentist&&matches_query(&a.search,&[&v.reference,&v.dentist]));
+                let matched=orders.iter().filter(|o|o.patient_id==Some(id)&&(alias_match||matches_query(&a.search,&[&o.reference,&o.patient_ref]))).count();
+                if matched==0&&!alias_match&&!matches_query(&a.search,&[name]){continue;}
+                patients=patients.push(button(row![text(name).width(Length::Fill),text(format!("{matched}")).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)).width(Length::Fill).style(if a.dossier_patient==Some(id){theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(id)));
+            }
+        }else{
+            patients=patients.push(text("Références des commandes").size(theme::CAPTION));
+            let mut refs=std::collections::BTreeSet::new();
+            for o in &orders{if !o.patient_ref.trim().is_empty()&&matches_query(&a.search,&[&o.patient_ref,&o.reference]){refs.insert(o.patient_ref.clone());}}
+            for reference in refs{
+                let count=orders.iter().filter(|o|o.patient_ref==reference&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).count();
+                patients=patients.push(button(row![text(reference.clone()).width(Length::Fill),text(format!("{count}")).size(theme::CAPTION)].spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_patient_reference.as_ref()==Some(&reference){theme::primary}else{theme::secondary}).on_press(Message::DossierPatientReference(reference)));
+            }
+        }
+        let unlinked:Vec<_>=orders.iter().filter(|o|o.patient_id.is_none()&&matches_query(&a.search,&[&o.reference,&o.patient_ref])).collect();
+        if !unlinked.is_empty(){patients=patients.push(button(row![text("Identité à compléter").width(Length::Fill),text(format!("{}",unlinked.len())).size(theme::CAPTION)].spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_unlinked{theme::primary}else{theme::secondary}).on_press(Message::DossierUnlinked));}
+        visible_orders=orders.into_iter().filter(|o|{
+            let selected=if a.dossier_unlinked{o.patient_id.is_none()}
+                else if let Some(id)=a.dossier_patient{o.patient_id==Some(id)}
+                else if let Some(reference)=a.dossier_patient_reference.as_ref(){o.patient_ref==*reference}
+                else{true};
+            let identity_match=a.dossier_patient.and_then(|id|a.patients.iter().find(|p|p.id==id)).is_some_and(|p|{
+                p.name.as_deref().is_some_and(|name|matches_query(&a.search,&[name]))||a.patient_aliases.iter().any(|v|v.patient_id==p.id&&Some(v.dentist_id)==selected_dentist&&matches_query(&a.search,&[&v.reference,&v.dentist]))
+            });
+            selected&&(identity_match||matches_query(&a.search,&[&o.reference,&o.patient_ref]))
+        }).collect();
+    }
+    let visible_count=visible_orders.len();
+    let mut jobs=column![text(format!("Travaux ({visible_count})")).size(theme::HEADING)].spacing(theme::SPACE);
+    for o in visible_orders{
         let items=a.registry_prostheses.get(&o.id).map(Vec::as_slice).unwrap_or(&[]);
         let title=items.iter().map(|p|p.kind.as_str()).collect::<Vec<_>>().join(" / ");
-        let selected=a.inspected_order==Some(o.id);
-        let mut job=column![text(&o.reference).size(theme::BODY),text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::CAPTION)].spacing(4);
-        if !o.patient_ref.trim().is_empty(){job=job.push(text(format!("Patient : {}",o.patient_ref)).size(theme::CAPTION));}
-        job=job.push(order_status(o));
-        jobs=jobs.push(button(job).width(Length::Fill).style(move|theme,status|if selected{theme::primary(theme,status)}else{theme::secondary(theme,status)}).on_press(Message::DossierOrder(o.id)));
+        jobs=jobs.push(button(column![row![text(&o.reference).size(theme::BODY).width(Length::Fill),order_status(o)].align_y(iced::Alignment::Center),
+            text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::CAPTION),
+            text(format!("Patient : {} · Reçu le {}",if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref},crate::order_tools::display_date(&o.received))).size(theme::CAPTION)].spacing(4)).width(Length::Fill).style(if a.inspected_order==Some(o.id){theme::primary}else{theme::secondary}).on_press(Message::DossierOrder(o.id)));
     }
-    let mut details=column![text("Détail du travail").size(theme::HEADING)].spacing(theme::SPACE);
+    if visible_count==0{jobs=jobs.push(controls::empty_state(if by_patient{if a.dossier_patient.is_some()||a.dossier_unlinked{"Aucun travail correspondant"}else{"Choisissez un patient"}}else if a.dossier_dentist.is_some(){"Aucun travail correspondant"}else{"Choisissez un cabinet"},if by_patient{if a.dossier_patient.is_some()||a.dossier_unlinked{"Modifiez la recherche ou choisissez un autre patient."}else{"Les patients et leurs commandes apparaîtront ici."}}else if a.dossier_dentist.is_some(){"Modifiez la recherche ou choisissez une référence patient."}else{"Les dossiers apparaîtront après la sélection d’un cabinet."}));}
+    let mut details=column![text("Dossier du travail").size(theme::HEADING)].spacing(theme::SPACE);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
-        details=details.push(text(&o.reference).size(theme::TITLE)).push(text(if o.patient_ref.trim().is_empty(){o.dentist.clone()}else{format!("{} · Patient : {}",o.dentist,o.patient_ref)})).push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION));
-        for p in &a.inspected_prostheses{
-            let mut item=column![text(&p.kind).size(theme::HEADING),text(format!("{} · FDI {}",p.material,p.teeth))].spacing(theme::SPACE);
-            let product=[p.details.manufacturer.as_str(),p.details.line.as_str(),p.details.series.as_str()].into_iter().filter(|s|!s.trim().is_empty()).collect::<Vec<_>>().join(" · ");
-            if !product.is_empty(){item=item.push(text(product).size(theme::CAPTION));}
-            if !p.shade.trim().is_empty(){item=item.push(text(format!("Teinte : {}",p.shade)));}
-            item=item.push(text(database::stage_label(&p.stage)).size(theme::BODY));
-            if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin)&&o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)&&p.stage=="reception"{
-                item=item.push(controls::action_kind("Modifier la prescription","edit",a.dark,ActionKind::Secondary).on_press_maybe((a.digital_job.is_none()&&a.digital_drop.is_empty()&&a.documents.case_job.is_none()).then_some(Message::EditPrescription(p.id))));
-            }
-            details=details.push(management_panel(item));
+        use crate::app::state::CaseTab;
+        let patient_label=if registry_access{o.patient_id.and_then(|id|a.patients.iter().find(|p|p.id==id).and_then(|p|p.name.as_deref())).unwrap_or(if o.patient_ref.is_empty(){"Nom non renseigné"}else{&o.patient_ref})}else if o.patient_ref.is_empty(){"—"}else{&o.patient_ref};
+        details=details.push(row![text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].align_y(iced::Alignment::Center))
+            .push(text(format!("{} · Patient : {}",o.dentist,patient_label)).size(theme::BODY))
+            .push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION))
+            .push(case_tabs(a,&[("Résumé","info",CaseTab::Summary),("Prescription","tooth",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
+        match a.case.tab{
+            CaseTab::Summary=>{
+                let ready=a.inspected_prostheses.iter().filter(|p|p.stage=="prete").count();
+                details=details.push(text(format!("{} prothèse(s) · {} prête(s) · {} livrée(s)",a.inspected_prostheses.len(),ready,o.delivered)).size(theme::BODY));
+                if !o.notes.trim().is_empty(){details=details.push(text(format!("Observation : {}",o.notes)).size(theme::CAPTION));}
+                for p in &a.inspected_prostheses{details=details.push(management_panel(row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(4).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)));}
+            },
+            CaseTab::Prescription=>{
+                for p in &a.inspected_prostheses{
+                    let mut card=column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {}",p.details.shade_system,p.shade)).size(theme::BODY)].spacing(theme::SPACE);
+                    if p.stage=="reception"&&o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){card=card.push(controls::action("Modifier la prescription","edit",a.dark,false).on_press(Message::EditPrescription(p.id)));}
+                    details=details.push(management_panel(card));
+                }
+                if a.inspected_prostheses.is_empty(){details=details.push(controls::empty_state("Aucune prescription","Les prothèses de cette commande apparaîtront ici."));}
+            },
+            CaseTab::Files=>details=details.push(linked_panel(a,o.id,&a.inspected_prostheses)),
+            CaseTab::Traceability=>details=details.push(case_traceability(a,o.id,&a.inspected_prostheses)),
+            CaseTab::History=>details=details.push(case_history(a,o.id)),
+            _=>details=details.push(text("Cette vue sera disponible dans le dossier partagé.").size(theme::CAPTION)),
         }
-        details=details.push(linked_panel(a,o.id,&a.inspected_prostheses));
     }else{details=details.push(text("Sélectionnez un travail pour afficher sa prescription.").size(theme::CAPTION));}
     patients=patients.push(jobs);
     // When the PDF pane is present the usable workspace is narrower than the window.

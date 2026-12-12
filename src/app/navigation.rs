@@ -6,6 +6,9 @@ use super::prescription::clear_rx;
 use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
+    if !a.digital_drop.is_empty(){a.message="Terminez ou annulez l’examen des fichiers avant de quitter.".into();return false;}
+    if a.expense_edit_id.is_some(){a.message="Enregistrez ou annulez la correction de dépense avant de quitter.".into();return false;}
+    if !a.inventory.obligation_reference.is_empty()||!a.inventory.obligation_issued_on.is_empty()||!a.inventory.obligation_due_on.is_empty()||!a.inventory.obligation_total.is_empty()||!a.inventory.obligation_note.is_empty()||a.inventory.supplier_payment_id.is_some()||a.inventory.supplier_void_payment.is_some()||a.inventory.supplier_void_obligation.is_some(){a.message="Enregistrez ou annulez la saisie financière fournisseur avant de quitter.".into();return false;}
     if a.page==super::Page::Payments&&super::commercial::receipt_dirty(a){a.billing.receipt_discard=true;return false;}
     if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez les modifications du modèle de production.".into();return false;}
     if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût avant de quitter.".into();return false;}
@@ -25,11 +28,20 @@ pub(super) fn dossier_can_switch(a:&mut App)->bool{
     }
     can_leave_editor(a)
 }
-pub(super) fn clear_dossier_order(a:&mut App){
-    super::documents::close_linked_case(a);
-    a.inspected_order=None;a.inspected_prostheses.clear();
-    a.inspected_step=None;a.inspected_history.clear();
-    a.documents.pdf=None;a.documents.print_choice=None;
+pub(super) fn select_case_order(a:&mut App,order:i64,tab:super::state::CaseTab){
+    if a.case.order!=Some(order){super::documents::close_linked_case(a);}
+    a.case.order=Some(order);a.case.restoration=None;a.case.tab=tab;
+    a.linked_category=None;
+    a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();
+}
+pub(super) fn clear_dossier_selection(a:&mut App){
+    a.case=Default::default();
+    super::documents::close_linked_case(a);a.documents.print_choice=None;
+    a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();
+    a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();
+    a.digital_order=None;a.digital_linked.clear();a.digital_preview=None;a.digital_preview_job=None;
+    a.linked_category=None;
+    a.revision_source=None;a.revision_comparison=None;a.documents.pdf=None;
 }
 pub(super) fn leave_workspace(a:&mut App){
     if a.page==super::Page::Dossiers{
@@ -38,21 +50,27 @@ pub(super) fn leave_workspace(a:&mut App){
             a.documents.case_entries.iter().find(|e|crate::case_files::pdf_path(db,order,&reference,e.folder,&e.name).ok().as_ref()==Some(&pdf.path)).map(|e|(e.folder,e.name.clone()))
         });
         let asset=a.digital_preview.as_ref().and_then(|(owner,id,_)|if *owner==a.inspected_order{Some(*id)}else{None});
-        a.dossier_resume=Some(super::state::DossierResume{dentist:a.dossier_dentist,order:a.inspected_order,search:a.search.clone(),linked_open:a.digital_order.is_some(),asset,legacy_pdf});
+        a.dossier_resume=Some(super::state::DossierResume{perspective:a.dossier_perspective,patient:a.dossier_patient,reference:a.dossier_patient_reference.clone(),unlinked:a.dossier_unlinked,dentist:a.dossier_dentist,order:a.inspected_order,search:a.search.clone(),linked_open:a.digital_order.is_some(),asset,legacy_pdf});
     }
+
+    a.case=Default::default();
+    a.patients.clear();a.patient_aliases.clear();
     let catalogue_review=a.cad_mapping.review.take();
     a.cad_mapping=Default::default();
     a.cad_mapping.review=catalogue_review;
     a.cad_launch_pending=None;a.cad_configuration=None;a.cad_apps.clear();a.cad_discovery_job=None;a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();
     a.dentaldb_review=None;a.dentaldb_review_job=None;a.dentaldb_review_error.clear();a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;
     a.expanded_registry=None;
-    a.dossier_dentist=None;a.dossier_patient=None;
+    a.dossier_dentist=None;a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=false;a.dossier_perspective=Default::default();
     a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_selection.clear();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
+    a.digital_drop_inbox=false;
     a.revision_source=None;a.revision_comparison=None;a.digital_order=None;a.digital_linked.clear();
+    a.linked_category=None;
     a.digital_selected=None;a.digital_target_query.clear();a.digital_targets.clear();a.digital_target=None;
     a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_total=0;
     clear_rx(a);a.documents.print_choice=None;a.documents.pdf=None;a.calendar=None;a.record_action=None;
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.registry_prostheses.clear();
+    a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();
     a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();
     a.production.close_editor();a.production.consumption=None;a.production.revised_due.clear();
     a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.cost_history.clear();
@@ -96,12 +114,23 @@ pub(super) fn restore_dossier(a:&mut App){
     if a.page!=super::Page::Dossiers{return;}
     a.dossier_dentist=saved.dentist.filter(|id|a.dentists.iter().any(|d|d.id==*id)||a.orders.iter().any(|o|o.dentist_id==*id));
     a.search=saved.search;
-    let Some(order)=saved.order.filter(|id|a.orders.iter().any(|o|o.id==*id&&Some(o.dentist_id)==a.dossier_dentist))else{return;};
+    if a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary)){
+        a.dossier_perspective=saved.perspective;
+        a.dossier_patient=saved.patient.filter(|id|a.patients.iter().any(|p|p.id==*id));
+        a.dossier_unlinked=saved.unlinked;
+    }
+    if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Technician){
+        a.dossier_patient_reference=saved.reference;
+        a.dossier_unlinked=saved.unlinked;
+    }
+    if saved.patient.is_some()&&a.dossier_patient.is_none(){return;}
+    let Some(order)=saved.order.filter(|id|a.orders.iter().any(|o|o.id==*id&&dossier_order_matches(a,o)))else{return;};
     let Some(db)=a.path.clone()else{return;};
     match crate::database::load_prostheses(&db,order){
         Ok(items)=>{a.inspected_order=Some(order);a.inspected_prostheses=items;},
         Err(e)=>{a.message=e.to_string();return;}
     }
+    select_case_order(a,order,if saved.linked_open{super::state::CaseTab::Files}else{super::state::CaseTab::Summary});
     if saved.linked_open{
         super::documents::open_linked_case(a,order);
         if a.digital_order!=Some(order){return;}
@@ -111,6 +140,22 @@ pub(super) fn restore_dossier(a:&mut App){
                     if let Ok(path)=crate::case_files::pdf_path(&db,order,&reference,folder,&name){super::pdf::show_pdf(a,path);}
                 }
             }
+        }
+    }
+}
+
+pub(super) fn dossier_order_matches(a:&App,o:&crate::database::Order)->bool{
+    match a.dossier_perspective{
+        super::state::DossierPerspective::ByPatient=>{
+            if a.dossier_unlinked{o.patient_id.is_none()}
+            else{a.dossier_patient.is_some_and(|id|o.patient_id==Some(id))}
+        }
+        super::state::DossierPerspective::ByDentist=>{
+            if Some(o.dentist_id)!=a.dossier_dentist{return false;}
+            if a.dossier_unlinked{o.patient_id.is_none()}
+            else if let Some(id)=a.dossier_patient{o.patient_id==Some(id)}
+            else if let Some(reference)=a.dossier_patient_reference.as_ref(){o.patient_ref==*reference}
+            else{true}
         }
     }
 }

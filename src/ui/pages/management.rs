@@ -103,26 +103,96 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     use crate::app::StockFilter;
     let admin=a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin);
     use crate::app::StockTab;
+    let stock=&a.inventory.stock;
     if a.stock_tab==StockTab::Suppliers&&admin{
+        body=body.push(controls::action(if a.inventory.suppliers_open{"Fermer les fiches"}else{"Gérer les fournisseurs"},"users",a.dark,false).on_press(Message::ToggleSuppliers));
+        if !a.inventory.suppliers_open{
         if a.inventory.suppliers.is_empty(){return body.push(controls::empty_state("Aucun fournisseur","Les fournisseurs saisis lors d’une réception apparaîtront ici."));}
         for name in &a.inventory.suppliers{body=body.push(management_panel(column![text(name).size(theme::BODY)]));}
         return body;
+        }
+    }else{
     }
-    let stock=&a.inventory.stock;
     let low=stock.iter().filter(|i|i.balance>0&&i.balance<=i.threshold).count();
     let empty=stock.iter().filter(|i|i.balance==0).count();
     let expiry=stock.iter().filter(|i|i.expiring_lots>0||i.expired_lots>0).count();
     body=body.push(column![text(format!("{} matériaux · {} stock(s) bas · {} rupture(s)",stock.len(),low,empty)).size(theme::HEADING),
         text(format!("{expiry} article(s) avec des lots expirés ou à échéance sous 30 jours.")).size(theme::CAPTION)].spacing(4));
     let mut toolbar=row![crate::nav_icons::icon("search",a.dark,false),controls::field("Matériau, fabricant ou unité…",&a.search).on_input(Message::Search).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    if a.stock_tab==StockTab::Receipts&&admin&&!a.inventory.scan_open{body=body.push(controls::action_kind("Réceptionner un achat","barcode",a.dark,ActionKind::Primary).on_press(Message::ToggleStockScan)).push(text("Sélectionnez un article puis un lot pour consulter ses achats enregistrés.").size(theme::CAPTION));}
+    if a.stock_tab==StockTab::Receipts&&a.inventory.count_session.is_none()&&admin&&!a.inventory.scan_open{body=body.push(controls::action_kind("Réceptionner un achat","barcode",a.dark,ActionKind::Primary).on_press(Message::ToggleStockScan)).push(text("Sélectionnez un article puis un lot pour consulter ses achats enregistrés.").size(theme::CAPTION));}
     if matches!(a.stock_tab,StockTab::Lots|StockTab::Movements){body=body.push(text("Sélectionnez un article, puis un lot pour consulter sa traçabilité et ses mouvements.").size(theme::CAPTION));}
-    if admin{toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate)));}
+    if admin&&a.inventory.count_session.is_none(){toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate))).push(controls::action("Fournisseurs","users",a.dark,false).on_press(Message::ToggleSuppliers));if !a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open&&!a.plan_editor.open{toolbar=toolbar.push(controls::action("Inventaire physique","stock",a.dark,false).on_press(Message::StartInventoryCount));}}
     if admin&&a.plan_editor.open{return body.push(controls::action("Retour au stock","close",a.dark,false).on_press(Message::ToggleProductionPlan)).push(production_plan_panel(a));}
     if admin&&a.stock_tab==StockTab::Products&&!a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open{body=body.push(controls::action("Modèles de production et charges","edit",a.dark,false).on_press(Message::ToggleProductionPlan));}
     if admin&&(a.stock_tab==StockTab::Products||a.inventory.recipe.open){body=body.push(controls::action(if a.inventory.recipe.open{"Fermer les modèles"}else{"Modèles de consommation"},"edit",a.dark,false).on_press(Message::ToggleRecipe));}
     if admin&&a.inventory.recipe.open{return body.push(recipe_panel(a));}
-    body=body.push(toolbar).push(controls::labelled("État du stock",pick_list(vec![StockFilter::All,StockFilter::Low,StockFilter::Empty,StockFilter::Expiring,StockFilter::Expired],Some(a.inventory.filter),Message::StockFilter).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
+    body=body.push(toolbar);
+    if admin&&a.inventory.count_session.is_some(){return body.push(inventory_count_panel(a));}
+    }
+    if admin&&a.inventory.suppliers_open{
+        let i=&a.inventory;
+        let choices:Vec<String>=i.supplier_records.iter().map(|s|format!("{} · #{}",s.name,s.id)).collect();
+        let selected=i.supplier_id.and_then(|id|i.supplier_records.iter().find(|s|s.id==id).map(|s|format!("{} · #{}",s.name,s.id)));
+        let mut supplier=column![row![text("Fournisseurs").size(theme::HEADING).width(Length::Fill),controls::action("Factures et règlements","payments",a.dark,false).on_press(Message::ToggleSupplierObligations),controls::action("Nouveau fournisseur","add",a.dark,false).on_press(Message::NewSupplier)].spacing(theme::SPACE).align_y(iced::Alignment::Center),
+            text("Les fiches complètent les coordonnées sans modifier les noms ni l’historique des achats. Une référence légale n’est enregistrée que si elle est fournie par le fournisseur.").size(theme::CAPTION),
+            controls::labelled("Fiche existante",pick_list(choices,selected,|v:String|Message::SelectSupplier(v.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Choisir un fournisseur").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))].spacing(theme::SPACE);
+        if i.supplier_id.is_none(){supplier=supplier.push(controls::labelled("Nom du fournisseur",controls::field("Nom indiqué sur ses documents",&i.supplier_name).on_input(Message::SupplierName)));}
+        else if !i.supplier_name.is_empty(){supplier=supplier.push(text(&i.supplier_name).size(theme::BODY));}
+        supplier=supplier.push(controls::labelled("Contact",controls::field("Nom de la personne (facultatif)",&i.supplier_contact).on_input(Message::SupplierContact)))
+            .push(controls::labelled("Téléphone",controls::field("Téléphone fourni par le fournisseur",&i.supplier_phone).on_input(Message::SupplierPhone)))
+            .push(controls::labelled("E-mail",controls::field("Adresse communiquée",&i.supplier_email).on_input(Message::SupplierEmail)))
+            .push(controls::labelled("Adresse",controls::field("Adresse communiquée",&i.supplier_address).on_input(Message::SupplierAddress)))
+            .push(controls::labelled("Identifiant légal ou fiscal (facultatif)",controls::field("Copié depuis un document vérifié",&i.supplier_registration).on_input(Message::SupplierRegistration)))
+            .push(controls::labelled("Notes internes",controls::field("Conditions ou précisions utiles",&i.supplier_notes).on_input(Message::SupplierNotes)))
+            .push(row![controls::action_kind("Enregistrer la fiche","save",a.dark,ActionKind::Primary).on_press_maybe((!i.supplier_name.trim().is_empty()).then_some(Message::SaveSupplier)),controls::action("Fermer","close",a.dark,false).on_press(Message::CancelSupplier)].spacing(theme::SPACE));
+        body=body.push(management_panel(supplier));
+        if i.supplier_obligations_open{
+            let obligation_choices:Vec<String>=i.supplier_records.iter().map(|s|format!("{} · #{}",s.name,s.id)).collect();
+            let selected_supplier=i.obligation_supplier.and_then(|id|i.supplier_records.iter().find(|s|s.id==id).map(|s|format!("{} · #{}",s.name,s.id)));
+            let mut obligation_filters=vec!["Tous les fournisseurs".to_owned()];obligation_filters.extend(obligation_choices.iter().cloned());
+            let selected_filter=i.supplier_obligation_filter.and_then(|id|i.supplier_records.iter().find(|s|s.id==id).map(|s|format!("{} · #{}",s.name,s.id))).unwrap_or_else(||"Tous les fournisseurs".to_owned());
+            let total=database::parse_price(&i.obligation_total);
+            let obligation_valid=i.obligation_supplier.is_some()&&!i.obligation_reference.trim().is_empty()&&!i.obligation_issued_on.is_empty()&&crate::date_valid(&i.obligation_issued_on)&&crate::date_valid(&i.obligation_due_on)&&total.is_some_and(|n|n>0)&&(i.obligation_due_on.is_empty()||i.obligation_due_on>=i.obligation_issued_on);
+            let mut finance=column![text("Pièces fournisseur et règlements").size(theme::HEADING),
+                text("Saisissez une pièce que vous avez réellement reçue. Cette obligation, ses règlements et les réceptions de stock restent des écritures distinctes ; aucun stock ni dépense n’est modifié ici. Suivi interne : aucun calcul de taxe ni document fiscal certifié.").size(theme::CAPTION),
+                row![crate::ui::controls::action("Exporter le registre CSV","download",a.dark,false).on_press(Message::ExportSupplierFinanceCsv),text("Toutes les pièces et tous les règlements, y compris les corrections. Export interne, non fiscal.").size(theme::CAPTION)].spacing(theme::SPACE),
+                crate::ui::controls::labelled("Afficher les pièces de",pick_list(obligation_filters,Some(selected_filter),|v:String|Message::FilterSupplierObligations(v.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()))).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)),
+                crate::ui::controls::labelled("Fournisseur",pick_list(obligation_choices,selected_supplier,|v:String|Message::ObligationSupplier(v.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Choisir un fournisseur").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)),
+                crate::ui::controls::labelled("Référence de la pièce",crate::ui::controls::field("Référence exacte du document fournisseur",&i.obligation_reference).on_input(Message::ObligationReference)),
+                row![crate::ui::controls::labelled("Date de la pièce (AAAA-MM-JJ)",crate::ui::controls::field("",&i.obligation_issued_on).on_input(Message::ObligationIssued)),crate::ui::controls::labelled("Échéance (facultative)",crate::ui::controls::field("AAAA-MM-JJ",&i.obligation_due_on).on_input(Message::ObligationDue))].spacing(theme::SPACE),
+                crate::ui::controls::labelled("Montant total (DA)",crate::ui::controls::field("Montant indiqué sur la pièce",&i.obligation_total).on_input(Message::ObligationTotal)),
+                crate::ui::controls::labelled("Note interne (facultative)",crate::ui::controls::field("",&i.obligation_note).on_input(Message::ObligationNote)),
+                row![crate::ui::controls::action_kind("Enregistrer l’obligation","add",a.dark,ActionKind::Primary).on_press_maybe(obligation_valid.then_some(Message::SaveSupplierObligation)),crate::ui::controls::action("Effacer la saisie","close",a.dark,false).on_press(Message::CancelSupplierObligationDraft)].spacing(theme::SPACE),
+                text("Suivi des pièces").size(theme::HEADING)];
+            if i.supplier_payment_id.is_some(){
+                let payment_valid=database::parse_price(&i.supplier_payment_amount).is_some_and(|n|n>0)&&!i.supplier_payment_date.is_empty()&&crate::date_valid(&i.supplier_payment_date);
+                finance=finance.push(management_panel(column![text("Enregistrer un règlement fournisseur").size(theme::HEADING),
+                    crate::ui::controls::labelled("Montant (DA)",crate::ui::controls::field("Paiement total ou partiel",&i.supplier_payment_amount).on_input(Message::SupplierPaymentAmount)),
+                    row![crate::ui::controls::labelled("Date réelle (AAAA-MM-JJ)",crate::ui::controls::field("",&i.supplier_payment_date).on_input(Message::SupplierPaymentDate)),crate::ui::controls::labelled("Mode",pick_list(database::PAYMENT_METHODS.to_vec(),Some(i.supplier_payment_method.as_str()),|v|Message::SupplierPaymentMethod(v.into())).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))].spacing(theme::SPACE),
+                    crate::ui::controls::labelled("Numéro de chèque ou référence de transaction",crate::ui::controls::field("Numéro obligatoire pour un chèque",&i.supplier_payment_reference).on_input(Message::SupplierPaymentReference)),
+                    row![crate::ui::controls::action_kind("Enregistrer le règlement","save",a.dark,ActionKind::Primary).on_press_maybe(payment_valid.then_some(Message::RecordSupplierPayment)),crate::ui::controls::action("Annuler","close",a.dark,false).on_press(Message::CancelSupplierPayment)].spacing(theme::SPACE)]));
+            }
+            if i.supplier_void_payment.is_some()||i.supplier_void_obligation.is_some(){
+                finance=finance.push(management_panel(column![text("Confirmer une correction fournisseur").size(theme::HEADING),text("L’écriture d’origine sera conservée et marquée comme annulée. Indiquez le motif.").size(theme::CAPTION),crate::ui::controls::labelled("Motif",crate::ui::controls::field("",&i.supplier_void_reason).on_input(Message::SupplierVoidReason)),row![crate::ui::controls::action_kind("Confirmer la correction","close",a.dark,ActionKind::Destructive).on_press_maybe((!i.supplier_void_reason.trim().is_empty()).then_some(Message::ConfirmSupplierVoid)),crate::ui::controls::action("Retour","back",a.dark,false).on_press(Message::CancelSupplierVoid)].spacing(theme::SPACE)]));
+            }
+            let visible_obligations:Vec<_>=i.supplier_obligations.iter().filter(|o|i.supplier_obligation_filter.map_or(true,|id|o.supplier_id==id)).collect();
+            if visible_obligations.is_empty(){finance=finance.push(crate::ui::controls::empty_state("Aucune pièce fournisseur",if i.supplier_obligation_filter.is_some(){"Aucune pièce n’est enregistrée pour ce fournisseur."}else{"Les pièces enregistrées apparaîtront ici."}));}
+            for o in visible_obligations{
+                let status=if o.voided{"Annulée"}else if o.balance==0{"Réglée"}else if o.overdue&&o.settled>0{"En retard · partiellement réglée"}else if o.overdue{"En retard"}else if o.settled>0{"Partiellement réglée"}else{"À régler"};
+                let due=if o.due_on.is_empty(){"non indiquée".to_owned()}else{o.due_on.clone()};
+                let amounts=if o.voided{format!("Pièce annulée · montant d’origine {}",database::money(o.total,&a.money_mode))}else{format!("Total {} · réglé {} · reste {}",database::money(o.total,&a.money_mode),database::money(o.settled,&a.money_mode),database::money(o.balance,&a.money_mode))};
+                let mut card=column![row![column![text(format!("{} · {}",o.supplier,o.reference)).size(theme::BODY),text(format!("Pièce du {} · échéance : {} · {}",o.issued_on,due,status)).size(theme::CAPTION)].width(Length::Fill),text(amounts)].spacing(theme::SPACE)];
+                if !o.voided&&o.balance>0{card=card.push(row![crate::ui::controls::action("Enregistrer un règlement","payments",a.dark,false).on_press(Message::OpenSupplierPayment(o.id)),crate::ui::controls::action("Annuler la pièce…","close",a.dark,false).on_press_maybe((o.settled==0).then_some(Message::RequestVoidSupplierObligation(o.id)))].spacing(theme::SPACE));}
+                for payment in &o.payments{
+                    card=card.push(row![text(format!("{} · {} · {}{}",database::money(payment.amount,&a.money_mode),payment.paid_on,payment.method,if payment.reference.is_empty(){String::new()}else{format!(" · {}",payment.reference)})).size(theme::CAPTION).width(Length::Fill),text(if payment.voided{"Annulé"}else{"Enregistré"}).size(theme::CAPTION),crate::ui::controls::icon_action("Corriger ce règlement","close",a.dark,(!payment.voided).then_some(Message::RequestVoidSupplierSettlement(payment.id)))].spacing(theme::SPACE));
+                }
+                finance=finance.push(management_panel(card));
+            }
+            body=body.push(management_panel(finance));
+        }
+    }
+    if admin&&a.stock_tab==StockTab::Suppliers{return body;}
+    body=body.push(controls::labelled("État du stock",pick_list(vec![StockFilter::All,StockFilter::Low,StockFilter::Empty,StockFilter::Expiring,StockFilter::Expired],Some(a.inventory.filter),Message::StockFilter).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)));
     if admin&&a.inventory.scan_open{body=body.push(stock_receipt(a));}
     if admin&&a.inventory.create_item_open{
         body=body.push(management_panel(column![text("Créer un article").size(theme::HEADING),
@@ -182,6 +252,37 @@ fn stock_starter(a:&App)->iced::Element<'_,Message>{
         }
     }
     start.into()
+}
+
+fn inventory_count_panel(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls::{self,ActionKind}};
+    let Some(session)=a.inventory.count_session else{return column![].into();};
+    let mut panel=column![text("Inventaire physique en cours").size(theme::HEADING),
+        text(format!("Session #{} · démarrée le {}",session.id,session.started)).size(theme::CAPTION),
+        text("Comptez chaque lot dans son unité de stock. Enregistrer le comptage ne change rien au stock ; seuls les écarts confirmés créent des mouvements traçables.").size(theme::CAPTION)].spacing(theme::SPACE);
+    let mut complete=!a.inventory.count_lines.is_empty();
+    for line in &a.inventory.count_lines{
+        let value=a.inventory.count_values.get(&line.id).map(String::as_str).unwrap_or("");
+        let parsed=if value.trim().is_empty(){None}else{crate::quantity(value)};
+        if parsed.is_none_or(|n|n<0||n.checked_sub(line.expected).is_none()){complete=false;}
+        let detail=format!("Lot {} · {} · Attendu : {} {}",line.batch,if line.expiry.is_empty(){"expiration non renseignée"}else{&line.expiry},quantity_label(line.expected),line.unit);
+        let line_id=line.id;
+        let mut line_row=row![column![text(&line.item).size(theme::BODY),text(detail).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+            controls::labelled("Compté",controls::field("Quantité réelle",value).on_input(move|v|Message::InventoryCountQuantity(line_id,v)))].spacing(theme::SPACE);
+        if let Some(counted)=parsed{
+            if let Some(delta)=counted.checked_sub(line.expected){line_row=line_row.push(text(format!("Écart : {}{} {}",if delta>=0{"+"}else{""},quantity_label(delta),line.unit)).size(theme::CAPTION));}
+        }
+        panel=panel.push(management_row(line_row));
+    }
+    panel=panel.push(controls::labelled("Motif de l’inventaire",controls::field("Ex. contrôle périodique ou correction après comptage",&a.inventory.count_reason).on_input(Message::InventoryCountReason)))
+        .push(row![controls::action("Enregistrer le comptage","save",a.dark,false).on_press(Message::SaveInventoryCount),
+            controls::action_kind("Confirmer les écarts","check",a.dark,ActionKind::Primary).on_press_maybe((complete&&!a.inventory.count_reason.trim().is_empty()).then_some(Message::ConfirmInventoryCount))].spacing(theme::SPACE));
+    if a.inventory.count_cancel_confirm{
+        panel=panel.push(text("Annuler cette session abandonne ses comptages ; aucun ajustement de stock ne sera créé.").size(theme::CAPTION))
+            .push(row![controls::action_kind("Confirmer l’annulation","trash",a.dark,ActionKind::Secondary).on_press(Message::CancelInventoryCount),controls::action("Continuer l’inventaire","close",a.dark,false).on_press(Message::KeepInventoryCount)].spacing(theme::SPACE));
+    }else{panel=panel.push(controls::action("Annuler la session…","close",a.dark,false).on_press(Message::RequestCancelInventoryCount));}
+    management_panel(panel)
 }
 
 fn production_plan_panel(a:&App)->iced::Element<'_,Message>{
@@ -358,9 +459,10 @@ fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
         }
         body=body.push(management_panel(column![text(format!("Mouvement de stock — {}",l.batch)).size(18),
             text_input("Quantité (3 décimales maximum)",&a.inventory.stock_quantity).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockQuantity),
-            crate::ui::controls::field("Motif obligatoire",&a.inventory.stock_reason).on_input(Message::StockReason),
+            crate::ui::controls::field(if l.expired{"Motif obligatoire · ex. mise au rebut"}else{"Motif obligatoire"},&a.inventory.stock_reason).on_input(Message::StockReason),
             text_input("ID prothèse pour consommation (facultatif)",&a.inventory.stock_prosthesis).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockProsthesis),
-            {let valid=crate::quantity(&a.inventory.stock_quantity).is_some_and(|n|n>0)&&!a.inventory.stock_reason.trim().is_empty();let mut actions=row![controls::action_kind("Sortie de stock","upload",a.dark,ActionKind::Primary).on_press_maybe((valid&&!l.expired).then_some(Message::MoveStock(false)))].spacing(theme::SPACE);if admin{actions=actions.push(controls::action_kind("Entrée de stock","add",a.dark,ActionKind::Secondary).on_press_maybe(valid.then_some(Message::MoveStock(true))));}actions}]));
+            if l.expired{text("Lot expiré : vous pouvez consigner sa perte, mais pas le consommer pour une prothèse. Laissez le champ Prothèse vide.").size(theme::CAPTION)}else{text("Une sortie liée à une prothèse est enregistrée comme consommation réelle.").size(theme::CAPTION)},
+            {let valid=crate::quantity(&a.inventory.stock_quantity).is_some_and(|n|n>0)&&!a.inventory.stock_reason.trim().is_empty();let can_remove=valid&&(!l.expired||a.inventory.stock_prosthesis.trim().is_empty());let mut actions=row![controls::action_kind(if l.expired{"Consigner la perte"}else{"Sortie de stock"},if l.expired{"warning"}else{"upload"},a.dark,ActionKind::Primary).on_press_maybe(can_remove.then_some(Message::MoveStock(false)))].spacing(theme::SPACE);if admin{actions=actions.push(controls::action_kind("Entrée de stock","add",a.dark,ActionKind::Secondary).on_press_maybe(valid.then_some(Message::MoveStock(true))));}actions}]));
         let uses=&a.inventory.lot_uses;
         let orders:std::collections::BTreeSet<_>=uses.iter().map(|u|u.order).collect();
         let mut trace=column![text("Traçabilité inverse — prothèses concernées").size(theme::HEADING),
@@ -383,7 +485,9 @@ fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
         if admin&&!a.inventory.purchases.is_empty(){
             let mut purchases=column![text("Historique des achats").size(theme::HEADING)];
             for r in &a.inventory.purchases{
-                purchases=purchases.push(management_row(row![column![text(if r.supplier.is_empty(){"Fournisseur non renseigné"}else{&r.supplier}),text(format!("{} · Quantité {}",r.date,quantity_label(r.quantity))).size(theme::CAPTION)].width(Length::Fill),
+                let receipt_document=if r.delivery_reference.is_empty(){String::new()}else{format!(" · Bon : {}",r.delivery_reference)};
+                let invoice_document=if r.supplier_invoice_reference.is_empty(){String::new()}else{format!(" · Facture fournisseur : {}",r.supplier_invoice_reference)};
+                purchases=purchases.push(management_row(row![column![text(if r.supplier.is_empty(){"Fournisseur non renseigné"}else{&r.supplier}),text(format!("Réception {} · Quantité {} · saisie {}{}{}",if r.received_on.is_empty(){"date inconnue"}else{&r.received_on},quantity_label(r.quantity),r.date,receipt_document,invoice_document)).size(theme::CAPTION)].width(Length::Fill),
                     text(r.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Coût inconnu".into()))]));
             }
             body=body.push(management_panel(purchases));
@@ -429,8 +533,8 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
     use iced::widget::{column,pick_list};
     use super::super::{theme,controls::{self,ActionKind}};
     let i=&a.inventory;
-    let mut form=column![text("Réception par code-barres").size(theme::HEADING),
-        text("Scannez le code produit, puis confirmez le lot et la quantité. Aucun mouvement avant validation.").size(theme::CAPTION),
+    let mut form=column![row![text("Réception par code-barres").size(theme::HEADING).width(Length::Fill),controls::action("Terminer la réception","close",a.dark,false).on_press(Message::ToggleStockScan)].align_y(iced::Alignment::Center),
+        text("Scannez et confirmez chaque article reçu. Après chaque ligne, le fournisseur et les références du document restent prêts pour l’article suivant. Chaque ligne est enregistrée séparément; aucun mouvement avant confirmation.").size(theme::CAPTION),
         row![controls::field("Code produit",&i.scan_code).id(iced::widget::Id::new("stock-scanner")).on_input(Message::StockScanCode).on_submit(Message::LookupStockBarcode),
             controls::action("Identifier","search",a.dark,false).on_press_maybe((!i.scan_code.trim().is_empty()).then_some(Message::LookupStockBarcode))].spacing(theme::SPACE)
     ];
@@ -497,12 +601,16 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
         };
         if let Some(q)=received.filter(|q|*q>0){form=form.push(text(format!("Total reçu : {} {}",quantity_label(q),unit)).size(theme::BODY));}
         form=form.push(controls::labelled("Coût total d’achat (DA, facultatif)",controls::field("Montant total pour cette réception",&i.receipt_purchase_total).on_input(Message::ReceiptPurchaseTotal)));
+        form=form.push(controls::labelled("Référence du bon de livraison fournisseur (facultatif)",controls::field("Référence figurant sur le document",&i.receipt_delivery_reference).on_input(Message::ReceiptDeliveryReference)))
+            .push(controls::labelled("Date de réception (facultatif)",controls::field("AAAA-MM-JJ · vide = aujourd’hui",&i.receipt_received_on).on_input(Message::ReceiptReceivedOn)))
+            .push(controls::labelled("Référence de facture fournisseur (facultatif)",controls::field("Référence du document reçu",&i.receipt_supplier_invoice_reference).on_input(Message::ReceiptSupplierInvoiceReference)))
+            .push(text("Ces références documentent la réception. Elles ne créent ni dette fournisseur ni paiement.").size(theme::CAPTION));
         let total=database::parse_price(&i.receipt_purchase_total);
         if let Some(rate)=total.zip(received).and_then(|(t,q)|database::purchase_unit_rate(t,q)){
             form=form.push(text(format!("Coût de cette réception : {} / {}",database::money(rate,&a.money_mode),unit)).size(theme::CAPTION));
         }
         form=form.push(text("Le coût moyen du stock restant est recalculé si les deux coûts sont connus. Sinon, le coût reste à vérifier.").size(theme::CAPTION));
-        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&database::family(&i.product.family).is_some_and(|f|f.units.contains(&i.receipt_unit.as_str()))&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&received.is_some_and(|q|q>0)&&(i.receipt_purchase_total.trim().is_empty()||total.is_some());
+        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&database::family(&i.product.family).is_some_and(|f|f.units.contains(&i.receipt_unit.as_str()))&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&crate::date_valid(i.receipt_received_on.trim())&&received.is_some_and(|q|q>0)&&(i.receipt_purchase_total.trim().is_empty()||total.is_some());
         form=form.push(controls::action_kind("Confirmer la réception","check",a.dark,ActionKind::Primary).on_press_maybe(valid.then_some(Message::ConfirmStockReceipt)));
     }
     management_panel(form)
@@ -605,19 +713,35 @@ pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     use super::super::theme;
     let entries:Vec<_>=a.expenses.iter().filter(|e|matches_query(&a.search,&[&e.date,&e.category,&e.description])).collect();
     let total=entries.iter().try_fold(0i64,|sum,e|sum.checked_add(e.amount));
-    body=body.push(management_panel(column![text("Nouvelle dépense").size(theme::HEADING),
+    let valid=!a.expense_category.trim().is_empty()&&!a.expense_description.trim().is_empty()&&database::parse_price(&a.expense_amount).is_some_and(|n|n>0)&&crate::date_valid(a.expense_date.trim());
+    let mut form=column![text(if a.expense_edit_id.is_some(){"Corriger la dépense"}else{"Nouvelle dépense"}).size(theme::HEADING),
         crate::ui::controls::labelled("Catégorie (matériaux, loyer, transport…)",crate::ui::controls::field("",&a.expense_category).on_input(Message::ExpenseCategory)),
         crate::ui::controls::labelled("Description",crate::ui::controls::field("",&a.expense_description).on_input(Message::ExpenseDescription)),
         crate::ui::controls::labelled("Montant (DA)",crate::ui::controls::field("",&a.expense_amount).on_input(Message::ExpenseAmount)),
-        crate::ui::controls::labelled("Date AAAA-MM-JJ (vide = aujourd’hui)",crate::ui::controls::field("",&a.expense_date).on_input(Message::ExpenseDate)),
-        crate::ui::controls::action("Enregistrer","save",a.dark,true).padding(theme::CONTROL_PADDING).on_press(Message::AddExpense)]))
+        crate::ui::controls::labelled(if a.expense_edit_id.is_some(){"Date AAAA-MM-JJ (vide = conserver la date actuelle)"}else{"Date AAAA-MM-JJ (vide = aujourd’hui)"},crate::ui::controls::field("",&a.expense_date).on_input(Message::ExpenseDate)),
+        crate::ui::controls::action(if a.expense_edit_id.is_some(){"Enregistrer la correction"}else{"Enregistrer la dépense"},"save",a.dark,true).padding(theme::CONTROL_PADDING).on_press_maybe(valid.then_some(if a.expense_edit_id.is_some(){Message::SaveExpenseEdit}else{Message::AddExpense}))];
+    if a.expense_edit_id.is_some(){form=form.push(crate::ui::controls::action("Annuler la correction","close",a.dark,false).on_press(Message::CancelExpenseEdit));}
+    body=body.push(management_panel(form))
         .push(crate::ui::controls::field("Rechercher par catégorie, description ou date",&a.search).on_input(Message::Search))
         .push(management_heading("Dépenses enregistrées",entries.len()))
-        .push(text(format!("Total des résultats : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))).size(18));
+        .push(text(format!("Total des résultats : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))).size(18))
+        .push(row![crate::ui::controls::action("Exporter tout le registre (CSV)","download",a.dark,false).on_press(Message::ExportExpensesCsv),text("Export interne non fiscal · contient toutes les dépenses, même si une recherche filtre l’écran.").size(theme::CAPTION)].spacing(theme::SPACE));
     let mut list=column![];
     if entries.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucune dépense","Ajoutez une dépense ou modifiez la recherche."));}
+    let mut by_category=std::collections::BTreeMap::<String,Option<i64>>::new();
+    for e in &entries{
+        let total=by_category.entry(e.category.clone()).or_insert(Some(0));
+        *total=(*total).and_then(|value|value.checked_add(e.amount));
+    }
+    if !by_category.is_empty(){
+        let mut categories=column![text("Total par catégorie").size(theme::HEADING)];
+        for (category,amount) in by_category{
+            categories=categories.push(row![text(category).width(Length::Fill),text(amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))].spacing(theme::SPACE));
+        }
+        list=list.push(management_panel(categories));
+    }
     for e in entries{
-        list=list.push(management_row(row![column![text(&e.description).size(theme::BODY),text(format!("{} · {}",e.date,e.category)).size(theme::CAPTION)].width(Length::Fill),text(database::money(e.amount,&a.money_mode))]));
+        list=list.push(management_row(row![column![text(&e.description).size(theme::BODY),text(format!("{} · {}",e.date,e.category)).size(theme::CAPTION)].width(Length::Fill),text(database::money(e.amount,&a.money_mode)),crate::ui::controls::icon_action("Modifier la dépense","edit",a.dark,Some(Message::EditExpense(e.id)))]));
     }
     body.push(management_panel(list))
 }
@@ -632,17 +756,31 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     for (tab,label) in [(0,"Vue d’ensemble"),(1,"Rentabilité"),(2,"Détail clients")]{
         tabs=tabs.push(button(label).style(if a.finance_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::FinanceTab(tab)));
     }
-    body=body.push(tabs).push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FinanceMonth),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press(Message::Refresh)].spacing(8));
-    if a.finance_tab==0{return body
+    let month_valid=crate::month_valid(&a.finance_month);
+    body=body.push(tabs).push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FinanceMonth),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press_maybe(month_valid.then_some(Message::Refresh))].spacing(8));
+    if !month_valid{body=body.push(text("Période invalide : utilisez AAAA-MM, par exemple 2026-12.").size(theme::CAPTION));}
+    if a.finance_tab==0{
+        let mut overview=body
         .push(text("Facturation et trésorerie — période sélectionnée").size(20))
         .push(row![metric("Facturé",money(f.billed)),metric("Encaissé",money(f.received))].spacing(8))
-        .push(row![metric("Solde actuel des factures",money(f.outstanding)),metric("Dépenses enregistrées",money(f.expenses))].spacing(8))
+        .push(row![metric("Solde actuel des factures clients",money(f.outstanding)),metric("Reste dû aux fournisseurs",money(f.supplier_outstanding))].spacing(8))
+        .push(row![metric("Pièces fournisseur en retard",format!("{} · {}",f.supplier_overdue_count,money(f.supplier_overdue))),text("Échéances dépassées et solde restant ; situation actuelle, indépendante du mois filtré.").size(12)].spacing(8))
+        .push(row![metric("Dépenses enregistrées",money(f.expenses)),metric("Règlements fournisseurs",money(f.supplier_paid))].spacing(8))
         .push(row![metric("Avances remboursées",money(f.refunded)),metric("Encaissements nets des remboursements",f.received.checked_sub(f.refunded).map(money).unwrap_or_else(||"Hors limites".into()))].spacing(8))
-        .push(metric("Flux net de trésorerie",f.received.checked_sub(f.refunded).and_then(|v|v.checked_sub(f.expenses)).map(money).unwrap_or_else(||"Hors limites".into())))
-        .push(text("Flux net = encaissements − dépenses enregistrées. Ce n’est pas le bénéfice comptable.").size(12))
+        .push(metric("Flux net de trésorerie",f.received.checked_sub(f.refunded).and_then(|v|v.checked_sub(f.expenses)).and_then(|v|v.checked_sub(f.supplier_paid)).map(money).unwrap_or_else(||"Hors limites".into())))
+        .push(text("Flux net = encaissements − remboursements − dépenses − règlements fournisseurs de la période. Les obligations ouvertes sont un solde actuel ; ce n’est pas le bénéfice comptable.").size(12))
+        .push(crate::ui::controls::action("Exporter le journal de trésorerie (CSV non fiscal)","download",a.dark,false).on_press_maybe(month_valid.then_some(Message::ExportCashflowCsv)))
+        .push(text("Mouvements récents de la période").size(20));
+        if f.recent_cashflow.is_empty(){overview=overview.push(crate::ui::controls::empty_state("Aucun mouvement","Aucun encaissement ou décaissement pour cette période."));}
+        for entry in &f.recent_cashflow{
+            let amount=if entry.inflow>0{format!("+{}",money(entry.inflow))}else if entry.outflow>0{format!("−{}",money(entry.outflow))}else{"Aucun mouvement".into()};
+            overview=overview.push(management_row(row![column![text(format!("{} · {}",entry.kind,entry.party)).size(14),text(format!("{} · {}{}",entry.date,entry.method,if entry.reference.is_empty(){String::new()}else{format!(" · {}",entry.reference)})).size(12)].width(Length::Fill),text(amount),text(&entry.status).size(12)].spacing(8)));
+        }
+        return overview
         .push(text("Commandes livrées — situation actuelle").size(20))
         .push(row![metric("Prêtes à facturer",money(f.pending_billing)),metric("Commandes à régulariser",f.blocked_orders.to_string())].spacing(8))
-        .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)));}
+        .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)));
+    }
     if a.finance_tab==1{
         let g=&f.comparison;
         let show=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non disponible".into());
@@ -770,7 +908,8 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             .push(text(format!("Numéro automatique proposé : {}",a.billing.suggested_invoice_number)).size(14))
             .push(controls::labelled("Numéro manuel",controls::field("Facultatif",&a.billing.invoice_number).on_input(Message::InvoiceNumber)))
             .push(text("Le numéro définitif est attribué lors de la confirmation.").size(12))
-            .push(text("Aucune facture n’a encore été créée.").size(theme::CAPTION))
+            .push(text("Le relevé reprend les montants sélectionnés avant remise éventuelle. Il reste interne; les tarifs actuels sont signalés comme indicatifs.").size(theme::CAPTION))
+            .push(controls::action_kind("Aperçu du relevé de travaux","print",a.dark,ActionKind::Secondary).on_press_maybe(valid.then_some(Message::ExportWorkStatement)))
             .push(controls::review_actions(a.dark,None,"Confirmer et créer la facture",valid.then_some(Message::IssueInvoice)));
         body=body.push(container(detail).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::Fill));
     }

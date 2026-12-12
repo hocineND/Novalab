@@ -13,6 +13,8 @@ mod lifecycle;
 pub use lifecycle::*;
 mod clients;
 pub use clients::*;
+mod patients;
+pub use patients::*;
 mod production;
 pub use production::*;
 mod finance;
@@ -395,7 +397,7 @@ mod integrated_cost_workflow_tests {
         add_dentist(path,"Dr Integration").unwrap();let dentist=load_dentists(path).unwrap()[0].id;
         add_personnel(path,"Technicien intégration","Céramique").unwrap();let person=load_personnel(path).unwrap()[0].id;
         // 10 g at 100 DA/g; all monetary amounts are centimes.
-        let (item,lot)=receive_stock_purchase(path,&admin,StockReceipt{code:"E2E-GYP",item:ReceiptItem::New{name:"Gypse test",unit:"g",threshold:1000},batch:"E2E-LOT",expiry:"",quantity:10000},PurchaseDetails{supplier:"Test supplier",manufacturer:"",package:Some((10000,1)),total:Some(100000)}).unwrap();
+        let (item,lot)=receive_stock_purchase(path,&admin,StockReceipt{code:"E2E-GYP",item:ReceiptItem::New{name:"Gypse test",unit:"g",threshold:1000},batch:"E2E-LOT",expiry:"",quantity:10000},PurchaseDetails{supplier:"Test supplier",manufacturer:"",package:Some((10000,1)),total:Some(100000),..Default::default()}).unwrap();
         assert_eq!(stock_lots(path,item).unwrap()[0].unit_cost,Some(10000));
         save_material_recipe(path,&admin,"Couronne","Zircone","",&[RecipeLine{item,quantity:2000,per_element:true,waste_bps:0}]).unwrap();
         let worker=create_cost_resource(path,&admin,"labour","Technicien intégration",Some(person)).unwrap();
