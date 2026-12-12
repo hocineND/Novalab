@@ -4,7 +4,7 @@ use super::{App,Message,Page,refresh};
 use crate::{quantity,date_valid};
 
 fn clear_purchase(i:&mut super::state::InventoryState){
-    i.receipt_supplier.clear();i.receipt_manufacturer.clear();i.receipt_pack_size.clear();i.receipt_pack_count.clear();i.receipt_purchase_total.clear();i.receipt_packages=false;
+    i.receipt_supplier.clear();i.receipt_manufacturer.clear();i.receipt_pack_size.clear();i.receipt_pack_count.clear();i.receipt_purchase_total.clear();i.receipt_delivery_reference.clear();i.receipt_supplier_invoice_reference.clear();i.receipt_received_on.clear();i.receipt_packages=false;
 }
 pub(super) fn clear_scan(a:&mut App){
     let i=&mut a.inventory;clear_purchase(i);
@@ -196,6 +196,9 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
         Message::ReceiptPackSize(s)=>a.inventory.receipt_pack_size=s,
         Message::ReceiptPackCount(s)=>a.inventory.receipt_pack_count=s,
         Message::ReceiptPurchaseTotal(s)=>a.inventory.receipt_purchase_total=s,
+        Message::ReceiptDeliveryReference(s)=>a.inventory.receipt_delivery_reference=s.chars().take(160).collect(),
+        Message::ReceiptSupplierInvoiceReference(s)=>a.inventory.receipt_supplier_invoice_reference=s.chars().take(160).collect(),
+        Message::ReceiptReceivedOn(s)=>a.inventory.receipt_received_on=s.chars().take(10).collect(),
         Message::ReceiptPackages(v)=>a.inventory.receipt_packages=v,
         Message::ConfirmStockReceipt=>{
             if role!=Role::Admin||!a.inventory.scan_open{return;}
@@ -221,7 +224,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 let Some(threshold)=quantity(&a.inventory.receipt_threshold) else{a.message="Seuil invalide.".into();return;};
                 database::ReceiptItem::Structured{draft:database::ProductDraft{family:&a.inventory.product.family,name:&a.inventory.receipt_name,manufacturer:&a.inventory.receipt_manufacturer,brand:&a.inventory.product.brand,line:&a.inventory.product.line,reference:&a.inventory.product.reference,attributes:&attrs},unit:&a.inventory.receipt_unit,threshold,source:a.inventory.online_source.as_ref(),template:a.inventory.product.template_key.as_deref()}
             }else{return;};
-            let result=database::receive_stock_purchase(p,a.account.as_ref().unwrap(),database::StockReceipt{code:&found.code,item,batch:&a.inventory.receipt_batch,expiry:&a.inventory.receipt_expiry,quantity:n},database::PurchaseDetails{supplier:&a.inventory.receipt_supplier,manufacturer:&a.inventory.receipt_manufacturer,package,total});
+            let result=database::receive_stock_purchase(p,a.account.as_ref().unwrap(),database::StockReceipt{code:&found.code,item,batch:&a.inventory.receipt_batch,expiry:&a.inventory.receipt_expiry,quantity:n},database::PurchaseDetails{supplier:&a.inventory.receipt_supplier,manufacturer:&a.inventory.receipt_manufacturer,package,total,delivery_reference:&a.inventory.receipt_delivery_reference,supplier_invoice_reference:&a.inventory.receipt_supplier_invoice_reference,received_on:&a.inventory.receipt_received_on});
             match result{Ok((item,lot))=>{clear_scan(a);a.inventory.stock_item=Some(item);a.inventory.stock_lot=Some(lot);a.message="Réception enregistrée.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
         },
         Message::AddStockItem=>{

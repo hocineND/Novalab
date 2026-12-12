@@ -237,7 +237,7 @@ pub enum ReceiptItem<'a>{Existing(i64),New{name:&'a str,unit:&'a str,threshold:i
 pub struct StockReceipt<'a>{pub code:&'a str,pub item:ReceiptItem<'a>,pub batch:&'a str,pub expiry:&'a str,pub quantity:i64}
 #[derive(Default)]
 pub struct PurchaseDetails<'a>{
-    pub supplier:&'a str,pub manufacturer:&'a str,pub package:Option<(i64,i64)>,pub total:Option<i64>,
+    pub supplier:&'a str,pub manufacturer:&'a str,pub package:Option<(i64,i64)>,pub total:Option<i64>,pub delivery_reference:&'a str,pub supplier_invoice_reference:&'a str,pub received_on:&'a str,
 }
 pub fn package_total(size:i64,count:i64)->Option<i64>{
     if size<=0||count<=0{return None;}
@@ -275,10 +275,10 @@ pub fn save_stock_supplier(path:&Path,actor:&crate::auth::Account,id:Option<i64>
     tx.commit().map_err(err)?;Ok(supplier)
 }
 #[derive(Debug,Clone)]
-pub struct PurchaseRecord{pub supplier:String,pub total:Option<i64>,pub quantity:i64,pub date:String}
+pub struct PurchaseRecord{pub supplier:String,pub total:Option<i64>,pub quantity:i64,pub date:String,pub delivery_reference:String,pub supplier_invoice_reference:String,pub received_on:String}
 pub fn stock_purchases(path:&Path,lot:i64)->SqlResult<Vec<PurchaseRecord>>{
-    let c=open(path)?;let mut q=c.prepare("SELECT r.supplier_name,r.purchase_total_minor,m.delta,datetime(r.created_at,'localtime') FROM stock_receipts r JOIN stock_movements m ON m.id=r.movement_id WHERE m.lot_id=?1 ORDER BY r.id DESC")?;
-    let rows=q.query_map([lot],|r|Ok(PurchaseRecord{supplier:r.get(0)?,total:r.get(1)?,quantity:r.get(2)?,date:r.get(3)?}))?;rows.collect()
+    let c=open(path)?;let mut q=c.prepare("SELECT r.supplier_name,r.purchase_total_minor,m.delta,datetime(r.created_at,'localtime'),r.delivery_reference,r.supplier_invoice_reference,r.received_on FROM stock_receipts r JOIN stock_movements m ON m.id=r.movement_id WHERE m.lot_id=?1 ORDER BY r.id DESC")?;
+    let rows=q.query_map([lot],|r|Ok(PurchaseRecord{supplier:r.get(0)?,total:r.get(1)?,quantity:r.get(2)?,date:r.get(3)?,delivery_reference:r.get(4)?,supplier_invoice_reference:r.get(5)?,received_on:r.get(6)?}))?;rows.collect()
 }
 #[cfg(test)]
 pub fn receive_scanned_stock(path:&Path,actor:&crate::auth::Account,receipt:StockReceipt<'_>)->Result<(i64,i64),String>{
@@ -290,7 +290,7 @@ pub fn receive_stock_purchase(path:&Path,actor:&crate::auth::Account,receipt:Sto
     let code=clean_code(receipt.code)?;
     let batch=receipt.batch.trim();let expiry=receipt.expiry.trim();
     let supplier=purchase.supplier.trim();let manufacturer=purchase.manufacturer.trim();
-    if [supplier,manufacturer].iter().any(|s|s.chars().count()>160||s.chars().any(char::is_control))||purchase.total.is_some_and(|t|t<0){return Err("Informations d’achat invalides.".into());}
+    if [supplier,manufacturer,purchase.delivery_reference.trim(),purchase.supplier_invoice_reference.trim()].iter().any(|s|s.chars().count()>160||s.chars().any(char::is_control))||purchase.total.is_some_and(|t|t<0)||!crate::date_valid(purchase.received_on.trim()){return Err("Vérifiez les références, la date de réception et le montant d’achat.".into());}
     if let Some((size,count))=purchase.package{if package_total(size,count)!=Some(receipt.quantity){return Err("Quantité de conditionnement incohérente.".into());}}
     let rate=match purchase.total{Some(total)=>Some(purchase_unit_rate(total,receipt.quantity).ok_or("Coût unitaire hors limites.")?),None=>None};
     if batch.is_empty()||batch.chars().count()>120||batch.chars().any(char::is_control)||!crate::date_valid(expiry)||receipt.quantity<=0{
@@ -367,7 +367,7 @@ pub fn receive_stock_purchase(path:&Path,actor:&crate::auth::Account,receipt:Sto
     tx.execute("UPDATE stock_lots SET balance=?1,unit_cost_minor=?2 WHERE id=?3",params![next,new_rate,lot]).map_err(err)?;
     tx.execute("INSERT INTO stock_movements(lot_id,delta,reason) VALUES(?1,?2,'Réception par code-barres')",params![lot,receipt.quantity]).map_err(err)?;
     let movement=tx.last_insert_rowid();
-    tx.execute("INSERT INTO stock_receipts(movement_id,supplier_id,supplier_name,manufacturer,barcode,package_quantity,package_count,purchase_total_minor) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![movement,supplier_id,supplier,actual_manufacturer,code,package_size,package_count,purchase.total]).map_err(err)?;
+    tx.execute("INSERT INTO stock_receipts(movement_id,supplier_id,supplier_name,manufacturer,barcode,package_quantity,package_count,purchase_total_minor,delivery_reference,supplier_invoice_reference,received_on) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,CASE WHEN ?11='' THEN date('now','localtime') ELSE ?11 END)",params![movement,supplier_id,supplier,actual_manufacturer,code,package_size,package_count,purchase.total,purchase.delivery_reference.trim(),purchase.supplier_invoice_reference.trim(),purchase.received_on.trim()]).map_err(err)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Réception stock par code-barres',?2)",params![actor.username,format!("article #{item}, lot #{lot}")]).map_err(err)?;
     tx.commit().map_err(err)?;
     Ok((item,lot))
@@ -417,7 +417,7 @@ mod barcode_tests{
         let gs=find_stock_barcode(&path,"(01)09504000059118(17)991231(10)GS1-A").unwrap();
         assert_eq!(gs.item_id,Some(gs_item));assert_eq!(gs.code,"09504000059118");
         assert_eq!(gs.gs1.unwrap().batch.as_deref(),Some("GS1-A"));
-        let (purchased,new_lot)=receive_stock_purchase(&path,&admin,StockReceipt{code:"PACK25",item:ReceiptItem::Existing(item),batch:"L02",expiry:"",quantity:100000},PurchaseDetails{supplier:"Fournisseur A",manufacturer:"Fabricant A",package:Some((25000,4)),total:Some(120000)}).unwrap();
+        let (purchased,new_lot)=receive_stock_purchase(&path,&admin,StockReceipt{code:"PACK25",item:ReceiptItem::Existing(item),batch:"L02",expiry:"",quantity:100000},PurchaseDetails{supplier:"Fournisseur A",manufacturer:"Fabricant A",package:Some((25000,4)),total:Some(120000),..Default::default()}).unwrap();
         assert_eq!(purchased,item);
         assert_eq!(find_stock_barcode(&path,"PACK25").unwrap().package_quantity,Some(25000));
         assert_eq!(stock_lots(&path,item).unwrap().iter().find(|l|l.id==new_lot).unwrap().unit_cost,Some(1200));
@@ -442,6 +442,14 @@ mod barcode_tests{
         assert!(save_stock_supplier(&path,&admin,None,"fournisseur LOCAL","","","","","","" ).is_err());
         save_stock_supplier(&path,&admin,Some(id),"Fournisseur local","Autre contact","","","","","modifié").unwrap();
         let rows=stock_suppliers(&path).unwrap();assert_eq!(rows.len(),1);assert_eq!(rows[0].name,"Fournisseur local");assert_eq!(rows[0].contact_name,"Autre contact");
+        let _=std::fs::remove_file(path);
+    }
+    #[test]fn receipt_document_references_are_preserved_separately_from_payment(){
+        let path=std::env::temp_dir().join(format!("novalab-receipt-doc-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::database::initialize(&path).unwrap();crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();let admin=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();
+        let (_,lot)=receive_stock_purchase(&path,&admin,StockReceipt{code:"DOC-1",item:ReceiptItem::New{name:"Résine",unit:"mL",threshold:0},batch:"LOT-1",expiry:"",quantity:1000},PurchaseDetails{supplier:"Fournisseur test",delivery_reference:"BL-17",supplier_invoice_reference:"F-88",received_on:"2026-12-10",..Default::default()}).unwrap();
+        let rows=stock_purchases(&path,lot).unwrap();assert_eq!(rows.len(),1);assert_eq!(rows[0].received_on,"2026-12-10");assert_eq!(rows[0].delivery_reference,"BL-17");assert_eq!(rows[0].supplier_invoice_reference,"F-88");assert_eq!(rows[0].total,None);
+        assert!(receive_stock_purchase(&path,&admin,StockReceipt{code:"DOC-2",item:ReceiptItem::Existing(stock_items(&path).unwrap()[0].id),batch:"LOT-2",expiry:"",quantity:1000},PurchaseDetails{received_on:"2026-02-31",..Default::default()}).is_err());
         let _=std::fs::remove_file(path);
     }
 }

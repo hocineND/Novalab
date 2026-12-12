@@ -426,7 +426,9 @@ fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
         if admin&&!a.inventory.purchases.is_empty(){
             let mut purchases=column![text("Historique des achats").size(theme::HEADING)];
             for r in &a.inventory.purchases{
-                purchases=purchases.push(management_row(row![column![text(if r.supplier.is_empty(){"Fournisseur non renseigné"}else{&r.supplier}),text(format!("{} · Quantité {}",r.date,quantity_label(r.quantity))).size(theme::CAPTION)].width(Length::Fill),
+                let receipt_document=if r.delivery_reference.is_empty(){String::new()}else{format!(" · Bon : {}",r.delivery_reference)};
+                let invoice_document=if r.supplier_invoice_reference.is_empty(){String::new()}else{format!(" · Facture fournisseur : {}",r.supplier_invoice_reference)};
+                purchases=purchases.push(management_row(row![column![text(if r.supplier.is_empty(){"Fournisseur non renseigné"}else{&r.supplier}),text(format!("Réception {} · Quantité {} · saisie {}{}{}",if r.received_on.is_empty(){"date inconnue"}else{&r.received_on},quantity_label(r.quantity),r.date,receipt_document,invoice_document)).size(theme::CAPTION)].width(Length::Fill),
                     text(r.total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Coût inconnu".into()))]));
             }
             body=body.push(management_panel(purchases));
@@ -540,12 +542,16 @@ fn stock_receipt(a:&App)->iced::Element<'_,Message>{
         };
         if let Some(q)=received.filter(|q|*q>0){form=form.push(text(format!("Total reçu : {} {}",quantity_label(q),unit)).size(theme::BODY));}
         form=form.push(controls::labelled("Coût total d’achat (DA, facultatif)",controls::field("Montant total pour cette réception",&i.receipt_purchase_total).on_input(Message::ReceiptPurchaseTotal)));
+        form=form.push(controls::labelled("Référence du bon de livraison fournisseur (facultatif)",controls::field("Référence figurant sur le document",&i.receipt_delivery_reference).on_input(Message::ReceiptDeliveryReference)))
+            .push(controls::labelled("Date de réception (facultatif)",controls::field("AAAA-MM-JJ · vide = aujourd’hui",&i.receipt_received_on).on_input(Message::ReceiptReceivedOn)))
+            .push(controls::labelled("Référence de facture fournisseur (facultatif)",controls::field("Référence du document reçu",&i.receipt_supplier_invoice_reference).on_input(Message::ReceiptSupplierInvoiceReference)))
+            .push(text("Ces références documentent la réception. Elles ne créent ni dette fournisseur ni paiement.").size(theme::CAPTION));
         let total=database::parse_price(&i.receipt_purchase_total);
         if let Some(rate)=total.zip(received).and_then(|(t,q)|database::purchase_unit_rate(t,q)){
             form=form.push(text(format!("Coût de cette réception : {} / {}",database::money(rate,&a.money_mode),unit)).size(theme::CAPTION));
         }
         form=form.push(text("Le coût moyen du stock restant est recalculé si les deux coûts sont connus. Sinon, le coût reste à vérifier.").size(theme::CAPTION));
-        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&database::family(&i.product.family).is_some_and(|f|f.units.contains(&i.receipt_unit.as_str()))&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&received.is_some_and(|q|q>0)&&(i.receipt_purchase_total.trim().is_empty()||total.is_some());
+        let valid=(i.receipt_item.is_some()||i.receipt_new&&!i.receipt_name.trim().is_empty()&&database::family(&i.product.family).is_some_and(|f|f.units.contains(&i.receipt_unit.as_str()))&&crate::quantity(&i.receipt_threshold).is_some())&&!i.receipt_batch.trim().is_empty()&&crate::date_valid(i.receipt_expiry.trim())&&crate::date_valid(i.receipt_received_on.trim())&&received.is_some_and(|q|q>0)&&(i.receipt_purchase_total.trim().is_empty()||total.is_some());
         form=form.push(controls::action_kind("Confirmer la réception","check",a.dark,ActionKind::Primary).on_press_maybe(valid.then_some(Message::ConfirmStockReceipt)));
     }
     management_panel(form)
