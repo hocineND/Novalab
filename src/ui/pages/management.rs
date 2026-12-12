@@ -112,7 +112,6 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         return body;
         }
     }else{
-    }
     let low=stock.iter().filter(|i|i.balance>0&&i.balance<=i.threshold).count();
     let empty=stock.iter().filter(|i|i.balance==0).count();
     let expiry=stock.iter().filter(|i|i.expiring_lots>0||i.expired_lots>0).count();
