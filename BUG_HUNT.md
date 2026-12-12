@@ -20,7 +20,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | ID | Area | Type | Priority | Status |
 |---|---|---|---|---|
 | BH-001 | Dossiers / À classer | Usability and scalability | High | Open |
-| BH-002 | Dossiers / À classer | Missing visible action | High | Local fix reported; verification pending |
+| BH-002 | Dossiers / À classer | Missing visible action | High | Source-fixed — validation pending |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -55,7 +55,7 @@ Reuse existing query and association logic where possible. Use bounded, paginate
 
 **Design direction (proposed):** Make the multi-term search pattern reusable in Dossiers, Commandes, Production, NovaStock and NovaDoro over time, with domain-specific fields and permissions. This ticket prioritizes the association selector; it does not authorize a global search rewrite.
 
-## BH-002 — Add a clear removal action to À classer
+## BH-002 — ~~Add a clear removal action to À classer~~
 
 **Observed in 1.4.187:** No obvious delete/remove action is visible for an unassociated file in the reported inbox interface.
 
@@ -83,6 +83,8 @@ Inspect existing deletion, retention, recovery and audit capabilities before imp
 - [ ] Relevant audit/recovery behavior and error handling are preserved.
 
 ### Implementation history
+
+**Source-fixed — validation pending.** `781b7c0` introduced compact rows in `src/ui/view.rs` (`digital_inbox`). `636a78a` added the per-file removal action and confirmation in `digital_inbox`, `src/app/update.rs` (`RequestDigitalDiscard` / `ConfirmDigitalDiscard`), `src/database/digital_assets.rs` (`discard_inbox_asset`) and schema 65 in `src/database/connection.rs` (`initialize_connection`). The managed bytes remain available to backups, and the original external file is untouched. `e61cd0b` tightened stale-link and classification checks in `link_inbox_asset` and `classify_inbox_asset`. Current source additionally guards active import and preview jobs. Single-item flow is source-complete. Bulk removal is optional and was not implemented. Automated and manual acceptance remain pending.
 
 - 2026-12-12: Work reports local commit `e61cd0b` protects the new removal flow against linking/reclassifying removed files through stale selections and retains the original file. This is a reported local source fix, not yet available for independent inspection on GitHub. Work should confirm the exact files/functions and scope from its local history, reconcile with this issue, strike the title if the full source correction is established, and retain pending validation status. Do not reimplement an existing fix.
 
