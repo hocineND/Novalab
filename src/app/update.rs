@@ -1496,3 +1496,20 @@ fn thermal_ticket(a:&App,order:i64,prosthesis:Option<i64>)->Result<PathBuf,Strin
     if let Some(id)=prosthesis{items.retain(|p|p.id==id);if items.is_empty(){return Err("Prothèse introuvable.".into());}}
     crate::barcode::export_thermal(db,&o,&items,a.thermal_saved.width)
 }
+
+#[cfg(test)]
+mod dentaldb_context_tests{
+    use super::*;
+    #[test]
+    fn dentaldb_case_review_is_scoped_to_settings_or_new_order_entry(){
+        let mut app=App::default();
+        assert!(!dentaldb_context_valid(&app));
+        app.page=Page::Settings;assert!(dentaldb_context_valid(&app));
+        app.page=Page::Orders;assert!(!dentaldb_context_valid(&app));
+        app.rx.editor=super::super::state::PrescriptionEditor::Editing(super::super::state::PrescriptionTask::NewOrder);
+        assert!(dentaldb_context_valid(&app));
+        app.rx.editor=super::super::state::PrescriptionEditor::Editing(super::super::state::PrescriptionTask::AddProsthesis);
+        assert!(!dentaldb_context_valid(&app));
+        app.page=Page::Dossiers;assert!(!dentaldb_context_valid(&app));
+    }
+}
