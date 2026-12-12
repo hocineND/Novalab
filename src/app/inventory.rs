@@ -11,6 +11,9 @@ fn clear_receipt_line(i:&mut super::state::InventoryState){
     i.receipt_manufacturer.clear();i.receipt_pack_size.clear();i.receipt_pack_count.clear();i.receipt_purchase_total.clear();i.receipt_packages=false;
     i.receipt_name.clear();i.receipt_unit.clear();i.receipt_threshold.clear();i.receipt_batch.clear();i.receipt_expiry.clear();i.receipt_quantity.clear();
 }
+fn obligation_draft_dirty(i:&super::state::InventoryState)->bool{
+    !i.obligation_reference.is_empty()||!i.obligation_issued_on.is_empty()||!i.obligation_due_on.is_empty()||!i.obligation_total.is_empty()||!i.obligation_note.is_empty()||i.supplier_payment_id.is_some()||i.supplier_void_payment.is_some()||i.supplier_void_obligation.is_some()
+}
 pub(super) fn clear_scan(a:&mut App){
     let i=&mut a.inventory;clear_purchase(i);
     i.online_job=None;i.online_result=None;i.online_source=None;i.product=Default::default();i.scan_open=false;i.scan_code.clear();i.scan_match=None;i.receipt_item=None;i.receipt_new=false;
@@ -49,7 +52,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.count_cancel_confirm{return;}let Some(session)=a.inventory.count_session else{return;};
             match database::cancel_inventory_count(p,a.account.as_ref().unwrap(),session.id){Ok(())=>{a.inventory.count_session=None;a.message="Session d’inventaire annulée ; aucun stock n’a été modifié.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
         },
-        Message::ToggleSuppliers=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.suppliers_open=!a.inventory.suppliers_open;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();}},
+        Message::ToggleSuppliers=>{if role==Role::Admin&&a.page==Page::Stock{if a.inventory.suppliers_open&&obligation_draft_dirty(&a.inventory){a.message="Enregistrez ou annulez la saisie financière avant de fermer les fournisseurs.".into();return;}a.inventory.suppliers_open=!a.inventory.suppliers_open;if !a.inventory.suppliers_open{a.inventory.supplier_obligations_open=false;a.inventory.obligation_supplier=None;}a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();}},
         Message::SelectSupplier(id)=>{if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.suppliers_open{return;}let Some(s)=a.inventory.supplier_records.iter().find(|s|s.id==id)else{return;};a.inventory.supplier_id=Some(id);a.inventory.supplier_name=s.name.clone();a.inventory.supplier_contact=s.contact_name.clone();a.inventory.supplier_phone=s.phone.clone();a.inventory.supplier_email=s.email.clone();a.inventory.supplier_address=s.address.clone();a.inventory.supplier_registration=s.registration_reference.clone();a.inventory.supplier_notes=s.notes.clone();},
         Message::NewSupplier=>{if role!=Role::Admin||a.page!=Page::Stock{return;}a.inventory.suppliers_open=true;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();},
         Message::SupplierName(v)=>{if role==Role::Admin&&a.page==Page::Stock&&a.inventory.supplier_id.is_none(){a.inventory.supplier_name=v.chars().take(160).collect();}},
@@ -65,7 +68,48 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
                 Ok(id)=>{a.inventory.supplier_id=Some(id);a.message="Fiche fournisseur enregistrée. Les achats passés restent inchangés.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e,
             }
         },
-        Message::CancelSupplier=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.suppliers_open=false;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();}},
+        Message::CancelSupplier=>{if role==Role::Admin&&a.page==Page::Stock{if obligation_draft_dirty(&a.inventory){a.message="Enregistrez ou annulez la saisie financière avant de fermer les fournisseurs.".into();return;}a.inventory.suppliers_open=false;a.inventory.supplier_obligations_open=false;a.inventory.obligation_supplier=None;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();}},
+        Message::ToggleSupplierObligations=>{if role==Role::Admin&&a.page==Page::Stock&&a.inventory.suppliers_open{if a.inventory.supplier_obligations_open&&obligation_draft_dirty(&a.inventory){a.message="Enregistrez ou annulez la saisie financière avant de fermer cet espace.".into();return;}a.inventory.supplier_obligations_open=!a.inventory.supplier_obligations_open;if a.inventory.supplier_obligations_open{a.inventory.obligation_supplier=a.inventory.supplier_id;}else{a.inventory.supplier_payment_id=None;a.inventory.supplier_void_payment=None;a.inventory.supplier_void_obligation=None;}}},
+        Message::ObligationSupplier(id)=>{if role==Role::Admin&&a.inventory.supplier_obligations_open&&a.inventory.supplier_records.iter().any(|s|s.id==id){a.inventory.obligation_supplier=Some(id);}},
+        Message::ObligationReference(v)=>{if role==Role::Admin&&a.inventory.supplier_obligations_open{a.inventory.obligation_reference=v.chars().take(160).collect();}},
+        Message::ObligationIssued(v)=>{if role==Role::Admin&&a.inventory.supplier_obligations_open{a.inventory.obligation_issued_on=v.chars().take(10).collect();}},
+        Message::ObligationDue(v)=>{if role==Role::Admin&&a.inventory.supplier_obligations_open{a.inventory.obligation_due_on=v.chars().take(10).collect();}},
+        Message::ObligationTotal(v)=>{if role==Role::Admin&&a.inventory.supplier_obligations_open{a.inventory.obligation_total=v.chars().take(32).collect();}},
+        Message::ObligationNote(v)=>{if role==Role::Admin&&a.inventory.supplier_obligations_open{a.inventory.obligation_note=v.chars().take(500).collect();}},
+        Message::SaveSupplierObligation=>{
+            if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.supplier_obligations_open{return;}
+            let Some(supplier)=a.inventory.obligation_supplier else{a.message="Choisissez le fournisseur de cette pièce.".into();return;};
+            let Some(total)=database::parse_price(&a.inventory.obligation_total)else{a.message="Montant de la pièce invalide.".into();return;};
+            match database::create_supplier_obligation(p,a.account.as_ref().unwrap(),supplier,&a.inventory.obligation_reference,&a.inventory.obligation_issued_on,&a.inventory.obligation_due_on,total,&a.inventory.obligation_note){
+                Ok(_)=>{a.inventory.obligation_reference.clear();a.inventory.obligation_issued_on.clear();a.inventory.obligation_due_on.clear();a.inventory.obligation_total.clear();a.inventory.obligation_note.clear();a.message="Pièce fournisseur enregistrée comme obligation à régler. Aucun stock ni dépense n’a été modifié.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e,
+            }
+        },
+        Message::CancelSupplierObligationDraft=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.obligation_supplier=a.inventory.supplier_id;a.inventory.obligation_reference.clear();a.inventory.obligation_issued_on.clear();a.inventory.obligation_due_on.clear();a.inventory.obligation_total.clear();a.inventory.obligation_note.clear();}},
+        Message::OpenSupplierPayment(id)=>{
+            if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.supplier_obligations_open{return;}
+            let Some(o)=a.inventory.supplier_obligations.iter().find(|o|o.id==id&&!o.voided&&o.balance>0)else{return;};
+            a.inventory.supplier_payment_id=Some(id);a.inventory.supplier_payment_amount=super::commercial::price_input(Some(o.balance));a.inventory.supplier_payment_date=database::transaction_today(p).unwrap_or_default();a.inventory.supplier_payment_method="Espèces".into();a.inventory.supplier_payment_reference.clear();
+        },
+        Message::SupplierPaymentAmount(v)=>{if role==Role::Admin&&a.inventory.supplier_payment_id.is_some(){a.inventory.supplier_payment_amount=v.chars().take(32).collect();}},
+        Message::SupplierPaymentDate(v)=>{if role==Role::Admin&&a.inventory.supplier_payment_id.is_some(){a.inventory.supplier_payment_date=v.chars().take(10).collect();}},
+        Message::SupplierPaymentMethod(v)=>{if role==Role::Admin&&a.inventory.supplier_payment_id.is_some()&&database::PAYMENT_METHODS.contains(&v.as_str()){a.inventory.supplier_payment_method=v;}},
+        Message::SupplierPaymentReference(v)=>{if role==Role::Admin&&a.inventory.supplier_payment_id.is_some(){a.inventory.supplier_payment_reference=v.chars().take(160).collect();}},
+        Message::CancelSupplierPayment=>{if role==Role::Admin{a.inventory.supplier_payment_id=None;a.inventory.supplier_payment_amount.clear();a.inventory.supplier_payment_date.clear();a.inventory.supplier_payment_reference.clear();}},
+        Message::RecordSupplierPayment=>{
+            if role!=Role::Admin||a.page!=Page::Stock{return;}let Some(id)=a.inventory.supplier_payment_id else{return;};
+            let Some(amount)=database::parse_price(&a.inventory.supplier_payment_amount)else{a.message="Montant du règlement invalide.".into();return;};
+            match database::record_supplier_settlement(p,a.account.as_ref().unwrap(),id,amount,&a.inventory.supplier_payment_date,&a.inventory.supplier_payment_method,&a.inventory.supplier_payment_reference){
+                Ok(())=>{a.inventory.supplier_payment_id=None;a.inventory.supplier_payment_amount.clear();a.inventory.supplier_payment_date.clear();a.inventory.supplier_payment_reference.clear();a.message="Règlement fournisseur enregistré ; le solde a été recalculé.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e,
+            }
+        },
+        Message::RequestVoidSupplierSettlement(id)=>{if role==Role::Admin&&a.inventory.supplier_obligations.iter().any(|o|o.payments.iter().any(|p|p.id==id&&!p.voided)){a.inventory.supplier_void_payment=Some(id);a.inventory.supplier_void_obligation=None;a.inventory.supplier_void_reason.clear();}},
+        Message::RequestVoidSupplierObligation(id)=>{if role==Role::Admin&&a.inventory.supplier_obligations.iter().any(|o|o.id==id&&!o.voided&&o.settled==0){a.inventory.supplier_void_obligation=Some(id);a.inventory.supplier_void_payment=None;a.inventory.supplier_void_reason.clear();}},
+        Message::SupplierVoidReason(v)=>{if role==Role::Admin&&(a.inventory.supplier_void_payment.is_some()||a.inventory.supplier_void_obligation.is_some()){a.inventory.supplier_void_reason=v.chars().take(500).collect();}},
+        Message::CancelSupplierVoid=>{if role==Role::Admin{a.inventory.supplier_void_payment=None;a.inventory.supplier_void_obligation=None;a.inventory.supplier_void_reason.clear();}},
+        Message::ConfirmSupplierVoid=>{
+            if role!=Role::Admin||a.page!=Page::Stock{return;}let Some(actor)=a.account.as_ref()else{return;};let result=if let Some(id)=a.inventory.supplier_void_payment{database::void_supplier_settlement(p,actor,id,&a.inventory.supplier_void_reason)}else if let Some(id)=a.inventory.supplier_void_obligation{database::void_supplier_obligation(p,actor,id,&a.inventory.supplier_void_reason)}else{return;};
+            match result{Ok(())=>{a.inventory.supplier_void_payment=None;a.inventory.supplier_void_obligation=None;a.inventory.supplier_void_reason.clear();a.message="Correction fournisseur inscrite avec son motif ; le document source est conservé.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+        },
         Message::ToggleRecipe=>{
             if role!=Role::Admin||a.page!=Page::Stock{return;}
             if a.inventory.recipe.open{

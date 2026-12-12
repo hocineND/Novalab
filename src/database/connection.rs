@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=62;
+pub const SCHEMA_VERSION:i64=63;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -688,6 +688,39 @@ UPDATE schema_version SET version=22;")?;}
             ALTER TABLE stock_receipts ADD COLUMN received_on TEXT NOT NULL DEFAULT '';
             UPDATE schema_version SET version=62;")?;
     }
+    if version <= 62 {
+        tx.execute_batch("CREATE TABLE supplier_obligations(
+            id INTEGER PRIMARY KEY,
+            supplier_id INTEGER NOT NULL REFERENCES stock_suppliers(id) ON DELETE RESTRICT,
+            document_reference TEXT NOT NULL,
+            issued_on TEXT NOT NULL,
+            due_on TEXT NOT NULL DEFAULT '',
+            total_minor INTEGER NOT NULL CHECK(total_minor>0),
+            note TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            voided_at TEXT,
+            voided_by TEXT,
+            void_reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE supplier_settlements(
+            id INTEGER PRIMARY KEY,
+            obligation_id INTEGER NOT NULL REFERENCES supplier_obligations(id) ON DELETE RESTRICT,
+            amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+            paid_on TEXT NOT NULL,
+            method TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            voided_at TEXT,
+            voided_by TEXT,
+            void_reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX supplier_obligations_due ON supplier_obligations(due_on,id);
+        CREATE UNIQUE INDEX supplier_obligation_reference_active ON supplier_obligations(supplier_id,document_reference COLLATE NOCASE) WHERE voided_at IS NULL;
+        CREATE INDEX supplier_settlements_obligation ON supplier_settlements(obligation_id,id);
+        UPDATE schema_version SET version=63;")?;
+    }
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -704,6 +737,7 @@ UPDATE schema_version SET version=22;")?;}
 // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
 pub(crate) fn synthetic_legacy(c:&Connection,target:i64){
     for (v,sql) in [
+        (63,"DROP INDEX supplier_settlements_obligation; DROP INDEX supplier_obligation_reference_active; DROP INDEX supplier_obligations_due; DROP TABLE supplier_settlements; DROP TABLE supplier_obligations;"),
         (62,"ALTER TABLE stock_receipts DROP COLUMN received_on; ALTER TABLE stock_receipts DROP COLUMN supplier_invoice_reference; ALTER TABLE stock_receipts DROP COLUMN delivery_reference;"),
         (61,"DROP INDEX stock_count_lines_session; DROP TABLE stock_count_lines; DROP INDEX stock_counts_one_open; DROP TABLE stock_counts;"),
         (60,"ALTER TABLE stock_suppliers DROP COLUMN notes; ALTER TABLE stock_suppliers DROP COLUMN registration_reference; ALTER TABLE stock_suppliers DROP COLUMN address; ALTER TABLE stock_suppliers DROP COLUMN email; ALTER TABLE stock_suppliers DROP COLUMN phone; ALTER TABLE stock_suppliers DROP COLUMN contact_name;"),

@@ -56,6 +56,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.inventory.stock=database::stock_items(p)?;
         a.inventory.suppliers=if role==Some(Role::Admin){database::supplier_names(p)?}else{vec![]};
         a.inventory.supplier_records=if role==Some(Role::Admin)&&page==Page::Stock{database::stock_suppliers(p)?}else{vec![]};
+        a.inventory.supplier_obligations=if role==Some(Role::Admin)&&page==Page::Stock{database::supplier_obligations(p)?}else{vec![]};
         if role==Some(Role::Admin)&&page==Page::Stock{
             let session=database::open_inventory_count(p)?;
             if let Some(session)=session{
@@ -72,7 +73,7 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.inventory.lots=match a.inventory.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
         a.inventory.lot_uses=match a.inventory.stock_lot{Some(id)=>database::lot_uses(p,id)?,None=>vec![]};
         a.inventory.movements=match a.inventory.stock_lot{Some(id)=>database::stock_movements(p,id)?,None=>vec![]};
-    }else{a.inventory.lot_uses.clear();a.inventory.stock.clear();a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.suppliers.clear();a.inventory.supplier_records.clear();a.inventory.purchases.clear();}
+    }else{a.inventory.lot_uses.clear();a.inventory.stock.clear();a.inventory.lots.clear();a.inventory.movements.clear();a.inventory.suppliers.clear();a.inventory.supplier_records.clear();a.inventory.supplier_obligations.clear();a.inventory.purchases.clear();}
     if matches!(page,Page::Orders|Page::Invoices|Page::Payments)&&matches!(role,Some(Role::Admin|Role::Secretary)){
         a.billing.invoices=database::load_invoices(p)?;
         a.billing.issued_discount=match a.billing.invoice_id{Some(id)=>database::invoice_discount(p,id)?,None=>0};
