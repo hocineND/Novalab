@@ -843,6 +843,10 @@ impl PartialEq for ProductionAction{fn eq(&self,other:&Self)->bool{self.label==o
 impl Eq for ProductionAction{}
 impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}}
 
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct FileCategoryChoice{category:Option<database::AssetCategory>,label:String}
+impl std::fmt::Display for FileCategoryChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
+
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
     use iced::widget::{column,container};
     use super::super::{theme,controls::{self,ActionKind}};
@@ -871,10 +875,18 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 content=content.push(container(selected.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
             }
         }
-        let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
+        let mut categories=vec![FileCategoryChoice{category:None,label:format!("Tous les fichiers · {}",a.digital_linked.len())}];
+        for category in database::AssetCategory::ALL{
+            let count=a.digital_linked.iter().filter(|file|file.category==category.key()).count();
+            if count>0{categories.push(FileCategoryChoice{category:Some(category),label:format!("{category} · {count}")});}
+        }
+        let selected_category=categories.iter().find(|choice|choice.category==a.linked_category).cloned();
+        content=content.push(row![text("Afficher").size(theme::CAPTION),iced::widget::pick_list(categories,selected_category,|choice|Message::LinkedCategory(choice.category)).placeholder("Catégorie").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+        let visible_files:Vec<_>=a.digital_linked.iter().filter(|file|a.linked_category.map_or(true,|category|file.category==category.key())).collect();
+        let photos=visible_files.iter().filter(|f|f.category=="photo").count();
         if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}
         // Show clinical images first; retain the explicit file-to-prosthesis association.
-        for f in a.digital_linked.iter().filter(|f|f.category=="photo").chain(a.digital_linked.iter().filter(|f|f.category!="photo")){
+        for f in visible_files.iter().filter(|f|f.category=="photo").chain(visible_files.iter().filter(|f|f.category!="photo")){
             let target=match f.prosthesis{None=>"Commande entière".into(),Some(id)=>prostheses.iter().find(|p|p.id==id).map(|p|format!("{} · {}",p.kind,crate::dental_catalogue::format_fdi(&p.teeth))).unwrap_or_else(||format!("Prothèse #{id}"))};
             let category=database::AssetCategory::from_key(&f.category).map(|c|c.to_string()).unwrap_or_else(||"À classer".into());
             let selected=a.digital_preview.as_ref().is_some_and(|(owner,id,_)|*owner==Some(order)&&*id==f.id);

@@ -67,6 +67,7 @@ pub(crate) struct App {
     pub(crate) revision_comparison:Option<(i64,i64,crate::digital_storage::RevisionComparison)>,
     pub(crate) digital_order:Option<i64>,
     pub(crate) digital_linked:Vec<database::LinkedAsset>,
+    pub(crate) linked_category:Option<database::AssetCategory>,
     pub(crate) digital_selected:Option<i64>,
     pub(crate) digital_preview:Option<(Option<i64>,i64,crate::digital_storage::AssetPreview)>,
     pub(crate) digital_preview_job:Option<(u64,Option<i64>,i64)>,

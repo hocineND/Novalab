@@ -55,7 +55,7 @@ pub(crate) enum Message {
     RegisterLinkedRevision(i64,i64,bool), LinkedRevisionRegistered(u64,i64,Result<i64,String>),
     CompareLinkedRevision(i64,i64,bool), LinkedRevisionCompared(u64,i64,i64,Result<Option<(std::path::PathBuf,crate::digital_storage::RevisionComparison,Option<crate::digital_storage::RevisionFingerprint>,Vec<i64>)>,String>),
     OpenLinkedInBlender(i64,i64), ReviewBlenderReturn(i64,i64,crate::integrations::blender::Format), CloseBlenderReturn(i64,i64), BlenderHandoffFinished(u64,Result<Option<(crate::integrations::blender::ReturnSession,bool)>,String>),
-    ShowLinkedAssets(i64), CloseLinkedAssets, ExportLinkedAsset(i64,i64), LinkedExportFinished(u64,Result<Option<std::path::PathBuf>,String>),
+    ShowLinkedAssets(i64), CloseLinkedAssets, LinkedCategory(Option<crate::database::AssetCategory>), ExportLinkedAsset(i64,i64), LinkedExportFinished(u64,Result<Option<std::path::PathBuf>,String>),
     PreviewDigitalAsset(i64), PreviewLinkedAsset(i64,i64), DigitalPreviewFinished(u64,Option<i64>,i64,Result<crate::digital_storage::AssetPreview,String>), CloseDigitalPreview, RotateMesh(i8), ZoomMesh(i8), PanMesh(i8,i8), OrientMesh(&'static str), ResetMesh,
     SelectDigitalAsset(i64), DigitalTargetSearch(String), ChooseDigitalTarget(crate::database::AssetTarget), ConfirmDigitalLink, CancelDigitalLink,
     DigitalInboxSearch(String), DigitalInboxFilter(Option<crate::database::AssetCategory>), DigitalInboxPage(bool), ClassifyInboxAsset(i64,crate::database::AssetCategory), DigitalDropInbox,

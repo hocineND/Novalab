@@ -12,7 +12,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
     if let Message::Navigate(page)=msg{return page_allowed(role,*page);}
     if role==Role::Admin{return true;}
     match msg {
-        Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)|Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>true,
+        Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)|Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::LinkedCategory(_)|Message::ExportLinkedAsset(_,_)=>true,
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::ShowMoreRecords|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact|Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::IdentityName(_)|Message::IdentityFunction(_)|Message::SubmitIdentity|Message::MarkNoticeRead(_)=>true,
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
         Message::DossierPerspective(_)|Message::DossierPatient(_)=>role==Role::Secretary,
@@ -59,7 +59,7 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
  // Scope checks complement roles; draft-only messages cannot authorize writes.
 pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
-        Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>matches!(page,Page::Orders|Page::Production|Page::Dossiers|Page::Deliveries),
+        Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::LinkedCategory(_)|Message::ExportLinkedAsset(_,_)=>matches!(page,Page::Orders|Page::Production|Page::Dossiers|Page::Deliveries),
         Message::SelectDigitalAsset(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)=>page==Page::DigitalInbox,
         Message::DossierPerspective(_)|Message::DossierDentist(_)|Message::DossierPatient(_)|Message::DossierPatientReference(_)|Message::DossierUnlinked|Message::DossierOrder(_)=>page==Page::Dossiers,
         Message::DigitalDropInbox=>matches!(page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries|Page::DigitalInbox),
