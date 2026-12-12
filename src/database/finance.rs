@@ -537,6 +537,16 @@ pub fn load_expenses(path:&Path)->SqlResult<Vec<Expense>> {
     let rows=s.query_map([],|r|Ok(Expense{id:r.get(0)?,category:r.get(1)?,description:r.get(2)?,amount:r.get(3)?,date:r.get(4)?}))?;
     let result=rows.collect();result
 }
+pub fn expenses_csv(expenses:&[Expense])->String{
+    fn cell(value:&str)->String{format!("\"{}\"",value.replace('"',"\"\""))}
+    let mut csv=String::from("\u{feff}\"Date\";\"Catégorie\";\"Description\";\"Montant (DA)\"\r\n");
+    for expense in expenses{
+        let absolute=expense.amount.unsigned_abs();
+        let amount=format!("{}{},{:02}",if expense.amount<0{"-"}else{""},absolute/100,absolute%100);
+        csv.push_str(&format!("{};{};{};{}\r\n",cell(&expense.date),cell(&expense.category),cell(&expense.description),cell(&amount)));
+    }
+    csv
+}
 /// One native invoice line; legacy invoice details have no reliable prosthesis link.
 #[derive(Debug,Clone)]
 pub struct ProfitLine {

@@ -1180,6 +1180,17 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if let Some(expense)=a.expenses.iter().find(|e|e.id==id){a.expense_edit_id=Some(id);a.expense_category=expense.category.clone();a.expense_description=expense.description.clone();a.expense_amount=super::commercial::price_input(Some(expense.amount));a.expense_date=expense.date.clone();}
         },
         Message::CancelExpenseEdit=>{if role==Role::Admin&&a.page==Page::Expenses{a.expense_edit_id=None;a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();}},
+        Message::ExportExpensesCsv=>{
+            if role!=Role::Admin||a.page!=Page::Expenses{return;}
+            let Some(destination)=rfd::FileDialog::new().set_title("Exporter le registre interne des dépenses — CSV non fiscal").set_file_name("novalab-depenses.csv").add_filter("CSV",&["csv"]).save_file()else{return;};
+            match std::fs::write(&destination,database::expenses_csv(&a.expenses)){
+                Ok(())=>{
+                    a.message=format!("Registre interne exporté : {} (document non fiscal).",destination.display());
+                    if let Some(actor)=a.account.as_ref(){if let Err(e)=database::audit(p,&actor.username,"Registre des dépenses exporté",&format!("{} ligne(s)",a.expenses.len())){a.message.push_str(&format!(" Journal incomplet : {e}."));}}
+                },
+                Err(e)=>a.message=format!("Export CSV impossible : {e}"),
+            }
+        },
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
         Message::BarcodeInput(s)=>{if a.scan_open{a.barcode_input=s;}},

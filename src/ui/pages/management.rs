@@ -666,7 +666,8 @@ pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     body=body.push(management_panel(form))
         .push(crate::ui::controls::field("Rechercher par catégorie, description ou date",&a.search).on_input(Message::Search))
         .push(management_heading("Dépenses enregistrées",entries.len()))
-        .push(text(format!("Total des résultats : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))).size(18));
+        .push(text(format!("Total des résultats : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))).size(18))
+        .push(row![crate::ui::controls::action("Exporter tout le registre (CSV)","download",a.dark,false).on_press(Message::ExportExpensesCsv),text("Export interne non fiscal · contient toutes les dépenses, même si une recherche filtre l’écran.").size(theme::CAPTION)].spacing(theme::SPACE));
     let mut list=column![];
     if entries.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucune dépense","Ajoutez une dépense ou modifiez la recherche."));}
     let mut by_category=std::collections::BTreeMap::<String,Option<i64>>::new();
