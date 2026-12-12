@@ -1,0 +1,102 @@
+# NovaLab 1.4 — Bug Hunt
+
+**Baseline:** Development build 1.4.187 · `d5480c0` · 12 December 2026  
+**Validation:** 304 automated tests passed, 0 failed, 2 ignored. Manual Windows acceptance ongoing.  
+**Purpose:** Permanent living acceptance log for real-use defects and usability improvements, alongside the active ROADMAP.md.
+
+Preserve the working baseline, existing business logic, permissions and database integrity. Use fictitious test data. This public repository must not contain real patient information.
+
+## Maintenance protocol
+
+- Keep stable BH identifiers and all original observations and acceptance criteria. Never delete resolved entries.
+- Strike through each issue title when its full source correction is established; explicitly label it **Source-fixed — validation pending**. Strike the corresponding issue title in the index too. Partial fixes or unverified reports do not establish full source completion.
+- Record affected repository-relative source paths and functions, a concise explanation of the fix, and the fixing commit hash (or a link). Update the log with the source change; record its commit hash in the next documentation/checkpoint commit, since a commit cannot contain its own final hash. For older fixes, record the existing hash directly.
+- Distinguish Open, Partial/reported, Source-fixed, Automated-test-validated and Manually accepted. Check acceptance criteria only when actually verified; record build number, commit and relevant test or manual evidence. Do not equate source completion with runtime acceptance.
+- If a regression occurs, reopen the same issue, remove its strikethrough, and append dated regression evidence without erasing prior history.
+- Keep this log concise and use it alongside ROADMAP.md and PROGRESS.md; it is not a separate feature roadmap. Fix related issues in coherent batches and continue developing rather than stopping to report each correction.
+
+## Issue index
+
+| ID | Area | Type | Priority | Status |
+|---|---|---|---|---|
+| BH-001 | Dossiers / À classer | Usability and scalability | High | Open |
+| BH-002 | Dossiers / À classer | Missing visible action | High | Local fix reported; verification pending |
+
+## BH-001 — Replace the order association dropdown
+
+**Observed in 1.4.187:** Selecting a destination for an unassociated file opens a long dropdown containing concatenated order references, dentist/patient information and prosthesis details. Orders with multiple prostheses produce repeated order references. There is already a search field, but the result presentation remains a dropdown; long entries are difficult to read or clipped.
+
+**Problem:** The operator must visually scan dense, similar entries. This becomes increasingly impractical with hundreds or thousands of orders and prostheses. A large dropdown is not an appropriate destination browser.
+
+### Requested interaction
+
+- Replace the destination dropdown with a compact searchable selection dialog or panel. Reuse the same destination selector for inbox association and reviewed drag-and-drop imports where practical.
+- Provide one universal search field rather than requiring users to choose a search category first. Accept multiple words or identifiers in any order; each term can match a different searchable field of the same candidate.
+- Search authorized patient names and aliases, dentist/practice names, order references, restoration type, material and FDI tooth positions. Preserve dentist-scoped aliases and distinct patient identities. Never infer identity solely from matching names.
+- Use case-insensitive, accent-insensitive matching, with appropriate normalization of identifiers and exact FDI token matching. Prefer exact reference and strong identity matches; use recency as a secondary ranking signal.
+- Show a small set of recent eligible orders when the query is empty. Optional filters (e.g. dentist, restoration type, status, date) appear only when useful; do not make filters compulsory or create many permanent input fields.
+- Present compact result rows with clear visual hierarchy: patient or authorized reference, dentist, order number, restoration/material, FDI positions and relevant status. Handle unknown patient names honestly. Group multiple prostheses under their order; expose whole-order versus specific-prosthesis destinations only where supported and meaningful.
+- Provide a file preview or preview action where supported, explicit destination selection and confirmation, and a clear cancel action. No automatic association based on search ranking.
+- Keep the result list independently scrollable only when needed. Support keyboard navigation and readable text at narrow window sizes. Avoid redundant headers, cards and permanent instructions.
+
+### Performance and safety
+
+Reuse existing query and association logic where possible. Use bounded, paginated database queries with suitable indexes or another measured search strategy. Do not load all orders/prostheses into a dropdown or rebuild a complete catalogue for every keystroke. Debounce asynchronous queries if needed and discard stale responses. Enforce role and order access both during search and at confirmation; never expose restricted patient or finance data. Keep exact destination IDs and existing immutable file/revision protections.
+
+### Acceptance criteria
+
+- [ ] One search accepts combinations such as `martin bridge`, `zircone 12`, or an exact order reference using synthetic fixtures.
+- [ ] Reordered words, case and accents do not prevent appropriate matches; FDI 12 does not match 112 merely as a substring.
+- [ ] A multi-prosthesis order is clearly distinguishable from its individual restorations; the selected association is unambiguous.
+- [ ] The user can preview, search, select, cancel and confirm without losing the source file or previously saved work.
+- [ ] Representative synthetic datasets of 1,000 and 10,000 prostheses remain usable; results are bounded and additional matches are reachable. Record observed performance rather than claiming an unmeasured threshold.
+- [ ] Unauthorized/cancelled or otherwise ineligible destinations are handled according to existing rules. A stale selection cannot create a wrong association.
+- [ ] Existing order-based and inbox import/retry behavior remains intact.
+
+**Design direction (proposed):** Make the multi-term search pattern reusable in Dossiers, Commandes, Production, NovaStock and NovaDoro over time, with domain-specific fields and permissions. This ticket prioritizes the association selector; it does not authorize a global search rewrite.
+
+## BH-002 — Add a clear removal action to À classer
+
+**Observed in 1.4.187:** No obvious delete/remove action is visible for an unassociated file in the reported inbox interface.
+
+**Problem:** An accidental import or unwanted file cannot be easily removed through the visible workflow. The inbox should not become a permanent collection of unwanted imports.
+
+### Requested interaction
+
+- Provide an accessible trash icon/action on each eligible unassociated file, with tooltip/label `Supprimer de la boîte` or equivalent clear French wording.
+- Support selection and bulk removal if multiple files are present, without cluttering the normal single-file workflow.
+- Ask for confirmation showing the affected file name or count. Explain that this removes the file from the inbox, not the original external source. Be explicit whether the managed content is retained for recovery or physically removed under the established retention rules.
+- Cancel leaves the file and selection unchanged. Show a concise success/error message and refresh the pending count and visible results after success.
+
+### Data integrity and permissions
+
+Inspect existing deletion, retention, recovery and audit capabilities before implementing. Reuse safe operations where available; do not assume that deleting a SQLite row is sufficient. Revalidate session, ownership, authorization and unassociated state at execution time. Prevent deletion of linked assets, shared content still referenced elsewhere, historical revisions or active import jobs. Preserve original external files and handle filesystem/database failures without orphaning or silently losing data. Use existing recovery/retention mechanisms if supported; do not introduce a permanent-delete policy that conflicts with them.
+
+### Acceptance criteria
+
+- [ ] Authorized operator can identify and remove an unwanted unassociated file after confirmation.
+- [ ] Cancelling has no side effects; original external file remains byte-identical after removal.
+- [ ] Linked, protected, unauthorized or concurrently associated files cannot be removed through this action.
+- [ ] Removed files cannot be linked or reclassified through stale selections or pending actions.
+- [ ] Pending count and file list update correctly, including removal of the last pending file.
+- [ ] Bulk removal, if implemented, reports individual failures accurately and never removes unselected files.
+- [ ] Relevant audit/recovery behavior and error handling are preserved.
+
+### Implementation history
+
+- 2026-12-12: Work reports local commit `e61cd0b` protects the new removal flow against linking/reclassifying removed files through stale selections and retains the original file. This is a reported local source fix, not yet available for independent inspection on GitHub. Work should confirm the exact files/functions and scope from its local history, reconcile with this issue, strike the title if the full source correction is established, and retain pending validation status. Do not reimplement an existing fix.
+
+## Development instructions for Work
+
+1. Treat the above as a consolidated 1.4 acceptance-correction stream, not a parallel architecture or a new roadmap milestone. Continue the remaining active 1.4 feature roadmap in parallel with related correction batches, using one local development branch and one writer.
+2. Fetch and synchronize local `dev` with current `origin/dev` before implementation. Preserve all existing local commits and reconcile divergence before coding; never overwrite another agent's work or start from an old bundle. Read AGENTS.md, ROADMAP.md, PROGRESS.md and this log.
+3. Inspect only relevant source and reuse existing handlers, storage, permissions, widgets and theme-aware SVG icons. Keep French UI labels concise.
+4. Commit coherent source changes locally and update PROGRESS.md and relevant bug records. Add relevant regression test source without weakening existing assertions. Continue immediately to the next implementable item; do not stop after every bug or commit.
+5. Do not compile, execute tests, push, trigger CI, release or change `main` without explicit authorization. Retain the recovery branch until manual acceptance is complete.
+6. Record implementation decisions and blockers. Mark source-complete separately from automated validation and manual Windows acceptance. Only stop at completion of authorized implementable scope, a blocker preventing all meaningful progress, or resource limits.
+
+## Additional observations
+
+Append new findings below using the same structure: **ID · area · observed behavior · expected behavior · reproduction · priority · acceptance criteria · status · fix history (commit, paths/functions, validation)**. Keep observed defects separate from proposed improvements and unverified suspicions.
+
+<!-- Append BH-003 here. -->
