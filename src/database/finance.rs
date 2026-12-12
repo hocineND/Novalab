@@ -631,7 +631,7 @@ pub fn load_expenses(path:&Path)->SqlResult<Vec<Expense>> {
     let result=rows.collect();result
 }
 pub fn expenses_csv(expenses:&[Expense])->String{
-    fn cell(value:&str)->String{format!("\"{}\"",value.replace('"',"\"\""))}
+    fn cell(value:&str)->String{let safe=if value.trim_start().chars().next().is_some_and(|c|matches!(c,'='|'+'|'-'|'@')){format!("'{value}")}else{value.to_owned()};format!("\"{}\"",safe.replace('"',"\"\""))}
     let mut csv=String::from("\u{feff}\"Date\";\"Catégorie\";\"Description\";\"Montant (DA)\"\r\n");
     for expense in expenses{
         let absolute=expense.amount.unsigned_abs();
