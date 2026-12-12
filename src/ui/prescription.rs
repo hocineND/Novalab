@@ -28,6 +28,27 @@ fn panel_at_width(a:&App,width:f32)->Element<'_,Message>{
         row![crate::restoration_icons::icon(&a.rx.kind,a.dark,48),custom_choice(kinds,&a.rx.kind,a.rx.rx_custom_kind,"Choisir un type","Précisez le type de restauration…","rx-custom-kind",Message::Kind,Message::CustomKindText,Message::CustomKind)].spacing(5),
         text("Matériau — suggestions, à confirmer selon le cas").size(14),
         custom_choice(materials,&a.rx.material,a.rx.rx_custom_material,"Choisir un matériau","Précisez le matériau…","rx-custom-material",Message::Material,Message::CustomMaterialText,Message::CustomMaterial)].spacing(9);
+    if a.rx.editor.is_new_order()&&a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){
+        let mut source=column![row![text("Référence DentalDB").size(theme::HEADING).width(Length::Fill),controls::action_kind(if a.dentaldb_review_job.is_some(){"Lecture…"}else{"Examiner une base"},"folder",a.dark,ActionKind::Secondary).on_press_maybe(a.dentaldb_review_job.is_none().then_some(Message::ReviewDentalDb))].align_y(iced::Alignment::Center),
+            text("La base exocad est ouverte en lecture seule. Les identités et prescriptions ne sont jamais copiées automatiquement.").size(theme::CAPTION)].spacing(6);
+        if let Some(summary)=&a.dentaldb_review{
+            source=source.push(text(format!("{} dossiers examinés · {} lignes techniques",summary.projects,summary.tooth_work_rows)).size(theme::CAPTION));
+        }
+        if !a.dentaldb_cases.is_empty(){
+            source=source.push(pick_list(a.dentaldb_cases.clone(),a.dentaldb_case.as_ref().map(|case|case.case_id),Message::DentalDbCase).placeholder("Choisir un dossier exocad à vérifier").style(theme::dropdown));
+            if a.dentaldb_more{source=source.push(text("Liste limitée aux 50 premiers dossiers.").size(theme::CAPTION));}
+        }
+        if let Some(case)=&a.dentaldb_case{
+            source=source.push(text(format!("Dossier #{} · {} lignes à vérifier",case.case_id,case.rows.iter().filter(|line|!line.reference).count())).size(theme::BODY));
+            for line in case.rows.iter().filter(|line|!line.reference).take(6){
+                source=source.push(text(format!("{} · {} · {}{}",line.position,line.work,line.material,if line.shades.is_empty(){String::new()}else{format!(" · {}",line.shades)})).size(theme::CAPTION));
+            }
+            if case.truncated{source=source.push(text("Lecture incomplète : cette référence ne peut pas être jointe.").size(theme::CAPTION));}
+            else{source=source.push(controls::action_kind("Joindre cette référence à la saisie…","check",a.dark,ActionKind::Secondary).on_press_maybe((case.rows.iter().any(|line|!line.reference)).then_some(Message::DentalDbUseReference)));}
+        }
+        if !a.dentaldb_review_error.is_empty(){source=source.push(text(&a.dentaldb_review_error).size(theme::CAPTION));}
+        body=body.push(container(source).style(theme::panel).padding(theme::FIELD_PADDING).width(Length::Fill));
+    }
     let details=&a.rx.prescription;
     body=body.push(text("Fabrication").size(theme::HEADING));
     for (label,values,value,write) in [

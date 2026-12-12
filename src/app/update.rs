@@ -33,6 +33,9 @@ fn dossier_order_matches(a:&App,o:&database::Order)->bool{
         }
     }
 }
+fn dentaldb_context_valid(a:&App)->bool{
+    a.page==Page::Settings||(a.page==Page::Orders&&a.rx.editor.is_new_order())
+}
 pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
     let before=a.message.clone();
@@ -292,7 +295,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DentalDbReviewed(token,result)=&msg{
         if a.dentaldb_review_job!=Some(*token){return Task::none();}
         a.dentaldb_review_job=None;
-        if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        if !dentaldb_context_valid(a)||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
         match result{Ok(Some((path,summary,cases,next)))=>{a.dentaldb_source=Some(path.clone());a.dentaldb_review=Some(*summary);a.dentaldb_cases=cases.clone();a.dentaldb_more=next.is_some();},Ok(None)=>{},Err(e)=>a.dentaldb_review_error=e.clone()}
         return Task::none();
     }
@@ -300,7 +303,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         a.dentaldb_review=None;a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;a.dentaldb_review_job=None;a.dentaldb_review_error.clear();return Task::none();
     }
     if matches!(&msg,Message::ReviewDentalDb){
-        if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy{return Task::none();}
+        if !dentaldb_context_valid(a)||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy{return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
         a.dentaldb_review=None;a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;a.dentaldb_review_error.clear();
@@ -323,6 +326,14 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Analyse interrompue.".into()))},move|result|Message::DentalDbReviewed(token,result));
     }
     if matches!(&msg,Message::DentalDbHideReference){a.rx.external_reference=None;return Task::none();}
+    if matches!(&msg,Message::DentalDbUseReference){
+        if a.page!=Page::Orders||!a.rx.editor.is_new_order()||a.dentaldb_review_job.is_some(){return Task::none();}
+        let Some((db,account))=a.path.as_ref().zip(a.account.as_ref())else{return Task::none();};
+        if account.role!=Role::Admin||!auth::current(db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
+        let Some(review)=a.dentaldb_case.clone()else{return Task::none();};
+        if review.truncated||!review.rows.iter().any(|r|!r.reference)||!a.dentaldb_cases.contains(&review.case_id){return Task::none();}
+        a.rx.external_reference=Some(review);a.message="Référence DentalDB jointe. Vérifiez chaque information avant de l’utiliser.".into();return Task::none();
+    }
     if matches!(&msg,Message::DentalDbOpenOrder){
         if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||a.profile_photo_job.is_some()||a.documents.case_job.is_some(){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
@@ -342,12 +353,12 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DentalDbCaseReviewed(token,result)=&msg{
         if a.dentaldb_review_job!=Some(*token){return Task::none();}
         a.dentaldb_review_job=None;
-        if a.page!=Page::Settings||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
+        if !dentaldb_context_valid(a)||!a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|u.role==Role::Admin&&auth::current(p,u.id).is_ok_and(|new|new.role==u.role&&new.session_version==u.session_version)){return Task::none();}
         match result{Ok(case)=>a.dentaldb_case=Some(case.clone()),Err(e)=>a.dentaldb_review_error=e.clone()}
         return Task::none();
     }
     if let Message::DentalDbCase(id)=&msg{
-        if a.page!=Page::Settings||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||!a.dentaldb_cases.contains(id){return Task::none();}
+        if !dentaldb_context_valid(a)||a.dentaldb_review_job.is_some()||a.backup_job.is_some()||a.digital_job.is_some()||a.update_busy||!a.dentaldb_cases.contains(id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if account.role!=Role::Admin||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
         let Some(source)=a.dentaldb_source.clone()else{return Task::none();};

@@ -1,5 +1,5 @@
 # Novalab — development checkpoint
-- Completed: B0–B8 and P1–P4. Case intake now shares one reviewed queue across picker and drop paths, offers searchable patient-aware order/prosthesis targets or À classer, requires confirmation, and preserves verified copies for retry.
-- Validation: source review only. No build, test, formatter, linter, CI or runtime validation was performed; exocad field extraction and installed-version compatibility remain unverified.
-- Next: connect the authorized, read-only DentalDB review and supported CAD handoff to the case workflow (P5); vendor interoperability still requires external acceptance evidence.
-- Blockers: authentication limits pushing only; local work remains on `dev`. Vendor and legal compatibility claims remain gated by evidence.
+- Completed: B0–B8 and P1–P5. Admins can review a DentalDB case from new-order entry, attach it as reference material, then explicitly prefill only blank technical fields.
+- Validation: source-only review; no build, tests, CI, push or runtime check. The DentalDB snapshot remains read-only and the neutral JSON remains non-importable by exocad.
+- Next: P6 focused regression coverage and remaining shared-dossier workflow connections, then continue the unfinished 1.4 scope.
+- Blockers: vendor-specific project fields and installed DentalCAD/DentalDB compatibility require external acceptance evidence.
