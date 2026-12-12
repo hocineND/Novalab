@@ -1466,7 +1466,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::ExpenseCategory(s)=>a.expense_category=s.chars().take(120).collect(), Message::ExpenseDescription(s)=>a.expense_description=s.chars().take(500).collect(), Message::ExpenseAmount(s)=>a.expense_amount=s.chars().take(32).collect(), Message::ExpenseDate(s)=>a.expense_date=s.chars().take(10).collect(),
-        Message::FinanceMonth(s)=>{a.finance_month=s;},
+        Message::FinanceMonth(s)=>{a.finance_month=s.chars().take(7).collect();},
         action @ (Message::ToggleResources|Message::ResourceKind(_)|Message::ResourceName(_)|Message::ResourcePerson(_)|Message::CreateResource|Message::SelectResource(_)|Message::ResourceMode(_)|Message::ResourceField(_,_)|Message::SaveResourceRate|Message::ResourceActive(_,_)|Message::CancelResourceEdit)=>super::resources::handle(a,action,role),
         Message::StaffFromAccount(account)=>{a.staff_account=account; if let Some(u)=a.accounts.iter().find(|u|Some(u.id)==account){if a.staff_name.trim().is_empty(){a.staff_name=u.username.clone();}}},
         Message::LinkPersonnel(account,person)=>{match auth::link_personnel(p,id,account,person){Ok(())=>{a.account=auth::current(p,id).ok();a.message="Identité associée.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}},

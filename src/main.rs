@@ -62,6 +62,6 @@ mod app;
 mod ui;
 mod validation;
 pub(crate) use app::{App,Message,Page,OrderFilter};
-pub(crate) use validation::{date_valid,quantity,valid_time};
+pub(crate) use validation::{date_valid,month_valid,quantity,valid_time};
 use app::{start,update};
 use ui::view;

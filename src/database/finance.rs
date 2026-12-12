@@ -642,6 +642,7 @@ fn profit_lines(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<ProfitLine>>{
 #[derive(Debug,Clone,Default)]
 pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
+    if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
     let c=open(path)?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let received:i64=c.query_row("SELECT COALESCE((SELECT SUM(amount_minor) FROM customer_receipts WHERE ?1='' OR substr(COALESCE(transaction_date,date(created_at,'localtime')),1,7)=?1),0)+COALESCE((SELECT SUM(amount_minor) FROM payments WHERE receipt_id IS NULL AND (?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1)),0)",[month],|r|r.get(0))?;
