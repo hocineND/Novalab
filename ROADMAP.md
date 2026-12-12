@@ -1,6 +1,6 @@
 # Novalab — incremental architecture roadmap
 
-Current focus: the patient registry and reviewed case intake defined in the continuous master roadmap. Continue in coherent local commits on `dev`; source-only work excludes compilation, tests, runtime checks and Actions.
+Current focus: connect the patient registry to the Dossiers browsing perspectives (P2), then reviewed case intake. Continue in coherent local commits on `dev`; source-only work excludes compilation, tests, runtime checks and Actions.
 
 - B0 — Record the approved shared-dossier architecture and source-only workflow.
 - B1 — Add shared selected-case identity and tab semantics; keep existing order contexts as adapters while migrating.

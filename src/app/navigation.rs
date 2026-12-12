@@ -31,6 +31,7 @@ pub(super) fn clear_dossier_selection(a:&mut App){
 }
 pub(super) fn leave_workspace(a:&mut App){
     a.case=Default::default();
+    a.patients.clear();a.patient_aliases.clear();
     let catalogue_review=a.cad_mapping.review.take();
     a.cad_mapping=Default::default();
     a.cad_mapping.review=catalogue_review;

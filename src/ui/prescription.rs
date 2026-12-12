@@ -157,6 +157,40 @@ pub(crate) fn save_bar(a:&App)->Element<'_,Message>{
     container(actions).padding([8,theme::PAGE_PADDING]).style(theme::chrome).width(Length::Fill).into()
 }
 
+fn patient_selection(a:&App)->Element<'_,Message>{
+    use crate::auth::Role;
+    let authorized=a.account.as_ref().is_some_and(|u|matches!(u.role,Role::Admin|Role::Secretary));
+    if !a.rx.editor.is_new_order()||!authorized{return text("Référence patient : —").size(theme::CAPTION).into();}
+    let mut section=column![text("Patient (facultatif)").size(theme::BODY)].spacing(5);
+    if let Some(id)=a.rx.patient_id{
+        let name=a.patients.iter().find(|p|p.id==id).and_then(|p|p.name.as_deref()).unwrap_or("Nom non renseigné");
+        section=section.push(row![text(name).width(Length::Fill),controls::action_kind("Changer","edit",a.dark,ActionKind::Secondary).on_press(Message::ClearOrderPatient)].align_y(iced::Alignment::Center));
+    }else if !a.rx.new_patient_name.is_empty(){
+        section=section.push(row![text(format!("{} · créé avec la commande",a.rx.new_patient_name)).width(Length::Fill),controls::action_kind("Modifier","edit",a.dark,ActionKind::Secondary).on_press(Message::ClearOrderPatient)].align_y(iced::Alignment::Center));
+    }else{
+        section=section.push(controls::field("Nom ou référence patient",&a.rx.patient_search).on_input(Message::PatientSearch));
+        let query=a.rx.patient_search.trim().to_lowercase();
+        if !query.is_empty(){
+            let candidates=a.patients.iter().filter(|p|{
+                p.name.as_deref().is_some_and(|name|name.to_lowercase().contains(&query))||
+                a.patient_aliases.iter().any(|alias|alias.patient_id==p.id&&alias.reference.to_lowercase().contains(&query))
+            }).take(5);
+            let mut count=0usize;
+            for patient in candidates{
+                count+=1;
+                let name=patient.name.as_deref().unwrap_or("Nom non renseigné");
+                let aliases=a.patient_aliases.iter().filter(|v|v.patient_id==patient.id).count();
+                section=section.push(button(row![text(name).width(Length::Fill),text(format!("{aliases} référence(s)")).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)).width(Length::Fill).style(theme::secondary).on_press(Message::SelectOrderPatient(patient.id)));
+            }
+            if count==0{
+                section=section.push(button(text(format!("Créer « {} » avec la commande",a.rx.patient_search.trim()))).width(Length::Fill).style(theme::secondary).on_press(Message::CreateOrderPatient));
+            }
+        }
+    }
+    section=section.push(text("Une nouvelle identité est enregistrée uniquement avec la commande. La référence ci-dessous reste propre au dentiste.").size(theme::CAPTION));
+    section.into()
+}
+
 fn unit_panel(a:&App)->Element<'_,Message>{
     let selected=dc::selected_teeth(&a.rx.teeth);
     let mut body=column![text("Détails par dent").size(18),text("Un bridge correspond à une prothèse ; les dents de ce groupe peuvent avoir des rôles et teintes distincts.").size(12)].spacing(8);
@@ -182,7 +216,8 @@ fn administrative(a:&App)->iced::widget::Column<'_,Message>{
     left=left.push(controls::labelled("Technicien responsable",responsible_field(a)));
     if a.rx.editor.is_new_order(){
         left=left.push(controls::labelled("Dentiste",super::components::dentist_picker(a,a.rx.dentist,Message::Dentist)))
-            .push(controls::labelled("Référence patient",controls::field("Code du cabinet",&a.rx.patient_ref).on_input(Message::PatientRef)))
+            .push(patient_selection(a))
+            .push(controls::labelled("Référence chez ce dentiste",controls::field("Code du cabinet",&a.rx.patient_ref).on_input(Message::PatientRef)))
             .push(super::date_field::field(a,crate::calendar::Target::Reception))
             .push(super::date_field::field(a,crate::calendar::Target::Order))
             .push(controls::labelled("Observations administratives",controls::field("Facultatif",&a.rx.notes).on_input(Message::Notes)))

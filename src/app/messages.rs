@@ -13,6 +13,7 @@ impl std::fmt::Display for StockFilter{
 pub(crate) enum Message {
     WindowResized(f32),
     DossierDentist(i64), DossierPatient(String), DossierOrder(i64), DossierTab(super::state::CaseTab),
+    PatientSearch(String), SelectOrderPatient(i64), CreateOrderPatient, ClearOrderPatient,
     ReviewCadCatalogue, CadCatalogueReviewed(u64,Result<Option<(crate::integrations::catalogue::inventory_mapping::CatalogueReview,Vec<crate::database::CadStockChoice>)>,String>),
     CadMappingWork(String), CadMappingMaterial(String), CadMappingStock(crate::database::CadStockChoice), CadMappingEvidence(String), SaveCadMapping, ClearCadMapping,
     RequestCadLaunch(usize), ConfirmCadLaunch, CancelCadLaunch,
