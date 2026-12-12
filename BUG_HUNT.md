@@ -23,6 +23,10 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-002 | Dossiers / À classer | Missing visible action | High | Local fix reported; verification pending |
 | BH-003 | Dossiers / À classer | Workspace layout and contextual preview | High | Open |
 | BH-004 | Application-wide | Action placement and information density | Medium | Open |
+| BH-005 | Embedded viewer / NovaViewer | Inconsistent viewer interaction and chrome | High | Open |
+| BH-006 | Digital previews | Excessive permanent technical/help text | Medium | Open |
+| BH-007 | À classer / linked files | Preview disrupts list position | High | Open |
+| BH-008 | À classer / PDF | Missing PDF rendering | High | Open |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -155,4 +159,91 @@ Append new findings below using the same structure: **ID · area · observed beh
 
 **Status:** Open; inbox observation confirmed visually, broader application-wide extent reported by user and not yet audited.
 
-<!-- Append BH-005 here. -->
+## BH-005 — Unify embedded 3D viewer and standalone NovaViewer interaction
+
+**Observed in 1.4.187 (12 December 2026):** The embedded mesh viewer in À classer has a separate heading, duplicate close controls, permanent toolbar/dropdown rows above the canvas and mouse/touch instructions below it. The standalone utility has a different presentation with a floating dock and menus.
+
+**Source evidence at baseline:** `src/ui/view.rs::mesh_controls` builds the shared dossier/inbox presentation using `mesh_viewer::toolbar::controls`, a fixed 400-unit non-expanded viewport, separate header and permanent help. `src/viewer_utility.rs::view` builds its own floating dock, contextual menus and model/settings overlays using `mesh_viewer::toolbar::dock_items`, shared GPU ModelView and related primitives. `src/mesh_viewer/toolbar.rs` already contains shared tool/event/viewport functions. Thus the rendering engine and some tool primitives are shared, but presentation and interaction layout are not identical.
+
+### Requested correction
+
+- Reuse the standalone NovaViewer interaction design in the embedded context: floating compact dock, view/projection/rotation menus, contextual tools, expandable viewport and on-demand model/options panels as appropriate. Adapt control density to the available pane width rather than copying the entire standalone window.
+- Extract/reuse a common viewer presentation component and tool semantics incrementally from the existing modules, with host-specific messages, callbacks and capability options. Do not fork the renderer, create another crate, rewrite the GPU subsystem or duplicate standalone file opening inside the inbox.
+- Keep host-specific features distinct: standalone Open/Add model/settings as applicable; embedded viewer only authorized selected asset(s), expansion and explicit permitted open-in-NovaViewer handoff. Preserve stable owner/asset/session IDs, asynchronous completion guards and immutable original assets. Do not expand role access or permit arbitrary external file selection within an order merely for UI parity.
+- Keep one meaningful close action per preview, one expand control, consistent camera/gesture behavior, semantic icons and adaptive floating controls. Remove the redundant viewer heading if the host already identifies the preview.
+
+### Acceptance criteria
+
+- [ ] The same supported mesh displays equivalent core controls and interaction semantics in standalone, À classer, linked files and expanded mode, with intentional host-specific capability differences.
+- [ ] Floating controls and menus remain accessible at narrow and wide sizes and do not obscure important model areas unnecessarily; viewport uses available space.
+- [ ] Existing rotation, projection, zoom, fit, orientation cube, display modes, sections, measurement, integrity inspection, supported textures/curves and authorized multi-model workflows remain functional.
+- [ ] Close/expand, navigation and switching models preserve session/owner checks and clear stale work correctly; no duplicate model load or changed source files.
+- [ ] Standalone Open/Add and floating model/settings workflows remain intact.
+
+**Status:** Open; structural inconsistency confirmed in remote baseline source. Fix not implemented.
+
+## BH-006 — Move technical metadata and help out of permanent preview chrome
+
+**Observed in 1.4.187:** Mesh preview shows a long paragraph combining classification suggestion, limitations on inferred identity/prescription, vertex/triangle counts, unknown units and indicative rendering, plus three permanent lines of mouse/touch and measurement help. This takes valuable viewport space; operator reports the text is unlikely to be read.
+
+**Source evidence:** `src/digital_storage.rs::preview_asset` constructs a verbose generic detail string and `preview_with_mesh` appends mesh statistics/units. `src/ui/view.rs::digital_inbox` and `src/ui/pages/workspace.rs` display that detail as caption text; `src/ui/view.rs::mesh_controls` appends permanent gesture and non-metrological notices.
+
+### Requested correction
+
+- Use concise file name/type/status and essential context in the normal preview. Put vertex/triangle counts, technical recognition rationale, file size, units and similar metadata in an optional information/details panel or contextual tooltip. Reuse shared details presentation rather than duplicate strings across hosts.
+- Move mouse/touch interaction instructions into an accessible help action, tooltips or a dismissible first-use hint. Avoid repeating help on every model.
+- Retain meaningful safety and error information at the point of action. Unknown units/measurement limitations must be conspicuous when measuring or interpreting dimensions; unverified alignment when comparing models; unsupported features, format/texture failures and uncertain routing when relevant. Explicit identity/association confirmation remains required. Do not suppress warnings merely to make the view cleaner.
+- Use concise French copy and progressive disclosure, prioritizing the document/image/model itself over explanatory paragraphs.
+
+### Acceptance criteria
+
+- [ ] Normal mesh preview is substantially cleaner and the canvas uses the freed space.
+- [ ] Technical details and interaction help remain discoverable without leaving the preview; keyboard/accessibility behavior remains intact.
+- [ ] Unverified identity/units/alignment, unsupported data and meaningful failures remain accurately communicated in context, with no misleading clinical or metrological claims.
+
+**Status:** Open; observed usability improvement, source locations confirmed.
+
+## BH-007 — Preview selection must not move files or interrupt browsing
+
+**Observed in 1.4.187:** Clicking Aperçu appears to move the chosen file to the first position of À classer. Operator loses the original browsing context.
+
+**Source evidence:** `src/ui/view.rs::digital_inbox` inserts the selected preview card into the column before iterating through `a.digital_assets`. The actual file iteration order is unchanged by that rendering block; the selected preview is displayed above the existing list. The visual jump is therefore explained by prepending the preview, not by confirmed database reordering. Linked-file presentation in `src/ui/pages/workspace.rs` also prepends a preview panel before file rows; verify whether the same behavior is disruptive there.
+
+### Requested correction
+
+- Integrate with BH-003: selecting a file updates the adjacent contextual preview, never inserts a duplicate oversized preview card ahead of the rows.
+- Preserve the file list's stable sort order, filters, selected row, pagination and scroll position when previewing/switching/closing files. Only intentional sort/filter changes or file mutations should change order/membership.
+- Clear stale selections when the selected asset is removed or no longer accessible; guard async preview completions by asset, session and selection identity. Avoid jumping to the top except when explicitly requested or required by a new list context.
+
+### Acceptance criteria
+
+- [ ] With at least five mixed-format files, scroll to a non-first row and preview it; the list remains in the same order and position, with that row selected.
+- [ ] Switching between previews or closing the preview does not prepend duplicate entries, shift the list or reset filters/pagination unnecessarily.
+- [ ] Association/removal and role/session changes update list membership correctly without displaying stale or unauthorized content.
+
+**Status:** Open; presentation-level cause confirmed in baseline source. Actual database reordering not established. Address together with BH-003 rather than duplicate implementation.
+
+## BH-008 — Render imported PDF documents inside À classer
+
+**Observed in 1.4.187:** Operator reports that PDF preview in À classer does not work. Exact runtime failure mode has not been supplied; do not assume a corrupt PDF or a broken Windows renderer.
+
+**Source evidence:** `src/app/update.rs` handles PreviewDigitalAsset/PreviewLinkedAsset by calling `digital_storage::preview_inbox` or `preview_linked`. The resulting AssetPreview has image/mesh presentation; `src/ui/view.rs::digital_inbox` renders only metadata, images and meshes, not a PDF pane. A separate native Windows PDF subsystem already exists in `src/pdf_viewer.rs`, `src/ui/pdf_pane.rs` and `src/app/pdf.rs`. This indicates missing integration of PDF rendering in the digital-preview path rather than evidence that the underlying WinRT PDF renderer is defective. Check linked-file preview for the same missing wiring.
+
+### Requested correction
+
+- Integrate authorized imported PDF assets into the contextual preview pane proposed in BH-003, reusing the existing native PDF rendering and appropriate shared controls instead of a new PDF engine or mandatory external viewer.
+- Resolve the managed payload through existing authenticated inbox/linked payload resolution, path/integrity checks and explicit asset identity. Managed payload paths may lack a PDF suffix; verify native loading compatibility and use a safe bounded session-owned copy only if necessary. Do not pass an arbitrary source path or bypass storage validation.
+- Render asynchronously with loading state, first page, page navigation, fit/zoom and appropriate expand/open-in-default-app fallback. Avoid showing unrelated generated-document controls (e.g. label print sizing) in a simple imported-document preview unless relevant and authorized.
+- Retain native PDF size/page/render limits and session/owner checks; guard stale rendering and cleanup any temporary copies. Do not persist rendered thumbnails or export patient data without existing authorization. Provide clear errors for malformed, protected, missing or unsupported PDFs.
+
+### Acceptance criteria
+
+- [ ] Import a valid fictitious single-page PDF into À classer; selection displays its actual page in the right preview pane.
+- [ ] Multi-page PDFs support page navigation and fit/zoom; switching to another file or closing the pane cannot reveal stale pages.
+- [ ] Corrupt, password-protected, oversized and unavailable PDFs fail gracefully with actionable feedback and permitted fallback.
+- [ ] Repeat with linked dossier PDFs; generated invoices/labels and existing print/export workflows remain unchanged.
+- [ ] Permission changes, removal and association during an outstanding render cannot disclose unauthorized content or leave unmanaged sensitive copies. Original file and managed asset remain unchanged.
+
+**Status:** Open; missing presentation integration confirmed in baseline source, Windows runtime failure details and eventual fix require manual acceptance.
+
+<!-- Append BH-009 here. -->
