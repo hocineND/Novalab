@@ -13,7 +13,7 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
     match order{
         None=>a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==id),
         Some(order)=>{
-            let selected=match a.page{Page::Orders|Page::Dossiers=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+            let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
             selected==Some(order)&&a.digital_order==Some(order)&&a.digital_linked.iter().any(|f|f.id==id)
         }
     }
@@ -250,7 +250,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     }
     if let Message::ExportTechnicalReference(order)=&msg{
         if a.digital_job.is_some()||a.backup_job.is_some()||a.update_busy||a.documents.case_job.is_some()||a.rx.editor.is_open(){return Task::none();}
-        let selected=match a.page{Page::Orders|Page::Dossiers=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+        let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
         if selected!=Some(*order){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         if !matches!(account.role,Role::Admin|Role::Technician)||!auth::current(&db,account.id).is_ok_and(|new|new.role==account.role&&new.session_version==account.session_version){return Task::none();}
@@ -537,7 +537,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Transfert interrompu.".into()))},move|result|Message::BlenderHandoffFinished(token,result));
     }
     if let Message::ExportLinkedAsset(order,asset)=&msg{
-        let selected=match a.page{Page::Orders|Page::Dossiers=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+        let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
         if !a.account.as_ref().is_some_and(|user|super::permissions::page_allowed(user.role,a.page)){return Task::none();}
         if selected!=Some(*order)||a.digital_order!=Some(*order)||!a.digital_linked.iter().any(|f|f.id==*asset)||a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
@@ -593,7 +593,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             }
             if a.rx.editor.is_open()||a.production.editor.is_open(){a.message="Terminez la saisie avant d’importer des fichiers.".into();return Task::none();}
             if a.digital_drop.is_empty(){
-                let order=match a.page{Page::Orders|Page::Dossiers=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+                let order=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
                 a.digital_drop_order=match order{Some(id)=>match database::order_reference(db,id){Ok(reference)=>Some((id,reference)),Err(_)=>{a.message="Commande indisponible.".into();return Task::none();}},None=>None};
                 a.digital_error.clear();
             }
@@ -973,7 +973,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if destination==Page::Deliveries&&!items.iter().any(|p|p.stage=="prete"){a.message="Aucune prothèse prête à livrer.".into();return;}
             leave_workspace(a);a.page=destination;a.search=found.reference.clone();a.filter=if destination==Page::Deliveries{super::OrderFilter::Ready}else{super::OrderFilter::All};a.show_cancelled_orders=false;
             if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);super::navigation::select_case_order(a,order,super::state::CaseTab::Production);}
-            else{a.inspected_order=Some(order);super::navigation::select_case_order(a,order,if destination==Page::Orders{super::state::CaseTab::Prescription}else{super::state::CaseTab::Summary});}
+            else{a.inspected_order=Some(order);a.inspected_prostheses=items;super::navigation::select_case_order(a,order,if destination==Page::Orders{super::state::CaseTab::Prescription}else{super::state::CaseTab::Summary});}
             a.case.restoration=prosthesis;
             if let Err(e)=refresh(a){a.message=e.to_string();return;}
             if destination==Page::Production{a.production.detail_id=prosthesis;}
@@ -1002,7 +1002,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::OpenDelivery(order)=>{
             if role!=Role::Admin||a.page!=Page::Production||a.production.order!=Some(order)||!can_leave_editor(a){return;}
-            leave_workspace(a);a.page=Page::Deliveries;a.filter=super::OrderFilter::Ready;a.inspected_order=Some(order);super::navigation::select_case_order(a,order,super::state::CaseTab::Summary);
+            let items=match database::load_prostheses(p,order){Ok(items)=>items,Err(e)=>{a.message=e.to_string();return;}};
+            leave_workspace(a);a.page=Page::Deliveries;a.filter=super::OrderFilter::Ready;a.inspected_order=Some(order);a.inspected_prostheses=items;super::navigation::select_case_order(a,order,super::state::CaseTab::Summary);
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },
         Message::ConfirmDelivery(order,prosthesis)=>{
@@ -1019,7 +1020,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::InspectOrder(id)=>{
             if !matches!(a.page,Page::Orders|Page::Deliveries)||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.documents.case_job.is_some(){return;}
             if !a.orders.iter().any(|o|o.id==id){return;}
-            match database::load_prostheses(p,id){Ok(items)=>{if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();super::navigation::select_case_order(a,id,super::state::CaseTab::Prescription);},Err(e)=>a.message=e.to_string()}
+            match database::load_prostheses(p,id){Ok(items)=>{if a.inspected_order!=Some(id){a.documents.pdf=None;}a.inspected_order=Some(id);a.inspected_prostheses=items;a.inspected_step=None;a.inspected_history.clear();a.documents.case_order=None;a.documents.case_folder=None;a.documents.case_entries.clear();a.documents.case_source.clear();super::navigation::select_case_order(a,id,if a.page==Page::Deliveries{super::state::CaseTab::Summary}else{super::state::CaseTab::Prescription});},Err(e)=>a.message=e.to_string()}
         },
         Message::CloseOrderInspection=>{
             if a.documents.case_job.is_some(){a.message="Import en cours.".into();return;}
@@ -1068,7 +1069,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::DossierDentist(id)=>{if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.dentist_id==id){super::navigation::clear_dossier_selection(a);a.dossier_dentist=Some(id);a.dossier_patient=None;}},
         Message::DossierPatient(patient)=>{if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|Some(o.dentist_id)==a.dossier_dentist&&o.patient_ref==patient&&!patient.trim().is_empty()){super::navigation::clear_dossier_selection(a);a.dossier_patient=Some(patient);}},
         Message::DossierOrder(id)=>{let dossier_path=p.clone();if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.id==id&&Some(o.dentist_id)==a.dossier_dentist&&a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)){match database::load_prostheses(&dossier_path,id){Ok(items)=>{super::navigation::clear_dossier_selection(a);super::navigation::select_case_order(a,id,super::state::CaseTab::Summary);a.inspected_order=Some(id);a.inspected_prostheses=items;},Err(e)=>a.message=e.to_string()}}},
-        Message::DossierTab(tab)=>{let selected=match a.page{Page::Orders|Page::Dossiers=>a.inspected_order,Page::Production=>a.production.order,_=>None};if matches!(a.page,Page::Orders|Page::Dossiers|Page::Production)&&a.case.order==selected&&a.case.order.is_some(){a.case.tab=tab;if tab==super::state::CaseTab::Files{if let Some(actor)=a.account.as_ref(){match database::linked_assets(p,actor,a.case.order.unwrap()){Ok(files)=>{a.digital_order=a.case.order;a.digital_linked=files;a.documents.case_order=a.case.order;reload_case(a);},Err(e)=>a.message=e}}}else{a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;}}},
+        Message::DossierTab(tab)=>{let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};if matches!(a.page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries)&&a.case.order==selected&&a.case.order.is_some(){a.case.tab=tab;if tab==super::state::CaseTab::Files{if let Some(actor)=a.account.as_ref(){match database::linked_assets(p,actor,a.case.order.unwrap()){Ok(files)=>{a.digital_order=a.case.order;a.digital_linked=files;a.documents.case_order=a.case.order;reload_case(a);},Err(e)=>a.message=e}}}else{a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;}}},
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
@@ -1083,16 +1084,11 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                     if found.status=="cancelled"{a.message="Commande annulée : réactivation requise.".into();return;}
                     let destination=match a.page{Page::Orders|Page::Production|Page::Deliveries=>a.page,_ if role==Role::Secretary=>Page::Orders,_=>Page::Production};
                     if !super::permissions::page_allowed(role,destination){return;}
-                    if destination==Page::Deliveries{
-                        match database::load_prostheses(&db,order){
-                            Ok(items) if items.iter().any(|p|matches!(p.stage.as_str(),"prete"|"livree"))=>{},
-                            Ok(_)=>{a.message="Aucune prothèse prête ou livrée pour cette commande.".into();return;},
-                            Err(e)=>{a.message=e.to_string();return;}
-                        }
-                    }
+                    let inspected_items=if destination==Page::Production{None}else{match database::load_prostheses(&db,order){Ok(items)=>Some(items),Err(e)=>{a.message=e.to_string();return;}}};
+                    if destination==Page::Deliveries&&!inspected_items.as_ref().is_some_and(|items|items.iter().any(|p|matches!(p.stage.as_str(),"prete"|"livree"))){a.message="Aucune prothèse prête ou livrée pour cette commande.".into();return;}
                     leave_workspace(a);a.page=destination;a.search=reference;
                     if destination==Page::Production{a.production.order=Some(order);a.production.revised_due=crate::order_tools::display_date(&found.due);super::navigation::select_case_order(a,order,super::state::CaseTab::Production);}
-                    else{a.inspected_order=Some(order);a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;super::navigation::select_case_order(a,order,if destination==Page::Orders{super::state::CaseTab::Prescription}else{super::state::CaseTab::Summary});}
+                    else{a.inspected_order=Some(order);a.inspected_prostheses=inspected_items.unwrap_or_default();a.filter=super::OrderFilter::All;a.show_cancelled_orders=false;super::navigation::select_case_order(a,order,if destination==Page::Orders{super::state::CaseTab::Prescription}else{super::state::CaseTab::Summary});}
                     match refresh(a){Ok(())=>a.message="Commande retrouvée.".into(),Err(e)=>a.message=e.to_string()}
                 },
                 Err(rusqlite::Error::QueryReturnedNoRows)=>a.message="Aucune commande ne correspond à cette référence.".into(),
@@ -1318,7 +1314,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::ShowLinkedAssets(order)=>{
             a.revision_source=None;a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;
-            let selected=match a.page{Page::Orders|Page::Dossiers=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+            let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
             if selected==Some(order){if let Some(account)=a.account.as_ref(){match database::linked_assets(p,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(e)=>{a.digital_order=None;a.digital_linked.clear();a.message=e;}}}if a.digital_order==Some(order){a.documents.case_order=Some(order);reload_case(a);}}
         },
         Message::CloseLinkedAssets=>{a.revision_source=None;a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;a.digital_linked.clear();},

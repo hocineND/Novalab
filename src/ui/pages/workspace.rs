@@ -764,16 +764,21 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         let mut card=registry_header(header,expanded,a.dark,Some(if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)}));
         if expanded{
-            for p in items{
-                let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
-                    column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
-                    crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26),
-                    management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
-                ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-                if p.stage=="prete"&&admin{line=line.push(controls::action_kind("Confirmer la remise","check",a.dark,ActionKind::Primary).on_press(Message::ConfirmDelivery(o.id,p.id)));}
-                card=card.push(iced::widget::horizontal_rule(1)).push(line);
+            use crate::app::state::CaseTab;
+            let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{ActionKind::Primary}else{ActionKind::Secondary}).on_press(Message::DossierTab(tab));
+            card=card.push(row![tab_button("Livraison","truck",CaseTab::Summary),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
+            if a.case.tab==CaseTab::Files{card=card.push(linked_panel(a,o.id,&a.inspected_prostheses));}
+            else{for p in items{
+                    let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
+                        column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+                        crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26),
+                        management_status(database::stage_label(&p.stage),if matches!(p.stage.as_str(),"prete"|"livree"){theme::Tone::Success}else{theme::Tone::Neutral})
+                    ].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+                    if p.stage=="prete"&&admin{line=line.push(controls::action_kind("Confirmer la remise","check",a.dark,ActionKind::Primary).on_press(Message::ConfirmDelivery(o.id,p.id)));}
+                    card=card.push(iced::widget::horizontal_rule(1)).push(line);
+                }
+                if !admin&&count>0{card=card.push(text("La confirmation de remise est réservée à l’administrateur.").size(theme::CAPTION));}
             }
-            if !admin&&count>0{card=card.push(text("La confirmation de remise est réservée à l’administrateur.").size(theme::CAPTION));}
         }
         body=body.push(container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
@@ -835,7 +840,7 @@ impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Format
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    let embedded=matches!(a.page,crate::Page::Orders|crate::Page::Dossiers|crate::Page::Production)&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
+    let embedded=matches!(a.page,crate::Page::Orders|crate::Page::Dossiers|crate::Page::Production|crate::Page::Deliveries)&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
     let open=a.digital_order==Some(order);
     let mut content=if embedded{column![].spacing(theme::SPACE)}else{column![row![text("Dossier numérique").size(theme::HEADING).width(Length::Fill),controls::action_kind(if open{"Masquer"}else{"Afficher"},"folder",a.dark,ActionKind::Secondary).on_press(if open{Message::CloseLinkedAssets}else{Message::ShowLinkedAssets(order)})].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(theme::SPACE)};
     if open{
