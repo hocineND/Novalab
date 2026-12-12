@@ -745,7 +745,8 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let month_valid=crate::month_valid(&a.finance_month);
     body=body.push(tabs).push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FinanceMonth),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press_maybe(month_valid.then_some(Message::Refresh))].spacing(8));
     if !month_valid{body=body.push(text("Période invalide : utilisez AAAA-MM, par exemple 2026-12.").size(theme::CAPTION));}
-    if a.finance_tab==0{return body
+    if a.finance_tab==0{
+        let mut overview=body
         .push(text("Facturation et trésorerie — période sélectionnée").size(20))
         .push(row![metric("Facturé",money(f.billed)),metric("Encaissé",money(f.received))].spacing(8))
         .push(row![metric("Solde actuel des factures clients",money(f.outstanding)),metric("Reste dû aux fournisseurs",money(f.supplier_outstanding))].spacing(8))
@@ -755,9 +756,17 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(metric("Flux net de trésorerie",f.received.checked_sub(f.refunded).and_then(|v|v.checked_sub(f.expenses)).and_then(|v|v.checked_sub(f.supplier_paid)).map(money).unwrap_or_else(||"Hors limites".into())))
         .push(text("Flux net = encaissements − remboursements − dépenses − règlements fournisseurs de la période. Les obligations ouvertes sont un solde actuel ; ce n’est pas le bénéfice comptable.").size(12))
         .push(crate::ui::controls::action("Exporter le journal de trésorerie (CSV non fiscal)","download",a.dark,false).on_press_maybe(month_valid.then_some(Message::ExportCashflowCsv)))
+        .push(text("Mouvements récents de la période").size(20));
+        if f.recent_cashflow.is_empty(){overview=overview.push(crate::ui::controls::empty_state("Aucun mouvement","Aucun encaissement ou décaissement pour cette période."));}
+        for entry in &f.recent_cashflow{
+            let amount=if entry.inflow>0{format!("+{}",money(entry.inflow))}else if entry.outflow>0{format!("−{}",money(entry.outflow))}else{"Aucun mouvement".into()};
+            overview=overview.push(management_row(row![column![text(format!("{} · {}",entry.kind,entry.party)).size(14),text(format!("{} · {}{}",entry.date,entry.method,if entry.reference.is_empty(){String::new()}else{format!(" · {}",entry.reference)})).size(12)].width(Length::Fill),text(amount),text(&entry.status).size(12)].spacing(8)));
+        }
+        return overview
         .push(text("Commandes livrées — situation actuelle").size(20))
         .push(row![metric("Prêtes à facturer",money(f.pending_billing)),metric("Commandes à régulariser",f.blocked_orders.to_string())].spacing(8))
-        .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)));}
+        .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)));
+    }
     if a.finance_tab==1{
         let g=&f.comparison;
         let show=|v:Option<i64>|v.map(money).unwrap_or_else(||"Non disponible".into());

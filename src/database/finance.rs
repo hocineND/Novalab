@@ -640,23 +640,28 @@ pub fn expenses_csv(expenses:&[Expense])->String{
     }
     csv
 }
-pub fn cashflow_csv(path:&Path,month:&str)->SqlResult<String>{
-    if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
-    let c=open(path)?;
-    let mut q=c.prepare("SELECT event_date,direction,kind,party,method,reference,inflow,outflow,status FROM (
+#[derive(Debug,Clone)]
+pub struct CashflowEntry{pub date:String,pub direction:String,pub kind:String,pub party:String,pub method:String,pub reference:String,pub inflow:i64,pub outflow:i64,pub status:String}
+const CASHFLOW_QUERY:&str="SELECT event_date,direction,kind,party,method,reference,inflow,outflow,status FROM (
         SELECT COALESCE(NULLIF(r.transaction_date,''),date(r.created_at,'localtime')) AS event_date,'Entrée' AS direction,'Encaissement client' AS kind,d.name AS party,r.method,r.reference,r.amount_minor AS inflow,0 AS outflow,'Enregistré' AS status FROM customer_receipts r JOIN dentists d ON d.id=r.dentist_id
         UNION ALL SELECT CASE WHEN length(p.paid_on)=10 THEN p.paid_on ELSE date(p.paid_on,'localtime') END,'Entrée','Encaissement historique',d.name,p.method,p.reference,p.amount_minor,0,'Enregistré' FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN orders o ON o.id=i.order_id JOIN dentists d ON d.id=o.dentist_id WHERE p.receipt_id IS NULL
         UNION ALL SELECT COALESCE(NULLIF(r.transaction_date,''),date(r.created_at,'localtime')),'Sortie','Remboursement client',d.name,r.method,r.reference,0,r.amount_minor,'Enregistré' FROM advance_refunds r JOIN dentists d ON d.id=r.dentist_id
         UNION ALL SELECT e.spent_on,'Sortie','Dépense',e.category,'','',0,e.amount_minor,'Enregistré' FROM expenses e
         UNION ALL SELECT s.paid_on,'Sortie','Règlement fournisseur',v.name,s.method,s.reference,0,CASE WHEN s.voided_at IS NULL THEN s.amount_minor ELSE 0 END,CASE WHEN s.voided_at IS NULL THEN 'Enregistré' ELSE 'Annulé (corrigé)' END FROM supplier_settlements s JOIN supplier_obligations o ON o.id=s.obligation_id JOIN stock_suppliers v ON v.id=o.supplier_id
-    ) WHERE ?1='' OR substr(event_date,1,7)=?1 ORDER BY event_date DESC,kind,party")?;
-    let rows=q.query_map([month],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,i64>(7)?,r.get::<_,String>(8)?)))?;
+    ) WHERE ?1='' OR substr(event_date,1,7)=?1 ORDER BY event_date DESC,kind,party LIMIT ?2";
+fn cashflow_rows(c:&rusqlite::Connection,month:&str,limit:i64)->SqlResult<Vec<CashflowEntry>>{
+    if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
+    let mut q=c.prepare(CASHFLOW_QUERY)?;
+    let rows=q.query_map(params![month,limit],|r|Ok(CashflowEntry{date:r.get(0)?,direction:r.get(1)?,kind:r.get(2)?,party:r.get(3)?,method:r.get(4)?,reference:r.get(5)?,inflow:r.get(6)?,outflow:r.get(7)?,status:r.get(8)?}))?;
+    rows.collect()
+}
+pub fn cashflow_csv(path:&Path,month:&str)->SqlResult<String>{
+    let c=open(path)?;let rows=cashflow_rows(&c,month,i64::MAX)?;
     let mut csv=String::from("\u{feff}\"Date\";\"Sens\";\"Type\";\"Tiers / catégorie\";\"Mode\";\"Référence\";\"Entrée (DA)\";\"Sortie (DA)\";\"État\"\r\n");
     fn cell(value:&str)->String{let safe=if value.trim_start().chars().next().is_some_and(|c|matches!(c,'='|'+'|'-'|'@')){format!("'{value}")}else{value.to_owned()};format!("\"{}\"",safe.replace('"',"\"\""))}
     fn amount(value:i64)->String{format!("{},{:02}",value/100,value%100)}
     for row in rows{
-        let (date,direction,kind,party,method,reference,inflow,outflow,status)=row?;
-        let fields=[date,direction,kind,party,method,reference,if inflow==0{String::new()}else{amount(inflow)},if outflow==0{String::new()}else{amount(outflow)},status];
+        let fields=[row.date,row.direction,row.kind,row.party,row.method,row.reference,if row.inflow==0{String::new()}else{amount(row.inflow)},if row.outflow==0{String::new()}else{amount(row.outflow)},row.status];
         csv.push_str(&fields.iter().map(|field|cell(field)).collect::<Vec<_>>().join(";"));csv.push_str("\r\n");
     }
     Ok(csv)
@@ -754,7 +759,7 @@ fn profit_lines(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<ProfitLine>>{
     rows.collect()
 }
 #[derive(Debug,Clone,Default)]
-pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub supplier_paid:i64,pub supplier_outstanding:i64,pub supplier_overdue:i64,pub supplier_overdue_count:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
+pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub supplier_paid:i64,pub supplier_outstanding:i64,pub supplier_overdue:i64,pub supplier_overdue_count:i64,pub recent_cashflow:Vec<CashflowEntry>,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
     let c=open(path)?;
@@ -766,6 +771,7 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let supplier_paid:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM supplier_settlements WHERE voided_at IS NULL AND (?1='' OR substr(paid_on,1,7)=?1)",[month],|r|r.get(0))?;
     let supplier_outstanding:i64=c.query_row("SELECT COALESCE(SUM(o.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0)),0) FROM supplier_obligations o WHERE o.voided_at IS NULL",[],|r|r.get(0))?;
     let (supplier_overdue,supplier_overdue_count):(i64,i64)=c.query_row("SELECT COALESCE(SUM(o.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0)),0),COUNT(*) FROM supplier_obligations o WHERE o.voided_at IS NULL AND o.due_on<>'' AND o.due_on<date('now','localtime') AND o.total_minor>COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0)",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let recent_cashflow=cashflow_rows(&c,month,20)?;
     // Pending billing is a current queue, independent of the invoice month filter.
     let pending=invoice_candidates(path)?;
     let blocked_orders=pending.iter().filter(|v|v.blocker.is_some()).count();
@@ -781,7 +787,7 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let reviewed_actual_cost=comparison.verified_cost;
     let reviewed_actual_sales=comparison.verified_sale;
     let reviewed_actual_lines=i64::try_from(comparison.verified).map_err(|_|rusqlite::Error::InvalidQuery)?;
-    Ok(Finance{billed,received,refunded,outstanding,expenses,supplier_paid,supplier_outstanding,supplier_overdue,supplier_overdue_count,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
+    Ok(Finance{billed,received,refunded,outstanding,expenses,supplier_paid,supplier_outstanding,supplier_overdue,supplier_overdue_count,recent_cashflow,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
 }
 
 #[cfg(test)]mod numbering_tests{
