@@ -13,6 +13,8 @@ mod lifecycle;
 pub use lifecycle::*;
 mod clients;
 pub use clients::*;
+mod patients;
+pub use patients::*;
 mod production;
 pub use production::*;
 mod finance;

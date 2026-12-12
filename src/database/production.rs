@@ -7,7 +7,7 @@ pub struct Order {
     pub id: i64,
     pub reference: String,
     pub dentist: String,
-    pub dentist_id:i64,pub received:String,pub notes:String,pub patient_ref:String,
+    pub dentist_id:i64,pub patient_id:Option<i64>,pub received:String,pub notes:String,pub patient_ref:String,
     pub due: String,
     pub status: String,
     pub overdue: bool,
@@ -53,8 +53,8 @@ pub fn order_id_by_reference(path:&Path,reference:&str)->SqlResult<i64>{open(pat
 
 pub fn load_orders(path: &Path) -> SqlResult<Vec<Order>> {
     let c = open(path)?;
-    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN o.cancelled=1 THEN 'cancelled' WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, o.cancelled=0 AND COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), o.cancelled=0 AND COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0),o.dentist_id,o.received_on,o.notes,o.patient_ref FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
-    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?,dentist_id:r.get(9)?,received:r.get(10)?,notes:r.get(11)?,patient_ref:r.get(12)?}))?;
+    let mut s = c.prepare("SELECT o.id,o.reference,d.name,COALESCE(o.due_on,''), CASE WHEN o.cancelled=1 THEN 'cancelled' WHEN COUNT(p.id)=0 THEN 'empty' WHEN SUM(p.stage='livree')=COUNT(p.id) THEN 'delivered' WHEN SUM(p.stage IN ('prete','livree'))=COUNT(p.id) THEN 'ready' ELSE 'active' END, o.cancelled=0 AND COALESCE(o.due_on<date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), o.cancelled=0 AND COALESCE(o.due_on=date('now','localtime'),0) AND (COUNT(p.id)=0 OR SUM(p.stage='livree')<COUNT(p.id)), COUNT(p.id), COALESCE(SUM(p.stage='livree'),0),o.dentist_id,o.received_on,o.notes,o.patient_ref,o.patient_id FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN prostheses p ON p.order_id=o.id GROUP BY o.id ORDER BY o.due_on IS NULL,o.due_on,o.id DESC")?;
+    let rows = s.query_map([], |r| Ok(Order{id:r.get(0)?,reference:r.get(1)?,dentist:r.get(2)?,due:r.get(3)?,status:r.get(4)?,overdue:r.get(5)?,today:r.get(6)?,total:r.get(7)?,delivered:r.get(8)?,dentist_id:r.get(9)?,received:r.get(10)?,notes:r.get(11)?,patient_ref:r.get(12)?,patient_id:r.get(13)?}))?;
     let result = rows.collect();
     result
 }
@@ -130,6 +130,9 @@ pub fn register_order(path:&Path,reference:&str,dentist:i64,received:&str,due:&s
     let mut c=open(path)?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6)",params![reference.trim(),dentist,received,due,notes.trim(),patient.trim()])?;
     let id=tx.last_insert_rowid();
+    if !patient.trim().is_empty(){
+        tx.execute("UPDATE orders SET patient_id=(SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2) WHERE id=?3",params![dentist,patient.trim(),id])?;
+    }
     for item in items{
         insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;
         // Use the inserted prosthesis ID, not a subsequent history row ID.

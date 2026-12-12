@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=58;
+pub const SCHEMA_VERSION:i64=59;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -653,6 +653,10 @@ UPDATE schema_version SET version=22;")?;}
             ALTER TABLE prostheses ADD COLUMN material_structure TEXT NOT NULL DEFAULT '';
             UPDATE schema_version SET version=58;")?;
     }
+    if version <= 58 {
+        super::patients::migrate(&tx)?;
+        tx.execute("UPDATE schema_version SET version=59", [])?;
+    }
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -669,6 +673,7 @@ UPDATE schema_version SET version=22;")?;}
 // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
 pub(crate) fn synthetic_legacy(c:&Connection,target:i64){
     for (v,sql) in [
+        (59,"UPDATE orders SET patient_id=NULL; DROP TABLE external_identity_mappings; DROP INDEX IF EXISTS orders_patient; ALTER TABLE orders DROP COLUMN patient_id; DROP TABLE patient_aliases; DROP TABLE patients;"),
         (58,"ALTER TABLE prostheses DROP COLUMN product_line; ALTER TABLE prostheses DROP COLUMN product_series; ALTER TABLE prostheses DROP COLUMN material_structure;"),
         (57,"DROP TABLE material_recipe_cad_sources;"),
         (56,"DROP TABLE cad_stock_mappings;"),
@@ -745,6 +750,21 @@ mod migration_integrity_tests{
             let after=schema(&c);initialize_connection(&mut c).unwrap();
             assert_eq!(schema(&c),after);assert_eq!(financial_snapshot(&c),before);integrity(&c);
         }
+    }
+    #[test]fn patient_migration_scopes_legacy_references_to_their_dentist(){
+        let mut c=Connection::open_in_memory().unwrap();initialize_connection(&mut c).unwrap();
+        c.execute_batch("INSERT INTO dentists(id,name) VALUES(1,'Dentiste A'),(2,'Dentiste B');
+            INSERT INTO orders(id,reference,dentist_id,received_on,patient_ref) VALUES
+            (1,'PAT-A1',1,'2026-01-01','REF-7'),(2,'PAT-A2',1,'2026-01-02','REF-7'),
+            (3,'PAT-B1',2,'2026-01-03','REF-7'),(4,'PAT-EMPTY',1,'2026-01-04','');").unwrap();
+        synthetic_legacy(&c,58);initialize_connection(&mut c).unwrap();
+        let first:i64=c.query_row("SELECT patient_id FROM orders WHERE id=1",[],|r|r.get(0)).unwrap();
+        let repeat:i64=c.query_row("SELECT patient_id FROM orders WHERE id=2",[],|r|r.get(0)).unwrap();
+        let other:i64=c.query_row("SELECT patient_id FROM orders WHERE id=3",[],|r|r.get(0)).unwrap();
+        let blank:Option<i64>=c.query_row("SELECT patient_id FROM orders WHERE id=4",[],|r|r.get(0)).unwrap();
+        assert_eq!(first,repeat);assert_ne!(first,other);assert_eq!(blank,None);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM patients",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        assert_eq!(c.query_row("SELECT name FROM patients WHERE id=?1",[first],|r|r.get::<_,Option<String>>(0)).unwrap(),None);
     }
     #[test]fn failed_upgrade_rolls_back_earlier_steps(){
         let mut c=Connection::open_in_memory().unwrap();initialize_connection(&mut c).unwrap();

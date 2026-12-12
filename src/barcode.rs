@@ -383,7 +383,7 @@ pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database
     }
     #[test]
     fn long_a4_navette_keeps_every_line_above_the_footer() {
-        let order=crate::database::Order{id:1,reference:"TEST-1".into(),dentist:"Test".into(),dentist_id:1,
+        let order=crate::database::Order{id:1,reference:"TEST-1".into(),dentist:"Test".into(),dentist_id:1,patient_id:None,
             received:"2026-12-09".into(),due:String::new(),notes:"Exemple ".repeat(1200)+"FIN",
             patient_ref:String::new(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};
         let bytes=navette_pdf(&order,&[]).unwrap();
@@ -404,7 +404,7 @@ pub fn export_thermal(db:&Path,o:&crate::database::Order,items:&[crate::database
         assert!(pages.last().unwrap().contains(r"\106\111\116"));
     }
     #[test]fn roll_geometry_and_dates(){
-        let o=crate::database::Order{id:42,reference:"CMD-0042".into(),dentist:"Dr Exemple".into(),dentist_id:1,received:"2026-12-09".into(),due:"2026-12-16".into(),notes:"".into(),patient_ref:"PAT-012".into(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};
+        let o=crate::database::Order{id:42,reference:"CMD-0042".into(),dentist:"Dr Exemple".into(),dentist_id:1,patient_id:None,received:"2026-12-09".into(),due:"2026-12-16".into(),notes:"".into(),patient_ref:"PAT-012".into(),status:"empty".into(),overdue:false,today:false,total:0,delivered:0};
         for (width,points) in [(58,164),(80,227)]{
             let (_,_,stream)=thermal_page(&o,None,width).unwrap();
             assert!(stream.contains("/F2 12 Tf"));
