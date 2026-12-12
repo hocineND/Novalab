@@ -19,8 +19,10 @@ Preserve the working baseline, existing business logic, permissions and database
 
 | ID | Area | Type | Priority | Status |
 |---|---|---|---|---|
-| BH-001 | Dossiers / À classer | Usability and scalability | High | Open |
+| BH-001 | Dossiers / À classer | Usability and scalability | High | Partial local implementation reported |
 | BH-002 | Dossiers / À classer | Missing visible action | High | Local fix reported; verification pending |
+| BH-003 | Dossiers / À classer | Workspace layout and contextual preview | High | Open |
+| BH-004 | Application-wide | Action placement and information density | Medium | Open |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -54,6 +56,10 @@ Reuse existing query and association logic where possible. Use bounded, paginate
 - [ ] Existing order-based and inbox import/retry behavior remains intact.
 
 **Design direction (proposed):** Make the multi-term search pattern reusable in Dossiers, Commandes, Production, NovaStock and NovaDoro over time, with domain-specific fields and permissions. This ticket prioritizes the association selector; it does not authorize a global search rewrite.
+
+### Implementation history
+
+- 2026-12-12: Work reports local commit `1c03b80` replaces the dropdown with compact scrollable selectable result rows and shares the selector with reviewed imports. Multi-term search, ranking, pagination and large-dataset acceptance remain open. Local source is unpublished and unverified; reconcile rather than duplicate this work.
 
 ## BH-002 — Add a clear removal action to À classer
 
@@ -99,4 +105,54 @@ Inspect existing deletion, retention, recovery and audit capabilities before imp
 
 Append new findings below using the same structure: **ID · area · observed behavior · expected behavior · reproduction · priority · acceptance criteria · status · fix history (commit, paths/functions, validation)**. Keep observed defects separate from proposed improvements and unverified suspicions.
 
-<!-- Append BH-003 here. -->
+## BH-003 — Use the available À classer workspace and contextual preview
+
+**Observed in 1.4.187 (12 December 2026):** In a maximized Windows window, the inbox is constrained to the right-hand half of the content area while the center-left is blank. The inbox displays five pending files with tall file cards and an inline association panel. File types include PNG, STL and PDF. This is a layout/usability defect; its source-level cause has not yet been established.
+
+**Reproduction:** Open À classer with several mixed-format pending files at a wide window size; start an association and inspect the occupied workspace. Repeat with no file selected, after cancelling, and after returning from another page.
+
+### Requested interaction
+
+- Inspect the inbox's workspace/container sizing and any split-layout state. Remove the unexplained reserved blank area. Do not solve it simply by stretching the existing oversized cards across the whole window.
+- At wide sizes, use a compact master-detail file browser: searchable/filterable file list on the left of the content workspace (after the main navigation), contextual file preview and relevant details on the right. Use compact rows with file type icon, filename, category, useful metadata and selection state. Reuse shared digital-file preview components where appropriate.
+- Selecting a file should show its preview when supported: image, PDF and native 3D viewer for supported mesh formats. Unsupported/unavailable files show an honest metadata/preview-unavailable state with safe relevant actions. Do not render every file simultaneously. Preserve a clear route to standalone NovaViewer where applicable.
+- Before a file is selected, provide a restrained selection hint in the detail pane or let the file list fill available space. Do not leave an unexplained empty column. On narrow windows, use a responsive list/detail transition with a clear way back; do not require horizontal scrolling.
+- Keep file selection, preview, category changes, removal (BH-002), and destination association (BH-001) coherent. The explicit destination selector must not replace the file list with a giant card or silently associate a selected preview.
+- Independently scroll only the regions that need it. Keep search and context actions accessible. Reuse theme-aware SVG icons and existing layout primitives.
+
+### Acceptance criteria
+
+- [ ] Wide-window inbox uses the content area intentionally; no unexplained blank half remains when a file is selected or association is open.
+- [ ] Selecting different authorized image, PDF and supported mesh files updates the correct preview; unsupported files and failed loads have a clear fallback.
+- [ ] A slow previous preview cannot overwrite the currently selected file's preview; respect existing session, ownership and permission checks and release preview resources when switching/closing.
+- [ ] File search, category filter, selection, cancellation, association and removal still work with the list/detail presentation. Pending count and selection stay consistent when a file leaves the inbox.
+- [ ] Narrow, normal and maximized windows remain usable without permanent unnecessary scrollbars; long names do not push actions offscreen.
+- [ ] Preview does not modify source files or create a new asset or viewer session unrelated to the selected file. Existing file safety and performance limits remain intact.
+
+**Status:** Open; proposed master-detail design based on manual observation. No source fix or runtime validation claimed.
+
+## BH-004 — Align actions by function and reduce oversized UI cards
+
+**Observed in 1.4.187 (12 December 2026):** À classer file cards stack type/category selectors and preview/association buttons at the far left while most of each card is empty. The preview action uses a folder-like icon and the association action an information-like icon in the observed view, rather than clearly communicating their functions. The operator reports the same left-concentrated action placement throughout the application; the precise extent outside the inbox remains to be verified.
+
+**Problem:** Repeated tall cards, poorly differentiated action placement, and excessive empty space reduce information density, increase scanning and scrolling, and obscure which controls operate on a record versus the current workspace.
+
+### Requested interaction
+
+- Establish a consistent, reusable action-placement convention using existing shared row, toolbar, form and detail components; avoid a separate global UI rewrite.
+- In compact list rows, align identifying information toward the leading edge and short contextual actions toward the trailing edge when space permits. Keep category/status controls with related metadata, not on arbitrarily separate full-width rows.
+- Place primary task-completion actions (e.g. save/confirm) at the natural end of their form/dialog, with cancel and secondary actions grouped consistently. Keep navigation, search and filtering in their appropriate leading/context regions. Do not blindly right-align every control or force a fixed footer/header across every screen.
+- Use semantically appropriate, theme-aware SVG icons (e.g. eye/preview, link/association, trash/removal), concise French labels or accessible tooltips, clear keyboard focus, and sufficient target size. Group infrequent actions in an overflow menu only when that improves comprehension. Keep destructive actions distinguishable and protected.
+- Prefer content-sized rows and bounded readable forms; reserve spacious cards for genuinely meaningful summaries or complex details. At narrow widths, wrap or collapse secondary actions intentionally rather than clipping text or creating horizontal overflow.
+- Review affected screens incrementally as they are touched in 1.4, beginning with À classer and representative repeated-list/detail/form screens in Dossiers, Atelier, NovaStock and NovaDoro. Record concrete additional screen-specific findings as needed.
+
+### Acceptance criteria
+
+- [ ] Inbox file rows display filename, relevant metadata and category clearly, with appropriately grouped contextual actions and substantially less unnecessary vertical whitespace than the reported cards.
+- [ ] Preview, association and removal are discoverable, use meaningful icons/labels and act on the correct record. Keyboard access and destructive-action confirmation remain intact.
+- [ ] Representative wide and narrow list/detail/form screens use coherent action grouping and alignment without arbitrary gaps, clipping, duplicated action bars or unnecessary permanent scrollbars.
+- [ ] Shared styling/layout changes preserve existing permissions, actions, save guards, responsiveness and theme behavior. No feature or control is removed merely for visual tidiness.
+
+**Status:** Open; inbox observation confirmed visually, broader application-wide extent reported by user and not yet audited.
+
+<!-- Append BH-005 here. -->
