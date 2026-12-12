@@ -160,7 +160,7 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
             }
             if i.supplier_obligations.is_empty(){finance=finance.push(crate::ui::controls::empty_state("Aucune pièce fournisseur","Les pièces enregistrées apparaîtront ici."));}
             for o in &i.supplier_obligations{
-                let status=if o.voided{"Annulée"}else if o.balance==0{"Réglée"}else if o.settled>0{"Partiellement réglée"}else{"À régler"};
+                let status=if o.voided{"Annulée"}else if o.balance==0{"Réglée"}else if o.overdue&&o.settled>0{"En retard · partiellement réglée"}else if o.overdue{"En retard"}else if o.settled>0{"Partiellement réglée"}else{"À régler"};
                 let due=if o.due_on.is_empty(){"non indiquée".to_owned()}else{o.due_on.clone()};
                 let amounts=if o.voided{format!("Pièce annulée · montant d’origine {}",database::money(o.total,&a.money_mode))}else{format!("Total {} · réglé {} · reste {}",database::money(o.total,&a.money_mode),database::money(o.settled,&a.money_mode),database::money(o.balance,&a.money_mode))};
                 let mut card=column![row![column![text(format!("{} · {}",o.supplier,o.reference)).size(theme::BODY),text(format!("Pièce du {} · échéance : {} · {}",o.issued_on,due,status)).size(theme::CAPTION)].width(Length::Fill),text(amounts)].spacing(theme::SPACE)];
@@ -744,6 +744,7 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(text("Facturation et trésorerie — période sélectionnée").size(20))
         .push(row![metric("Facturé",money(f.billed)),metric("Encaissé",money(f.received))].spacing(8))
         .push(row![metric("Solde actuel des factures clients",money(f.outstanding)),metric("Reste dû aux fournisseurs",money(f.supplier_outstanding))].spacing(8))
+        .push(row![metric("Pièces fournisseur en retard",format!("{} · {}",f.supplier_overdue_count,money(f.supplier_overdue))),text("Échéances dépassées et solde restant ; situation actuelle, indépendante du mois filtré.").size(12)].spacing(8))
         .push(row![metric("Dépenses enregistrées",money(f.expenses)),metric("Règlements fournisseurs",money(f.supplier_paid))].spacing(8))
         .push(row![metric("Avances remboursées",money(f.refunded)),metric("Encaissements nets des remboursements",f.received.checked_sub(f.refunded).map(money).unwrap_or_else(||"Hors limites".into()))].spacing(8))
         .push(metric("Flux net de trésorerie",f.received.checked_sub(f.refunded).and_then(|v|v.checked_sub(f.expenses)).and_then(|v|v.checked_sub(f.supplier_paid)).map(money).unwrap_or_else(||"Hors limites".into())))

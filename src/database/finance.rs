@@ -512,7 +512,7 @@ pub fn change_client_price(path:&Path,dentist:i64,item:i64,amount:Option<i64>,ac
 #[derive(Debug,Clone)]
 pub struct SupplierSettlement{pub id:i64,pub amount:i64,pub paid_on:String,pub method:String,pub reference:String,pub voided:bool}
 #[derive(Debug,Clone)]
-pub struct SupplierObligation{pub id:i64,pub supplier_id:i64,pub supplier:String,pub reference:String,pub issued_on:String,pub due_on:String,pub total:i64,pub settled:i64,pub balance:i64,pub voided:bool,pub payments:Vec<SupplierSettlement>}
+pub struct SupplierObligation{pub id:i64,pub supplier_id:i64,pub supplier:String,pub reference:String,pub issued_on:String,pub due_on:String,pub total:i64,pub settled:i64,pub balance:i64,pub voided:bool,pub overdue:bool,pub payments:Vec<SupplierSettlement>}
 fn finance_admin(tx:&rusqlite::Transaction<'_>,actor:&crate::auth::Account)->SqlResult<bool>{
     Ok(actor.role==crate::auth::Role::Admin&&tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get(0))?)
 }
@@ -536,8 +536,8 @@ pub fn create_supplier_obligation(path:&Path,actor:&crate::auth::Account,supplie
     tx.commit().map_err(err)?;Ok(id)
 }
 pub fn supplier_obligations(path:&Path)->SqlResult<Vec<SupplierObligation>>{
-    let c=open(path)?;let mut q=c.prepare("SELECT o.id,o.supplier_id,s.name,o.document_reference,o.issued_on,o.due_on,o.total_minor,COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0),o.voided_at IS NOT NULL FROM supplier_obligations o JOIN stock_suppliers s ON s.id=o.supplier_id ORDER BY CASE WHEN o.due_on='' THEN 1 ELSE 0 END,o.due_on,o.id DESC")?;
-    let rows=q.query_map([],|r|{let total:i64=r.get(6)?;let settled:i64=r.get(7)?;let balance=total.checked_sub(settled).ok_or(rusqlite::Error::InvalidQuery)?;Ok(SupplierObligation{id:r.get(0)?,supplier_id:r.get(1)?,supplier:r.get(2)?,reference:r.get(3)?,issued_on:r.get(4)?,due_on:r.get(5)?,total,settled,balance,voided:r.get(8)?,payments:vec![]})})?;
+    let c=open(path)?;let mut q=c.prepare("SELECT o.id,o.supplier_id,s.name,o.document_reference,o.issued_on,o.due_on,o.total_minor,COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0),o.voided_at IS NOT NULL,CASE WHEN o.voided_at IS NULL AND o.due_on<>'' AND o.due_on<date('now','localtime') AND o.total_minor>COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0) THEN 1 ELSE 0 END FROM supplier_obligations o JOIN stock_suppliers s ON s.id=o.supplier_id ORDER BY CASE WHEN o.due_on='' THEN 1 ELSE 0 END,o.due_on,o.id DESC")?;
+    let rows=q.query_map([],|r|{let total:i64=r.get(6)?;let settled:i64=r.get(7)?;let balance=total.checked_sub(settled).ok_or(rusqlite::Error::InvalidQuery)?;Ok(SupplierObligation{id:r.get(0)?,supplier_id:r.get(1)?,supplier:r.get(2)?,reference:r.get(3)?,issued_on:r.get(4)?,due_on:r.get(5)?,total,settled,balance,voided:r.get(8)?,overdue:r.get(9)?,payments:vec![]})})?;
     let mut result:Vec<SupplierObligation>=rows.collect::<SqlResult<_>>()?;
     let mut payments=c.prepare("SELECT id,amount_minor,paid_on,method,reference,voided_at IS NOT NULL FROM supplier_settlements WHERE obligation_id=?1 ORDER BY id DESC")?;
     for item in &mut result{item.payments=payments.query_map([item.id],|r|Ok(SupplierSettlement{id:r.get(0)?,amount:r.get(1)?,paid_on:r.get(2)?,method:r.get(3)?,reference:r.get(4)?,voided:r.get(5)?}))?.collect::<SqlResult<_>>()?;}
@@ -715,7 +715,7 @@ fn profit_lines(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<ProfitLine>>{
     rows.collect()
 }
 #[derive(Debug,Clone,Default)]
-pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub supplier_paid:i64,pub supplier_outstanding:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
+pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub supplier_paid:i64,pub supplier_outstanding:i64,pub supplier_overdue:i64,pub supplier_overdue_count:i64,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
     let c=open(path)?;
@@ -726,6 +726,7 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
     let supplier_paid:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM supplier_settlements WHERE voided_at IS NULL AND (?1='' OR substr(paid_on,1,7)=?1)",[month],|r|r.get(0))?;
     let supplier_outstanding:i64=c.query_row("SELECT COALESCE(SUM(o.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0)),0) FROM supplier_obligations o WHERE o.voided_at IS NULL",[],|r|r.get(0))?;
+    let (supplier_overdue,supplier_overdue_count):(i64,i64)=c.query_row("SELECT COALESCE(SUM(o.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0)),0),COUNT(*) FROM supplier_obligations o WHERE o.voided_at IS NULL AND o.due_on<>'' AND o.due_on<date('now','localtime') AND o.total_minor>COALESCE((SELECT SUM(p.amount_minor) FROM supplier_settlements p WHERE p.obligation_id=o.id AND p.voided_at IS NULL),0)",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     // Pending billing is a current queue, independent of the invoice month filter.
     let pending=invoice_candidates(path)?;
     let blocked_orders=pending.iter().filter(|v|v.blocker.is_some()).count();
@@ -741,7 +742,7 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let reviewed_actual_cost=comparison.verified_cost;
     let reviewed_actual_sales=comparison.verified_sale;
     let reviewed_actual_lines=i64::try_from(comparison.verified).map_err(|_|rusqlite::Error::InvalidQuery)?;
-    Ok(Finance{billed,received,refunded,outstanding,expenses,supplier_paid,supplier_outstanding,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
+    Ok(Finance{billed,received,refunded,outstanding,expenses,supplier_paid,supplier_outstanding,supplier_overdue,supplier_overdue_count,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
 }
 
 #[cfg(test)]mod numbering_tests{
