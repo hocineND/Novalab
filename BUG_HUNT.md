@@ -32,6 +32,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-011 | Viewer model panel | Dynamic show/hide all | Medium | Open |
 | BH-012 | 3D viewport | Bounding box contrast and axis legibility | Medium | Open |
 | BH-013 | Measurement tools | Contextual layout and overlay collision | High | Open |
+| BH-014 | Application-wide theme | Flat, border-dependent surface hierarchy | Medium | Open |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -357,4 +358,29 @@ Append new findings below using the same structure: **ID · area · observed beh
 
 **Status:** Open; source locations identified, cube collision reported but not independently reproduced on Windows.
 
-<!-- Append BH-014 here. -->
+## BH-014 — Establish meaningful surface hierarchy instead of nested outlines
+
+**Observed in 1.4.187 (12 December 2026):** À classer displays large rounded file cards inside a similarly colored enclosing panel. Thin outlines define territories without making each meaningful group read as a distinct surface. The operator describes the result as looking like a country map: lines delineate boundaries but do not create recognizable entities. This is a visual hierarchy and grouping problem, not a request for thicker borders.
+
+**Source evidence:** `src/ui/theme.rs::surface` provides a common panel fill (dark RGB 43,43,43; light RGB 255,255,255); `theme::panel` applies that fill and a one-unit outline. Reusing the same panel treatment at multiple nesting levels can produce same-color surfaces distinguished primarily by outlines. `src/ui/view.rs::digital_inbox` repeatedly wraps file cards in this style. Broader application-wide extent should be verified while touching representative screens.
+
+### Requested design direction
+
+- Establish a small semantic surface hierarchy in the existing theme: window/workspace background, grouped content surface, and genuinely elevated floating/dialog surface. Use subtle neutral tonal differences in both light and dark modes, spacing and typography to establish grouping. Preserve user-selected accent colors for selection/focus/primary actions rather than decorating every container.
+- Prefer fewer, meaningful containers. For repeated homogeneous records (files, orders, stock, payments), prefer compact list/table rows within a shared surface, with restrained dividers and distinct hover, selected and focus states. Do not turn every record into a large raised card. Coordinate À classer with BH-003/BH-004/BH-007.
+- Where a true card represents a separate object, summary or independent form, make its fill and spacing distinguish it from the surrounding workspace without relying exclusively on an outline. Avoid nested boxes with identical fills; omit decorative parent borders where content grouping is already clear.
+- Keep borders where they convey affordance, control boundaries, focus, selection, resize handles or accessibility. Use shadow/elevation sparingly for genuinely floating content, preserving the NovaViewer floating dock/menu design. Do not replace every border with a shadow or make every surface a different color.
+- Reuse semantic theme styles rather than hardcoding colors in individual pages. Preserve sufficient text, icon, control and focus contrast, active/disabled/error states and existing theme/accent behavior. No heavy visual effects or new rendering dependencies.
+- Introduce the shared theme treatment incrementally in existing components and apply it to representative Dossiers, Atelier, NovaStock, NovaDoro and settings screens as related work is touched. Avoid a separate wholesale redesign or loss of useful data/actions.
+
+### Acceptance criteria
+
+- [ ] In both themes, workspace, meaningful content groups and floating surfaces can be distinguished through more than outlines alone; the reported nested-boundary appearance is reduced.
+- [ ] À classer uses compact repeated rows and intentional preview grouping rather than a stack of oversized outlined cards.
+- [ ] Independent cards/forms remain visually coherent; excessive nested/decorative borders are reduced without losing input affordances or accessible focus.
+- [ ] Accent/theme changes, selection, hover, disabled and error states remain clearly distinguishable. Inspect actual Windows screenshots at representative widths and scaling.
+- [ ] No changes to permissions, storage, workflow behavior or existing viewer rendering are required merely to establish this theme hierarchy.
+
+**Status:** Open; confirmed visually in À classer and supported by shared theme source. Broader screen coverage and final palette require practical validation. Suggested surface roles, not a fixed color palette.
+
+<!-- Append BH-015 here. -->
