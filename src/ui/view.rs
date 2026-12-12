@@ -338,7 +338,7 @@ fn digital_target_selector(a:&App)->Element<'_,Message>{
     let result=if a.digital_target_job.is_some(){"Recherche en cours…"}else if a.digital_targets.is_empty(){"Aucune destination trouvée"}else if a.digital_target_query.is_empty(){"Commandes récentes"}else{"Résultats de recherche"};
     column![controls::field("Patient, référence, dentiste, matériau ou dent FDI",&a.digital_target_query).on_input(Message::DigitalTargetSearch).on_submit(Message::SearchDigitalTargets),
         row![button("Rechercher").on_press(Message::SearchDigitalTargets),button("Précédent").on_press_maybe((a.digital_target_page>0).then_some(Message::DigitalTargetPage(false))),button("Suivant").on_press_maybe(a.digital_target_more.then_some(Message::DigitalTargetPage(true)))].spacing(theme::SPACE),
-        text(result).size(theme::CAPTION),iced::widget::scrollable(list).height(Length::Fixed(240.0))]
+        text(format!("{result} · Alt + ↑/↓ pour sélectionner")).size(theme::CAPTION),iced::widget::scrollable(list).height(Length::Fixed(240.0))]
         .spacing(theme::SPACE).into()
 }
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{

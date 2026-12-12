@@ -44,6 +44,8 @@ pub fn main() -> iced::Result {
         .subscription(|_: &App| iced::event::listen_with(|event,status,_|match event{
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed{key:iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),modifiers,..})
                 if status==iced::event::Status::Ignored&&!modifiers.control()&&!modifiers.alt()&&!modifiers.logo()=>Some(Message::FocusTab(modifiers.shift())),
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed{key:iced::keyboard::Key::Named(key),modifiers,..})
+                if modifiers.alt()&&!modifiers.control()&&!modifiers.logo()&&matches!(key,iced::keyboard::key::Named::ArrowDown|iced::keyboard::key::Named::ArrowUp)=>Some(Message::MoveDigitalTarget(key==iced::keyboard::key::Named::ArrowDown)),
             iced::Event::Window(iced::window::Event::Resized(size))=>Some(Message::WindowResized(size.width)),
             iced::Event::Window(iced::window::Event::FileDropped(path))=>Some(Message::DroppedCaseFile(path)),
             iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))|iced::Event::Mouse(iced::mouse::Event::CursorLeft)|iced::Event::Window(iced::window::Event::Unfocused)=>Some(Message::ToothDragEnd),

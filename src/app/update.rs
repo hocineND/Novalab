@@ -1626,6 +1626,13 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_page=page;a.digital_target_more=more;a.digital_target=None;},Err(e)=>a.message=e,
             }}
         },
+        Message::MoveDigitalTarget(next)=>{
+            if a.digital_target_job.is_none()&&(a.digital_selected.is_some()||!a.digital_drop.is_empty())&&!a.digital_targets.is_empty(){
+                let index=a.digital_target.as_ref().and_then(|selected|a.digital_targets.iter().position(|t|t==selected));
+                let index=match index{Some(i) if next=>(i+1).min(a.digital_targets.len()-1),Some(i)=>i.saturating_sub(1),None if next=>0,None=>a.digital_targets.len()-1};
+                a.digital_target=Some(a.digital_targets[index].clone());a.digital_drop_inbox=false;
+            }
+        },
         Message::ChooseDigitalTarget(target)=>{if (a.digital_selected.is_some()||!a.digital_drop.is_empty())&&a.digital_targets.contains(&target){a.digital_target=Some(target);a.digital_drop_inbox=false;}},
         Message::DigitalDropInbox=>{a.digital_target_job=None;if !a.digital_drop.is_empty(){a.digital_target=None;a.digital_drop_inbox=true;a.digital_targets.clear();a.digital_target_query.clear();}},
         Message::CancelDigitalLink=>{a.digital_target_job=None;a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();},
