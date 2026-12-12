@@ -369,6 +369,9 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
             let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
             if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
             if p.mesh.is_some(){preview=preview.push(mesh_controls(a));}
+            if a.digital_pdf_owner==Some((None,*id)){
+                if let Some(pdf)=&a.documents.pdf{preview=preview.push(container(super::pdf_pane::pane(a,pdf)).height(Length::Fixed(560.0)));}
+            }
             has_detail=true;
             detail=detail.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
         }

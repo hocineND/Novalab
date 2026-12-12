@@ -440,10 +440,10 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             Some(order)=>database::linked_payload(p,u,*order,*id).is_ok(),
             None=>database::inbox_payload(p,u,*id).is_ok(),
         }){return Task::none();}
-        match result{Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.digital_preview=Some((*order,*id,p.clone()));},Err(e)=>a.message=e.clone()}
+        match result{Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.digital_preview=Some((*order,*id,p.clone()));if let Some(path)=&p.pdf{show_pdf(a,path.clone());a.digital_pdf_owner=Some((*order,*id));return schedule_pdf(a);}},Err(e)=>a.message=e.clone()}
         return Task::none();
     }
-    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
+    if matches!(&msg,Message::CloseDigitalPreview){if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
     if let Message::MeshExpand|Message::MeshProjection(_)|Message::MeshSection(_)|Message::MeshMeasure(_)|Message::MeshInspect(_)|Message::MeshIntegrity|Message::MeshIntegrityFinished(..)|Message::MeshPick(..)|Message::MeshGesture(..)|Message::MeshMode(_)|Message::MeshVisible(..)|Message::MeshOpacity(..)|Message::MeshTint(..)|Message::MeshIsolate(_)|Message::MeshShowAll|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
         if let Some((order,id,_))=&a.digital_preview{
             if !preview_visible(a,*order,*id)||!pdf_session_valid(a)||!a.mesh_scene_ids.iter().all(|id|preview_visible(a,*order,*id)){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
@@ -527,6 +527,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}
         a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
         let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{
             let result=match order{Some(order)=>crate::digital_storage::preview_linked(&db,&account,order,id),None=>crate::digital_storage::preview_inbox(&db,&account,id)};
@@ -1604,6 +1605,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if selected==a.digital_order&&selected.is_some()&&a.case.tab==super::state::CaseTab::Files&&category.is_none_or(|value|a.digital_linked.iter().any(|file|file.category==value.key())){a.linked_category=category;}
         },
         Message::InboxBackToList=>{
+            if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}
             a.digital_selected=None;a.digital_target=None;a.digital_discard=None;a.digital_preview=None;
             a.digital_preview_job=None;a.digital_target_job=None;a.mesh_expanded=false;
         },

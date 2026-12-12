@@ -242,6 +242,7 @@ pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<Impo
 /// Read one authorized stored file on demand, with an explicit size bound.
 #[derive(Debug,Clone)]
 pub(crate) struct AssetPreview{
+    pub pdf:Option<PathBuf>,
     pub glyph:crate::integrations::file_recognition::FileGlyph,
     pub detail:String,
     pub image:Option<iced::widget::image::Handle>,
@@ -276,7 +277,7 @@ pub(crate) fn preview_scene(db:&Path,actor:&crate::auth::Account,order:i64,ids:&
         assembly.push(&mesh_viewer::parse(&source)?)?;
     }
     let mesh=assembly.finish()?;
-    Ok(AssetPreview{glyph:crate::integrations::file_recognition::FileGlyph::Mesh,
+    Ok(AssetPreview{pdf:None,glyph:crate::integrations::file_recognition::FileGlyph::Mesh,
         detail:format!("{} modèles · {} sommets · {} triangles · coordonnées source communes supposées, alignement non vérifié",ids.len(),mesh.positions().len(),mesh.triangles().len()),
         image:None,mesh:Some(std::sync::Arc::new(mesh)),yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
 }
@@ -316,7 +317,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
             if let Some(name)=item.relative.file_name().and_then(|n|n.to_str()){evidence.observe(name,item.bytes);}
         }
         if resolve()? != (key,name,size,expected){return Err("Fichier indisponible.".into());}
-        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
+        return Ok(AssetPreview{pdf:None,glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
     }
     if !m.is_file()||m.len()!=size{return Err("Taille du fichier non confirmée.".into());}
     let ext=Path::new(&name).extension().and_then(|e|e.to_str()).unwrap_or("");
@@ -360,8 +361,9 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
         evidence.observe(&name,size);
         if evidence.has_hints(){detail.push_str(" · ");detail.push_str(&evidence.description());}
     }
+    let pdf=if size<=preview::MAX_IMAGE_BYTES as u64&&ext.eq_ignore_ascii_case("pdf")&&data.starts_with(b"%PDF-")&&!matches!(p.recognition.confidence,Confidence::Conflict|Confidence::BlockedExecutable){Some(path)}else{None};
     if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
-    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
+    Ok(AssetPreview{pdf,glyph:p.recognition.glyph,detail,image,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
 }
 /// On-demand verified single-file mesh input. Never reads arbitrary external paths.
 pub(crate) fn load_mesh_source(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<crate::mesh_viewer::Source,String>{

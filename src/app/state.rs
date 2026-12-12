@@ -88,6 +88,7 @@ pub(crate) struct App {
     pub(crate) digital_target_page:usize,pub(crate) digital_target_more:bool,
     pub(crate) digital_targets:Vec<database::AssetTarget>,
     pub(crate) digital_target:Option<database::AssetTarget>,
+    pub(crate) digital_pdf_owner:Option<(Option<i64>,i64)>,
     pub(crate) digital_assets:Vec<database::DigitalAsset>,
     pub(crate) digital_discard:Option<i64>,
     pub(crate) digital_query:String,
