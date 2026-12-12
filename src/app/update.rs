@@ -1192,6 +1192,17 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Err(e)=>a.message=format!("Export CSV impossible : {e}"),
             }
         },
+        Message::ExportSupplierFinanceCsv=>{
+            if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.supplier_obligations_open{return;}
+            let Some(destination)=rfd::FileDialog::new().set_title("Exporter le registre interne des pièces fournisseurs — CSV non fiscal").set_file_name("novalab-fournisseurs.csv").add_filter("CSV",&["csv"]).save_file()else{return;};
+            match std::fs::write(&destination,database::supplier_finance_csv(&a.inventory.supplier_obligations)){
+                Ok(())=>{
+                    a.message=format!("Registre interne des fournisseurs exporté : {} (document non fiscal).",destination.display());
+                    if let Some(actor)=a.account.as_ref(){if let Err(e)=database::audit(p,&actor.username,"Registre des obligations fournisseurs exporté",&format!("{} pièce(s)",a.inventory.supplier_obligations.len())){a.message.push_str(&format!(" Journal incomplet : {e}."));}}
+                },
+                Err(e)=>a.message=format!("Export CSV impossible : {e}"),
+            }
+        },
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
         Message::BarcodeInput(s)=>{if a.scan_open{a.barcode_input=s;}},

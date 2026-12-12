@@ -543,6 +543,24 @@ pub fn supplier_obligations(path:&Path)->SqlResult<Vec<SupplierObligation>>{
     for item in &mut result{item.payments=payments.query_map([item.id],|r|Ok(SupplierSettlement{id:r.get(0)?,amount:r.get(1)?,paid_on:r.get(2)?,method:r.get(3)?,reference:r.get(4)?,voided:r.get(5)?}))?.collect::<SqlResult<_>>()?;}
     Ok(result)
 }
+pub fn supplier_finance_csv(items:&[SupplierObligation])->String{
+    fn cell(value:&str)->String{
+        let safe=if value.trim_start().chars().next().is_some_and(|c|matches!(c,'='|'+'|'-'|'@')){format!("'{value}")}else{value.to_owned()};
+        format!("\"{}\"",safe.replace('"',"\"\""))
+    }
+    fn amount(value:i64)->String{format!("{},{:02}",value/100,value%100)}
+    let mut csv=String::from("\u{feff}\"Type\";\"Fournisseur\";\"Référence pièce\";\"Date pièce\";\"Échéance\";\"Total pièce (DA)\";\"Réglé à date (DA)\";\"Solde (DA)\";\"Montant du règlement (DA)\";\"Date du règlement\";\"Mode\";\"Référence du règlement\";\"État\"\r\n");
+    for item in items{
+        let status=if item.voided{"Annulée"}else if item.balance==0{"Réglée"}else if item.overdue&&item.settled>0{"En retard · partiellement réglée"}else if item.overdue{"En retard"}else if item.settled>0{"Partiellement réglée"}else{"À régler"};
+        let fields=["Pièce".to_owned(),item.supplier.clone(),item.reference.clone(),item.issued_on.clone(),item.due_on.clone(),amount(item.total),if item.voided{String::new()}else{amount(item.settled)},if item.voided{String::new()}else{amount(item.balance)},String::new(),String::new(),String::new(),String::new(),status.to_owned()];
+        csv.push_str(&fields.iter().map(|field|cell(field)).collect::<Vec<_>>().join(";"));csv.push_str("\r\n");
+        for payment in &item.payments{
+            let fields=["Règlement".to_owned(),item.supplier.clone(),item.reference.clone(),item.issued_on.clone(),item.due_on.clone(),String::new(),String::new(),String::new(),amount(payment.amount),payment.paid_on.clone(),payment.method.clone(),payment.reference.clone(),if payment.voided{"Annulé (corrigé)".to_owned()}else{"Enregistré".to_owned()}];
+            csv.push_str(&fields.iter().map(|field|cell(field)).collect::<Vec<_>>().join(";"));csv.push_str("\r\n");
+        }
+    }
+    csv
+}
 pub fn record_supplier_settlement(path:&Path,actor:&crate::auth::Account,obligation:i64,amount:i64,paid_on:&str,method:&str,reference:&str)->Result<(),String>{
     let err=|e:rusqlite::Error|e.to_string();
     if obligation<=0||amount<=0||!crate::date_valid(paid_on)||reference.chars().count()>160||reference.chars().any(char::is_control)||!PAYMENT_METHODS.contains(&method)||method=="Chèque"&&reference.trim().is_empty(){return Err("Vérifiez le montant, la date et le mode de règlement. Un numéro est requis pour un chèque.".into());}
