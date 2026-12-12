@@ -27,6 +27,11 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-006 | Digital previews | Excessive permanent technical/help text | Medium | Open |
 | BH-007 | À classer / linked files | Preview disrupts list position | High | Open |
 | BH-008 | À classer / PDF | Missing PDF rendering | High | Open |
+| BH-009 | NovaViewer / embedded viewer | Dock grouping, sizing and preferences | Medium | Open |
+| BH-010 | NovaViewer / embedded viewer | Floating menus and delayed tooltips | Medium | Open |
+| BH-011 | Viewer model panel | Dynamic show/hide all | Medium | Open |
+| BH-012 | 3D viewport | Bounding box contrast and axis legibility | Medium | Open |
+| BH-013 | Measurement tools | Contextual layout and overlay collision | High | Open |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -246,4 +251,110 @@ Append new findings below using the same structure: **ID · area · observed beh
 
 **Status:** Open; missing presentation integration confirmed in baseline source, Windows runtime failure details and eventual fix require manual acceptance.
 
-<!-- Append BH-009 here. -->
+## BH-009 — Compact icon-only dock with three functional groups
+
+**Observed in 1.4.187 (12 December 2026):** The horizontal floating dock extends beyond its actual controls, leaving a conspicuous blank area at the right. Mixed icon/text controls look unevenly centered. The vertical dock already uses icon-only controls. The settings popup requires extra interaction for two principal preferences (theme and dock position). The operator explicitly likes the floating rounded NovaViewer interface and wants to retain it.
+
+**Source evidence:** `src/viewer_utility.rs::dock_labels` and `view` calculate a fixed dock width from estimated item and label widths. `DockPlacement` defaults to Bottom. `view` builds a settings popup containing dock position, theme, help and technical details; `src/mesh_viewer/toolbar.rs::icon` and `setting` implement shared tool buttons. Exact measured layout cause requires runtime confirmation.
+
+### Requested correction
+
+- Use icon-only, uniformly sized, centered dock buttons in both orientations. Keep the existing recognizable SVG vocabulary and active/disabled states. Remove text-width estimation and size the floating dock to actual contents, subject to available viewport size.
+- Group controls into three functional groups separated by small, subtle rules, with the separator orientation following the dock: (1) scene/files and preferences — Open, Add model, Models, theme toggle, dock position; (2) camera/navigation — view, projection, rotation, fit, zoom, orientation cube; (3) display and inspection — bounds, axes, backfaces, wireframe, scan colors, available textures/curves, mesh integrity, section and measure. Exact order within each group may be refined for existing tool semantics.
+- Remove the redundant general settings gear/popup. Provide one direct sun/moon theme toggle and one dock-position icon opening a floating menu (right, left, top, bottom). Preserve any genuinely necessary technical details/help and external UV texture controls currently reachable via settings by relocating them to relevant contextual information/texture actions; do not silently remove functionality.
+- Default standalone NovaViewer dock to the **right**; default embedded viewer dock to the **bottom**. Preserve explicit user placement preferences if already supported; do not change unrelated application theme when toggling the standalone theme. Embedded controls remain subject to host permissions and theme policy (BH-005).
+- Preserve floating rounded chrome, natural spacing, shadows and viewport-first layout. Avoid permanent scrollbars or overflow at normal sizes; use deliberate compact overflow/scrolling when the available width/height is genuinely too small.
+
+### Acceptance criteria
+
+- [ ] Horizontal and vertical docks have no unexplained trailing empty space and consistent icon centering.
+- [ ] Three groups are visually distinguishable with subtle separators in all four positions.
+- [ ] Theme and position can be changed directly without a settings gear; no existing help, technical details or texture capability is lost.
+- [ ] Fresh standalone and embedded sessions use the requested respective defaults; resizing and repositioning preserve usable controls and model interaction.
+- [ ] Open and Add remain separate standalone actions; embedded viewer exposes only appropriate authorized actions.
+
+**Status:** Open; user design decisions recorded, baseline implementation locations identified.
+
+## BH-010 — Consistent rounded floating menus and non-obstructive tooltips
+
+**Observed in 1.4.187:** Immediate hover tooltips appear over nearby dock icons, particularly in the vertical dock. The Models popup contains a rectangular tinted drop-down inconsistent with the rounded floating UI. Existing view/projection/rotation menus are otherwise liked, but the menu title is visually insufficiently separated from its choices.
+
+**Source evidence:** `src/mesh_viewer/toolbar.rs::icon` and `setting` construct top-positioned tooltips with no explicit delay in the inspected code. `src/viewer_utility.rs::models_panel` uses a default pick_list for Tint; `view` constructs floating view/projection/rotation menu choices without a header separator.
+
+### Requested correction
+
+- Apply a **2-second (2000 ms) hover delay** to viewer tooltips in both hosts. Prefer placement away from adjacent dock buttons and within viewport bounds, adapting to dock side. Dismiss promptly when hover ends, menu opens or the pointer moves to another control. Use existing Iced capabilities or a bounded reusable mechanism if needed; no background polling merely for tooltips. Preserve keyboard focus/accessibility and meaningful control names.
+- Style tint/color selection and other viewer dropdowns consistently with the rounded, theme-aware floating panels and menus; preserve selection semantics and keyboard behavior. Prefer existing NovaViewer popup patterns over a second visual language.
+- Add a subtle separator immediately after the concise menu heading (Vue, Projection, Rotation, Position du dock), visibly distinguishing heading from choices. Mark current selection clearly. Preserve the existing view menu's compact appearance.
+- Menus and tooltips must not mask unrelated controls unnecessarily or leave invisible input-blocking areas over the 3D canvas.
+
+### Acceptance criteria
+
+- [ ] Brief hover under two seconds does not display tooltip; sustained hover does, in each dock orientation.
+- [ ] Moving between adjacent icons does not leave stale tooltip content covering them; placement stays within the viewer.
+- [ ] Floating menu and tint dropdown corner radii, colors, typography, spacing and selection states are consistent in light and dark modes.
+- [ ] Menu headings have subtle separators; all menu choices remain reachable and functional.
+
+**Status:** Open; observed and source-supported UI improvements.
+
+## BH-011 — Context-sensitive Tout afficher / Tout masquer
+
+**Observed in 1.4.187:** The floating Models panel always shows a Tout afficher eye action even when every model is already visible. The operator requests the inverse action in this state.
+
+**Source evidence:** `src/viewer_utility.rs::models_panel` constructs a fixed eye icon with Message::ShowAll; update handles ShowAll. Reuse shared model visibility semantics in embedded multi-model scenes where applicable.
+
+### Requested correction and acceptance criteria
+
+- [ ] If all nonempty scene models are visible, show a crossed-eye icon with tooltip **Tout masquer**; clicking hides every model without removing it.
+- [ ] If at least one model is hidden (including all hidden), show an eye icon with tooltip **Tout afficher**; clicking makes every model visible.
+- [ ] Derive this action from actual per-model visibility after individual toggles, isolation, removal and scene changes. Disable or omit it in an empty scene.
+- [ ] Preserve individual visibility checkboxes, tint, opacity, model order, camera, source paths and original geometry. Keep the panel/dock usable when all models are hidden and allow immediate restoration. Hide-all is not delete-all or close-scene.
+- [ ] Apply equivalent behavior to supported embedded multi-model scenes without changing authorization or shared asset identities. Existing measurement availability guards remain intact.
+
+**Status:** Open; no fix claimed.
+
+## BH-012 — Visible bounding box and readable XYZ axes in both themes
+
+**Observed in 1.4.187:** The bounding box is extremely faint on the light viewport background. XYZ axes are hairline-thin and have no directional arrowheads in the supplied dark-mode screenshot. This makes orientation/inspection aids difficult to read.
+
+**Relevant source:** `src/mesh_viewer/gpu.rs` creates a LineList guide pipeline; inspect guide geometry, colors, depth behavior and `src/mesh_viewer/surface.wgsl` before changing the implementation. Exact color/line contrast root cause is not yet isolated.
+
+### Requested correction
+
+- Use theme-appropriate bounding-box stroke colors with clear contrast against light/dark backgrounds and the model. Preserve the distinction from mesh wireframe and section geometry.
+- Render clearly legible, modestly thicker XYZ guides with directional arrowheads on the positive ends and optional unobtrusive axis labels if helpful. Preserve the established X red, Y green, Z blue mapping. Avoid relying on native wide-line support where unavailable; choose a measured lightweight representation consistent with the existing wgpu backend.
+- Preserve coordinate meaning, raw bounds, projection, depth policy and model scale; arrows indicate existing coordinate directions rather than inferred anatomical orientation. Do not edit imported geometry or change physical dimensions.
+- Maintain reasonable visibility at different zoom levels, display scaling and window sizes without excessive visual clutter or a substantial rendering cost.
+
+### Acceptance criteria
+
+- [ ] Bounding box is clearly visible in both themes across representative scan colors and viewing angles.
+- [ ] Axes are distinguishable, directional and readable at normal zoom and Windows DPI scaling; arrowheads track the existing correct coordinate system.
+- [ ] Bounds/axes toggles, dimensions, sectioning, orientation and camera behavior remain correct.
+- [ ] No changes to raw geometry, measurement values or original files; verify practical GPU performance rather than assuming it.
+
+**Status:** Open; observed contrast and affordance issues, exact rendering correction pending.
+
+## BH-013 — Compact measurement panel that never obscures orientation controls
+
+**Observed in 1.4.187:** Measurement mode displays a broad floating card containing a long millimetre-confirmation checkbox, text-labeled Clear button and multiple instruction lines. Operator reports the measurement tool can obscure the orientation cube. The screenshot confirms the oversized measurement panel; reproduce the reported collision in different dock positions.
+
+**Source evidence:** `src/mesh_viewer/measurement.rs::controls` builds the checkbox, clear action, state-dependent instruction/result and permanent disclaimer. `src/viewer_utility.rs::view` places contextual options in a fixed-width floating card near a top corner; the orientation cube is also placed in a top corner independently. Layout collision is plausible from the code; exact runtime reproduction remains pending.
+
+### Requested correction
+
+- Use a compact measurement-specific floating panel with a prominent distance/result or concise next-step prompt, clear/reset icon and explicit unit confirmation control. Keep help accessible without several permanent instruction lines (BH-006).
+- Preserve essential uncertainty: file units must not be inferred; display unconfirmed file units until the operator explicitly confirms millimetres. Keep the indicative/non-metrological limitation visible in measurement context, using concise French copy. Do not imply clinical accuracy or alter numerical precision/measurement math for aesthetics.
+- Position/size contextual panels with awareness of the dock, orientation cube, model list and other tool overlays. Reserve nonoverlapping zones or adaptively relocate/collapse panels; the orientation cube remains visible and clickable when enabled, rather than automatically hiding it to accommodate measurement.
+- Keep the 3D canvas available for selecting A and B. Use meaningful feedback for first/second point, misses, measured result and clearing. Preserve right-button camera rotation and existing authorized single-model/opacity/display restrictions.
+
+### Acceptance criteria
+
+- [ ] Measurement panel uses only necessary space, shows clear state/result and offers an accessible clear action.
+- [ ] Cube remains visible and interactive when enabled during measurement in all four dock positions, both themes, and representative wide/narrow windows.
+- [ ] Point picking, rotation, clearing, section interactions, projection, unit confirmation and distance calculation remain correct; no inferred units or false metrological claims.
+- [ ] Switching tools/models, closing and resizing do not leave overlapping/stale panels or block canvas input; verify both standalone and embedded presentations.
+
+**Status:** Open; source locations identified, cube collision reported but not independently reproduced on Windows.
+
+<!-- Append BH-014 here. -->
