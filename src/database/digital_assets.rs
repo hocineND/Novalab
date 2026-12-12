@@ -178,22 +178,21 @@ pub(crate) fn discard_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64)->
 pub struct AssetTarget{pub order:i64,pub prosthesis:Option<i64>,pub label:String}
 impl std::fmt::Display for AssetTarget{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
 fn search_fold(value:&str)->String{
-    value.to_lowercase().chars().filter_map(|c|match c{
-        '\u{300}'..='\u{36f}'=>None,
-        'à'|'á'|'â'|'ä'|'ã'|'å'=>Some('a'),'é'|'è'|'ê'|'ë'=>Some('e'),
-        'î'|'ï'|'í'|'ì'=>Some('i'),'ô'|'ö'|'ó'|'ò'|'õ'=>Some('o'),
-        'ù'|'ú'|'û'|'ü'=>Some('u'),'ç'=>Some('c'),'ñ'=>Some('n'),_=>Some(c),
-    }).collect::<String>().replace('œ',"oe").replace('æ',"ae")
+    use unicode_normalization::{UnicodeNormalization,char::is_combining_mark};
+    value.nfkd().filter(|c|!is_combining_mark(*c)).flat_map(char::to_lowercase)
+        .collect::<String>().replace('œ',"oe").replace('æ',"ae").replace('ß',"ss")
 }
 fn search_score(query:&str,reference:&str,identity:&str,description:&str,teeth:&str)->i64{
     let q=search_fold(query);let reference=search_fold(reference);let identity=search_fold(identity);let description=search_fold(description);
     let compact=|s:&str|s.chars().filter(|c|c.is_alphanumeric()).collect::<String>();
+    if !q.is_empty()&&compact(&q)==compact(&reference){return 100;}
     let tokens:Vec<_>=q.split_whitespace().collect();
     if tokens.len()>12{return -1;}
     for term in &tokens{
         let fdi=term.len()==2&&term.parse::<u8>().is_ok_and(|n|(11..=48).contains(&n)&&n%10>=1&&n%10<=8);
         let dental=if fdi{teeth.split(|c:char|!c.is_ascii_digit()).any(|n|n==*term)}else{description.contains(term)};
-        if !reference.contains(term)&&!identity.contains(term)&&!dental{return -1;}
+        let ordinary=if fdi{reference.split(|c:char|!c.is_alphanumeric()).any(|t|t==*term)||identity.split(|c:char|!c.is_alphanumeric()).any(|t|t==*term)}else{reference.contains(term)||identity.contains(term)};
+        if !ordinary&&!dental{return -1;}
     }
     if !q.is_empty()&&compact(&q)==compact(&reference){return 100;}
     if !q.is_empty()&&identity.split('|').any(|v|v.trim()==q){return 50;}
@@ -219,7 +218,7 @@ pub(crate) fn asset_target_page(db:&Path,actor:&crate::auth::Account,query:&str,
         SELECT * FROM candidates UNION ALL
         SELECT oid,NULL,reference,dentist,patient,identity,'Commande entière','', '' FROM candidates WHERE pid IS NOT NULL GROUP BY oid HAVING count(*)>1
     ), ranked AS (SELECT *,target_score(?1,reference,identity,kind||' '||material,teeth) AS score FROM destinations)
-    SELECT oid,pid,reference,dentist,patient,kind,material,teeth FROM ranked WHERE score>=0 ORDER BY score DESC,oid DESC,pid LIMIT 21 OFFSET ?3").map_err(error)?;
+    SELECT oid,pid,reference,dentist,patient,kind,material,teeth FROM ranked WHERE score>=0 ORDER BY max(score) OVER (PARTITION BY oid) DESC,oid DESC,pid LIMIT 21 OFFSET ?3").map_err(error)?;
     let offset=page.checked_mul(20).and_then(|v|i64::try_from(v).ok()).ok_or("Page incorrecte")?;
     let rows=statement.query_map(params![query,registry,offset],|r|{
         let patient:String=r.get(4)?;let kind:String=r.get(5)?;let material:String=r.get(6)?;let teeth:String=r.get(7)?;
@@ -248,7 +247,7 @@ pub(crate) fn link_existing_target_import(db:&Path,actor:&crate::auth::Account,t
     if let Some(prosthesis)=target.prosthesis{if !tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses WHERE id=?1 AND order_id=?2)",params![prosthesis,target.order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Prothèse indisponible.".into());}}
     let linked:Option<i64>=tx.query_row("SELECT a.id FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.prosthesis_id IS ?2 AND a.state='ready' AND a.bytes=?3 AND a.sha256=?4 ORDER BY a.id LIMIT 1",params![target.order,target.prosthesis,bytes as i64,digest],|r|r.get(0)).optional().map_err(error)?;
     if let Some(id)=linked{tx.commit().map_err(error)?;return Ok(Some(id));}
-    let existing:Option<i64>=tx.query_row("SELECT id FROM digital_assets a WHERE state='ready' AND imported_by=?1 AND bytes=?2 AND sha256=?3 AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) ORDER BY id LIMIT 1",params![actor.id,bytes as i64,digest],|r|r.get(0)).optional().map_err(error)?;
+    let existing:Option<i64>=tx.query_row("SELECT id FROM digital_assets a WHERE state='ready' AND discarded_at IS NULL AND imported_by=?1 AND bytes=?2 AND sha256=?3 AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) ORDER BY id LIMIT 1",params![actor.id,bytes as i64,digest],|r|r.get(0)).optional().map_err(error)?;
     let Some(asset)=existing else{tx.commit().map_err(error)?;return Ok(None);};
     tx.execute("UPDATE digital_assets SET category=?1 WHERE id=?2 AND state='ready'",params![category.key(),asset]).map_err(error)?;
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
@@ -289,7 +288,7 @@ pub(crate) fn link_existing_order_import(
         return Err("Commande modifiée ou indisponible.".into());
     }
     let existing:Option<i64>=tx.query_row(
-        "SELECT id FROM digital_assets WHERE state='ready' AND imported_by=?1 AND bytes=?2 AND sha256=?3
+        "SELECT id FROM digital_assets WHERE state='ready' AND discarded_at IS NULL AND imported_by=?1 AND bytes=?2 AND sha256=?3
          AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=digital_assets.id)
          ORDER BY id LIMIT 1",
         params![actor.id,bytes as i64,digest],|r|r.get(0)
@@ -386,4 +385,19 @@ fn visible_duplicate(c:&Connection,actor:&crate::auth::Account,bytes:u64,hash:&s
 pub(crate) fn check_duplicate(db:&Path,actor:&crate::auth::Account,bytes:u64,hash:&str)->Result<(),String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
     if visible_duplicate(&c,actor,bytes,hash)?{Err(DUPLICATE_MESSAGE.into())}else{Ok(())}
+}
+
+#[cfg(test)]mod destination_search_tests{
+    use super::search_score;
+    #[test]fn terms_cross_fields_and_ignore_case_accents(){
+        assert_eq!(search_score("MARTIN zircone","NOV-2026-001","Martín|Cabinet A","Couronne zircone","12"),0);
+        assert_eq!(search_score("zircone martin","NOV-2026-001","Martín|Cabinet A","Couronne zircone","12"),0);
+        assert_eq!(search_score("martin bridge","N1","Martin","Couronne zircone","12"),-1);
+    }
+    #[test]fn fdi_is_a_token_and_reference_punctuation_is_normalized(){
+        assert_eq!(search_score("zircone 12","N112","Cabinet 112","zircone","112"),-1);
+        assert_eq!(search_score("zircone 12","N112","Cabinet 112","zircone","12,13"),0);
+        assert_eq!(search_score("NOV2026001","NOV-2026-001","","",""),100);
+        assert_eq!(search_score("René","N1","Rene\u{301}","",""),50);
+    }
 }

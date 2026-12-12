@@ -46,6 +46,7 @@ pub(super) fn clear_dossier_selection(a:&mut App){
     a.revision_source=None;a.revision_comparison=None;a.documents.pdf=None;
 }
 pub(super) fn leave_workspace(a:&mut App){
+    a.digital_target_job=None;
     a.preparation=Default::default();
     if a.page==super::Page::Dossiers{
         let legacy_pdf=a.path.as_ref().zip(a.inspected_order).zip(a.documents.pdf.as_ref()).and_then(|((db,order),pdf)|{

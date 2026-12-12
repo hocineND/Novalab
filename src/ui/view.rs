@@ -327,13 +327,15 @@ pub(super) fn name_glyph(name:&str)->crate::integrations::file_recognition::File
 }
 fn digital_target_selector(a:&App)->Element<'_,Message>{
     let mut list=column![].spacing(3);
+    let mut previous=None;
     for target in &a.digital_targets{
+        if previous!=Some(target.order){list=list.push(text(target.label.lines().next().unwrap_or("Commande")).size(theme::CAPTION));previous=Some(target.order);}
         let selected=a.digital_target.as_ref()==Some(target);
         list=list.push(button(text(&target.label).size(theme::BODY).width(Length::Fill))
             .width(Length::Fill).style(if selected{theme::primary}else{theme::secondary})
             .on_press(Message::ChooseDigitalTarget(target.clone())));
     }
-    let result=if a.digital_targets.is_empty(){"Aucune destination trouvée"}else if a.digital_target_query.is_empty(){"Commandes récentes"}else{"Résultats de recherche"};
+    let result=if a.digital_target_job.is_some(){"Recherche en cours…"}else if a.digital_targets.is_empty(){"Aucune destination trouvée"}else if a.digital_target_query.is_empty(){"Commandes récentes"}else{"Résultats de recherche"};
     column![controls::field("Patient, référence, dentiste, matériau ou dent FDI",&a.digital_target_query).on_input(Message::DigitalTargetSearch).on_submit(Message::SearchDigitalTargets),
         row![button("Rechercher").on_press(Message::SearchDigitalTargets),button("Précédent").on_press_maybe((a.digital_target_page>0).then_some(Message::DigitalTargetPage(false))),button("Suivant").on_press_maybe(a.digital_target_more.then_some(Message::DigitalTargetPage(true)))].spacing(theme::SPACE),
         text(result).size(theme::CAPTION),iced::widget::scrollable(list).height(Length::Fixed(240.0))]

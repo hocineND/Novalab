@@ -500,6 +500,24 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         }
         return Task::none();
     }
+    if let Message::DigitalTargetsFinished(token,query,page,result)=&msg{
+        if a.digital_target_job!=Some(*token){return Task::none();}
+        a.digital_target_job=None;
+        if a.digital_target_query!=*query||a.digital_selected.is_none()&&a.digital_drop.is_empty(){return Task::none();}
+        match result{Ok((rows,more))=>{a.digital_targets=rows.clone();a.digital_target_page=*page;a.digital_target_more=*more;},Err(e)=>a.message=e.clone()}
+        return Task::none();
+    }
+    if matches!(&msg,Message::SearchDigitalTargets|Message::DigitalTargetPage(_)){
+        if a.digital_target_job.is_some()||a.digital_selected.is_none()&&a.digital_drop.is_empty(){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if !super::permissions::allowed(account.role,&msg)||!super::permissions::workspace_allowed(a.page,&msg){return Task::none();}
+        let page=match msg{Message::DigitalTargetPage(true) if a.digital_target_more=>a.digital_target_page.saturating_add(1),Message::DigitalTargetPage(false)=>a.digital_target_page.saturating_sub(1),_=>0};
+        let query=a.digital_target_query.clone();let worker_query=query.clone();let token=crate::pdf_viewer::next_token();
+        let(tx,rx)=futures_channel::oneshot::channel();
+        if std::thread::Builder::new().name("novalab-destination-search".into()).spawn(move||{let _=tx.send(database::asset_target_page(&db,&account,&worker_query,page));}).is_err(){a.message="Recherche indisponible.".into();return Task::none();}
+        a.digital_target_job=Some(token);a.digital_target=None;a.digital_targets.clear();
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},move|result|Message::DigitalTargetsFinished(token,query.clone(),page,result));
+    }
     let preview_request=match &msg{
         Message::PreviewDigitalAsset(id)=>Some((None,*id)),
         Message::PreviewLinkedAsset(order,id)=>Some((Some(*order),*id)),
@@ -1598,7 +1616,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 }
             }
         },
-        Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target_page=0;a.digital_target_more=false;a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_target_page(p,account,"",0){Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_more=more;},Err(e)=>a.message=e}}}},
+        Message::SelectDigitalAsset(asset)=>{a.digital_target_job=None;if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target_page=0;a.digital_target_more=false;a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_target_page(p,account,"",0){Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_more=more;},Err(e)=>a.message=e}}}},
+        Message::DigitalTargetsFinished(..)=>{},
         Message::DigitalTargetSearch(query)=>{a.digital_target_query=query.chars().take(120).collect();a.digital_target=None;a.digital_targets.clear();a.digital_target_page=0;a.digital_target_more=false;},
         Message::SearchDigitalTargets|Message::DigitalTargetPage(_)=>{
             if a.digital_selected.is_none()&&a.digital_drop.is_empty(){return;}
@@ -1608,8 +1627,8 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }}
         },
         Message::ChooseDigitalTarget(target)=>{if (a.digital_selected.is_some()||!a.digital_drop.is_empty())&&a.digital_targets.contains(&target){a.digital_target=Some(target);a.digital_drop_inbox=false;}},
-        Message::DigitalDropInbox=>{if !a.digital_drop.is_empty(){a.digital_target=None;a.digital_drop_inbox=true;a.digital_targets.clear();a.digital_target_query.clear();}},
-        Message::CancelDigitalLink=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();},
+        Message::DigitalDropInbox=>{a.digital_target_job=None;if !a.digital_drop.is_empty(){a.digital_target=None;a.digital_drop_inbox=true;a.digital_targets.clear();a.digital_target_query.clear();}},
+        Message::CancelDigitalLink=>{a.digital_target_job=None;a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();},
         Message::ConfirmDigitalLink=>{if let (Some(asset),Some(target),Some(account))=(a.digital_selected,a.digital_target.as_ref(),a.account.as_ref()){if a.digital_assets.iter().any(|f|f.id==asset)&&a.digital_targets.contains(target){match database::link_inbox_asset(p,account,asset,target){Ok(())=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.message="Fichier associé.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}}}},
         Message::DigitalInboxSearch(value)=>{a.digital_query=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
         Message::DigitalInboxFilter(value)=>{a.digital_filter=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},

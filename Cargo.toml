@@ -6,6 +6,7 @@ description = "Gestion native de laboratoire de prothèses dentaires"
 
 [dependencies]
 iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "fira-sans", "image", "advanced", "thread-pool"] }
+unicode-normalization = "0.1"
 rusqlite = { version = "0.32", features = ["bundled", "backup", "functions"] }
 
 argon2 = "0.5"
