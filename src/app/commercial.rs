@@ -50,6 +50,20 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
     if a.billing.receipt_discard&&!matches!(&msg,Message::PaymentKeep|Message::PaymentDiscard){return;}
     if (a.billing.receipt_completed.is_some()||a.billing.refund_completed.is_some())&&matches!(&msg,Message::PaymentAmount(_)|Message::PaymentMethod(_)|Message::PaymentReference(_)|Message::PaymentDate(_)|Message::PaymentEvidenceChoose|Message::PaymentEvidenceRemove|Message::PaymentSelectInvoice(_)|Message::PaymentAllowAdvance(_)|Message::PreviewCustomerPayment|Message::RecordCustomerPayment|Message::PaymentBack|Message::PaymentUseCredit(_)|Message::PaymentCreditMax|Message::PaymentRefundMode|Message::PaymentRefundReason(_)|Message::PaymentToCustomer){return;}
     match msg{
+        Message::ExportWorkStatement=>{
+            if a.page!=Page::Invoices||a.billing.invoice_selection.is_empty(){return;}
+            let selected:Option<Vec<_>>=a.billing.invoice_selection.iter().map(|id|a.billing.invoice_candidates.iter().find(|c|c.order==*id)).collect();
+            let Some(selected)=selected else{a.message="Sélection périmée : actualisez la facturation.".into();return;};
+            let Some(first)=selected.first()else{return;};
+            if selected.iter().any(|c|c.blocker.is_some()||c.dentist!=first.dentist||c.total.is_none()||c.lines.iter().any(|l|l.amount.is_none())){a.message="Le relevé exige des commandes livrées du même dentiste avec des montants disponibles.".into();return;}
+            let lines:Vec<_>=selected.iter().flat_map(|c|c.lines.iter().map(move|l|crate::work_statement_pdf::WorkLine{order:c.reference.clone(),description:l.description.clone(),amount:l.amount.unwrap_or(0),provisional:l.provisional})).collect();
+            let result=(||->Result<PathBuf,String>{
+                let db=a.path.as_ref().ok_or("Base indisponible")?;let root=db.parent().and_then(|p|p.parent()).ok_or("Dossier Novalab introuvable")?;
+                let date=database::transaction_today(db).map_err(|e|e.to_string())?;
+                crate::work_statement_pdf::export(&root.join("exports"),first.dentist,&first.client,&date,&lines).map_err(|e|e.to_string())
+            })();
+            a.message=match result{Ok(path)=>{let status=format!("Relevé de travaux créé — document interne non fiscal : {}",path.display());show_pdf(a,path);status},Err(e)=>format!("Relevé impossible : {e}")};
+        },
         Message::ChequeInstitution(s)=>{a.billing.cheque_draft.institution=s;invalidate_receipt(a);},
         Message::ChequeSeries(s)=>{a.billing.cheque_draft.series=s;invalidate_receipt(a);},
         Message::ChequeHolder(s)=>{a.billing.cheque_draft.holder=s;invalidate_receipt(a);},

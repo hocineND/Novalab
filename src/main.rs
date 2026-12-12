@@ -15,6 +15,7 @@ mod profession_icons;
 mod profiles;
 mod updates;
 mod invoice_pdf;
+mod work_statement_pdf;
 mod pdf_viewer;
 mod case_files;
 mod digital_storage;
