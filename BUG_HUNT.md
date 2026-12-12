@@ -32,7 +32,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-011 | Viewer model panel | Dynamic show/hide all | Medium | Open |
 | BH-012 | 3D viewport | Bounding box contrast and axis legibility | Medium | Open |
 | BH-013 | Measurement tools | Contextual layout and overlay collision | High | Open |
-| BH-014 | Application-wide theme | Flat, border-dependent surface hierarchy | Medium | Open |
+| BH-014 | Application-wide theme | Flat, border-dependent surface hierarchy | Medium | Partial source implementation |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -381,6 +381,9 @@ Append new findings below using the same structure: **ID · area · observed beh
 - [ ] Accent/theme changes, selection, hover, disabled and error states remain clearly distinguishable. Inspect actual Windows screenshots at representative widths and scaling.
 - [ ] No changes to permissions, storage, workflow behavior or existing viewer rendering are required merely to establish this theme hierarchy.
 
-**Status:** Open; confirmed visually in À classer and supported by shared theme source. Broader screen coverage and final palette require practical validation. Suggested surface roles, not a fixed color palette.
+### Implementation history
+
+- 2026-12-12: Initial source batch establishes borderless content/card styles, a separate elevated surface, a more distinct light workspace background and stronger control-outline/focus contrast. `src/ui/theme.rs`: content_surface, card_surface, elevated_surface, panel, card, floating_panel, focus_color, palette, table_heading and semantic_surfaces_are_distinct_and_readable test source. `src/ui/view.rs::digital_inbox` distinguishes inbox record/form/preview cards from the enclosing drawer; notification uses floating_panel. `src/ui/components.rs` registry_panel and metric cards; `src/ui/controls.rs` confirmation/tooltips; `src/ui/pages/workspace.rs` linked preview; `src/ui/pages/system.rs::setting_card`; `src/ui/pages/management.rs` finance/registry cards; `src/viewer_utility.rs::floating_style` and `src/mesh_viewer/toolbar.rs` preserve elevated viewer surfaces. No interaction, data or layout architecture changes. Fix commit reference to be recorded after commit creation.
+- **Status:** Partial source implementation — compilation, tests and Windows appearance pending. Broader nested-panel review and compact inbox rows/master-detail (BH-003/004/007) remain open. No acceptance criterion is claimed verified.
 
 <!-- Append BH-015 here. -->

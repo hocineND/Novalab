@@ -351,9 +351,8 @@ fn models_panel(state:&Utility)->Element<'_,Message>{
 }
 // Floating cards are opaque only within their actual content bounds.
 fn floating_style(theme:&iced::Theme)->container::Style{
-    let mut style=crate::ui::theme::panel(theme);
+    let mut style=crate::ui::theme::floating_panel(theme);
     style.border.radius=12.0.into();
-    style.shadow=iced::Shadow{color:iced::Color::from_rgba(0.,0.,0.,0.17),offset:iced::Vector::new(0.,3.),blur_radius:12.};
     style
 }
 fn floating<'a>(content:Element<'a,Message>,x:iced::alignment::Horizontal,y:iced::alignment::Vertical,padding:iced::Padding)->Element<'a,Message>{

@@ -262,7 +262,7 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
         }
     }else{container(row![nav,workspace()].height(Length::Fill)).into()};
     if a.message.is_empty()||matches!(a.message.as_str(),"Connecté."|"Base locale prête."){return main;}
-    let notification=container(row![container(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).width(Length::Fill),controls::icon_action("Fermer le message","close",a.dark,Some(Message::DismissFeedback(a.feedback_token)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).max_width(420).style(theme::panel);
+    let notification=container(row![container(controls::feedback(a.message.clone(),controls::legacy_feedback(&a.message),a.dark)).width(Length::Fill),controls::icon_action("Fermer le message","close",a.dark,Some(Message::DismissFeedback(a.feedback_token)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).max_width(420).style(theme::floating_panel);
     // Use a floating notification at the top right, outside the fixed save bar.
     let overlay=container(notification).padding(theme::PAGE_PADDING).align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top).width(Length::Fill).height(Length::Fill);
     iced::widget::stack![main,overlay].into()
@@ -339,7 +339,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));
     if let Some(asset)=a.digital_selected.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
         let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),digital_target_selector(a),text("Vérifiez le patient, la commande et la prothèse avant confirmation. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
-        body=body.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+        body=body.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::card));
     }
     if a.digital_assets.is_empty(){
         body=body.push(container(column![text("Aucun fichier à afficher").size(theme::HEADING),text("Déposez des fichiers dans Novalab ou modifiez les filtres.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
@@ -349,7 +349,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
             let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
             if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
             if p.mesh.is_some(){preview=preview.push(mesh_controls(a));}
-            body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
+            body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::card));
         }
     }
     for asset in &a.digital_assets{
@@ -358,7 +358,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         let category=AssetCategory::from_key(&asset.category).unwrap_or(AssetCategory::Unclassified);
         body=body.push(container(column![row![file_icon(name_glyph(&asset.original_name),a.dark),text(&asset.original_name).size(theme::BODY).width(Length::Fill)].align_y(iced::Alignment::Center),
             text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION),
-            iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)),row![controls::action_kind("Aperçu","open",a.dark,controls::ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+            iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)),row![controls::action_kind("Aperçu","open",a.dark,controls::ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::card));
     }
     if a.digital_total>50{body=body.push(row![
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),

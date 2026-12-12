@@ -38,7 +38,7 @@ pub(crate) fn odontogram(a: &App) -> Element<'_,Message> {
 }
 
 pub(crate) fn metric(label: &str, count: usize) -> Element<'_,Message> {
-    container(column![text(label).size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}),text(count.to_string()).size(26)].spacing(4)).style(theme::panel).padding(theme::SECTION).width(Length::Fill).into()
+    container(column![text(label).size(theme::CAPTION).style(|t:&iced::Theme|iced::widget::text::Style{color:Some(theme::muted(t))}),text(count.to_string()).size(26)].spacing(4)).style(theme::card).padding(theme::SECTION).width(Length::Fill).into()
 }
 pub(crate) fn order_header()->Element<'static,Message>{
     container(row![text("Référence / Dentiste").size(theme::CAPTION).width(Length::FillPortion(3)),text("Échéance").size(12).width(100),text("État / Livrées").size(12).width(Length::FillPortion(2)),text("").width(96)].spacing(8)).style(theme::table_heading).padding(theme::SPACE).into()
@@ -149,5 +149,5 @@ pub(crate) fn registry_header<'a>(header:iced::widget::Row<'a,Message>,expanded:
     column![button(header).style(theme::quiet).padding(theme::CONTROL_PADDING).width(Length::Fill).on_press_maybe(target)].spacing(theme::SPACE)
 }
 pub(crate) fn registry_panel<'a>(card:iced::widget::Column<'a,Message>)->Element<'a,Message>{
-    container(card).style(theme::panel).padding(theme::SECTION).width(Length::Fill).into()
+    container(card).style(theme::card).padding(theme::SECTION).width(Length::Fill).into()
 }

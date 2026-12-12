@@ -333,7 +333,7 @@ impl std::fmt::Display for DisplayMode{
 /// Settings cards follow the shared panel tokens; vertically stacked content
 /// remains usable in narrow windows rather than forcing a horizontal scrollbar.
 fn setting_card<'a>(title:&'static str,description:&'static str,control:impl Into<iced::Element<'a,Message>>)->iced::Element<'a,Message>{
-    container(column![text(title).size(theme::HEADING),text(description).size(theme::CAPTION),control.into()].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(iced::Length::Fill).style(theme::panel).into()
+    container(column![text(title).size(theme::HEADING),text(description).size(theme::CAPTION),control.into()].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(iced::Length::Fill).style(theme::card).into()
 }
 pub(crate) fn appearance<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     let mode=match a.appearance_mode.as_str(){"light"=>DisplayMode::Light,"dark"=>DisplayMode::Dark,_=>DisplayMode::Auto};

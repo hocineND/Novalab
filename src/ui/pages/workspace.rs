@@ -950,7 +950,7 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 let mut selected=column![row![text(format!("Aperçu · {name}")).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&preview.detail).size(theme::CAPTION)].spacing(theme::SPACE);
                 if let Some(image)=preview.image.as_ref().filter(|_|preview.mesh.is_none()){selected=selected.push(iced::widget::image(image.clone()).width(Length::Fill).height(360).content_fit(iced::ContentFit::Contain));}
                 if preview.mesh.is_some(){selected=selected.push(super::super::view::mesh_controls(a));}
-                content=content.push(container(selected.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+                content=content.push(container(selected.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::card));
             }
         }
         let mut categories=vec![FileCategoryChoice{category:None,label:format!("Tous les fichiers · {}",a.digital_linked.len())}];

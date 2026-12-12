@@ -1,5 +1,5 @@
 # Novalab 1.4 — unified dev
-- Build #186 compiled: 291 tests passed, 8 failed, 2 ignored. Corrected order/patient reference shadowing; restored technician dossier access boundary; aligned invalid-target retry regression with early authorization and verified-copy reuse.
-- Schema 58 diagnostics retained with additive recovery migrations 59–63. Corrections not yet compiled/tested.
-- Next: new dev build; validate upgrades, viewer sessions, roles, stock counts, settlements and exports.
-- Retain recovery/novalab-dev until validation succeeds. CAD and fiscal acceptance remain external.
+- Validated baseline 1.4.187 (`d5480c0`): 304 passed, 0 failed, 2 ignored; installer published. Recovery schema migrations 59–63 retained.
+- BH-014 initial source batch: shared tonal content/card/floating styles, selective call-site updates and contrast regression test source. Not compiled or tested.
+- Next: synchronize unpublished Work commits without loss; continue remaining 1.4 and BUG_HUNT.md corrections. Inbox list/detail redesign and broader surface acceptance remain open.
+- Retain recovery/novalab-dev until manual Windows acceptance. CAD and fiscal acceptance remain external.

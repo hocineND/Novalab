@@ -18,10 +18,14 @@ pub const RADIUS:f32=8.0;
 pub const CONTROL_RADIUS:f32=5.0;
 fn rgb(r:u8,g:u8,b:u8)->Color{Color::from_rgb8(r,g,b)}
 fn dark(theme:&Theme)->bool{theme.palette().background.r<0.5}
+// Keep control fills independent of content surface roles.
 fn surface(theme:&Theme)->Color{if dark(theme){rgb(43,43,43)}else{rgb(255,255,255)}}
+fn content_surface(theme:&Theme)->Color{if dark(theme){rgb(43,43,43)}else{rgb(247,248,250)}}
+fn card_surface(theme:&Theme)->Color{if dark(theme){rgb(53,53,53)}else{rgb(255,255,255)}}
+fn elevated_surface(theme:&Theme)->Color{if dark(theme){rgb(58,58,58)}else{rgb(255,255,255)}}
 fn outline(theme:&Theme)->Color{if dark(theme){rgb(63,63,63)}else{rgb(221,221,221)}}
 /// Separate decorative panel borders from the visible boundaries of controls.
-fn control_outline(theme:&Theme)->Color{if dark(theme){rgb(123,128,136)}else{rgb(128,134,143)}}
+fn control_outline(theme:&Theme)->Color{if dark(theme){rgb(143,148,156)}else{rgb(128,134,143)}}
 fn luminance(c:Color)->f32{
     fn linear(v:f32)->f32{if v<=0.04045{v/12.92}else{((v+0.055)/1.055).powf(2.4)}}
     0.2126*linear(c.r)+0.7152*linear(c.g)+0.0722*linear(c.b)
@@ -32,7 +36,7 @@ fn mix(a:Color,b:Color,n:f32)->Color{Color::from_rgb(a.r+(b.r-a.r)*n,a.g+(b.g-a.
 pub(crate) fn focus_color(theme:&Theme)->Color{
     let base=theme.palette().primary;
     let target=if dark(theme){Color::WHITE}else{Color::BLACK};
-    for i in 0..=20{let c=mix(base,target,i as f32/20.0);if contrast(c,surface(theme))>=3.0{return c;}}
+    for i in 0..=20{let c=mix(base,target,i as f32/20.0);if [surface(theme),content_surface(theme),card_surface(theme),elevated_surface(theme),theme.palette().background].into_iter().all(|bg|contrast(c,bg)>=3.0){return c;}}
     target
 }
 /// Filled controls use white glyphs and text consistently across accent modes.
@@ -44,13 +48,25 @@ pub fn palette(dark:bool,accent:&str)->Theme{
     let mut p=if dark{
         iced::theme::Palette{background:rgb(32,32,32),text:rgb(235,236,240),primary:rgb(20,120,128),success:rgb(94,198,145),warning:rgb(235,185,88),danger:rgb(245,135,135)}
     }else{
-        iced::theme::Palette{background:rgb(250,250,251),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),warning:rgb(148,95,20),danger:rgb(174,49,49)}
+        iced::theme::Palette{background:rgb(240,242,245),text:rgb(32,36,43),primary:rgb(13,117,127),success:rgb(35,126,91),warning:rgb(148,95,20),danger:rgb(174,49,49)}
     };
     p.primary=match accent{"blue"=>rgb(0,95,184),"purple"=>rgb(119,76,170),"green"=>rgb(35,126,91),"slate"=>rgb(80,100,120),_=>p.primary};
     Theme::custom("Novalab",p)
 }
+/// Ordinary grouped content: tone and spacing, not decorative outlines.
 pub fn panel(theme:&Theme)->container::Style{
-    container::Style{background:Some(surface(theme).into()),border:Border{color:outline(theme),width:1.0,radius:RADIUS.into()},..Default::default()}
+    container::Style{background:Some(content_surface(theme).into()),border:Border{radius:RADIUS.into(),..Default::default()},..Default::default()}
+}
+/// A distinct object or summary inside a content surface.
+pub fn card(theme:&Theme)->container::Style{
+    container::Style{background:Some(card_surface(theme).into()),border:Border{radius:RADIUS.into(),..Default::default()},..Default::default()}
+}
+/// Floating content retains a visible boundary over arbitrary backgrounds.
+pub fn floating_panel(theme:&Theme)->container::Style{
+    container::Style{background:Some(elevated_surface(theme).into()),
+        border:Border{color:outline(theme),width:1.0,radius:RADIUS.into()},
+        shadow:iced::Shadow{color:Color::from_rgba(0.,0.,0.,0.17),offset:iced::Vector::new(0.,3.),blur_radius:12.},
+        ..Default::default()}
 }
 pub fn sidebar(theme:&Theme)->container::Style{
     let bg=if dark(theme){rgb(32,32,32)}else{rgb(237,239,242)};
@@ -60,7 +76,7 @@ pub fn chrome(theme:&Theme)->container::Style{
     container::Style{background:Some(surface(theme).into()),..Default::default()}
 }
 pub fn table_heading(theme:&Theme)->container::Style{
-    let mut s=sidebar(theme);s.border=Border{color:outline(theme),width:1.0,radius:RADIUS.into()};s
+    card(theme)
 }
 pub fn muted(theme:&Theme)->Color{if dark(theme){rgb(173,179,190)}else{rgb(90,99,111)}}
 pub fn nav_button(theme:&Theme,status:button::Status,selected:bool)->button::Style{
@@ -150,6 +166,25 @@ pub fn danger(theme:&Theme,status:button::Status)->button::Style{
 
 #[cfg(test)]mod contrast_tests{
     use super::*;
+    #[test]fn semantic_surfaces_are_distinct_and_readable(){
+        for dark in [false,true]{
+            let theme=palette(dark,"purple");
+            let workspace=theme.palette().background;
+            let group=content_surface(&theme);
+            let object=card_surface(&theme);
+            let floating=elevated_surface(&theme);
+            assert_ne!(workspace,group);
+            assert_ne!(group,object);
+            assert_eq!(panel(&theme).border.width,0.0);
+            assert_eq!(card(&theme).border.width,0.0);
+            assert!(floating_panel(&theme).border.width>0.0);
+            for bg in [workspace,group,object,floating]{
+                assert!(contrast(theme.palette().text,bg)>=4.5);
+                assert!(contrast(focus_color(&theme),bg)>=3.0);
+                assert!(contrast(control_outline(&theme),bg)>=3.0);
+            }
+        }
+    }
     #[test]fn active_controls_and_focus_have_minimum_contrast(){
         for dark in [false,true]{for accent in ["teal","blue","purple","green","slate"]{
             let theme=palette(dark,accent);

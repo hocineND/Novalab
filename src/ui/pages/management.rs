@@ -750,7 +750,7 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     use super::super::theme;
     let f=&a.finance;
     let money=|v|database::money(v,&a.money_mode);
-    let metric=|label:&'static str,value:String|container(column![text(label).size(13),text(value).size(23)].spacing(5)).style(theme::panel).padding(12).width(Length::Fill);
+    let metric=|label:&'static str,value:String|container(column![text(label).size(13),text(value).size(23)].spacing(5)).style(theme::card).padding(12).width(Length::Fill);
     let mut tabs=row![].spacing(6);
     for (tab,label) in [(0,"Vue d’ensemble"),(1,"Rentabilité"),(2,"Détail clients")]{
         tabs=tabs.push(button(label).style(if a.finance_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::FinanceTab(tab)));
@@ -879,7 +879,7 @@ pub(crate) fn invoices<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 column![text(c.reference.clone()).size(15),text(status).size(12)].spacing(3).width(Length::Fill),text(amount),
                 crate::ui::controls::icon_action("Détails de la commande","eye",a.dark,Some(Message::InvoiceOrder(c.order)))].spacing(8).align_y(iced::Alignment::Center));
         }
-        registry=registry.push(container(group).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+        registry=registry.push(container(group).style(theme::card).padding(theme::SECTION).width(Length::Fill));
     }
     if let Some(c)=a.billing.invoice_candidates.iter().find(|c|Some(c.order)==a.billing.invoice_order){
         let mut detail=column![text(format!("Détails — {}",c.reference)).size(17)].spacing(5);

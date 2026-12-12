@@ -49,7 +49,7 @@ pub(crate) fn icon_action<'a>(label:&'static str,icon:&str,dark:bool,message:Opt
     let control=button(iced::widget::container(symbol).center_x(iced::Length::Fill).center_y(iced::Length::Fill))
         .width(theme::ICON_TARGET).height(theme::ICON_TARGET).padding(0).style(theme::quiet).on_press_maybe(message);
     iced::widget::tooltip(control,text(label).size(theme::CAPTION),iced::widget::tooltip::Position::Top)
-        .style(theme::panel).padding(6).into()
+        .style(theme::floating_panel).padding(6).into()
 }
 
 pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:bool,compact:bool,message:Message)->iced::Element<'a,Message>{
@@ -61,7 +61,7 @@ pub(crate) fn navigation<'a>(label:&'static str,icon:&str,dark:bool,selected:boo
     let mut content=row![indicator,crate::nav_icons::icon(icon,dark,false)].align_y(Alignment::Center).spacing(if compact{3}else{8});
     if !compact{content=content.push(text(label).size(theme::BODY));}
     let item=button(content).padding(if compact{[7,2]}else{[7,5]}).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
-    if compact{tooltip(item,text(label).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()}else{item.into()}
+    if compact{tooltip(item,text(label).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::floating_panel).into()}else{item.into()}
 }
 
 /// A single focusable disclosure control; activation changes only the menu.
@@ -74,7 +74,7 @@ pub(crate) fn navigation_group<'a>(label:&'static str,icon:&str,dark:bool,select
     });
     let content=row![indicator,crate::nav_icons::icon(icon,dark,false),text(label).size(theme::BODY).width(Length::Fill),crate::nav_icons::icon(if open{"chevron_down"}else{"chevron_right"},dark,false)].spacing(6).align_y(Alignment::Center);
     let item=button(content).padding([7,5]).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
-    tooltip(item,text(if open{"Réduire la section"}else{"Développer la section"}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
+    tooltip(item,text(if open{"Réduire la section"}else{"Développer la section"}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::floating_panel).into()
 }
 
 pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,details:&'a str,dark:bool,destructive:bool,cancel:Message,confirm:Message)->iced::Element<'a,Message>{
@@ -86,7 +86,7 @@ pub(crate) fn confirmation<'a>(title:impl Into<String>,description:String,detail
         text(details).size(theme::BODY),
         actions
     ].spacing(16);
-    container(container(content).padding(theme::DIALOG_PADDING).width(Length::Fill).max_width(500).style(theme::panel))
+    container(container(content).padding(theme::DIALOG_PADDING).width(Length::Fill).max_width(500).style(theme::floating_panel))
         .padding(16).center_x(Length::Fill).center_y(Length::Fill).into()
 }
 
@@ -206,7 +206,7 @@ pub(crate) fn counted_navigation<'a>(label:&'static str,icon:&str,dark:bool,sele
     let mut content=row![indicator,glyph].align_y(Alignment::Center).spacing(if compact{3}else{6});
     if !compact{content=content.push(text(label).size(theme::BODY));}
     let item=button(content).padding(if compact{[7,2]}else{[7,5]}).height(theme::ICON_TARGET+4).width(Length::Fill).style(move|t,s|theme::nav_button(t,s,selected)).on_press(message);
-    tooltip(item,text(if count>0{description}else{label.to_owned()}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::panel).into()
+    tooltip(item,text(if count>0{description}else{label.to_owned()}).size(theme::CAPTION),tooltip::Position::Right).padding(6).style(theme::floating_panel).into()
 }
 
 /// Limit expensive card construction, not search or filtering.
