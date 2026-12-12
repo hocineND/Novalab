@@ -1600,7 +1600,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::DigitalTargetSearch(query)=>{
-            if a.digital_selected.is_some()||!a.digital_drop.is_empty(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if !a.digital_drop.is_empty(){a.digital_drop_inbox=false;}
+            if a.digital_selected.is_some()||!a.digital_drop.is_empty(){a.digital_target_query=query.chars().take(120).collect();a.digital_target=None;a.digital_targets.clear();if !a.digital_drop.is_empty(){a.digital_drop_inbox=false;}
                 if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}
             }
         },

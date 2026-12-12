@@ -326,8 +326,16 @@ pub(super) fn name_glyph(name:&str)->crate::integrations::file_recognition::File
     r::inspect(ext,&[],0).map(|p|p.glyph).unwrap_or(r::FileGlyph::Generic)
 }
 fn digital_target_selector(a:&App)->Element<'_,Message>{
-    column![controls::field("Patient, référence, dentiste ou commande",&a.digital_target_query).on_input(Message::DigitalTargetSearch),
-        iced::widget::pick_list(a.digital_targets.clone(),a.digital_target.clone(),Message::ChooseDigitalTarget).placeholder("Choisir une commande et une prothèse, si nécessaire").style(theme::dropdown).width(Length::Fill)]
+    let mut list=column![].spacing(3);
+    for target in &a.digital_targets{
+        let selected=a.digital_target.as_ref()==Some(target);
+        list=list.push(button(text(&target.label).size(theme::BODY).width(Length::Fill))
+            .width(Length::Fill).style(if selected{theme::primary}else{theme::secondary})
+            .on_press(Message::ChooseDigitalTarget(target.clone())));
+    }
+    let result=if a.digital_targets.is_empty(){"Aucune destination trouvée"}else if a.digital_target_query.is_empty(){"Commandes récentes"}else{"Résultats de recherche"};
+    column![controls::field("Patient, référence, dentiste, matériau ou dent FDI",&a.digital_target_query).on_input(Message::DigitalTargetSearch),
+        text(result).size(theme::CAPTION),iced::widget::scrollable(list).height(Length::Fixed(240.0))]
         .spacing(theme::SPACE).into()
 }
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{

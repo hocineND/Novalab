@@ -19,7 +19,7 @@ Preserve the working baseline, existing business logic, permissions and database
 
 | ID | Area | Type | Priority | Status |
 |---|---|---|---|---|
-| BH-001 | Dossiers / À classer | Usability and scalability | High | Open |
+| BH-001 | Dossiers / À classer | Usability and scalability | High | Partial source implementation |
 | BH-002 | Dossiers / À classer | Missing visible action | High | Source-fixed — validation pending |
 
 ## BH-001 — Replace the order association dropdown
@@ -38,6 +38,8 @@ Preserve the working baseline, existing business logic, permissions and database
 - Present compact result rows with clear visual hierarchy: patient or authorized reference, dentist, order number, restoration/material, FDI positions and relevant status. Handle unknown patient names honestly. Group multiple prostheses under their order; expose whole-order versus specific-prosthesis destinations only where supported and meaningful.
 - Provide a file preview or preview action where supported, explicit destination selection and confirmation, and a clear cancel action. No automatic association based on search ranking.
 - Keep the result list independently scrollable only when needed. Support keyboard navigation and readable text at narrow window sizes. Avoid redundant headers, cards and permanent instructions.
+
+**Partial source implementation.** `src/ui/view.rs` (`digital_target_selector`) now uses bounded scrolling result rows with an explicit selection. The database search, ranking, pagination and performance acceptance criteria below remain open.
 
 ### Performance and safety
 
