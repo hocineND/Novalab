@@ -37,6 +37,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-016 | Dossier / Atelier | Duplicate expanded case UI and vertical space waste | High | Open |
 | BH-017 | Windows touch input | Buttons intermittently fail to activate | High | Open — user reported |
 | BH-018 | NovaViewer / Windows Explorer | 3D preview unavailable | High | Open — registration gate identified |
+| BH-019 | 3D viewer / two-finger input | Pan displacement exceeds finger travel | High | Open — user reported |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -485,7 +486,30 @@ At remote checkpoint `50e3914`, relevant shared controls include `src/ui/control
 
 **Status:** Open — user reported; default registration gate confirmed in source, runtime cause and shell acceptance pending. Do not mark source-fixed solely because an installer flag exists.
 
-<!-- Append BH-019 here. -->
+## BH-019 — Two-finger 3D translation outruns the fingers
+
+**Reported by operator:** When moving a 3D object with two fingers, the object moves faster than the fingers. Device type (touchscreen versus touchpad), build, viewport size, DPI and projection mode are not yet specified. Treat this as a direct-manipulation accuracy defect, not a request for faster orbit or pinch zoom.
+
+**Source evidence at `b4e0c11`:** `src/mesh_viewer/gpu.rs::gesture` computes two-contact centroid displacement in logical viewport pixels, then forwards it through `Camera::gesture` to `Camera::drag`. The latter multiplies pan displacement by a fixed 0.002 per logical pixel on both axes. The viewport projection subsequently maps normalized pan to viewport extent, so resulting screen displacement can depend on viewport dimensions rather than track the centroid one-to-one. Inspect the render and measurement projection transforms together. This is a plausible source-level explanation, not a confirmed runtime diagnosis. Both standalone and embedded viewers consume the shared camera events. Precision touchpad scroll/gesture translation may follow a different input path; inspect it separately if relevant.
+
+### Requested correction
+
+- Reproduce a two-finger parallel drag at different viewport sizes/DPI and both projections. Derive camera translation from the actual logical viewport dimensions and projection mapping, with consistent coordinate units; a stationary scale gesture should not add artificial translation.
+- Keep translation anchored to the finger centroid, with no acceleration, double counting, or viewport-size-dependent sensitivity. Avoid a magic global speed multiplier or arbitrary smoothing to mask the issue. Respect pan limits and distinguish legitimate pinch scaling from unwanted displacement.
+- Check sequential contact updates, pinch ratio, touch capture, synthetic mouse suppression, finger addition/removal/cancellation and focus loss; no jumps or residual movement. Preserve one-finger orbit, existing mouse navigation, zoom limits, rotation constraints and measurement/picking alignment.
+- Reuse the shared camera/input implementation in both viewers. Add focused regression test source for pixel-to-screen displacement at different viewport sizes and contact event sequences. Coordinate with BH-017 and any unpublished Work fixes; do not overwrite local changes.
+- Source-only correction first; real device acceptance separately authorized. Do not fetch mid-batch, compile, dispatch CI or publish merely for this report.
+
+### Acceptance criteria
+
+- [ ] With two fingers moving together by approximately 100 logical pixels and unchanged separation, an on-screen model reference point follows approximately 100 pixels in the same direction, before pan limits, in both standalone and embedded views.
+- [ ] Similar tracking at different viewport widths/heights, Windows scaling levels, zoom levels and supported projections; no accidental pinch zoom during a parallel drag.
+- [ ] Pinch zoom and one-finger orbit remain functional; changing contact count, lifting/canceling fingers and switching files cause no jump or continued drift.
+- [ ] Mouse controls, overlay buttons and measurement picking remain usable. Record device type, build and Windows acceptance evidence.
+
+**Status:** Open — operator reported; fixed pan scaling is a candidate cause. No application fix or runtime verification yet.
+
+<!-- Append BH-020 here. -->
 
 
 ## Local source reconciliation at b4e0c11
