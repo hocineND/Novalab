@@ -669,6 +669,18 @@ pub(crate) fn expenses<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
         .push(text(format!("Total des résultats : {}",total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))).size(18));
     let mut list=column![];
     if entries.is_empty(){list=list.push(crate::ui::controls::empty_state("Aucune dépense","Ajoutez une dépense ou modifiez la recherche."));}
+    let mut by_category=std::collections::BTreeMap::<String,Option<i64>>::new();
+    for e in &entries{
+        let total=by_category.entry(e.category.clone()).or_insert(Some(0));
+        *total=(*total).and_then(|value|value.checked_add(e.amount));
+    }
+    if !by_category.is_empty(){
+        let mut categories=column![text("Total par catégorie").size(theme::HEADING)];
+        for (category,amount) in by_category{
+            categories=categories.push(row![text(category).width(Length::Fill),text(amount.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Hors limites".into()))].spacing(theme::SPACE));
+        }
+        list=list.push(management_panel(categories));
+    }
     for e in entries{
         list=list.push(management_row(row![column![text(&e.description).size(theme::BODY),text(format!("{} · {}",e.date,e.category)).size(theme::CAPTION)].width(Length::Fill),text(database::money(e.amount,&a.money_mode)),crate::ui::controls::icon_action("Modifier la dépense","edit",a.dark,Some(Message::EditExpense(e.id)))]));
     }
