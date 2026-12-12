@@ -223,8 +223,8 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let mut content=column![].height(Length::Fill).width(Length::Fill);
     if a.page==Page::DigitalInbox{
         let destination=if crate::app::permissions::page_allowed(user.role,Page::Dossiers){Page::Dossiers}else{Page::Home};
-        let shelf=column![row![crate::nav_icons::icon("inbox",a.dark,false),text(format!("À classer · {}",a.shelf_pending)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer le tiroir","close",a.dark,Some(Message::Navigate(destination)))].spacing(theme::SPACE).align_y(iced::Alignment::Center),controls::vertical(body.padding(theme::SPACE)).spacing(theme::SPACE).height(Length::Fill)].spacing(theme::SPACE).padding(theme::PAGE_PADDING);
-        let drawer=container(shelf).width(Length::Fill).max_width(640).height(Length::Fill).style(theme::panel);
+        let shelf=column![row![crate::nav_icons::icon("inbox",a.dark,false),text(format!("À classer · {}",a.shelf_pending)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer le tiroir","close",a.dark,Some(Message::Navigate(destination)))].spacing(theme::SPACE).align_y(iced::Alignment::Center),body.padding(theme::SPACE).height(Length::Fill)].spacing(theme::SPACE).padding(theme::PAGE_PADDING);
+        let drawer=container(shelf).width(Length::Fill).height(Length::Fill).style(theme::panel);
         return container(drawer).padding(theme::PAGE_PADDING).align_x(iced::alignment::Horizontal::Right).width(Length::Fill).height(Length::Fill).into();
     }
     if !contextual{content=content.push(page_header);}
@@ -343,19 +343,23 @@ fn digital_target_selector(a:&App)->Element<'_,Message>{
 }
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{
     use crate::database::AssetCategory;
+    let mut detail=column![].spacing(theme::SPACE);
+    let mut has_detail=false;
     let mut filters=vec![InboxFilter(None)];filters.extend(AssetCategory::ALL.into_iter().map(|c|InboxFilter(Some(c))));
     body=body.push(text(if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){"Déposez ici les fichiers à classer. Tous les fichiers importés en attente d’association."}else{"Déposez ici vos fichiers à classer. Vos fichiers importés en attente d’association."}).size(theme::BODY))
         .push(controls::field("Rechercher par nom de fichier",&a.digital_query).on_input(Message::DigitalInboxSearch))
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));
     if let Some(asset)=a.digital_discard.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
-        body=body.push(container(column![text(format!("Retirer {} de À classer ?",asset.original_name)).size(theme::HEADING),
+        has_detail=true;
+        detail=detail.push(container(column![text(format!("Retirer {} de À classer ?",asset.original_name)).size(theme::HEADING),
             text("Le fichier reste conservé pour l’audit et les sauvegardes. Il ne sera plus proposé à l’association."),
             row![button("Annuler").on_press(Message::CancelDigitalDiscard),button("Retirer de À classer").on_press(Message::ConfirmDigitalDiscard)].spacing(theme::SPACE)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).style(theme::panel));
     }
     if let Some(asset)=a.digital_selected.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
         let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),digital_target_selector(a),text("Vérifiez le patient, la commande et la prothèse avant confirmation. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
-        body=body.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+        has_detail=true;
+        detail=detail.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_assets.is_empty(){
         body=body.push(container(column![text("Aucun fichier à afficher").size(theme::HEADING),text("Déposez des fichiers dans Novalab ou modifiez les filtres.").size(theme::BODY)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
@@ -365,19 +369,27 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
             let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
             if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
             if p.mesh.is_some(){preview=preview.push(mesh_controls(a));}
-            body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
+            has_detail=true;
+            detail=detail.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::panel));
         }
     }
     for asset in &a.digital_assets{
         let size=if asset.bytes>=1024*1024{format!("{:.1} Mio",asset.bytes as f64/1048576.0)}else{format!("{:.1} Kio",asset.bytes as f64/1024.0)};
         let id=asset.id;
         let category=AssetCategory::from_key(&asset.category).unwrap_or(AssetCategory::Unclassified);
-        let actions=row![controls::action_kind("Aperçu","open",a.dark,controls::ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE);
+        let actions=row![controls::icon_action("Aperçu","open",a.dark,a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::icon_action("Associer à une commande","link",a.dark,Some(Message::SelectDigitalAsset(id)))].spacing(theme::SPACE);
         body=body.push(container(row![file_icon(name_glyph(&asset.original_name),a.dark),column![text(&asset.original_name).size(theme::BODY),text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION)].spacing(3).width(Length::Fill),iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)).width(160),actions,controls::icon_action("Retirer de À classer","close",a.dark,Some(Message::RequestDigitalDiscard(id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_total>50{body=body.push(row![
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),
         text(format!("{}–{} / {}",a.digital_offset+1,a.digital_offset+a.digital_assets.len(),a.digital_total)),
         controls::action_kind("Suivant","forward",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset+50<a.digital_total).then_some(Message::DigitalInboxPage(true)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));}
-    body
+    let list=controls::vertical(body).id(iced::widget::Id::new("inbox-file-list")).height(Length::Fill);
+    if !has_detail{return column![list].height(Length::Fill);}
+    let detail=controls::vertical(detail).id(iced::widget::Id::new("inbox-file-detail")).height(Length::Fill);
+    if a.window_width>=1000.0{
+        column![row![container(list).width(Length::FillPortion(1)),container(detail).width(Length::FillPortion(1))].spacing(theme::SPACE).height(Length::Fill)].height(Length::Fill)
+    }else{
+        column![controls::action("Retour aux fichiers","back",a.dark,false).on_press(Message::InboxBackToList),detail].spacing(theme::SPACE).height(Length::Fill)
+    }
 }

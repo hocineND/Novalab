@@ -110,3 +110,7 @@ Append new findings below using the same structure: **ID · area · observed beh
 ## Revision 5 source checkpoint
 
 BH-001 has an opt-in synthetic 1,000/10,000-restoration fixture in `src/database/digital_assets.rs::destination_volume_tests::paginated_destinations_at_laboratory_scale`. It checks page bounds, reachable destinations, duplicate-free traversal and exact-reference ranking, and prints elapsed observations. It has not been executed. SQL ranking still scans eligible records, so performance acceptance remains open. `50a12d0` added keyboard selection. Revision 5 describes additional BH-003–016 priorities; preserve their original remote histories at the next authorized synchronization rather than replacing them with reconstructed reports.
+
+### Revision 5 inbox layout implementation
+
+`src/ui/view.rs::digital_inbox` now separates the file list and selected preview/association/removal detail with independent scroll areas. The 640px drawer cap is removed. Below 1000px, selected detail replaces the list with an explicit return action (`InboxBackToList` in `src/app/update.rs`). Preview does not reorder files. These are source changes for the BH-003/004/007/008 group described in Revision 5; original issue histories await authorized synchronization. Native PDF ownership, exact scroll restoration and touch/Windows acceptance remain pending.
