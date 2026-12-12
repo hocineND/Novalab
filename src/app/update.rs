@@ -1212,6 +1212,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     };
     if target.is_some_and(|id|!a.production.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
+        Message::InboxListScrolled(_)=>{},
         Message::PickReceptionFiles|Message::ReceptionFilesPicked(..)|Message::RemoveReceptionFile(_)|Message::DismissFeedback(_)|Message::OpenPrintChooser(..)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>{},
         Message::PdfClose=>a.documents.pdf=None,
         Message::PdfExpand=>{if let Some(v)=&mut a.documents.pdf{v.expanded=!v.expanded;}},
