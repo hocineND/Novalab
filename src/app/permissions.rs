@@ -15,6 +15,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)|Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::LinkedCategory(_)|Message::ExportLinkedAsset(_,_)=>true,
         Message::AppearanceMode(_)|Message::Accent(_)|Message::ClientQuery(_)|Message::CatalogueQuery(_)|Message::OpenReleases|Message::Theme|Message::Search(_)|Message::ShowMoreRecords|Message::Refresh|Message::OldPassword(_)|Message::ChangePassword(_)|Message::ChangeConfirm(_)|Message::SavePassword|Message::ProfileEmail(_)|Message::ProfilePhone(_)|Message::SaveProfileContact|Message::CancelProfileContact|Message::ChooseProfilePhoto|Message::RemoveProfilePhoto|Message::IdentityName(_)|Message::IdentityFunction(_)|Message::SubmitIdentity|Message::MarkNoticeRead(_)=>true,
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
+        Message::OpenPrintChooser(_,_)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>true,
         Message::DossierPerspective(_)|Message::DossierPatient(_)=>role==Role::Secretary,
         Message::DossierPatientReference(_)|Message::DossierUnlinked|Message::DossierDentist(_)|Message::DossierOrder(_)|Message::DossierTab(_)=>matches!(role,Role::Secretary|Role::Technician),
         Message::DigitalDropInbox=>matches!(role,Role::Secretary|Role::Technician),
@@ -82,7 +83,8 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::ConfirmDelivery(_,_)=>page==Page::Deliveries,
         Message::OpenStockNotice(_)=>page==Page::Notifications,
         Message::OpenLotCase(_)=>page==Page::Stock,
-        Message::ExportNavette(_,_)|Message::ExportThermal(_,_)=>matches!(page,Page::Orders|Page::Production),
+        Message::OpenPrintChooser(_,_)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>matches!(page,Page::Orders|Page::Production|Page::Deliveries),
+        Message::ExportNavette(_,_)|Message::ExportThermal(_,_)=>matches!(page,Page::Orders|Page::Production|Page::Deliveries),
         Message::PrintThermal(_,_)=>matches!(page,Page::Home|Page::Orders|Page::Production),
         Message::ThermalWidth(_)|Message::ThermalPrinter(_)|Message::SaveThermal=>page==Page::Settings,
         Message::ToggleProductionPlan|Message::PlanKind(_)|Message::PlanMaterial(_)|Message::PlanMethod(_)|Message::LoadProductionPlan|Message::PlanAdd(_)|Message::PlanRemove(_)|Message::PlanTime(_,_,_)|Message::PlanComplete(_,_)|Message::PlanOverheadTime(_,_)|Message::PlanElements(_)|Message::PreviewProductionPlan|Message::SaveProductionPlan|Message::CancelProductionPlan|Message::OverheadAnnual(_)|Message::OverheadHours(_)|Message::SaveOverheadRate|Message::CancelOverheadRate=>page==Page::Stock,
@@ -117,6 +119,9 @@ mod tests{
         assert!(!allowed(Role::Technician,&Message::SavePrice));
         assert!(allowed(Role::Secretary,&Message::RecordCustomerPayment));
         assert!(allowed(Role::Technician,&Message::AssignStaff(1,2)));
+        assert!(allowed(Role::Secretary,&Message::OpenPrintChooser(1,None)));
+        assert!(workspace_allowed(Page::Deliveries,&Message::OpenPrintChooser(1,None)));
+        assert!(!workspace_allowed(Page::Settings,&Message::OpenPrintChooser(1,None)));
         assert!(!workspace_allowed(Page::Orders,&Message::Advance(1,"reception".into())));
         assert!(workspace_allowed(Page::Production,&Message::Advance(1,"reception".into())));
         assert!(!workspace_allowed(Page::Invoices,&Message::RecordCustomerPayment));

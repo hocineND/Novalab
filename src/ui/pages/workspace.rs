@@ -779,6 +779,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         if expanded{
             use crate::app::state::CaseTab;
             card=card.push(case_tabs(a,&[("Livraison","truck",CaseTab::Summary),("Fichiers","folder",CaseTab::Files)]));
+            card=card.push(controls::action_kind("Fiche navette et documents…","print",a.dark,ActionKind::Secondary).on_press_maybe((a.documents.pdf_io_job.is_none()&&a.documents.case_job.is_none()).then_some(Message::OpenPrintChooser(o.id,None))));
             if a.case.tab==CaseTab::Files{card=card.push(linked_panel(a,o.id,&a.inspected_prostheses));}
             else if a.case.tab==CaseTab::Traceability{card=card.push(case_traceability(a,o.id,&a.inspected_prostheses));}
             else if a.case.tab==CaseTab::History{card=card.push(case_history(a,o.id));}

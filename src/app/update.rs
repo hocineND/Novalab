@@ -886,7 +886,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if pdf_session_valid(a){let status=match result{Ok(s)=>s,Err(e)=>format!("PDF : {e}")};if let Some(v)=&mut a.documents.pdf{v.io_status=status.clone();}a.message=status;}
         },
         Message::OpenPrintChooser(order,prosthesis)=>{
-            if !pdf_session_valid(a)||!matches!(a.page,Page::Orders|Page::Production)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some()||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.production.editor.is_open(){return Task::none();}
+            if !pdf_session_valid(a)||!matches!(a.page,Page::Orders|Page::Production|Page::Deliveries)||!case_order_selected(a,order)||!thermal_target(a,order,prosthesis)||a.documents.pdf_io_job.is_some()||a.documents.case_job.is_some()||a.rx.editor.is_open()||a.order_metadata_edit.is_some()||a.production.editor.is_open(){return Task::none();}
             a.documents.print_choice=Some((order,prosthesis,crate::pdf_viewer::PrintFormat::A4));
             return Task::none();
         },
