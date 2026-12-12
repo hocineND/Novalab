@@ -246,6 +246,8 @@ mod tests{
         let(root,db)=setup();let patient=create_patient(&db,"Patient de test","review-test").unwrap();
         let first=order(&db,"CASE-A",1,"REF-A",Some(patient));let second=order(&db,"CASE-B",2,"REF-B",Some(patient));
         assert_eq!(crate::database::load_orders(&db).unwrap().iter().filter(|o|o.id==first||o.id==second).map(|o|o.patient_id).collect::<Vec<_>>(),vec![Some(patient),Some(patient)]);
+        assert_eq!(crate::database::order_reference(&db,first).unwrap(),"CASE-A");
+        assert_eq!(crate::database::order_reference(&db,second).unwrap(),"CASE-B");
         let aliases=load_patient_aliases(&db,Some(patient)).unwrap();assert_eq!(aliases.len(),2);
         assert_eq!(patient_for_dentist_reference(&db,1,"REF-B").unwrap(),None);
         std::fs::remove_dir_all(root).unwrap();

@@ -160,11 +160,20 @@ pub(crate) fn max_items()->usize{MAX_ITEMS}
         let actor=crate::auth::login(&db,"targetadmin","Test-only-password-123").unwrap();let source=root.join("reviewed.stl");std::fs::write(&source,b"reviewed mesh").unwrap();
         let incorrect=crate::database::AssetTarget{order:order+1,prosthesis:None,label:"Cible devenue indisponible".into()};
         let(count,failures)=import_target_batch(&db,&actor,&incorrect,vec![ImportEntry::new(source.clone())]);
-        assert_eq!(count,0);assert_eq!(failures.len(),1);assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
+        assert_eq!(count,0);assert_eq!(failures.len(),1);
+        // An invalid destination is rejected before copying; do not weaken that
+        // authorization/target guard to simulate a late association failure.
+        assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
+        assert_eq!(std::fs::read(&source).unwrap(),b"reviewed mesh");
+        // Exercise the retry path with an existing verified inbox copy, as
+        // would remain after a failure that happened after the copy committed.
+        let orphan=import_with_fingerprint(&db,&actor,&source,crate::database::AssetCategory::Scan,false,None).unwrap();
+        assert_eq!(crate::database::digital_inbox(&db,&actor).unwrap().len(),1);
         let corrected=crate::database::AssetTarget{order,prosthesis:None,label:"Commande confirmée".into()};
         let(count,failures)=import_target_batch(&db,&actor,&corrected,failures.into_iter().map(|(entry,_)|entry).collect());
         assert_eq!(count,1);assert!(failures.is_empty());assert!(crate::database::digital_inbox(&db,&actor).unwrap().is_empty());
-        assert_eq!(crate::database::linked_assets(&db,&actor,order).unwrap().len(),1);
+        let linked=crate::database::linked_assets(&db,&actor,order).unwrap();
+        assert_eq!(linked.len(),1);assert_eq!(linked[0].id,orphan);
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]fn imports_preserve_sources_and_distinct_identity(){

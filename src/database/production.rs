@@ -147,20 +147,20 @@ pub fn register_order_with_patient(path:&Path,reference:&str,dentist:i64,receive
         (None,None)=>None,
         (Some(_),Some(_))=>return Err(rusqlite::Error::InvalidQuery),
     };
-    let reference=patient_ref.trim();
-    if let Some(selected)=selected_patient.filter(|_|!reference.is_empty()){
-        let alias:Option<i64>=tx.query_row("SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2",params![dentist,reference],|r|r.get(0)).optional()?;
+    let patient_reference=patient_ref.trim();
+    if let Some(selected)=selected_patient.filter(|_|!patient_reference.is_empty()){
+        let alias:Option<i64>=tx.query_row("SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2",params![dentist,patient_reference],|r|r.get(0)).optional()?;
         match alias{
             Some(existing) if existing!=selected=>return Err(rusqlite::Error::InvalidQuery),
             Some(_)=>{},
-            None=>{tx.execute("INSERT INTO patient_aliases(patient_id,dentist_id,reference,source) VALUES(?1,?2,?3,'manual')",params![selected,dentist,reference])?;}
+            None=>{tx.execute("INSERT INTO patient_aliases(patient_id,dentist_id,reference,source) VALUES(?1,?2,?3,'manual')",params![selected,dentist,patient_reference])?;}
         }
     }
     let resolved_patient=selected_patient;
-    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref,patient_id) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6,?7)",params![reference.trim(),dentist,received,due,notes.trim(),reference,resolved_patient])?;
+    tx.execute("INSERT INTO orders(reference,dentist_id,received_on,due_on,notes,patient_ref,patient_id) VALUES(?1,?2,?3,NULLIF(?4,''),?5,?6,?7)",params![reference.trim(),dentist,received,due,notes.trim(),patient_reference,resolved_patient])?;
     let id=tx.last_insert_rowid();
-    if resolved_patient.is_none()&&!reference.is_empty(){
-        tx.execute("UPDATE orders SET patient_id=(SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2) WHERE id=?3",params![dentist,reference,id])?;
+    if resolved_patient.is_none()&&!patient_reference.is_empty(){
+        tx.execute("UPDATE orders SET patient_id=(SELECT patient_id FROM patient_aliases WHERE dentist_id=?1 AND reference=?2) WHERE id=?3",params![dentist,patient_reference,id])?;
     }
     for item in items{
         insert_prescription(&tx,id,&item.kind,&item.material,&item.teeth,&item.shade,&item.technician,&item.details)?;

@@ -4,7 +4,7 @@ use super::{Page,Message};
 pub(crate) fn page_allowed(role:Role,page:Page)->bool {
     role==Role::Admin || matches!(page,Page::MyAccount|Page::Notifications|Page::About|Page::Appearance|Page::DigitalInbox) || match role {
         Role::Secretary=>matches!(page,Page::Home|Page::Dossiers|Page::Dentists|Page::Orders|Page::Deliveries|Page::Invoices|Page::Payments|Page::Agenda),
-        Role::Technician=>matches!(page,Page::Home|Page::Dossiers|Page::Production|Page::Stock),
+        Role::Technician=>matches!(page,Page::Home|Page::Production|Page::Stock),
         Role::Admin=>true
     }
 }
@@ -121,6 +121,8 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
 mod tests{
     use super::*;
     #[test]fn roles_and_workspaces(){
+        assert!(!page_allowed(Role::Technician,Page::Dossiers));
+        assert!(page_allowed(Role::Technician,Page::DigitalInbox));
         assert!(!allowed(Role::Technician,&Message::ExportInvoice(1)));
         assert!(!allowed(Role::Technician,&Message::ExportStatement(1)));
         assert!(allowed(Role::Secretary,&Message::ExportStatement(1)));
