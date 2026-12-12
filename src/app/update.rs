@@ -1151,7 +1151,29 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             super::navigation::clear_dossier_selection(a);a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=true;
         },
         Message::DossierOrder(id)=>{let dossier_path=p.clone();if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.id==id&&dossier_order_matches(a,o)){match database::load_prostheses(&dossier_path,id){Ok(items)=>{super::navigation::clear_dossier_selection(a);super::navigation::select_case_order(a,id,super::state::CaseTab::Summary);a.inspected_order=Some(id);a.inspected_prostheses=items;},Err(e)=>a.message=e.to_string()}}},
-        Message::DossierTab(tab)=>{let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};if matches!(a.page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries)&&a.case.order==selected&&a.case.order.is_some(){a.case.tab=tab;if tab==super::state::CaseTab::Files{a.linked_category=None;if let Some(actor)=a.account.as_ref(){match database::linked_assets(p,actor,a.case.order.unwrap()){Ok(files)=>{a.digital_order=a.case.order;a.digital_linked=files;a.documents.case_order=a.case.order;reload_case(a);},Err(e)=>a.message=e}}}else{a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;}}},
+        Message::DossierTab(tab)=>{
+            let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
+            if matches!(a.page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries)&&a.case.order==selected{
+                if let Some(order)=selected{
+                    a.case.tab=tab;
+                    if tab==super::state::CaseTab::Files{
+                        a.linked_category=None;
+                        if let Some(actor)=a.account.as_ref(){match database::linked_assets(p,actor,order){Ok(files)=>{a.digital_order=Some(order);a.digital_linked=files;a.documents.case_order=Some(order);reload_case(a);},Err(e)=>a.message=e}}
+                    }else{
+                        a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;
+                        if tab==super::state::CaseTab::History{
+                            let items=if a.page==Page::Production{&a.production.prostheses}else{&a.inspected_prostheses};
+                            let records:rusqlite::Result<Vec<_>>=items.iter().map(|prosthesis|Ok(super::state::CaseHistoryRecord{
+                                label:format!("{} · FDI {}",prosthesis.kind,crate::dental_catalogue::format_fdi(&prosthesis.teeth)),
+                                entries:database::load_history(p,prosthesis.id)?,assignments:database::load_assignments(p,prosthesis.id)?,
+                            })).collect();
+                            a.case_history_order=Some(order);
+                            match records{Ok(records)=>{a.case_history=records;a.case_history_error.clear();},Err(error)=>{a.case_history.clear();a.case_history_error=format!("Historique indisponible : {error}");}}
+                        }
+                    }
+                }
+            }
+        },
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},

@@ -9,7 +9,9 @@ fn case_tabs<'a>(a:&'a App,tabs:&[(&'static str,&'static str,crate::app::state::
     for (label,icon,tab) in tabs{
         row=row.push(controls::action_kind(*label,*icon,a.dark,if a.case.tab==*tab{controls::ActionKind::Primary}else{controls::ActionKind::Secondary}).on_press(Message::DossierTab(*tab)));
     }
-    row
+    let followups=vec![CaseFollowupChoice(crate::app::state::CaseTab::Traceability),CaseFollowupChoice(crate::app::state::CaseTab::History)];
+    let selected=followups.iter().find(|choice|choice.0==a.case.tab).copied();
+    row.push(iced::widget::pick_list(followups,selected,|choice|Message::DossierTab(choice.0)).placeholder("Suivi…").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown))
 }
 
 pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
@@ -228,6 +230,8 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         if a.case.tab==CaseTab::Prescription{job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));}
         if a.case.tab!=CaseTab::Files{detail=detail.push(job_header);}
         if a.case.tab==CaseTab::Files{detail=detail.push(linked_panel(a,o.id,&a.inspected_prostheses));}
+        if a.case.tab==CaseTab::Traceability{detail=detail.push(case_traceability(a,o.id,&a.inspected_prostheses));}
+        if a.case.tab==CaseTab::History{detail=detail.push(case_history(a,o.id));}
         for p in a.inspected_prostheses.iter().filter(|_|a.case.tab==CaseTab::Prescription){
             if let Some((id,step))=&a.inspected_step{if *id==p.id{
                 let current=p.workflow.iter().position(|s|s==&p.stage);let selected=p.workflow.iter().position(|s|s==step);
@@ -251,7 +255,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
             detail=detail.push(container(prescription).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
         }
         if a.case.tab==CaseTab::Summary{for p in &a.inspected_prostheses{detail=detail.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),workflow_progress(a,&p.workflow,&p.stage,|step|Some(Message::InspectOrderStep(o.id,p.id,step.to_owned())))].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}}
-        if a.inspected_prostheses.is_empty()&&a.case.tab!=CaseTab::Files{detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
+        if a.inspected_prostheses.is_empty()&&!matches!(a.case.tab,CaseTab::Files|CaseTab::Traceability|CaseTab::History){detail=detail.push(controls::empty_state("Aucune prescription","Les prescriptions enregistrées pour cette commande apparaîtront ici."));}
     }
     let mut visible:Vec<_>=a.orders.iter().filter(|o|order_matches_registry(o,a.show_cancelled_orders,"",a.filter)&&(matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])||a.registry_prostheses.get(&o.id).is_some_and(|ps|ps.iter().any(|p|matches_query(&a.search,&[&p.kind,&p.material,&p.teeth]))))).collect();
     visible.sort_by_key(|o|(!o.overdue,!o.today,o.status=="delivered"));
@@ -405,6 +409,8 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     body=body.push(case_tabs(a,&[("Atelier","tooth",CaseTab::Production),("Prescription","info",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
     if a.case.tab==CaseTab::Files{return body.push(linked_panel(a,o.id,&a.production.prostheses));}
+    if a.case.tab==CaseTab::Traceability{return body.push(case_traceability(a,o.id,&a.production.prostheses));}
+    if a.case.tab==CaseTab::History{return body.push(case_history(a,o.id));}
     if a.case.tab==CaseTab::Prescription{
         for p in &a.production.prostheses{body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::BODY),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {} · {}",p.details.shade_system,p.shade,p.details.manufacturing_method)).size(theme::BODY),text(&p.details.instructions).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
         if a.production.prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Les prothèses de la commande apparaîtront ici."));}
@@ -774,6 +780,8 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
             use crate::app::state::CaseTab;
             card=card.push(case_tabs(a,&[("Livraison","truck",CaseTab::Summary),("Fichiers","folder",CaseTab::Files)]));
             if a.case.tab==CaseTab::Files{card=card.push(linked_panel(a,o.id,&a.inspected_prostheses));}
+            else if a.case.tab==CaseTab::Traceability{card=card.push(case_traceability(a,o.id,&a.inspected_prostheses));}
+            else if a.case.tab==CaseTab::History{card=card.push(case_history(a,o.id));}
             else{for p in items{
                     let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
                         column![text(format!("{} · {}",p.kind,p.material)).size(theme::BODY),text(format!("FDI : {}",crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(3).width(Length::Fill),
@@ -843,9 +851,55 @@ impl PartialEq for ProductionAction{fn eq(&self,other:&Self)->bool{self.label==o
 impl Eq for ProductionAction{}
 impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}}
 
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+struct CaseFollowupChoice(crate::app::state::CaseTab);
+impl std::fmt::Display for CaseFollowupChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(match self.0{crate::app::state::CaseTab::Traceability=>"Traçabilité",_=>"Historique"})}}
+
 #[derive(Debug,Clone,PartialEq,Eq)]
 struct FileCategoryChoice{category:Option<database::AssetCategory>,label:String}
 impl std::fmt::Display for FileCategoryChoice{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
+
+fn case_traceability<'a>(a:&'a App,_order:i64,prostheses:&'a[database::Prosthesis])->iced::Element<'a,Message>{
+    use iced::widget::{column,container,row};
+    use super::super::{theme,controls};
+    let mut body=column![text("Traçabilité de fabrication").size(theme::HEADING)].spacing(theme::SPACE);
+    if prostheses.is_empty(){return controls::empty_state("Aucune prothèse","La traçabilité apparaîtra après l’enregistrement d’une prescription.");}
+    for p in prostheses{
+        let current=p.workflow.iter().position(|step|step==&p.stage);
+        let mut steps=column![row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("FDI {} · {}",crate::dental_catalogue::format_fdi(&p.teeth),database::stage_label(&p.stage))).size(theme::CAPTION)].spacing(3).width(Length::Fill),crate::workflow_icons::icon(&p.stage,a.dark,matches!(p.stage.as_str(),"prete"|"livree"),26)].spacing(theme::SPACE).align_y(iced::Alignment::Center)].spacing(6);
+        for (index,step) in p.workflow.iter().enumerate(){
+            let status=match (current,p.stage.as_str()){
+                (Some(now),"livree") if index<=now=>"Terminé",
+                (Some(now),_) if index<now=>"Terminé",
+                (Some(now),_) if index==now=>"En cours",
+                (Some(_),_)=>"À venir",
+                _=>"État inconnu",
+            };
+            steps=steps.push(row![crate::workflow_icons::icon(step,a.dark,status=="Terminé",20),text(database::stage_label(step)).width(Length::Fill),text(status).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center));
+        }
+        if !p.technician.trim().is_empty(){steps=steps.push(text(format!("Technicien : {}",p.technician)).size(theme::CAPTION));}
+        if !p.batch.trim().is_empty(){steps=steps.push(text(format!("Lot de travail : {}",p.batch)).size(theme::CAPTION));}
+        body=body.push(container(steps).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
+    body.into()
+}
+
+fn case_history<'a>(a:&'a App,order:i64)->iced::Element<'a,Message>{
+    use iced::widget::{column,container,row};
+    use super::super::{theme,controls};
+    if !a.case_history_error.is_empty(){return controls::empty_state("Historique indisponible",&a.case_history_error);}
+    if a.case_history_order!=Some(order){return controls::empty_state("Chargement de l’historique","Sélectionnez Historique pour actualiser les événements de cette commande.");}
+    if a.case_history.is_empty(){return controls::empty_state("Aucune prescription enregistrée","L’historique apparaîtra après la création d’une prothèse.");}
+    let mut body=column![text("Historique de la commande").size(theme::HEADING)].spacing(theme::SPACE);
+    for item in &a.case_history{
+        let mut events=column![text(&item.label).size(theme::BODY)].spacing(5);
+        for assignment in &item.assignments{events=events.push(text(format!("{} · Affecté à {}",assignment.date,assignment.name)).size(theme::CAPTION));}
+        for event in &item.entries{events=events.push(text(format!("{} · {} → {}{}",event.changed_at,event.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&event.next),if event.reason.is_empty(){String::new()}else{format!(" · {}",event.reason)})).size(theme::CAPTION));}
+        if item.assignments.is_empty()&&item.entries.is_empty(){events=events.push(text("Aucun événement enregistré.").size(theme::CAPTION));}
+        body=body.push(container(events).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
+    }
+    body.into()
+}
 
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
     use iced::widget::{column,container};
@@ -1073,6 +1127,8 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 if a.inspected_prostheses.is_empty(){details=details.push(controls::empty_state("Aucune prescription","Les prothèses de cette commande apparaîtront ici."));}
             },
             CaseTab::Files=>details=details.push(linked_panel(a,o.id,&a.inspected_prostheses)),
+            CaseTab::Traceability=>details=details.push(case_traceability(a,o.id,&a.inspected_prostheses)),
+            CaseTab::History=>details=details.push(case_history(a,o.id)),
             _=>details=details.push(text("Cette vue sera disponible dans le dossier partagé.").size(theme::CAPTION)),
         }
     }else{details=details.push(text("Sélectionnez un travail pour afficher sa prescription.").size(theme::CAPTION));}

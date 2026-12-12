@@ -1,6 +1,6 @@
 # Novalab — incremental architecture roadmap
 
-Current focus: continue F1’s locally supportable viewer and file-workspace connections. P6 regression test source has been added but not executed. Continue in coherent local commits on `dev`; source-only work excludes compilation, tests, runtime checks and Actions.
+Current focus: continue F2’s order-to-delivery workflow connections. F1’s local file preview and compact controls are connected; the separate NovaViewer source and Windows acceptance are unavailable here. P6 regression test source has been added but not executed. Continue in coherent local commits on `dev`; source-only work excludes compilation, tests, runtime checks and Actions.
 
 - B0 — Record the approved shared-dossier architecture and source-only workflow.
 - B1 — Add shared selected-case identity and tab semantics; keep existing order contexts as adapters while migrating.
@@ -13,6 +13,6 @@ Current focus: continue F1’s locally supportable viewer and file-workspace con
 - B8 — Remove only code proven obsolete after migration and record honest remaining limitations.
 - V — Separate validation phase, started only at the user's explicit request. No merge or release unless explicitly requested.
 
-The shared-dossier source batches B0–B8 and P1–P6 are implemented locally, including contextual read-only DentalDB review and focused regression test source. F1 now has a dedicated linked-file preview panel, category filter, per-file action menu and compact mesh controls. The standalone viewer engine and Windows behavior still need source access/runtime validation. Tests were not run. Vendor-specific project field extraction and interoperability remain evidence-gated. Continue F1 then F2 before moving to remaining workflows, stock/finance, recovery, manufacturing/connectivity and payroll. Do not begin a later batch while an earlier feasible dependency remains unfinished. Legal, vendor and device acceptance gates remain explicit and cannot be inferred from source changes.
+The shared-dossier source batches B0–B8 and P1–P6 are implemented locally, including contextual read-only DentalDB review and focused regression test source. F1 now has a dedicated linked-file preview panel, category filter, per-file action menu and compact mesh controls. F2 now exposes shared traceability and recorded history across order, dossier, production and delivery contexts. The standalone viewer engine and Windows behavior still need source access/runtime validation. Tests were not run. Vendor-specific project field extraction and interoperability remain evidence-gated. Continue remaining F2 work before moving to later workflows, stock/finance, recovery, manufacturing/connectivity and payroll. Do not begin a later batch while an earlier feasible dependency remains unfinished. Legal, vendor and device acceptance gates remain explicit and cannot be inferred from source changes.
 
 Detailed product roadmap: [docs/version-roadmap.md](docs/version-roadmap.md).

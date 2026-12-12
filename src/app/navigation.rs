@@ -23,11 +23,13 @@ pub(super) fn clear_case_selection(a:&mut App){
 pub(super) fn select_case_order(a:&mut App,order:i64,tab:super::state::CaseTab){
     a.case.order=Some(order);a.case.restoration=None;a.case.tab=tab;
     a.linked_category=None;
+    a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();
 }
 pub(super) fn clear_dossier_selection(a:&mut App){
     a.case=Default::default();
     clear_case_selection(a);
     a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();
+    a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();
     a.digital_order=None;a.digital_linked.clear();a.digital_preview=None;a.digital_preview_job=None;
     a.linked_category=None;
     a.revision_source=None;a.revision_comparison=None;a.documents.pdf=None;
@@ -50,6 +52,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_total=0;
     clear_rx(a);a.documents.print_choice=None;a.documents.pdf=None;a.calendar=None;a.record_action=None;
     clear_case_selection(a);a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();a.registry_prostheses.clear();
+    a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();
     a.production.detail_id=None;a.production.order=None;a.production.prostheses.clear();a.production.history_id=None;a.production.history_step=None;a.production.history.clear();a.production.assignments.clear();
     a.production.close_editor();a.production.consumption=None;a.production.revised_due.clear();
     a.production.cost_resolution=None;a.production.cost_resolution_amount.clear();a.production.cost_resolution_reason.clear();a.production.cost_history.clear();

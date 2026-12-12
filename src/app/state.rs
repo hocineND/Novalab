@@ -37,7 +37,7 @@ pub(crate) struct App {
     pub(crate) rx:ReceptionState,
     pub(crate) documents:DocumentState,
     pub(crate) billing:BillingState,
-    pub(crate) registry_prostheses:std::collections::BTreeMap<i64,Vec<database::RegistryProsthesis>>,pub(crate) inspected_step:Option<(i64,String)>,pub(crate) inspected_history:Vec<database::HistoryEntry>,pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
+    pub(crate) registry_prostheses:std::collections::BTreeMap<i64,Vec<database::RegistryProsthesis>>,pub(crate) inspected_step:Option<(i64,String)>,pub(crate) inspected_history:Vec<database::HistoryEntry>,pub(crate) case_history_order:Option<i64>,pub(crate) case_history:Vec<CaseHistoryRecord>,pub(crate) case_history_error:String,pub(crate) inspected_order:Option<i64>,pub(crate) inspected_prostheses:Vec<database::Prosthesis>,
     pub(crate) order_metadata_edit:Option<i64>,
     
     
@@ -120,6 +120,8 @@ pub(crate) struct App {
 
 #[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
 pub(crate) struct CaseState { pub(crate) order:Option<i64>, pub(crate) restoration:Option<i64>, pub(crate) tab:CaseTab }
+#[derive(Debug)]
+pub(crate) struct CaseHistoryRecord{pub(crate) label:String,pub(crate) entries:Vec<database::HistoryEntry>,pub(crate) assignments:Vec<database::Assignment>}
 #[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum CaseTab { #[default] Summary, Prescription, Files, Production, Traceability, History }
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
