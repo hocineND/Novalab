@@ -182,30 +182,48 @@ fn search_fold(value:&str)->String{
     value.nfkd().filter(|c|!is_combining_mark(*c)).flat_map(char::to_lowercase)
         .collect::<String>().replace('œ',"oe").replace('æ',"ae").replace('ß',"ss")
 }
-fn search_score(query:&str,reference:&str,identity:&str,description:&str,teeth:&str)->i64{
-    let q=search_fold(query);let reference=search_fold(reference);let identity=search_fold(identity);let description=search_fold(description);
-    let compact=|s:&str|s.chars().filter(|c|c.is_alphanumeric()).collect::<String>();
-    if !q.is_empty()&&compact(&q)==compact(&reference){return 100;}
-    let tokens:Vec<_>=q.split_whitespace().collect();
-    if tokens.len()>12{return -1;}
-    for term in &tokens{
-        let fdi=term.len()==2&&term.parse::<u8>().is_ok_and(|n|(11..=48).contains(&n)&&n%10>=1&&n%10<=8);
-        let dental=if fdi{teeth.split(|c:char|!c.is_ascii_digit()).any(|n|n==*term)}else{description.contains(term)};
-        let ordinary=if fdi{reference.split(|c:char|!c.is_alphanumeric()).any(|t|t==*term)||identity.split(|c:char|!c.is_alphanumeric()).any(|t|t==*term)}else{reference.contains(term)||identity.contains(term)};
-        if !ordinary&&!dental{return -1;}
+fn compact_search(value:&str)->String{value.chars().filter(|c|c.is_alphanumeric()).collect()}
+struct DestinationQuery{folded:String,compact:String,terms:Vec<(String,bool)>}
+impl DestinationQuery{
+    fn new(query:&str)->Self{
+        let folded=search_fold(query.trim());
+        let compact=compact_search(&folded);
+        let terms=folded.split_whitespace().map(|term|{
+            let fdi=term.len()==2&&term.parse::<u8>().is_ok_and(|n|(11..=48).contains(&n)&&n%10>=1&&n%10<=8);
+            (term.to_owned(),fdi)
+        }).collect();
+        Self{folded,compact,terms}
     }
-    if !q.is_empty()&&compact(&q)==compact(&reference){return 100;}
-    if !q.is_empty()&&identity.split('|').any(|v|v.trim()==q){return 50;}
-    0
+    fn score(&self,reference:&str,identity:&str,description:&str,teeth:&str)->i64{
+        // Recent destinations need no Unicode normalization per candidate.
+        if self.folded.is_empty(){return 0;}
+        if self.terms.len()>12||self.compact.is_empty(){return -1;}
+        let reference=search_fold(reference);
+        if self.compact==compact_search(&reference){return 100;}
+        let identity=search_fold(identity);let description=search_fold(description);
+        for (term,fdi) in &self.terms{
+            let dental=if *fdi{teeth.split(|c:char|!c.is_ascii_digit()).any(|n|n==term)}else{description.contains(term.as_str())};
+            let ordinary=if *fdi{reference.split(|c:char|!c.is_alphanumeric()).any(|t|t==term)||identity.split(|c:char|!c.is_alphanumeric()).any(|t|t==term)}else{reference.contains(term.as_str())||identity.contains(term.as_str())};
+            if !ordinary&&!dental{return -1;}
+        }
+        if identity.split('|').any(|v|v.trim()==self.folded){50}else{0}
+    }
+}
+#[cfg(test)]
+fn search_score(query:&str,reference:&str,identity:&str,description:&str,teeth:&str)->i64{
+    DestinationQuery::new(query).score(reference,identity,description,teeth)
 }
 pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Result<Vec<AssetTarget>,String>{
     asset_target_page(db,actor,query,0).map(|p|p.0)
 }
 pub(crate) fn asset_target_page(db:&Path,actor:&crate::auth::Account,query:&str,page:usize)->Result<(Vec<AssetTarget>,bool),String>{
     if query.chars().count()>120{return Err("Recherche limitée à 120 caractères.".into());}
+    let query_plan=DestinationQuery::new(query);
+    if query_plan.terms.len()>12{return Err("Recherche limitée à 12 termes.".into());}
+    if !query_plan.folded.is_empty()&&query_plan.compact.is_empty(){return Err("Saisissez un nom, une référence ou une dent FDI.".into());}
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    c.create_scalar_function("target_score",5,rusqlite::functions::FunctionFlags::SQLITE_UTF8|rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,|ctx|{
-        Ok(search_score(&ctx.get::<String>(0)?,&ctx.get::<String>(1)?,&ctx.get::<String>(2)?,&ctx.get::<String>(3)?,&ctx.get::<String>(4)?))
+    c.create_scalar_function("target_score",5,rusqlite::functions::FunctionFlags::SQLITE_UTF8|rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,move |ctx|{
+        Ok(query_plan.score(&ctx.get::<String>(1)?,&ctx.get::<String>(2)?,&ctx.get::<String>(3)?,&ctx.get::<String>(4)?))
     }).map_err(error)?;
     let registry=matches!(actor.role,crate::auth::Role::Admin|crate::auth::Role::Secretary);
     let mut statement=c.prepare("WITH candidates AS (
@@ -217,7 +235,7 @@ pub(crate) fn asset_target_page(db:&Path,actor:&crate::auth::Account,query:&str,
     ) , destinations AS (
         SELECT * FROM candidates UNION ALL
         SELECT oid,NULL,reference,dentist,patient,identity,'Commande entière','', '' FROM candidates WHERE pid IS NOT NULL GROUP BY oid HAVING count(*)>1
-    ), ranked AS (SELECT *,target_score(?1,reference,identity,kind||' '||material,teeth) AS score FROM destinations)
+    ), ranked AS MATERIALIZED (SELECT *,target_score(?1,reference,identity,kind||' '||material,teeth) AS score FROM destinations)
     SELECT oid,pid,reference,dentist,patient,kind,material,teeth FROM ranked WHERE score>=0 ORDER BY max(score) OVER (PARTITION BY oid) DESC,oid DESC,pid LIMIT 21 OFFSET ?3").map_err(error)?;
     let offset=page.checked_mul(20).and_then(|v|i64::try_from(v).ok()).ok_or("Page incorrecte")?;
     let rows=statement.query_map(params![query,registry,offset],|r|{
@@ -393,6 +411,12 @@ pub(crate) fn check_duplicate(db:&Path,actor:&crate::auth::Account,bytes:u64,has
         assert_eq!(search_score("MARTIN zircone","NOV-2026-001","Martín|Cabinet A","Couronne zircone","12"),0);
         assert_eq!(search_score("zircone martin","NOV-2026-001","Martín|Cabinet A","Couronne zircone","12"),0);
         assert_eq!(search_score("martin bridge","N1","Martin","Couronne zircone","12"),-1);
+    }
+    #[test]fn whitespace_recent_and_punctuation_are_distinct(){
+        assert_eq!(search_score("   ","NOV-1","Dentiste","Zircone","12"),0);
+        assert_eq!(search_score("---","","","",""),-1);
+        assert_eq!(search_score("  René  ","NOV-1","René","",""),50);
+        assert_eq!(search_score("a b c d e f g h i j k l m","same","a b c d e f g h i j k l m","",""),-1);
     }
     #[test]fn fdi_is_a_token_and_reference_punctuation_is_normalized(){
         assert_eq!(search_score("zircone 12","N112","Cabinet 112","zircone","112"),-1);

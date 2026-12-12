@@ -514,6 +514,12 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DigitalTargetsFinished(token,query,page,result)=&msg{
         if a.digital_target_job!=Some(*token){return Task::none();}
         a.digital_target_job=None;
+        // The worker may finish after a role/session change. Reauthorize before
+        // displaying patient-bearing results, not only before their eventual use.
+        let valid=a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,account)|{
+            auth::current(db,account.id).is_ok_and(|current|current.role==account.role&&current.session_version==account.session_version&&super::permissions::page_allowed(current.role,a.page))
+        });
+        if !valid{*a=start();a.message="Session expirée.".into();return Task::none();}
         if a.digital_target_query!=*query||a.digital_selected.is_none()&&a.digital_drop.is_empty(){return Task::none();}
         match result{Ok((rows,more))=>{a.digital_targets=rows.clone();a.digital_target_page=*page;a.digital_target_more=*more;},Err(e)=>a.message=e.clone()}
         return Task::none();
