@@ -133,7 +133,7 @@ pub(super) fn handle_billing(a:&mut App,msg:Message){
             if a.page==Page::Payments&&(!a.billing.payment_amount.trim().is_empty()||!a.billing.payment_preview.is_empty()||!a.billing.payment_reference.trim().is_empty()){a.billing.receipt_error="Annulez ou confirmez le règlement en cours avant de changer de compte.".into();return;}
             if a.page==Page::Payments&&a.billing.customer_balances.iter().any(|b|b.dentist_id==id){a.billing.payment_customer=Some(id);a.billing.invoice_id=None;clear_receipt(a);a.billing.payment_method="Espèces".into();load_receipt_choices(a,p);}
         },
-        Message::FinanceTab(tab)=>{if a.page==Page::Statistics&&tab<=2{a.finance_tab=tab;a.profit_dentist=None;a.profit_order=None;}},
+        Message::FinanceTab(tab)=>{if a.page==Page::Statistics&&tab<=3{a.finance_tab=tab;a.profit_dentist=None;a.profit_order=None;}},
         Message::ProfitDentist(id)=>{a.profit_dentist=if a.profit_dentist==Some(id){None}else{Some(id)};a.profit_order=None;},
         Message::ProfitOrder(id)=>{a.profit_order=if a.profit_order==Some(id){None}else{Some(id)};},
         Message::InvoiceDiscount(v)=>a.billing.invoice_discount=v,

@@ -643,16 +643,16 @@ pub fn expenses_csv(expenses:&[Expense])->String{
 }
 #[derive(Debug,Clone)]
 pub struct CashflowEntry{pub date:String,pub direction:String,pub kind:String,pub party:String,pub method:String,pub reference:String,pub inflow:i64,pub outflow:i64,pub status:String}
-const CASHFLOW_QUERY:&str="SELECT event_date,direction,kind,party,method,reference,inflow,outflow,status FROM (
+const CASHFLOW_SOURCE:&str="SELECT event_date,direction,kind,party,method,reference,inflow,outflow,status FROM (
         SELECT COALESCE(NULLIF(r.transaction_date,''),date(r.created_at,'localtime')) AS event_date,'Entrée' AS direction,'Encaissement client' AS kind,d.name AS party,r.method,r.reference,r.amount_minor AS inflow,0 AS outflow,'Enregistré' AS status FROM customer_receipts r JOIN dentists d ON d.id=r.dentist_id
         UNION ALL SELECT CASE WHEN length(p.paid_on)=10 THEN p.paid_on ELSE date(p.paid_on,'localtime') END,'Entrée','Encaissement historique',d.name,p.method,p.reference,p.amount_minor,0,'Enregistré' FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN orders o ON o.id=i.order_id JOIN dentists d ON d.id=o.dentist_id WHERE p.receipt_id IS NULL
         UNION ALL SELECT COALESCE(NULLIF(r.transaction_date,''),date(r.created_at,'localtime')),'Sortie','Remboursement client',d.name,r.method,r.reference,0,r.amount_minor,'Enregistré' FROM advance_refunds r JOIN dentists d ON d.id=r.dentist_id
         UNION ALL SELECT e.spent_on,'Sortie','Dépense',e.category,'','',0,e.amount_minor,'Enregistré' FROM expenses e
         UNION ALL SELECT s.paid_on,'Sortie','Règlement fournisseur',v.name,s.method,s.reference,0,CASE WHEN s.voided_at IS NULL THEN s.amount_minor ELSE 0 END,CASE WHEN s.voided_at IS NULL THEN 'Enregistré' ELSE 'Annulé (corrigé)' END FROM supplier_settlements s JOIN supplier_obligations o ON o.id=s.obligation_id JOIN stock_suppliers v ON v.id=o.supplier_id
-    ) WHERE ?1='' OR substr(event_date,1,7)=?1 ORDER BY event_date DESC,kind,party LIMIT ?2";
+    ) WHERE ?1='' OR substr(event_date,1,7)=?1";
 fn cashflow_rows(c:&rusqlite::Connection,month:&str,limit:i64)->SqlResult<Vec<CashflowEntry>>{
     if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
-    let mut q=c.prepare(CASHFLOW_QUERY)?;
+    let mut q=c.prepare(&format!("{CASHFLOW_SOURCE} ORDER BY event_date DESC,kind,party LIMIT ?2"))?;
     let rows=q.query_map(params![month,limit],|r|Ok(CashflowEntry{date:r.get(0)?,direction:r.get(1)?,kind:r.get(2)?,party:r.get(3)?,method:r.get(4)?,reference:r.get(5)?,inflow:r.get(6)?,outflow:r.get(7)?,status:r.get(8)?}))?;
     rows.collect()
 }
@@ -760,13 +760,30 @@ fn profit_lines(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<ProfitLine>>{
     rows.collect()
 }
 #[derive(Debug,Clone,Default)]
-pub struct Finance {pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub supplier_paid:i64,pub supplier_outstanding:i64,pub supplier_overdue:i64,pub supplier_overdue_count:i64,pub recent_cashflow:Vec<CashflowEntry>,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
+pub struct Finance {pub period:String,pub by_method:Vec<MethodSummary>,pub reconciled:bool,pub billed:i64,pub received:i64,pub refunded:i64,pub outstanding:i64,pub expenses:i64,pub supplier_paid:i64,pub supplier_outstanding:i64,pub supplier_overdue:i64,pub supplier_overdue_count:i64,pub recent_cashflow:Vec<CashflowEntry>,pub pending_billing:i64,pub blocked_orders:usize,pub known_cost:i64,pub matched_sales:i64,pub costed_lines:i64,pub uncosted_lines:i64,pub reviewed_actual_cost:i64,pub reviewed_actual_sales:i64,pub reviewed_actual_lines:i64,pub profitability:Vec<ProfitLine>,pub comparison:ProfitGroup}
+#[derive(Debug,Clone)]
+pub struct MethodSummary {
+    pub method:String, pub inflow:i64, pub outflow:i64, pub entries:i64, pub cancelled:i64,
+}
+
+fn payment_summary(c:&rusqlite::Connection,month:&str)->SqlResult<Vec<MethodSummary>>{
+    let mut statement=c.prepare(&format!("SELECT trim(method),sum(inflow),sum(outflow),
+        sum(CASE WHEN inflow>0 OR outflow>0 THEN 1 ELSE 0 END),
+        sum(CASE WHEN inflow=0 AND outflow=0 THEN 1 ELSE 0 END)
+        FROM ({CASHFLOW_SOURCE}) GROUP BY trim(method) ORDER BY trim(method)"))?;
+    let rows=statement.query_map([month],|r|Ok(MethodSummary{
+        method:r.get(0)?,inflow:r.get(1)?,outflow:r.get(2)?,entries:r.get(3)?,cancelled:r.get(4)?,
+    }))?;
+    rows.collect()
+}
+
 pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
-    let c=open(path)?;
+    let db=open(path)?;
+    let c=db.unchecked_transaction()?;
     let billed:i64=c.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE ?1='' OR substr(issued_on,1,7)=?1",[month],|r|r.get(0))?;
-    let received:i64=c.query_row("SELECT COALESCE((SELECT SUM(amount_minor) FROM customer_receipts WHERE ?1='' OR substr(COALESCE(transaction_date,date(created_at,'localtime')),1,7)=?1),0)+COALESCE((SELECT SUM(amount_minor) FROM payments WHERE receipt_id IS NULL AND (?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1)),0)",[month],|r|r.get(0))?;
-    let refunded:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM advance_refunds WHERE ?1='' OR substr(COALESCE(transaction_date,date(created_at,'localtime')),1,7)=?1",[month],|r|r.get(0))?;
+    let received:i64=c.query_row("SELECT COALESCE((SELECT SUM(amount_minor) FROM customer_receipts WHERE ?1='' OR substr(COALESCE(NULLIF(transaction_date,''),date(created_at,'localtime')),1,7)=?1),0)+COALESCE((SELECT SUM(amount_minor) FROM payments WHERE receipt_id IS NULL AND (?1='' OR CASE WHEN length(paid_on)=10 THEN substr(paid_on,1,7) ELSE strftime('%Y-%m',paid_on,'localtime') END=?1)),0)",[month],|r|r.get(0))?;
+    let refunded:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM advance_refunds WHERE ?1='' OR substr(COALESCE(NULLIF(transaction_date,''),date(created_at,'localtime')),1,7)=?1",[month],|r|r.get(0))?;
     let outstanding:i64=c.query_row("SELECT COALESCE(SUM(i.total_minor-COALESCE((SELECT SUM(p.amount_minor) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE ?1='' OR substr(i.issued_on,1,7)=?1",[month],|r|r.get(0))?;
     let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM expenses WHERE ?1='' OR substr(spent_on,1,7)=?1",[month],|r|r.get(0))?;
     let supplier_paid:i64=c.query_row("SELECT COALESCE(SUM(amount_minor),0) FROM supplier_settlements WHERE voided_at IS NULL AND (?1='' OR substr(paid_on,1,7)=?1)",[month],|r|r.get(0))?;
@@ -788,7 +805,13 @@ pub fn finance(path:&Path,month:&str)->SqlResult<Finance> {
     let reviewed_actual_cost=comparison.verified_cost;
     let reviewed_actual_sales=comparison.verified_sale;
     let reviewed_actual_lines=i64::try_from(comparison.verified).map_err(|_|rusqlite::Error::InvalidQuery)?;
-    Ok(Finance{billed,received,refunded,outstanding,expenses,supplier_paid,supplier_outstanding,supplier_overdue,supplier_overdue_count,recent_cashflow,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
+    let by_method=payment_summary(&c,month)?;
+    let incoming=by_method.iter().try_fold(0i64,|sum,m|sum.checked_add(m.inflow));
+    let outgoing=by_method.iter().try_fold(0i64,|sum,m|sum.checked_add(m.outflow));
+    let expected=expenses.checked_add(refunded).and_then(|v|v.checked_add(supplier_paid));
+    let reconciled=incoming==Some(received)&&expected.is_some()&&outgoing==expected;
+    c.commit()?;
+    Ok(Finance{period:month.to_owned(),by_method,reconciled,billed,received,refunded,outstanding,expenses,supplier_paid,supplier_outstanding,supplier_overdue,supplier_overdue_count,recent_cashflow,pending_billing,blocked_orders,known_cost,matched_sales,costed_lines,uncosted_lines,reviewed_actual_cost,reviewed_actual_sales,reviewed_actual_lines,profitability,comparison})
 }
 
 #[cfg(test)]mod numbering_tests{

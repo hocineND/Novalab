@@ -752,17 +752,35 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
     let money=|v|database::money(v,&a.money_mode);
     let metric=|label:&'static str,value:String|container(column![text(label).size(13),text(value).size(23)].spacing(5)).style(theme::panel).padding(12).width(Length::Fill);
     let mut tabs=row![].spacing(6);
-    for (tab,label) in [(0,"Vue d’ensemble"),(1,"Rentabilité"),(2,"Détail clients")]{
+    for (tab,label) in [(0,"Vue d’ensemble"),(1,"Rentabilité"),(2,"Détail clients"),(3,"Rapprochement")]{
         tabs=tabs.push(button(label).style(if a.finance_tab==tab{theme::primary}else{theme::secondary}).on_press(Message::FinanceTab(tab)));
     }
     let month_valid=crate::month_valid(&a.finance_month);
     body=body.push(tabs).push(row![text_input("Mois AAAA-MM (vide = tout)",&a.finance_month).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::FinanceMonth),crate::ui::controls::action("Actualiser","refresh",a.dark,false).on_press_maybe(month_valid.then_some(Message::Refresh))].spacing(8));
     if !month_valid{body=body.push(text("Période invalide : utilisez AAAA-MM, par exemple 2026-12.").size(theme::CAPTION));}
+    if !month_valid{return body;}
+    if a.finance_month!=f.period{
+        return body.push(text("Actualisez pour afficher les chiffres de la période choisie."));
+    }
+    if a.finance_tab==3{
+        body=body.push(text("Journal interne par mode de règlement").size(theme::HEADING))
+            .push(text("Les montants enregistrés sont comparés aux totaux de la période. Vérifiez séparément vos relevés et votre caisse.").size(theme::CAPTION));
+        if f.by_method.is_empty(){return body.push(text("Aucun mouvement sur cette période."));}
+        for m in &f.by_method{
+            let label=if m.method.is_empty(){"Mode non renseigné"}else{m.method.as_str()};
+            body=body.push(management_panel(column![
+                text(format!("{label} · {} mouvement(s) · {} annulation(s)",m.entries,m.cancelled)),
+                text(format!("Entrées {}   ·   Sorties {}   ·   Net {}",money(m.inflow),money(m.outflow),money(m.inflow-m.outflow)))
+            ].spacing(4)));
+        }
+        return body.push(text(if f.reconciled{"Les entrées et sorties concordent avec la vue d’ensemble."}else{"Écart ou dépassement de capacité. Vérifiez le journal avant transmission."}))
+            .push(crate::ui::controls::action("Exporter les mouvements (CSV non fiscal)","download",a.dark,false).on_press(Message::ExportCashflowCsv));
+    }
     if a.finance_tab==0{
         let mut overview=body
         .push(text("Facturation et trésorerie — période sélectionnée").size(20))
         .push(row![metric("Facturé",money(f.billed)),metric("Encaissé",money(f.received))].spacing(8))
-        .push(row![metric("Solde actuel des factures clients",money(f.outstanding)),metric("Reste dû aux fournisseurs",money(f.supplier_outstanding))].spacing(8))
+        .push(row![metric("Solde actuel des factures émises sur la période",money(f.outstanding)),metric("Reste dû aux fournisseurs",money(f.supplier_outstanding))].spacing(8))
         .push(row![metric("Pièces fournisseur en retard",format!("{} · {}",f.supplier_overdue_count,money(f.supplier_overdue))),text("Échéances dépassées et solde restant ; situation actuelle, indépendante du mois filtré.").size(12)].spacing(8))
         .push(row![metric("Dépenses enregistrées",money(f.expenses)),metric("Règlements fournisseurs",money(f.supplier_paid))].spacing(8))
         .push(row![metric("Avances remboursées",money(f.refunded)),metric("Encaissements nets des remboursements",f.received.checked_sub(f.refunded).map(money).unwrap_or_else(||"Hors limites".into()))].spacing(8))

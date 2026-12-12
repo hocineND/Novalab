@@ -1323,7 +1323,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::ExportCashflowCsv=>{
-            if role!=Role::Admin||a.page!=Page::Statistics||!crate::month_valid(&a.finance_month){return;}
+            if role!=Role::Admin||a.page!=Page::Statistics||a.finance_month!=a.finance.period||!crate::month_valid(&a.finance_month){return;}
             let filename=if a.finance_month.is_empty(){"novalab-tresorerie.csv".to_owned()}else{format!("novalab-tresorerie-{}.csv",a.finance_month)};
             let Some(destination)=rfd::FileDialog::new().set_title("Exporter le journal interne de trésorerie — CSV non fiscal").set_file_name(&filename).add_filter("CSV",&["csv"]).save_file()else{return;};
             match database::cashflow_csv(p,&a.finance_month){
