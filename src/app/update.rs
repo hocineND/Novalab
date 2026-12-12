@@ -1177,9 +1177,10 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::EditExpense(id)=>{
             if role!=Role::Admin||a.page!=Page::Expenses{return;}
+            if a.expense_edit_id.is_some_and(|editing|editing!=id){a.message="Enregistrez ou annulez la correction en cours avant d’en ouvrir une autre.".into();return;}
             if let Some(expense)=a.expenses.iter().find(|e|e.id==id){a.expense_edit_id=Some(id);a.expense_category=expense.category.clone();a.expense_description=expense.description.clone();a.expense_amount=super::commercial::price_input(Some(expense.amount));a.expense_date=expense.date.clone();}
         },
-        Message::CancelExpenseEdit=>{if role==Role::Admin&&a.page==Page::Expenses{a.expense_edit_id=None;a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();}},
+        Message::CancelExpenseEdit=>{if role==Role::Admin&&a.page==Page::Expenses{a.expense_edit_id=None;a.expense_category.clear();a.expense_description.clear();a.expense_amount.clear();a.expense_date.clear();}},
         Message::ExportExpensesCsv=>{
             if role!=Role::Admin||a.page!=Page::Expenses{return;}
             let Some(destination)=rfd::FileDialog::new().set_title("Exporter le registre interne des dépenses — CSV non fiscal").set_file_name("novalab-depenses.csv").add_filter("CSV",&["csv"]).save_file()else{return;};

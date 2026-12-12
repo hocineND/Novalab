@@ -7,6 +7,7 @@ use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
     if !a.digital_drop.is_empty(){a.message="Terminez ou annulez l’examen des fichiers avant de quitter.".into();return false;}
+    if a.expense_edit_id.is_some(){a.message="Enregistrez ou annulez la correction de dépense avant de quitter.".into();return false;}
     if a.page==super::Page::Payments&&super::commercial::receipt_dirty(a){a.billing.receipt_discard=true;return false;}
     if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez les modifications du modèle de production.".into();return false;}
     if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût avant de quitter.".into();return false;}
