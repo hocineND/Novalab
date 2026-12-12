@@ -7,6 +7,7 @@ mod brand;
 mod appearance;
 mod teeth_art;
 mod nav_icons;
+mod product_icons;
 mod raster_icons;
 mod restoration_icons;
 mod material_icons;

@@ -1,6 +1,9 @@
 use iced::{Element,widget::image};
 use crate::Message;
 pub fn icon(key:&str,dark:bool,active:bool)->Element<'static,Message>{
+    if let Some(svg)=crate::product_icons::svg(key) {
+        return image(crate::raster_icons::handle(svg,96,96)).width(20).height(20).into();
+    }
     let color=if active{"#ffffff"}else if dark{"#e6e6e6"}else{"#323232"};
     image(handle(key,color)).width(20).height(20).into()
 }
@@ -25,95 +28,117 @@ pub fn handle(key:&str,color:&str)->image::Handle{
     }else{render(path,color)}
 }
 
-fn glyph(key:&str)->&'static str{
-    match key{
-        "profile_admin"=>"M12 2l9 4v6q0 6-9 10Q3 18 3 12V6zM9 11a3 3 0 1 0 6 0 3 3 0 0 0-6 0M7 17q5-5 10 0",
-        "profile_secretary"=>"M5 4h14v18H5zM9 2h6v4H9zM8 11h8M8 15h8M8 19h5",
-        "external"=> "M13 3h8v8M21 3l-11 11M10 3H3v18h18v-7",
-        "minus"=>"M5 12h14",
-        "plus"=>"M5 12h14M12 5v14",
-        // Viewer glyphs share the existing themed SVG cache.
-        "mesh_view"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z",
-        "mesh_projection"=>"M3 4h7v16H3zM14 4l7 3v10l-7 3z",
-        "mesh_rotation"=>"M5 10a7 7 0 1 1 2 7M2 5v6h6M12 9v6M9 12h6",
-        "mesh_cube"=>"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10",
-        "mesh_bounds"=>"M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8M12 3v5M3 16l5-3M21 16l-5-3",
-        "mesh_axes"=>"M5 19V3M5 19h16M5 19l11-11M2 6l3-3 3 3M18 16l3 3-3 3M12 8h4v4",
-        "mesh_backfaces"=>"M3 7l10-4 8 4-10 4zM3 7v10l8 4V11M11 21l10-4V7M6 13l3-1M6 16l3-1M14 15l4-2",
-        "mesh_section"=>"M4 7l8-5 8 5v10l-8 5-8-5zM4 7l8 5 8-5M12 12v10M2 13l10-5 10 5-10 5z",
-        "mesh_measure"=>"M3 16L16 3l5 5L8 21zM7 12l3 3M10 9l2 2M13 6l3 3",
-        "mesh_isolate"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 9l4-2 4 2v6l-4 2-4-2zM8 9l4 2 4-2M12 11v6",
-        "mesh_wire"=>"M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 13 9-13M3 8h18M12 3v18M3 16h18",
-        "mesh_fit"=>"M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 8h8v8H8z",
-        "mesh_integrity"=>"M3 3h12l6 6v12H3zM15 3v6h6M5 10l5 8 5-8zM15 16l2 2 4-5",
-        "mesh_texture"=>"M3 4h18v16H3zM3 15l6-6 5 5 3-3 4 4M16 7h1",
-        "mesh_curves"=>"M3 19C6 3 12 3 13 12S19 21 21 5M3 17v4M1 19h4M19 5h4M21 3v4",
-        "mesh_colors"=>"M12 3a9 9 0 1 0 0 18h2q3 0 2-3t2-4h1q3-1 2-4a9 9 0 0 0-9-7zM7 10h.1M10 7h.1M15 7h.1M18 10h.1",
-        "expand"=>"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
-        "fit_width"=>"M3 5v14M21 5v14M5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3",
-        "fit_page"=>"M6 3h12v18H6zM9 6h6M9 18h6",
-        "eye"=>"M2 12Q12 -1 22 12Q12 25 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
-        "chevron_up"=>"M6 15l6-6 6 6",
-        "chevron_down"=>"M6 9l6 6 6-6",
-        "chevron_right"=>"M9 6l6 6-6 6",
-        "workflow"=>"M3 3h7v7H3zM14 14h7v7h-7zM10 6h7v8M6 10v7h8",
-        "inbox"=>"M3 4h18l2 11v5H1v-5zM1 15h7l2 3h4l2-3h7",
-        "layers"=>"M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
-        "movement"=>"M3 7h18l-4-4M21 7l-4 4M21 17H3l4-4M3 17l4 4",
-        "cheque"=>"M2 5h20v14H2zM5 9h8M5 15h5M15 14l2 2 3-4",
-        "history"=>"M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v5l4 2",
-        "coins"=>"M9 3a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 10a6 6 0 1 1-6 8M9 6v6M7 9h4",
-        "up"=>"M12 20V4M6 10l6-6 6 6",
-        "down"=>"M12 4v16M6 14l6 6 6-6",
-        "forward"=>"M4 12h16M14 6l6 6-6 6",
-        "login"=>"M14 3h6v18h-6M3 12h12M9 6l6 6-6 6",
-        "add"=>"M12 5v14M5 12h14",
-        "save"=>"M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8",
-        "edit"=>"M4 16L16 4l4 4L8 20H4zM14 6l4 4",
-        "share"=>"M7 12l10-6M7 12l10 6M4 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
-        "thermal_ticket"=>"M7 8V2h10v6M7 17H3V8h18v9h-4M7 13h10v9l-2-2-3 2-3-2-2 2zM10 15v3M12 15v3M14 15v3M17 10h1",
-        "print"=>"M7 9V3h10v6M7 17H3V9h18v8h-4M7 14h10v7H7zM17 11h1",
-        "download"=>"M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
-        "copy"=>"M8 8h12v13H8zM4 16V3h12v2",
-        "bell"=>"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
-        "barcode"=>"M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 7v10M10 7v10M13 7v10M17 7v10",
-        "trash"=>"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
-        "refresh"=>"M20 8A8 8 0 1 0 20 16M20 3v5h-5",
-        "info"=>"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 10v7M12 6v1",
-        "warning"=>"M12 3L22 21H2zM12 9v5M12 17v1",
-        "error"=>"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8 8l8 8M16 8l-8 8",
-        "check"=>"M4 12l5 5L20 6",
-        "close"=>"M5 5l14 14M19 5L5 19",
-        "folder_add"=>"M3 5h7l2 3h9v12H3zM3 11h18M12 13v5M9.5 15.5h5",
-        "folder" | "open"=>"M3 5h7l2 3h9v12H3zM3 11h18",
-        "back"=>"M20 12H4M10 6l-6 6 6 6",
-        "search"=>"M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14M15 15l6 6",
-        "upload"=>"M12 16V4M7 9l5-5 5 5M4 16v5h16v-5",
-        "menu"=>"M4 6h16M4 12h16M4 18h16",
-        "home"=>"M3 11l9-8 9 8v10h-6v-7H9v7H3z",
-        "calendar"=>"M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2",
-        "users"=>"M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-3q0-5 6-5t6 5v3M16 4q6 0 6 4t-5 4M16 14q6 0 6 5v2",
-        "user"=>"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21v-3q0-5 8-5t8 5v3z",
-        "list"=>"M4 4h16v17H4zM8 8h8M8 12h8M8 16h6",
-        "tooth"=>"M5 4q4-3 7 0 3-3 7 0 3 3 0 9l-3 8q-2 2-3-3l-1-3-1 3q-1 5-3 3l-3-8q-3-6 0-9z",
-        "truck"=>"M2 5h12v12H2zM14 9h4l4 4v4h-8M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
-        "catalogue"=>"M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3zM12 6v16",
-        "stock"=>"M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10",
-        "invoice"=>"M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8M8 16h5",
-        "wallet"=>"M3 5h18v15H3zM3 8h18M15 12h6v5h-6z",
-        "price"=>"M3 3h10l8 8-10 10-8-8zM7 7h1",
-        "expense"=>"M4 4h16v16H4zM8 12h8",
-        "chart"=>"M3 3v18h18M7 17v-6M12 17V6M17 17V9",
-        "settings"=>"M12 2l2 3 4 1 1 4 3 2-3 2-1 4-4 1-2 3-2-3-4-1-1-4-3-2 3-2 1-4 4-1zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
-        "audit"=>"M5 3h14v18H5zM8 7h8M8 11h8M8 15h5",
-        "sun"=>"M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
-        "moon"=>"M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z",
-        "logout"=>"M10 3H4v18h6M10 12h12M17 7l5 5-5 5",
-        _=>"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 10v7M12 6v1"
+// Approved Nova Precision artwork. Static finite shapes; theme paint is resolved at rasterization.
+fn glyph(key:&str)->&'static str {
+    match key {
+        "profile_admin" => r#"<path d="M12 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2.8 20 6v6c0 4-4 7-8 9-4-2-8-5-8-9V6Z M8.5 16v-1a3.5 3.5 0 0 1 7 0v1" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "profile_secretary" => r#"<path d="M9 2h6a1 1 0 0 1 1 1v3H8V3a1 1 0 0 1 1-1Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 4H5v17h14V4h-3M8 11h8M8 15h8M8 18h4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "external" => r#"<path d="M13 3h8v8M21 3 10 14M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "minus" => r#"<path d="M5 12h14" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "plus" | "add" => r#"<path d="M5 12h14M12 5v14" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "expand" => r#"<path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "fit_width" => r#"<path d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "fit_page" => r#"<path d="M6 3h12v18H6ZM9 7h6M9 11h6M9 15h4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "eye" => r#"<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 12Q12 1 21.5 12Q12 23 2.5 12Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "chevron_up" => r#"<path d="M6 15l6-6 6 6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "chevron_down" => r#"<path d="M6 9l6 6 6-6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "chevron_right" => r#"<path d="M9 6l6 6-6 6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "workflow" => r#"<path d="M3 3h7v7H3ZM14 14h7v7h-7Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10v7h8M10 6h7v8" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "inbox" => r#"<path d="M3 13h5l2 3h4l2-3h5v7H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 13 6 4h12l3 9v7H3ZM3 13h5l2 3h4l2-3h5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "layers" => r#"<path d="M12 1.8 22 7 12 12.2 2 7Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 12l9 5 9-5M3 17l9 5 9-5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "movement" => r#"<path d="M3 7h18l-4-4M21 7l-4 4M21 17H3l4-4M3 17l4 4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "cheque" => r#"<path d="M3 5h18v14H3ZM6 9h8M6 15h4M14 14l2 2 3-4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "history" => r#"<path d="M3.5 10a8.7 8.7 0 1 1 2 8.4M3 4v6h6M12 7v5l4 2" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "coins" => r#"<path d="M8 2a7 7 0 1 0 0 14A7 7 0 0 0 8 2ZM8 5a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 10a6 6 0 1 1-5.8 7.6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "up" => r#"<path d="M12 20V4M6 10l6-6 6 6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "down" => r#"<path d="M12 4v16M6 14l6 6 6-6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "forward" => r#"<path d="M4 12h16M14 6l6 6-6 6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "login" => r#"<path d="M14 3h6v18h-6M3 12h12M9 6l6 6-6 6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "save" => r#"<path d="M5 2.5h12l4 4V21.5H3v-17A2 2 0 0 1 5 2.5ZM7 3v6h10V3ZM7 13v6h10v-6Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "edit" => r#"<path d="M15 4.5l4.5 4.5-2 2L13 6.5Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M4 15.5 15 4.5l4.5 4.5L8.5 20H4ZM13 6.5l4.5 4.5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "share" => r#"<path d="M5 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM19 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM19 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 10l8-5M8 14l8 5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "thermal_ticket" => r#"<path d="M3 7h18v9h-4v-4H7v4H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M7 7V3h10v4M7 16H3V7h18v9h-4M7 12h10v10l-3-2-2 2-2-2-3 2ZM10 15h4M10 18h4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "print" => r#"<path d="M3 8h18v9h-4v-3H7v3H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M17 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 8V3h10v5M7 17H3V8h18v9h-4M7 14h10v7H7Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "download" => r#"<path d="M12 3v12M7 10l5 5 5-5M4 16v5h16v-5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "copy" => r#"<path d="M8 8h13v13H8Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M8 8h13v13H8ZM4 16V3h12v2" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "bell" => r#"<path d="M12 2a7 7 0 0 0-7 7c0 4-1 5-3 7v2h20v-2c-2-2-3-3-3-7a7 7 0 0 0-7-7Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 21h4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "barcode" => r#"<path d="M6 7h1.7v10H6ZM10 7h2v10h-2ZM14 7h1.2v10H14ZM17 7h1.7v10H17Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "trash" => r#"<path d="M6 8h12l-1 12a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 20ZM9 10v7h1.5v-7ZM13.5 10v7H15v-7Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 6h18M9 6V3h6v3" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "refresh" => r#"<path d="M20 8A8 8 0 0 0 5 6M20 3v5h-5M4 16a8 8 0 0 0 15 2M4 21v-5h5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "info" => r#"<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM11 10h2v7h-2ZM12 5.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "warning" => r#"<path d="M10.5 3.5a1.7 1.7 0 0 1 3 0l8.4 15a1.7 1.7 0 0 1-1.5 2.5H3.6a1.7 1.7 0 0 1-1.5-2.5ZM11 8v6h2V8ZM12 16a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "error" => r#"<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM7.3 8.7l1.4-1.4 3.3 3.3 3.3-3.3 1.4 1.4-3.3 3.3 3.3 3.3-1.4 1.4-3.3-3.3-3.3 3.3-1.4-1.4 3.3-3.3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "check" => r#"<path d="M4 12l5 5L20 6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "close" => r#"<path d="M6 6l12 12M18 6 6 18" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "folder_add" => r#"<path d="M3 5h7l2 3h9v3H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 11V5h7l2 3h9v12H3ZM12 12v6M9 15h6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "folder" | "open" => r#"<path d="M3 20h15l4-9H7Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 18V5h7l2 3h8v2M3 20h15l4-9H7Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "back" => r#"<path d="M20 12H4M10 6l-6 6 6 6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "search" => r#"<path d="M10 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM15 15l5.5 5.5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "upload" => r#"<path d="M12 16V4M7 9l5-5 5 5M4 16v5h16v-5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "menu" => r#"<path d="M4 6h16M4 12h16M4 18h16" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "home" => r#"<path d="M12 2.5 22 11h-2v10H15v-7H9v7H4V11H2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "calendar" => r#"<path d="M4 5h16v5H4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M8 13h3v3H8ZM13 13h3v3h-3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 5h16v16H4ZM4 10h16M8 3v4M16 3v4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "users" => r#"<path d="M8 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM2 21v-2a6 6 0 0 1 12 0v2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 4a4 4 0 0 1 0 8M16 14c4 0 6 2 6 6v1" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "user" => r#"<path d="M12 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM4 21v-2a8 6 0 0 1 16 0v2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "list" => r#"<path d="M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 6h12M9 12h12M9 18h9" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "tooth" => r#"<path d="M12 5c-2.5-3-8.5-3-9 2-.2 1.8.4 3.4 1.5 5h15c1.1-1.6 1.7-3.2 1.5-5-.5-5-6.5-5-9-2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M12 5c-2.5-3-8.5-3-9 2-.4 3.2 2 6 3.5 9l1.5 4c.5 1.5 2.2 1.5 2.5-.2l.9-4.1c.2-1 1-1 1.2 0l.9 4.1c.3 1.7 2 1.7 2.5.2l1.5-4C19 13 21.4 10.2 21 7c-.5-5-6.5-5-9-2Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "truck" => r#"<path d="M2 5h12v9H2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 5h12v12H9M14 9h4l4 4v4h-1M14 17h1M14 17H9M2 5v12h1" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "catalogue" => r#"<path d="M3 4h6a3 3 0 0 1 3 3v14a3 3 0 0 0-3-2H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 4h6a3 3 0 0 1 3 3 3 3 0 0 1 3-3h6v15h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3H3ZM12 7v14M6 8h3M15 8h3M6 12h3M15 12h3" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "stock" => r#"<path d="M2 3h20v4H2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 6h18v15H3ZM2 3h20v4H2ZM9 11h6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "invoice" => r#"<path d="M5 2.5h14v19l-3.5-2-3.5 2-3.5-2-3.5 2ZM8 7v1.7h8V7ZM8 11v1.7h8V11ZM8 15v1.7h5V15Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "wallet" => r#"<path d="M3 9h18v2h-5a3 3 0 0 0 0 6h5v3H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M16 11h6v6h-6a3 3 0 0 1 0-6ZM16.5 13a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 6h16v3M3 6v14h18v-3M21 11V9H3" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "price" => r#"<path d="M3 3h10l8.5 8.5-10 10L3 13ZM7.5 5.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "expense" => r#"<path d="M4 4h16v16H4ZM8 12h8" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "chart" => r#"<path d="M6 12h3v6H6ZM11 5h3v13h-3ZM16 9h3v9h-3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 3v18h18" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "settings" => r#"<path d="M10 2h4l.7 3 2 .9 2.7-1.6 2 3.5-2.3 2.1v4.2l2.3 2.1-2 3.5-2.7-1.6-2 .9-.7 3h-4l-.7-3-2-.9-2.7 1.6-2-3.5 2.3-2.1V9.9L2.6 7.8l2-3.5 2.7 1.6 2-.9ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "audit" => r#"<path d="M5 3h14v18H5ZM8 8l1 1 2-2M8 13l1 1 2-2M13 8h3M13 13h3M8 17h8" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "sun" => r#"<path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "moon" => r#"<path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9.5 9.5 0 1 0 11 11Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "logout" => r#"<path d="M10 3H4v18h6M10 12h12M17 7l5 5-5 5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_view" => r#"<path d="M15.5 8.5 13 13 8.5 15.5 11 11Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2.5 21.5 12 12 21.5 2.5 12Z M12 2.5v5M21.5 12h-5M12 21.5v-5M2.5 12h5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_projection" => r#"<path d="M14 4l7 4v8l-7 4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 5h7v14H3ZM14 4l7 4v8l-7 4Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_rotation" => r#"<path d="M13 8.5l3.5 3.5-3.5 3.5-3.5-3.5Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 10a8.3 8.3 0 1 1 4 9.2M3 4v7h6" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_cube" => r#"<path d="M3 7 12 2.5 21 7l-9 5Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 7 12 2.5 21 7v10L12 21.5 3 17ZM3 7l9 5 9-5M12 12v9.5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_bounds" => r#"<path d="M7 7h10v10H7Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M2.5 7V2.5H7M17 2.5h4.5V7M21.5 17v4.5H17M7 21.5H2.5V17" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_axes" => r#"<path d="M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 12V3M12 12l9 6M12 12l-9 6M9 6l3-3 3 3M17 18h4v-4M3 14v4h4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_backfaces" => r#"<path d="M10 11l11-3v9l-11 4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 6l11-3 7 5-11 3ZM3 6v11l7 4 11-4V8M10 11v10M14 14l4-1M14 17l4-1" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_section" => r#"<path d="M4 6l8-4 8 4v3H4ZM4 15h16v3l-8 4-8-4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M4 9V6l8-4 8 4v3M4 15v3l8 4 8-4v-3M2 12h20" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_measure" => r#"<path d="M3 15 15 3l6 6L9 21ZM7 11l3 3M11 7l3 3" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_isolate" => r#"<path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 2.5h14A2.5 2.5 0 0 1 21.5 5v14a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 19V5A2.5 2.5 0 0 1 5 2.5Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_wire" => r#"<path d="M3 6 13 3 21 8 18 20 7 21 3 6 18 20M3 6l18 2M13 3 7 21" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_fit" => r#"<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M6 6l4 4M18 6l-4 4M18 18l-4-4M6 18l4-4" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_integrity" => r#"<path d="M3 5 10 3 16 7 11 15 3 12Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 5 10 3 16 7 11 15 3 12ZM3 5l8 10M3 12l13-5M13 18l3 3 6-7" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_texture" => r#"<path d="M3 16l5-5 5 5 3-3 5 5v2H3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M16.5 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 4h18v16H3ZM3 16l5-5 5 5 3-3 5 5" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_curves" => r#"<path d="M4 16.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4ZM20 2.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19C7 3 14 3 14 12s4 9 6-7" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_colors" => r#"<path d="M7 9a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 7 9ZM11 5.7a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6ZM16 7a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 1.5-3.3c-1-1.6 0-3.7 2-3.7H19a2 2 0 0 0 2-2 9 9 0 0 0 0-9-9Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_add_model" => r#"<path d="M3 6l6-3 6 3-6 3Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 6l6-3 6 3v7l-6 3-6-3ZM3 6l6 3 6-3M9 9v7M19 13v8M15.5 17h7" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "mesh_models" => r#"<path d="M3 5l7-3 7 3-7 4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.24"/><path d="M3 5l7-3 7 3v8l-7 4-7-4ZM3 5l7 4 7-4M10 9v8M20 9v9l-7 4-4-2" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "dock_left" => r#"<path d="M5 7h4v10H5Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 4h18v16H3Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "dock_right" => r#"<path d="M15 7h4v10h-4Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 4h18v16H3Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "dock_bottom" => r#"<path d="M6 15h12v3H6Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 4h18v16H3Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "dock_top" => r#"<path d="M6 6h12v3H6Z" fill="currentColor" fill-rule="evenodd" stroke="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 4h18v16H3Z" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        "eye_off" => r#"<path d="M3 3l18 18M3 12q2-3 5-5M11 5q6-1 10 7-1.5 2-4 4M6 15q3 4 8 3" fill="none" fill-rule="evenodd" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        _ => glyph("info"),
     }
 }
 
-fn render(path:&str,color:&str)->image::Handle{
-    let data=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{path}' fill='none' stroke='{color}' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-    crate::raster_icons::handle(&data,64,64)
+fn render(art:&str,color:&str)->image::Handle {
+    let body=art.replace("currentColor",color);
+    let svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>{body}</svg>");
+    crate::raster_icons::handle(&svg,64,64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn aliases_and_viewer_art_are_preserved() {
+        assert_eq!(glyph("add"),glyph("plus"));
+        assert_eq!(glyph("open"),glyph("folder"));
+        for k in ["mesh_add_model","mesh_models","dock_left","dock_right","dock_bottom","dock_top","eye_off"] {
+            assert_ne!(glyph(k),glyph("info"));
+            let body=glyph(k).replace("currentColor","#323232");
+            let svg=format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>{body}</svg>");
+            assert!(roxmltree::Document::parse(&svg).is_ok());
+        }
+    }
 }

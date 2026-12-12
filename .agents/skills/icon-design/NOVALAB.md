@@ -17,3 +17,7 @@ Read [SKILL.md](SKILL.md) and its relevant reference before changing an icon. No
 Agents that support project-local skills may discover this directory automatically; other agents (including Work) should explicitly read this file and SKILL.md when doing icon work. No assumption of automatic skill registration or execution is made.
 
 Upstream updates must be deliberate, pinned and reviewed. Preserve the MIT notice and record the new revision. Do not fetch or execute remote scripts automatically.
+
+## Approved family update (12 December 2026)
+
+The owner approved the Nova Precision interface family and NovaSuite Review 04 revisions. Use [the current design contract](../../../docs/icon-system.md) when extending the new art. This specific approval supersedes the previous geometry baseline, not the native rendering, theme, source-only, or scope constraints above. Keep the approved separate semantic families and product marks; do not introduce a new runtime icon library or change catalogue data solely for artwork.

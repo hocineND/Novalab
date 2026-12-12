@@ -374,7 +374,7 @@ fn view(state:&Utility)->Element<'_,Message>{
     let mesh=state.mesh.as_ref().filter(|_|!state.loading);
     let mut items=vec![
         toolbar::icon("folder","Ouvrir une scène indépendante",dark,false,can_pick.then_some(Message::Open)),
-        toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
+        toolbar::icon("mesh_add_model","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
     ];
     let mut options=column![].spacing(6);
     let mut has_options=false;
@@ -390,7 +390,7 @@ fn view(state:&Utility)->Element<'_,Message>{
         if horizontal{labels=dock_labels(state.window_width,state.models_open,usize::from(tools.has_curves)+usize::from(tools.has_texture));}
         orientation=mesh_viewer::gpu::current_orientation(state.camera.yaw,state.camera.pitch);
         items.extend([
-            toolbar::setting("list","Afficher / masquer les modèles",&format!("Modèles ({})",state.models.len()),dark,state.models_open,labels[3],Message::ToggleModels),
+            toolbar::setting("mesh_models","Afficher / masquer les modèles",&format!("Modèles ({})",state.models.len()),dark,state.models_open,labels[3],Message::ToggleModels),
             toolbar::setting("mesh_view","Choisir une vue",if orientation=="Libre"{"Vue libre"}else{orientation},dark,state.dock_menu==Some(DockMenu::View),labels[0],Message::DockMenu(DockMenu::View)),
             toolbar::setting("mesh_projection","Choisir la projection",&state.projection.to_string(),dark,state.dock_menu==Some(DockMenu::Projection),labels[1],Message::DockMenu(DockMenu::Projection)),
             toolbar::setting("mesh_rotation","Choisir la rotation",&state.inspection.rotation.to_string(),dark,state.dock_menu==Some(DockMenu::Rotation),labels[2],Message::DockMenu(DockMenu::Rotation)),
@@ -411,7 +411,7 @@ fn view(state:&Utility)->Element<'_,Message>{
         if state.models.len()==1&&mesh.uv().is_some(){
             let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,can_pick.then_some(Message::OpenTexture)),
                 text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : PNG / JPEG"}else{state.texture_name.as_str()}).size(12).width(Length::Fill)].spacing(4).align_y(iced::Alignment::Center);
-            if state.texture.is_some(){bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
+            if state.texture.is_some(){bar=bar.push(toolbar::icon(if state.texture_visible{"eye"}else{"eye_off"},"Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
                 .push(toolbar::icon("close","Retirer la texture",dark,false,Some(Message::ClearTexture)));}
             details=details.push(bar);
         }
@@ -455,7 +455,7 @@ fn view(state:&Utility)->Element<'_,Message>{
     }else if state.settings_open{
         popup=Some(column![
             row![text("Paramètres").size(14).width(Length::Fill),toolbar::icon("close","Fermer les paramètres",dark,false,Some(Message::ToggleSettings))].align_y(iced::Alignment::Center),
-            row![text("Position du dock").size(12).width(Length::Fill),pick_list(DockPlacement::ALL.to_vec(),Some(state.dock_placement),Message::DockPlacement)].spacing(6).align_y(iced::Alignment::Center),
+            row![text("Position du dock").size(12).width(Length::Fill),iced::widget::image(crate::nav_icons::handle(match state.dock_placement{DockPlacement::Top=>"dock_top",DockPlacement::Bottom=>"dock_bottom",DockPlacement::Left=>"dock_left",DockPlacement::Right=>"dock_right"},if dark{"#e6e6e6"}else{"#323232"})).width(20).height(20),pick_list(DockPlacement::ALL.to_vec(),Some(state.dock_placement),Message::DockPlacement)].spacing(6).align_y(iced::Alignment::Center),
             toolbar::setting(if dark{"sun"}else{"moon"},"Changer le thème",if dark{"Thème clair"}else{"Thème sombre"},dark,false,true,Message::ToggleTheme),
             text("Clic droit : rotation · gauche / milieu : déplacement · molette : zoom").size(12),
             details

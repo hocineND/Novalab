@@ -317,7 +317,7 @@ impl std::fmt::Display for InboxFilter{
 }
 pub(super) fn file_icon<'a>(glyph:crate::integrations::file_recognition::FileGlyph,dark:bool)->Element<'a,Message>{
     let hex=theme::art_color(dark);let n=u32::from_str_radix(hex.trim_start_matches('#'),16).unwrap_or(0x808080);
-    let svg=crate::integrations::file_art::svg(glyph,[(n>>16) as u8,(n>>8) as u8,n as u8]);
+    let svg=crate::integrations::file_art::svg_for_theme(glyph,[(n>>16) as u8,(n>>8) as u8,n as u8],dark);
     iced::widget::image(crate::raster_icons::handle(&svg,80,80)).width(40).height(40).into()
 }
 pub(super) fn name_glyph(name:&str)->crate::integrations::file_recognition::FileGlyph{
