@@ -136,11 +136,14 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
         if i.supplier_obligations_open{
             let obligation_choices:Vec<String>=i.supplier_records.iter().map(|s|format!("{} · #{}",s.name,s.id)).collect();
             let selected_supplier=i.obligation_supplier.and_then(|id|i.supplier_records.iter().find(|s|s.id==id).map(|s|format!("{} · #{}",s.name,s.id)));
+            let mut obligation_filters=vec!["Tous les fournisseurs".to_owned()];obligation_filters.extend(obligation_choices.iter().cloned());
+            let selected_filter=i.supplier_obligation_filter.and_then(|id|i.supplier_records.iter().find(|s|s.id==id).map(|s|format!("{} · #{}",s.name,s.id))).unwrap_or_else(||"Tous les fournisseurs".to_owned());
             let total=database::parse_price(&i.obligation_total);
             let obligation_valid=i.obligation_supplier.is_some()&&!i.obligation_reference.trim().is_empty()&&crate::date_valid(&i.obligation_issued_on)&&crate::date_valid(&i.obligation_due_on)&&total.is_some_and(|n|n>0)&&(i.obligation_due_on.is_empty()||i.obligation_due_on>=i.obligation_issued_on);
             let mut finance=column![text("Pièces fournisseur et règlements").size(theme::HEADING),
                 text("Saisissez une pièce que vous avez réellement reçue. Cette obligation, ses règlements et les réceptions de stock restent des écritures distinctes ; aucun stock ni dépense n’est modifié ici. Suivi interne : aucun calcul de taxe ni document fiscal certifié.").size(theme::CAPTION),
                 row![crate::ui::controls::action("Exporter le registre CSV","download",a.dark,false).on_press(Message::ExportSupplierFinanceCsv),text("Toutes les pièces et tous les règlements, y compris les corrections. Export interne, non fiscal.").size(theme::CAPTION)].spacing(theme::SPACE),
+                crate::ui::controls::labelled("Afficher les pièces de",pick_list(obligation_filters,Some(selected_filter),|v:String|Message::FilterSupplierObligations(v.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()))).width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)),
                 crate::ui::controls::labelled("Fournisseur",pick_list(obligation_choices,selected_supplier,|v:String|Message::ObligationSupplier(v.rsplit_once(" · #").and_then(|(_,id)|id.parse().ok()).unwrap_or(0))).placeholder("Choisir un fournisseur").width(Length::Fill).padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown)),
                 crate::ui::controls::labelled("Référence de la pièce",crate::ui::controls::field("Référence exacte du document fournisseur",&i.obligation_reference).on_input(Message::ObligationReference)),
                 row![crate::ui::controls::labelled("Date de la pièce (AAAA-MM-JJ)",crate::ui::controls::field("",&i.obligation_issued_on).on_input(Message::ObligationIssued)),crate::ui::controls::labelled("Échéance (facultative)",crate::ui::controls::field("AAAA-MM-JJ",&i.obligation_due_on).on_input(Message::ObligationDue))].spacing(theme::SPACE),
@@ -159,8 +162,9 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
             if i.supplier_void_payment.is_some()||i.supplier_void_obligation.is_some(){
                 finance=finance.push(management_panel(column![text("Confirmer une correction fournisseur").size(theme::HEADING),text("L’écriture d’origine sera conservée et marquée comme annulée. Indiquez le motif.").size(theme::CAPTION),crate::ui::controls::labelled("Motif",crate::ui::controls::field("",&i.supplier_void_reason).on_input(Message::SupplierVoidReason)),row![crate::ui::controls::action_kind("Confirmer la correction","close",a.dark,ActionKind::Destructive).on_press_maybe((!i.supplier_void_reason.trim().is_empty()).then_some(Message::ConfirmSupplierVoid)),crate::ui::controls::action("Retour","back",a.dark,false).on_press(Message::CancelSupplierVoid)].spacing(theme::SPACE)]));
             }
-            if i.supplier_obligations.is_empty(){finance=finance.push(crate::ui::controls::empty_state("Aucune pièce fournisseur","Les pièces enregistrées apparaîtront ici."));}
-            for o in &i.supplier_obligations{
+            let visible_obligations:Vec<_>=i.supplier_obligations.iter().filter(|o|i.supplier_obligation_filter.map_or(true,|id|o.supplier_id==id)).collect();
+            if visible_obligations.is_empty(){finance=finance.push(crate::ui::controls::empty_state("Aucune pièce fournisseur",if i.supplier_obligation_filter.is_some(){"Aucune pièce n’est enregistrée pour ce fournisseur."}else{"Les pièces enregistrées apparaîtront ici."}));}
+            for o in visible_obligations{
                 let status=if o.voided{"Annulée"}else if o.balance==0{"Réglée"}else if o.overdue&&o.settled>0{"En retard · partiellement réglée"}else if o.overdue{"En retard"}else if o.settled>0{"Partiellement réglée"}else{"À régler"};
                 let due=if o.due_on.is_empty(){"non indiquée".to_owned()}else{o.due_on.clone()};
                 let amounts=if o.voided{format!("Pièce annulée · montant d’origine {}",database::money(o.total,&a.money_mode))}else{format!("Total {} · réglé {} · reste {}",database::money(o.total,&a.money_mode),database::money(o.settled,&a.money_mode),database::money(o.balance,&a.money_mode))};
