@@ -401,9 +401,10 @@ fn stock_detail<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
         }
         body=body.push(management_panel(column![text(format!("Mouvement de stock — {}",l.batch)).size(18),
             text_input("Quantité (3 décimales maximum)",&a.inventory.stock_quantity).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockQuantity),
-            crate::ui::controls::field("Motif obligatoire",&a.inventory.stock_reason).on_input(Message::StockReason),
+            crate::ui::controls::field(if l.expired{"Motif obligatoire · ex. mise au rebut"}else{"Motif obligatoire"},&a.inventory.stock_reason).on_input(Message::StockReason),
             text_input("ID prothèse pour consommation (facultatif)",&a.inventory.stock_prosthesis).padding([7,10]).size(14).style(crate::ui::theme::input).on_input(Message::StockProsthesis),
-            {let valid=crate::quantity(&a.inventory.stock_quantity).is_some_and(|n|n>0)&&!a.inventory.stock_reason.trim().is_empty();let mut actions=row![controls::action_kind("Sortie de stock","upload",a.dark,ActionKind::Primary).on_press_maybe((valid&&!l.expired).then_some(Message::MoveStock(false)))].spacing(theme::SPACE);if admin{actions=actions.push(controls::action_kind("Entrée de stock","add",a.dark,ActionKind::Secondary).on_press_maybe(valid.then_some(Message::MoveStock(true))));}actions}]));
+            if l.expired{text("Lot expiré : vous pouvez consigner sa perte, mais pas le consommer pour une prothèse. Laissez le champ Prothèse vide.").size(theme::CAPTION)}else{text("Une sortie liée à une prothèse est enregistrée comme consommation réelle.").size(theme::CAPTION)},
+            {let valid=crate::quantity(&a.inventory.stock_quantity).is_some_and(|n|n>0)&&!a.inventory.stock_reason.trim().is_empty();let can_remove=valid&&(!l.expired||a.inventory.stock_prosthesis.trim().is_empty());let mut actions=row![controls::action_kind(if l.expired{"Consigner la perte"}else{"Sortie de stock"},if l.expired{"warning"}else{"upload"},a.dark,ActionKind::Primary).on_press_maybe(can_remove.then_some(Message::MoveStock(false)))].spacing(theme::SPACE);if admin{actions=actions.push(controls::action_kind("Entrée de stock","add",a.dark,ActionKind::Secondary).on_press_maybe(valid.then_some(Message::MoveStock(true))));}actions}]));
         let uses=&a.inventory.lot_uses;
         let orders:std::collections::BTreeSet<_>=uses.iter().map(|u|u.order).collect();
         let mut trace=column![text("Traçabilité inverse — prothèses concernées").size(theme::HEADING),

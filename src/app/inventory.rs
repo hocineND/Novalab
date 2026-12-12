@@ -258,6 +258,7 @@ pub(super) fn handle(a:&mut App,msg:Message,role:Role){
             let result=match &action{
                  Message::AddStockLot if a.inventory.stock_item.is_some() && date_valid(a.inventory.lot_expiry.trim())=>database::add_stock_lot(p,a.inventory.stock_item.unwrap(),&a.inventory.lot_batch,&a.inventory.lot_expiry),
                 Message::MoveStock(inbound) if a.inventory.stock_lot.is_some() && quantity(&a.inventory.stock_quantity).is_some() && (a.inventory.stock_prosthesis.trim().is_empty() || a.inventory.stock_prosthesis.trim().parse::<i64>().is_ok())=>{
+                    if !*inbound&&a.inventory.lots.iter().any(|l|Some(l.id)==a.inventory.stock_lot&&l.expired)&&!a.inventory.stock_prosthesis.trim().is_empty(){a.message="Un lot expiré ne peut pas être affecté à une prothèse. Laissez ce champ vide pour consigner sa perte.".into();return;}
                     let n=quantity(&a.inventory.stock_quantity).unwrap();
                     database::move_stock(p,a.inventory.stock_lot.unwrap(),if *inbound{n}else{-n},&a.inventory.stock_reason,a.inventory.stock_prosthesis.trim().parse().ok())
                 },
