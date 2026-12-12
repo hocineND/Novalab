@@ -109,12 +109,13 @@ pub(crate) fn stock<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messag
     body=body.push(column![text(format!("{} matériaux · {} stock(s) bas · {} rupture(s)",stock.len(),low,empty)).size(theme::HEADING),
         text(format!("{expiry} article(s) avec des lots expirés ou à échéance sous 30 jours.")).size(theme::CAPTION)].spacing(4));
     let mut toolbar=row![crate::nav_icons::icon("search",a.dark,false),controls::field("Matériau, fabricant ou unité…",&a.search).on_input(Message::Search).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
-    if admin{toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate))).push(controls::action("Fournisseurs","users",a.dark,false).on_press(Message::ToggleSuppliers));}
+    if admin&&a.inventory.count_session.is_none(){toolbar=toolbar.push(controls::icon_action("Scanner un matériau","barcode",a.dark,Some(Message::ToggleStockScan))).push(controls::icon_action("Créer un article","add",a.dark,Some(Message::ToggleStockCreate))).push(controls::action("Fournisseurs","users",a.dark,false).on_press(Message::ToggleSuppliers));if !a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open&&!a.plan_editor.open{toolbar=toolbar.push(controls::action("Inventaire physique","stock",a.dark,false).on_press(Message::StartInventoryCount));}}
     if admin&&a.plan_editor.open{return body.push(controls::action("Retour au stock","close",a.dark,false).on_press(Message::ToggleProductionPlan)).push(production_plan_panel(a));}
     if admin&&!a.inventory.recipe.open&&!a.inventory.scan_open&&!a.inventory.create_item_open{body=body.push(controls::action("Modèles de production et charges","edit",a.dark,false).on_press(Message::ToggleProductionPlan));}
     if admin{body=body.push(controls::action(if a.inventory.recipe.open{"Fermer les modèles"}else{"Modèles de consommation"},"edit",a.dark,false).on_press(Message::ToggleRecipe));}
     if admin&&a.inventory.recipe.open{return body.push(recipe_panel(a));}
     body=body.push(toolbar);
+    if admin&&a.inventory.count_session.is_some(){return body.push(inventory_count_panel(a));}
     if admin&&a.inventory.suppliers_open{
         let i=&a.inventory;
         let choices:Vec<String>=i.supplier_records.iter().map(|s|format!("{} · #{}",s.name,s.id)).collect();
@@ -193,6 +194,37 @@ fn stock_starter(a:&App)->iced::Element<'_,Message>{
         }
     }
     start.into()
+}
+
+fn inventory_count_panel(a:&App)->iced::Element<'_,Message>{
+    use iced::widget::column;
+    use super::super::{theme,controls::{self,ActionKind}};
+    let Some(session)=a.inventory.count_session else{return column![].into();};
+    let mut panel=column![text("Inventaire physique en cours").size(theme::HEADING),
+        text(format!("Session #{} · démarrée le {}",session.id,session.started)).size(theme::CAPTION),
+        text("Comptez chaque lot dans son unité de stock. Enregistrer le comptage ne change rien au stock ; seuls les écarts confirmés créent des mouvements traçables.").size(theme::CAPTION)].spacing(theme::SPACE);
+    let mut complete=!a.inventory.count_lines.is_empty();
+    for line in &a.inventory.count_lines{
+        let value=a.inventory.count_values.get(&line.id).map(String::as_str).unwrap_or("");
+        let parsed=if value.trim().is_empty(){None}else{crate::quantity(value)};
+        if parsed.is_none_or(|n|n<0||n.checked_sub(line.expected).is_none()){complete=false;}
+        let detail=format!("Lot {} · {} · Attendu : {} {}",line.batch,if line.expiry.is_empty(){"expiration non renseignée"}else{&line.expiry},quantity_label(line.expected),line.unit);
+        let line_id=line.id;
+        let mut line_row=row![column![text(&line.item).size(theme::BODY),text(detail).size(theme::CAPTION)].spacing(3).width(Length::Fill),
+            controls::labelled("Compté",controls::field("Quantité réelle",value).on_input(move|v|Message::InventoryCountQuantity(line_id,v)))].spacing(theme::SPACE);
+        if let Some(counted)=parsed{
+            if let Some(delta)=counted.checked_sub(line.expected){line_row=line_row.push(text(format!("Écart : {}{} {}",if delta>=0{"+"}else{""},quantity_label(delta),line.unit)).size(theme::CAPTION));}
+        }
+        panel=panel.push(management_row(line_row));
+    }
+    panel=panel.push(controls::labelled("Motif de l’inventaire",controls::field("Ex. contrôle périodique ou correction après comptage",&a.inventory.count_reason).on_input(Message::InventoryCountReason)))
+        .push(row![controls::action("Enregistrer le comptage","save",a.dark,false).on_press(Message::SaveInventoryCount),
+            controls::action_kind("Confirmer les écarts","check",a.dark,ActionKind::Primary).on_press_maybe((complete&&!a.inventory.count_reason.trim().is_empty()).then_some(Message::ConfirmInventoryCount))].spacing(theme::SPACE));
+    if a.inventory.count_cancel_confirm{
+        panel=panel.push(text("Annuler cette session abandonne ses comptages ; aucun ajustement de stock ne sera créé.").size(theme::CAPTION))
+            .push(row![controls::action_kind("Confirmer l’annulation","trash",a.dark,ActionKind::Secondary).on_press(Message::CancelInventoryCount),controls::action("Continuer l’inventaire","close",a.dark,false).on_press(Message::KeepInventoryCount)].spacing(theme::SPACE));
+    }else{panel=panel.push(controls::action("Annuler la session…","close",a.dark,false).on_press(Message::RequestCancelInventoryCount));}
+    management_panel(panel)
 }
 
 fn production_plan_panel(a:&App)->iced::Element<'_,Message>{

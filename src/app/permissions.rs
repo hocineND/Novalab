@@ -83,6 +83,7 @@ pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
         Message::ConfirmDelivery(_,_)=>page==Page::Deliveries,
         Message::OpenStockNotice(_)=>page==Page::Notifications,
         Message::OpenLotCase(_)=>page==Page::Stock,
+        Message::StartInventoryCount|Message::InventoryCountQuantity(_,_)|Message::InventoryCountReason(_)|Message::SaveInventoryCount|Message::ConfirmInventoryCount|Message::RequestCancelInventoryCount|Message::KeepInventoryCount|Message::CancelInventoryCount=>page==Page::Stock,
         Message::OpenPrintChooser(_,_)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>matches!(page,Page::Orders|Page::Production|Page::Deliveries),
         Message::ExportNavette(_,_)|Message::ExportThermal(_,_)=>matches!(page,Page::Orders|Page::Production|Page::Deliveries),
         Message::PrintThermal(_,_)=>matches!(page,Page::Home|Page::Orders|Page::Production),

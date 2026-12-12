@@ -16,7 +16,34 @@ pub(super) fn clear_scan(a:&mut App){
 pub(super) fn handle(a:&mut App,msg:Message,role:Role){
     let Some(db)=a.path.clone() else{return;};let p=db.as_path();
     if a.inventory.recipe.open && matches!(&msg,Message::ToggleStockScan|Message::ToggleStockCreate|Message::StartStockTemplate(_)){a.message="Fermez le modèle avant une réception ou création d’article.".into();return;}
+    if a.inventory.count_session.is_some()&&matches!(&msg,Message::ToggleStockScan|Message::ToggleStockCreate|Message::StartStockTemplate(_)|Message::ConfirmStockReceipt|Message::AddStockItem|Message::AddStockLot|Message::MoveStock(_)){a.message="Terminez ou annulez l’inventaire physique avant de modifier les quantités.".into();return;}
     match msg{
+        Message::StartInventoryCount=>{
+            if role!=Role::Admin||a.page!=Page::Stock||a.inventory.count_session.is_some(){return;}
+            if a.inventory.recipe.open||a.inventory.scan_open||a.inventory.create_item_open||a.plan_editor.open{a.message="Fermez la saisie en cours avant de démarrer l’inventaire.".into();return;}
+            match database::start_inventory_count(p,a.account.as_ref().unwrap()){Ok(_)=>{a.message="Comptage ouvert. Les quantités restent inchangées jusqu’à confirmation.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+        },
+        Message::InventoryCountQuantity(line,value)=>{if role==Role::Admin&&a.page==Page::Stock&&a.inventory.count_session.is_some()&&a.inventory.count_lines.iter().any(|entry|entry.id==line){a.inventory.count_values.insert(line,value.chars().take(32).collect());}},
+        Message::InventoryCountReason(value)=>{if role==Role::Admin&&a.page==Page::Stock&&a.inventory.count_session.is_some(){a.inventory.count_reason=value.chars().take(500).collect();}},
+        Message::SaveInventoryCount=>{
+            if role!=Role::Admin||a.page!=Page::Stock{return;}let Some(session)=a.inventory.count_session else{return;};
+            let mut rows=Vec::with_capacity(a.inventory.count_lines.len());
+            for line in &a.inventory.count_lines{let value=a.inventory.count_values.get(&line.id).map(String::as_str).unwrap_or("").trim();let parsed=if value.is_empty(){None}else if let Some(n)=crate::quantity(value){if n<0{a.message="La quantité comptée ne peut pas être négative.".into();return;}Some(n)}else{a.message="Vérifiez les quantités saisies.".into();return;};rows.push((line.id,parsed));}
+            match database::save_inventory_count_entries(p,a.account.as_ref().unwrap(),session.id,&rows){Ok(())=>{a.message="Comptage enregistré ; aucun mouvement de stock n’a encore été créé.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+        },
+        Message::ConfirmInventoryCount=>{
+            if role!=Role::Admin||a.page!=Page::Stock{return;}let Some(session)=a.inventory.count_session else{return;};
+            if a.inventory.count_reason.trim().is_empty(){a.message="Indiquez le motif de validation de l’inventaire.".into();return;}
+            let mut rows=Vec::with_capacity(a.inventory.count_lines.len());
+            for line in &a.inventory.count_lines{let value=a.inventory.count_values.get(&line.id).map(String::as_str).unwrap_or("").trim();let Some(n)=crate::quantity(value)else{a.message="Comptez chaque lot et vérifiez les quantités.".into();return;};if n<0{a.message="La quantité comptée ne peut pas être négative.".into();return;}rows.push((line.id,Some(n)));}
+            match database::save_inventory_count_entries(p,a.account.as_ref().unwrap(),session.id,&rows).and_then(|()|database::post_inventory_count(p,a.account.as_ref().unwrap(),session.id,&a.inventory.count_reason)){Ok(())=>{a.message="Inventaire confirmé. Les écarts sont inscrits dans l’historique des mouvements.".into();a.inventory.count_session=None;if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+        },
+        Message::RequestCancelInventoryCount=>{if role==Role::Admin&&a.page==Page::Stock&&a.inventory.count_session.is_some(){a.inventory.count_cancel_confirm=true;}},
+        Message::KeepInventoryCount=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.count_cancel_confirm=false;}},
+        Message::CancelInventoryCount=>{
+            if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.count_cancel_confirm{return;}let Some(session)=a.inventory.count_session else{return;};
+            match database::cancel_inventory_count(p,a.account.as_ref().unwrap(),session.id){Ok(())=>{a.inventory.count_session=None;a.message="Session d’inventaire annulée ; aucun stock n’a été modifié.".into();if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}},Err(e)=>a.message=e}
+        },
         Message::ToggleSuppliers=>{if role==Role::Admin&&a.page==Page::Stock{a.inventory.suppliers_open=!a.inventory.suppliers_open;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();}},
         Message::SelectSupplier(id)=>{if role!=Role::Admin||a.page!=Page::Stock||!a.inventory.suppliers_open{return;}let Some(s)=a.inventory.supplier_records.iter().find(|s|s.id==id)else{return;};a.inventory.supplier_id=Some(id);a.inventory.supplier_name=s.name.clone();a.inventory.supplier_contact=s.contact_name.clone();a.inventory.supplier_phone=s.phone.clone();a.inventory.supplier_email=s.email.clone();a.inventory.supplier_address=s.address.clone();a.inventory.supplier_registration=s.registration_reference.clone();a.inventory.supplier_notes=s.notes.clone();},
         Message::NewSupplier=>{if role!=Role::Admin||a.page!=Page::Stock{return;}a.inventory.suppliers_open=true;a.inventory.supplier_id=None;a.inventory.supplier_name.clear();a.inventory.supplier_contact.clear();a.inventory.supplier_phone.clear();a.inventory.supplier_email.clear();a.inventory.supplier_address.clear();a.inventory.supplier_registration.clear();a.inventory.supplier_notes.clear();},

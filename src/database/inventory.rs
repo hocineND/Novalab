@@ -8,6 +8,10 @@ pub struct StockItem {pub id:i64,pub variant_id:Option<i64>,pub family:Option<St
 pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i64,pub expired:bool,pub unit_cost:Option<i64>,pub expiring:bool}
 #[derive(Debug,Clone)]
 pub struct StockMovement {pub delta:i64,pub reason:String,pub date:String,pub prosthesis:Option<i64>}
+#[derive(Debug,Clone)]
+pub struct InventoryCountLine{pub id:i64,pub item:String,pub unit:String,pub batch:String,pub expiry:String,pub expected:i64,pub counted:Option<i64>}
+#[derive(Debug,Clone,Copy)]
+pub struct InventoryCountDraft{pub id:i64,pub started:String}
 pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
     let c=open(path)?;
     let mut s=c.prepare("SELECT i.id,i.name,i.unit,i.threshold,COALESCE(SUM(CASE WHEN l.expiry='' OR l.expiry>=date('now','localtime') THEN l.balance ELSE 0 END),0),i.manufacturer,COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry>=date('now','localtime') AND l.expiry<=date('now','localtime','+30 days') THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN l.balance>0 AND l.expiry<>'' AND l.expiry<date('now','localtime') THEN 1 ELSE 0 END),0)  ,i.variant_id,(SELECT family FROM product_variants WHERE id=i.variant_id) FROM stock_items i LEFT JOIN stock_lots l ON l.item_id=i.id GROUP BY i.id ORDER BY i.name")?;
@@ -25,6 +29,60 @@ pub fn stock_movements(path:&Path,lot:i64)->SqlResult<Vec<StockMovement>>{
     let mut s=c.prepare("SELECT delta,reason,datetime(changed_at,'localtime'),prosthesis_id FROM stock_movements WHERE lot_id=?1 ORDER BY id DESC")?;
     let rows=s.query_map([lot],|r|Ok(StockMovement{delta:r.get(0)?,reason:r.get(1)?,date:r.get(2)?,prosthesis:r.get(3)?}))?;
     let result=rows.collect();result
+}
+pub fn open_inventory_count(path:&Path)->SqlResult<Option<InventoryCountDraft>>{
+    use rusqlite::OptionalExtension;
+    let c=open(path)?;c.query_row("SELECT id,started_at FROM stock_counts WHERE status='open'",[],|r|Ok(InventoryCountDraft{id:r.get(0)?,started:r.get(1)?})).optional()
+}
+pub fn inventory_count_lines(path:&Path,count:i64)->SqlResult<Vec<InventoryCountLine>>{
+    let c=open(path)?;let mut q=c.prepare("SELECT x.id,i.name,i.unit,l.batch,l.expiry,x.expected_balance,x.counted_balance FROM stock_count_lines x JOIN stock_lots l ON l.id=x.lot_id JOIN stock_items i ON i.id=l.item_id WHERE x.count_id=?1 ORDER BY i.name,l.expiry='',l.expiry,l.batch")?;
+    let rows=q.query_map([count],|r|Ok(InventoryCountLine{id:r.get(0)?,item:r.get(1)?,unit:r.get(2)?,batch:r.get(3)?,expiry:r.get(4)?,expected:r.get(5)?,counted:r.get(6)?}))?;rows.collect()
+}
+fn check_inventory_admin(tx:&rusqlite::Transaction<'_>,actor:&crate::auth::Account)->Result<(),String>{
+    if actor.role!=crate::auth::Role::Admin||!tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1 AND active=1 AND role='admin' AND session_version=?2)",params![actor.id,actor.session_version],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Accès refusé ou session expirée.".into());}Ok(())
+}
+pub fn start_inventory_count(path:&Path,actor:&crate::auth::Account)->Result<i64,String>{
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_counts WHERE status='open')",[],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Un inventaire est déjà en cours. Reprenez-le ou annulez-le.".into());}
+    tx.execute("INSERT INTO stock_counts(started_by) VALUES(?1)",[actor.id]).map_err(|e|e.to_string())?;let id=tx.last_insert_rowid();
+    tx.execute("INSERT INTO stock_count_lines(count_id,lot_id,expected_balance) SELECT ?1,id,balance FROM stock_lots",[id]).map_err(|e|e.to_string())?;
+    if tx.query_row("SELECT COUNT(*) FROM stock_count_lines WHERE count_id=?1",[id],|r|r.get::<_,i64>(0)).map_err(|e|e.to_string())?==0{return Err("Ajoutez d’abord un article avec un lot à inventorier.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Inventaire physique démarré',?2)",params![actor.username,format!("session #{id}")]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())?;Ok(id)
+}
+pub fn save_inventory_count_entries(path:&Path,actor:&crate::auth::Account,count:i64,counts:&[(i64,Option<i64>)])->Result<(),String>{
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_counts WHERE id=?1 AND status='open')",[count],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Cet inventaire n’est plus ouvert.".into());}
+    let expected_count:i64=tx.query_row("SELECT COUNT(*) FROM stock_count_lines WHERE count_id=?1",[count],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if i64::try_from(counts.len()).ok()!=Some(expected_count){return Err("La liste des lots a changé. Rechargez l’inventaire.".into());}
+    let mut seen=std::collections::BTreeSet::new();
+    for (line,counted) in counts{
+        if counted.is_some_and(|n|n<0)||!seen.insert(*line){return Err("Quantités invalides ou ligne répétée.".into());}
+        let (lot,expected):(i64,i64)=tx.query_row("SELECT lot_id,expected_balance FROM stock_count_lines WHERE id=?1 AND count_id=?2",params![line,count],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Ligne d’inventaire introuvable.")?;
+        let balance:i64=tx.query_row("SELECT balance FROM stock_lots WHERE id=?1",[lot],|r|r.get(0)).map_err(|_|"Lot introuvable.")?;
+        if balance!=expected{return Err("Le stock a changé depuis le début du comptage. Annulez puis recommencez l’inventaire.".into());}
+        tx.execute("UPDATE stock_count_lines SET counted_balance=?1 WHERE id=?2 AND count_id=?3",params![counted,line,count]).map_err(|e|e.to_string())?;
+    }
+    tx.commit().map_err(|e|e.to_string())
+}
+pub fn post_inventory_count(path:&Path,actor:&crate::auth::Account,count:i64,reason:&str)->Result<(),String>{
+    let reason=reason.trim();if reason.is_empty()||reason.chars().count()>500||reason.chars().any(char::is_control){return Err("Expliquez l’origine de cet inventaire avant validation.".into());}
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM stock_counts WHERE id=?1 AND status='open')",[count],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?{return Err("Cet inventaire n’est plus ouvert.".into());}
+    let lines={let mut q=tx.prepare("SELECT id,lot_id,expected_balance,counted_balance FROM stock_count_lines WHERE count_id=?1 ORDER BY id").map_err(|e|e.to_string())?;let rows=q.query_map([count],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,Option<i64>>(3)?))).map_err(|e|e.to_string())?;rows.collect::<SqlResult<Vec<_>>>().map_err(|e|e.to_string())?};
+    if lines.is_empty()||lines.iter().any(|line|line.3.is_none()){return Err("Enregistrez une quantité pour chaque lot avant de confirmer.".into());}
+    for (_,lot,expected,counted) in &lines{
+        let counted=counted.unwrap();let balance:i64=tx.query_row("SELECT balance FROM stock_lots WHERE id=?1",[lot],|r|r.get(0)).map_err(|_|"Lot introuvable.")?;
+        if balance!=*expected{return Err("Le stock a changé depuis le début du comptage. Annulez puis recommencez l’inventaire.".into());}
+        let delta=counted.checked_sub(*expected).ok_or("Écart de quantité hors limites.")?;
+        if delta!=0{move_stock_tx(&tx,*lot,delta,&format!("Ajustement d’inventaire #{count}: {reason}"),None).map_err(|_|"Ajustement impossible : vérifiez la quantité et l’unité du lot.")?;}
+    }
+    tx.execute("UPDATE stock_counts SET status='posted',reason=?1,confirmed_by=?2,closed_at=datetime('now') WHERE id=?3 AND status='open'",params![reason,actor.id,count]).map_err(|e|e.to_string())?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Inventaire physique confirmé',?2)",params![actor.username,format!("session #{count} · {} lot(s)",lines.len())]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())
+}
+pub fn cancel_inventory_count(path:&Path,actor:&crate::auth::Account,count:i64)->Result<(),String>{
+    let mut c=open(path).map_err(|e|e.to_string())?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;check_inventory_admin(&tx,actor)?;
+    if tx.execute("UPDATE stock_counts SET status='cancelled',confirmed_by=?1,closed_at=datetime('now') WHERE id=?2 AND status='open'",params![actor.id,count]).map_err(|e|e.to_string())?!=1{return Err("Cet inventaire n’est plus ouvert.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Inventaire physique annulé',?2)",params![actor.username,format!("session #{count}")]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())
 }
 pub fn add_stock_item(path:&Path,name:&str,unit:&str,threshold:i64)->SqlResult<()>{
     if name.trim().is_empty() || unit.trim().is_empty() || threshold<0{return Err(rusqlite::Error::InvalidQuery);}
@@ -578,5 +636,35 @@ mod alert_refresh_performance_tests{
         assert_eq!(c.query_row("SELECT severity FROM stock_alert_state WHERE account_id=?1 AND alert_key=?2",params![actor.id,format!("stock:{item}")],|r|r.get::<_,i64>(0)).unwrap(),1);
         assert_eq!(c.query_row("SELECT COUNT(*) FROM test_alert_writes",[],|r|r.get::<_,i64>(0)).unwrap(),2);
         drop(c);
+    }
+}
+
+#[cfg(test)]
+mod physical_inventory_count_tests{
+    use super::*;
+    fn setup()->(std::path::PathBuf,crate::auth::Account,i64){
+        let path=std::env::temp_dir().join(format!("novalab-count-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::database::initialize(&path).unwrap();crate::auth::create(&path,None,"admin","Test-only-password-123",crate::auth::Role::Admin).unwrap();
+        let actor=crate::auth::login(&path,"admin","Test-only-password-123").unwrap();crate::database::add_stock_item(&path,"Plâtre","g",0).unwrap();
+        let item=stock_items(&path).unwrap()[0].id;crate::database::add_stock_lot(&path,item,"LOT-1","").unwrap();let lot=stock_lots(&path,item).unwrap()[0].id;
+        crate::database::move_stock(&path,lot,5000,"Réception",None).unwrap();(path,actor,lot)
+    }
+    #[test]fn count_preview_is_non_mutating_and_confirmation_posts_audited_adjustment(){
+        let (path,actor,lot)=setup();let count=start_inventory_count(&path,&actor).unwrap();let rows=inventory_count_lines(&path,count).unwrap();assert_eq!(rows.len(),1);
+        save_inventory_count_entries(&path,&actor,count,&[(rows[0].id,Some(4200))]).unwrap();
+        assert_eq!(stock_lots(&path,stock_items(&path).unwrap()[0].id).unwrap()[0].balance,5000);
+        assert_eq!(inventory_count_lines(&path,count).unwrap()[0].counted,Some(4200));
+        post_inventory_count(&path,&actor,count,"Comptage périodique").unwrap();
+        assert_eq!(stock_lots(&path,stock_items(&path).unwrap()[0].id).unwrap()[0].balance,4200);assert!(open_inventory_count(&path).unwrap().is_none());
+        let movements=stock_movements(&path,lot).unwrap();assert_eq!(movements[0].delta,-800);assert!(movements[0].reason.contains("Comptage périodique"));assert!(movements[0].prosthesis.is_none());
+        let _=std::fs::remove_file(path);
+    }
+    #[test]fn stale_snapshot_and_missing_count_cannot_post(){
+        let (path,actor,lot)=setup();let count=start_inventory_count(&path,&actor).unwrap();let line=inventory_count_lines(&path,count).unwrap().remove(0);
+        assert!(post_inventory_count(&path,&actor,count,"Contrôle").is_err());
+        crate::database::move_stock(&path,lot,-500,"Mouvement concurrent",None).unwrap();
+        assert!(save_inventory_count_entries(&path,&actor,count,&[(line.id,Some(4500))]).is_err());
+        assert!(cancel_inventory_count(&path,&actor,count).is_ok());assert_eq!(stock_lots(&path,stock_items(&path).unwrap()[0].id).unwrap()[0].balance,4500);
+        let _=std::fs::remove_file(path);
     }
 }

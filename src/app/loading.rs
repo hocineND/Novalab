@@ -55,6 +55,18 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         a.inventory.stock=database::stock_items(p)?;
         a.inventory.suppliers=if role==Some(Role::Admin){database::supplier_names(p)?}else{vec![]};
         a.inventory.supplier_records=if role==Some(Role::Admin)&&page==Page::Stock{database::stock_suppliers(p)?}else{vec![]};
+        if role==Some(Role::Admin)&&page==Page::Stock{
+            let session=database::open_inventory_count(p)?;
+            if let Some(session)=session{
+                if a.inventory.count_session.map(|old|old.id)!=Some(session.id){
+                    a.inventory.count_session=Some(session);a.inventory.count_lines=database::inventory_count_lines(p,session.id)?;
+                    a.inventory.count_values=a.inventory.count_lines.iter().map(|line|(line.id,line.counted.map(crate::validation::quantity_label).unwrap_or_default())).collect();
+                    a.inventory.count_reason.clear();a.inventory.count_cancel_confirm=false;
+                }else{a.inventory.count_lines=database::inventory_count_lines(p,session.id)?;}
+            }else{
+                a.inventory.count_session=None;a.inventory.count_lines.clear();a.inventory.count_values.clear();a.inventory.count_reason.clear();a.inventory.count_cancel_confirm=false;
+            }
+        }else{a.inventory.count_session=None;a.inventory.count_lines.clear();a.inventory.count_values.clear();a.inventory.count_reason.clear();a.inventory.count_cancel_confirm=false;}
         a.inventory.purchases=if role==Some(Role::Admin){match a.inventory.stock_lot{Some(id)=>database::stock_purchases(p,id)?,None=>vec![]}}else{vec![]};
         a.inventory.lots=match a.inventory.stock_item{Some(id)=>database::stock_lots(p,id)?,None=>vec![]};
         a.inventory.lot_uses=match a.inventory.stock_lot{Some(id)=>database::lot_uses(p,id)?,None=>vec![]};

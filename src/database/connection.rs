@@ -17,7 +17,7 @@ pub(crate) fn open(path: &Path) -> SqlResult<Connection> {
     Ok(c)
 }
 
-pub const SCHEMA_VERSION:i64=60;
+pub const SCHEMA_VERSION:i64=61;
 
 pub fn initialize(path: &Path) -> SqlResult<()> {
     if let Some(parent) = path.parent() {
@@ -666,6 +666,22 @@ UPDATE schema_version SET version=22;")?;}
             ALTER TABLE stock_suppliers ADD COLUMN notes TEXT NOT NULL DEFAULT '';
             UPDATE schema_version SET version=60;")?;
     }
+    if version <= 60 {
+        tx.execute_batch("CREATE TABLE stock_counts(
+                id INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','posted','cancelled')),
+                reason TEXT NOT NULL DEFAULT '', started_by INTEGER NOT NULL REFERENCES accounts(id),
+                confirmed_by INTEGER REFERENCES accounts(id), started_at TEXT NOT NULL DEFAULT(datetime('now')),
+                closed_at TEXT
+            );
+            CREATE UNIQUE INDEX stock_counts_one_open ON stock_counts(status) WHERE status='open';
+            CREATE TABLE stock_count_lines(
+                id INTEGER PRIMARY KEY, count_id INTEGER NOT NULL REFERENCES stock_counts(id) ON DELETE CASCADE,
+                lot_id INTEGER NOT NULL REFERENCES stock_lots(id), expected_balance INTEGER NOT NULL CHECK(expected_balance>=0),
+                counted_balance INTEGER CHECK(counted_balance>=0), UNIQUE(count_id,lot_id)
+            );
+            CREATE INDEX stock_count_lines_session ON stock_count_lines(count_id,id);
+            UPDATE schema_version SET version=61;")?;
+    }
     // Additive indexes are safe for existing databases; no data or schema-version changes.
     tx.execute_batch("CREATE INDEX IF NOT EXISTS perf_prostheses_order_stage ON prostheses(order_id,stage);
         CREATE INDEX IF NOT EXISTS perf_payments_invoice ON payments(invoice_id);
@@ -682,6 +698,7 @@ UPDATE schema_version SET version=22;")?;}
 // Reverse only the additive changes on a synthetic fixture; never downgrade a user database.
 pub(crate) fn synthetic_legacy(c:&Connection,target:i64){
     for (v,sql) in [
+        (61,"DROP INDEX stock_count_lines_session; DROP TABLE stock_count_lines; DROP INDEX stock_counts_one_open; DROP TABLE stock_counts;"),
         (60,"ALTER TABLE stock_suppliers DROP COLUMN notes; ALTER TABLE stock_suppliers DROP COLUMN registration_reference; ALTER TABLE stock_suppliers DROP COLUMN address; ALTER TABLE stock_suppliers DROP COLUMN email; ALTER TABLE stock_suppliers DROP COLUMN phone; ALTER TABLE stock_suppliers DROP COLUMN contact_name;"),
         (59,"UPDATE orders SET patient_id=NULL; DROP TABLE external_identity_mappings; DROP INDEX IF EXISTS orders_patient; ALTER TABLE orders DROP COLUMN patient_id; DROP TABLE patient_aliases; DROP TABLE patients;"),
         (58,"ALTER TABLE prostheses DROP COLUMN product_line; ALTER TABLE prostheses DROP COLUMN product_series; ALTER TABLE prostheses DROP COLUMN material_structure;"),
