@@ -159,7 +159,7 @@ pub(crate) fn classify_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64,c
     let mut c=super::open(db).map_err(error)?;
     let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
     authorize(&tx,actor)?;
-    if tx.execute("UPDATE digital_assets SET category=?2 WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?3 OR imported_by=?4)",params![id,category.key(),actor.role==crate::auth::Role::Admin,actor.id]).map_err(error)?!=1{return Err("Fichier indisponible.".into());}
+    if tx.execute("UPDATE digital_assets SET category=?2 WHERE id=?1 AND state='ready' AND discarded_at IS NULL AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?3 OR imported_by=?4)",params![id,category.key(),actor.role==crate::auth::Role::Admin,actor.id]).map_err(error)?!=1{return Err("Fichier indisponible.".into());}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Classement numérique',?2)",params![actor.username,format!("fichier #{id} : {}",category.key())]).map_err(error)?;
     tx.commit().map_err(error)
 }
@@ -207,7 +207,7 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     authorize(&tx,actor)?;
     require_order_access(&tx,actor,target.order)?;
     if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0)",[target.order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande indisponible.".into());}
-    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?2 OR imported_by=?3))",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Fichier indisponible.".into());}
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM digital_assets WHERE id=?1 AND state='ready' AND discarded_at IS NULL AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?2 OR imported_by=?3))",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Fichier indisponible.".into());}
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)

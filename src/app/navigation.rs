@@ -36,6 +36,7 @@ pub(super) fn select_case_order(a:&mut App,order:i64,tab:super::state::CaseTab){
     a.case_history_order=None;a.case_history.clear();a.case_history_error.clear();
 }
 pub(super) fn clear_dossier_selection(a:&mut App){
+    a.digital_discard=None;
     a.case=Default::default();
     super::documents::close_linked_case(a);a.documents.print_choice=None;
     a.inspected_order=None;a.inspected_prostheses.clear();a.inspected_step=None;a.inspected_history.clear();
