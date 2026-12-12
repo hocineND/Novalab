@@ -87,6 +87,7 @@ pub(crate) struct App {
     pub(crate) digital_targets:Vec<database::AssetTarget>,
     pub(crate) digital_target:Option<database::AssetTarget>,
     pub(crate) digital_assets:Vec<database::DigitalAsset>,
+    pub(crate) digital_discard:Option<i64>,
     pub(crate) digital_query:String,
     pub(crate) digital_filter:Option<database::AssetCategory>,
     pub(crate) digital_offset:usize,

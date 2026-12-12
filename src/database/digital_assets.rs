@@ -91,7 +91,7 @@ pub(crate) fn stage_asset(db:&Path,actor:&crate::auth::Account,key:&str,name:&st
 /// Resolve only a currently visible, unassociated asset.
 pub(crate) fn inbox_payload(db:&Path,actor:&crate::auth::Account,asset:i64)->Result<(String,String,u64,String),String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    c.query_row("SELECT storage_key,original_name,bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND (?2 OR imported_by=?3)",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|Ok((r.get(0)?,r.get(1)?,r.get::<_,i64>(2)? as u64,r.get(3)?))).map_err(error)
+    c.query_row("SELECT storage_key,original_name,bytes,sha256 FROM digital_assets a WHERE id=?1 AND state='ready' AND discarded_at IS NULL AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND (?2 OR imported_by=?3)",params![asset,actor.role==crate::auth::Role::Admin,actor.id],|r|Ok((r.get(0)?,r.get(1)?,r.get::<_,i64>(2)? as u64,r.get(3)?))).map_err(error)
 }
 pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<DigitalAsset>,String>{
     digital_inbox_page(db,actor,"",None,0,500).map(|(rows,_)|rows)
@@ -99,7 +99,7 @@ pub(crate) fn digital_inbox(db:&Path,actor:&crate::auth::Account)->Result<Vec<Di
 pub(crate) fn digital_inbox_page(db:&Path,actor:&crate::auth::Account,search:&str,category:Option<AssetCategory>,offset:usize,limit:usize)->Result<(Vec<DigitalAsset>,usize),String>{
     let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
     let pattern=search.trim().to_lowercase();let category=category.map(|c|c.key());
-    let condition=" FROM digital_assets a WHERE state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND instr(lower(original_name),?1)>0 AND (?2 IS NULL OR category=?2) AND (?3 OR imported_by=?4)";
+    let condition=" FROM digital_assets a WHERE state='ready' AND discarded_at IS NULL AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) AND instr(lower(original_name),?1)>0 AND (?2 IS NULL OR category=?2) AND (?3 OR imported_by=?4)";
     let admin=actor.role==crate::auth::Role::Admin;
     let total:i64=c.query_row(&format!("SELECT COUNT(*){condition}"),params![pattern,category,admin,actor.id],|r|r.get(0)).map_err(error)?;
     let mut q=c.prepare(&format!("SELECT id,storage_key,original_name,bytes,sha256,category,state,imported_at{condition} ORDER BY id DESC LIMIT ?5 OFFSET ?6")).map_err(error)?;
@@ -161,6 +161,16 @@ pub(crate) fn classify_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64,c
     authorize(&tx,actor)?;
     if tx.execute("UPDATE digital_assets SET category=?2 WHERE id=?1 AND state='ready' AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?3 OR imported_by=?4)",params![id,category.key(),actor.role==crate::auth::Role::Admin,actor.id]).map_err(error)?!=1{return Err("Fichier indisponible.".into());}
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Classement numérique',?2)",params![actor.username,format!("fichier #{id} : {}",category.key())]).map_err(error)?;
+    tx.commit().map_err(error)
+}
+
+pub(crate) fn discard_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64)->Result<(),String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;
+    let updated=tx.execute("UPDATE digital_assets SET discarded_at=datetime('now') WHERE id=?1 AND state='ready' AND discarded_at IS NULL AND NOT EXISTS(SELECT 1 FROM digital_asset_links WHERE asset_id=?1) AND (?2 OR imported_by=?3)",params![id,actor.role==crate::auth::Role::Admin,actor.id]).map_err(error)?;
+    if updated!=1{return Err("Fichier indisponible ou déjà associé.".into());}
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Fichier écarté de À classer',?2)",params![actor.username,format!("fichier #{id}")]).map_err(error)?;
     tx.commit().map_err(error)
 }
 

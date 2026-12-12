@@ -1585,6 +1585,18 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
             if selected==a.digital_order&&selected.is_some()&&a.case.tab==super::state::CaseTab::Files&&category.is_none_or(|value|a.digital_linked.iter().any(|file|file.category==value.key())){a.linked_category=category;}
         },
+        Message::RequestDigitalDiscard(asset)=>{if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){a.digital_discard=Some(asset);}},
+        Message::CancelDigitalDiscard=>a.digital_discard=None,
+        Message::ConfirmDigitalDiscard=>{
+            if let Some(asset)=a.digital_discard.take(){
+                if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){
+                    if let Some(actor)=a.account.as_ref(){match database::discard_inbox_asset(p,actor,asset){
+                        Ok(())=>{a.message="Fichier retiré de À classer. L’original est conservé.".into();a.digital_selected=None;a.digital_preview=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
+                        Err(e)=>a.message=e,
+                    }}
+                }
+            }
+        },
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
         Message::DigitalTargetSearch(query)=>{
             if a.digital_selected.is_some()||!a.digital_drop.is_empty(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if !a.digital_drop.is_empty(){a.digital_drop_inbox=false;}

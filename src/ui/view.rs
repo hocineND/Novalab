@@ -337,6 +337,11 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         .push(controls::field("Rechercher par nom de fichier",&a.digital_query).on_input(Message::DigitalInboxSearch))
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));
+    if let Some(asset)=a.digital_discard.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
+        body=body.push(container(column![text(format!("Retirer {} de À classer ?",asset.original_name)).size(theme::HEADING),
+            text("Le fichier reste conservé pour l’audit et les sauvegardes. Il ne sera plus proposé à l’association."),
+            row![button("Annuler").on_press(Message::CancelDigitalDiscard),button("Retirer de À classer").on_press(Message::ConfirmDigitalDiscard)].spacing(theme::SPACE)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).style(theme::panel));
+    }
     if let Some(asset)=a.digital_selected.and_then(|id|a.digital_assets.iter().find(|f|f.id==id)){
         let form=column![text("Associer à une commande").size(theme::HEADING),text(&asset.original_name),digital_target_selector(a),text("Vérifiez le patient, la commande et la prothèse avant confirmation. Le fichier original reste inchangé.").size(theme::CAPTION),row![controls::action_kind("Annuler","close",a.dark,controls::ActionKind::Secondary).on_press(Message::CancelDigitalLink),controls::action_kind("Confirmer l’association","check",a.dark,controls::ActionKind::Primary).on_press_maybe(a.digital_target.is_some().then_some(Message::ConfirmDigitalLink))].spacing(theme::SPACE)].spacing(theme::SPACE);
         body=body.push(container(form.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
@@ -357,7 +362,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         let id=asset.id;
         let category=AssetCategory::from_key(&asset.category).unwrap_or(AssetCategory::Unclassified);
         let actions=row![controls::action_kind("Aperçu","open",a.dark,controls::ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE);
-        body=body.push(container(row![file_icon(name_glyph(&asset.original_name),a.dark),column![text(&asset.original_name).size(theme::BODY),text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION)].spacing(3).width(Length::Fill),iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)).width(160),actions].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).width(Length::Fill).style(theme::panel));
+        body=body.push(container(row![file_icon(name_glyph(&asset.original_name),a.dark),column![text(&asset.original_name).size(theme::BODY),text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION)].spacing(3).width(Length::Fill),iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)).width(160),actions,controls::icon_action("Retirer de À classer","close",a.dark,Some(Message::RequestDigitalDiscard(id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_total>50{body=body.push(row![
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),
