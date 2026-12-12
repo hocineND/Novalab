@@ -85,7 +85,7 @@ enum Message{
     Opacity(usize,u8),
     Tint(usize,Tint),
     Isolate(usize),
-    ShowAll,
+    ShowAll(bool),
     Input(ViewerEvent),
     Toolbar(toolbar::Event),
     Zoom(i8),
@@ -291,8 +291,9 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
             for (model,style) in state.models.iter_mut().zip(styles){model.style=style;}
             state.reset_measurement_if_needed();
         },
-        Message::ShowAll=>{
-            for model in &mut state.models{model.style.visible=true;}
+        Message::ShowAll(visible)=>{
+            for model in &mut state.models{model.style.visible=visible;}
+            state.reset_measurement_if_needed();
         },
         Message::Input(event)=>{
             if state.mesh.is_some(){
@@ -333,8 +334,9 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
     Task::none()
 }
 fn models_panel(state:&Utility)->Element<'_,Message>{
+    let show=state.models.iter().any(|model|!model.style.visible);
     let mut list=column![row![text(format!("Modèles ({}/{})",state.models.len(),MAX_MODELS)).width(Length::Fill),
-        toolbar::icon("eye","Tout afficher",state.dark,false,Some(Message::ShowAll)),toolbar::icon("close","Masquer les modèles",state.dark,false,Some(Message::ToggleModels))].align_y(iced::Alignment::Center)].spacing(8);
+        toolbar::icon("eye",if show{"Tout afficher"}else{"Tout masquer"},state.dark,!show,Some(Message::ShowAll(show))),toolbar::icon("close","Masquer les modèles",state.dark,false,Some(Message::ToggleModels))].align_y(iced::Alignment::Center)].spacing(8);
     for (i,model) in state.models.iter().enumerate(){
         let style=model.style;
         list=list.push(iced::widget::rule::horizontal(1))
@@ -359,14 +361,6 @@ fn floating_style(theme:&iced::Theme)->container::Style{
 fn floating<'a>(content:Element<'a,Message>,x:iced::alignment::Horizontal,y:iced::alignment::Vertical,padding:iced::Padding)->Element<'a,Message>{
     container(iced::widget::opaque(content)).width(Length::Fill).height(Length::Fill).align_x(x).align_y(y).padding(padding).into()
 }
-fn dock_labels(width:f32,_models_open:bool,extra_tools:usize)->[bool;4]{
-    let mut remaining=width-24.0-(19+extra_tools) as f32*38.0-12.0;
-    let mut labels=[false;4];
-    for (index,cost) in [(0,68.0),(1,108.0),(2,115.0),(3,74.0)]{
-        if remaining>=cost{labels[index]=true;remaining-=cost;}
-    }
-    labels
-}
 fn view(state:&Utility)->Element<'_,Message>{
     use iced::alignment::{Horizontal as H,Vertical as V};
     let dark=state.dark;
@@ -381,20 +375,18 @@ fn view(state:&Utility)->Element<'_,Message>{
     let mut has_options=false;
     let mut details=column![].spacing(6);
     let mut orientation="Libre";
-    let mut labels=[false;4];
     let surface:Element<'_,Message>=if let Some(mesh)=mesh{
         let tools=toolbar::State{
             camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
             has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark,
         };
-        if horizontal{labels=dock_labels(state.window_width,state.models_open,usize::from(tools.has_curves)+usize::from(tools.has_texture));}
         orientation=mesh_viewer::gpu::current_orientation(state.camera.yaw,state.camera.pitch);
         items.extend([
-            toolbar::setting("list","Afficher / masquer les modèles",&format!("Modèles ({})",state.models.len()),dark,state.models_open,labels[3],Message::ToggleModels),
-            toolbar::setting("mesh_view","Choisir une vue",if orientation=="Libre"{"Vue libre"}else{orientation},dark,state.dock_menu==Some(DockMenu::View),labels[0],Message::DockMenu(DockMenu::View)),
-            toolbar::setting("mesh_projection","Choisir la projection",&state.projection.to_string(),dark,state.dock_menu==Some(DockMenu::Projection),labels[1],Message::DockMenu(DockMenu::Projection)),
-            toolbar::setting("mesh_rotation","Choisir la rotation",&state.inspection.rotation.to_string(),dark,state.dock_menu==Some(DockMenu::Rotation),labels[2],Message::DockMenu(DockMenu::Rotation)),
+            toolbar::setting("list","Afficher / masquer les modèles",&format!("Modèles ({})",state.models.len()),dark,state.models_open,false,Message::ToggleModels),
+            toolbar::setting("mesh_view","Choisir une vue",if orientation=="Libre"{"Vue libre"}else{orientation},dark,state.dock_menu==Some(DockMenu::View),false,Message::DockMenu(DockMenu::View)),
+            toolbar::setting("mesh_projection","Choisir la projection",&state.projection.to_string(),dark,state.dock_menu==Some(DockMenu::Projection),false,Message::DockMenu(DockMenu::Projection)),
+            toolbar::setting("mesh_rotation","Choisir la rotation",&state.inspection.rotation.to_string(),dark,state.dock_menu==Some(DockMenu::Rotation),false,Message::DockMenu(DockMenu::Rotation)),
         ]);
         items.extend(toolbar::dock_items(tools).into_iter().map(|item|item.map(Message::Toolbar)));
         if state.inspection.axes||state.section.active()||state.measurement.enabled{
@@ -430,7 +422,7 @@ fn view(state:&Utility)->Element<'_,Message>{
     items.push(toolbar::icon("settings","Options d’affichage",dark,state.settings_open,Some(Message::ToggleSettings)));
     let count=items.len();
     let dock:Element<'_,Message>=if horizontal{
-        let width=(count as f32*38.0+10.0+labels.iter().zip([68.,108.,115.,74.]).map(|(on,w)|if *on{w}else{0.}).sum::<f32>()).min((state.window_width-24.).max(60.));
+        let width=(count as f32*38.0+10.0).min((state.window_width-24.).max(60.));
         container(crate::ui::horizontal(row(items).spacing(2).align_y(iced::Alignment::Center))).width(width).padding(4).style(floating_style).into()
     }else{
         let height=(count as f32*38.0+8.0).min((state.window_height-24.).max(48.));
@@ -524,6 +516,17 @@ mod tests{
             mesh:Arc::new(Mesh::new(vec![[x,0.,0.],[x+1.,0.,0.],[x,1.,0.]],vec![[0,1,2]]).unwrap()),
             bytes:100,style:ModelStyle::default()}
     }
+    #[test]fn bulk_visibility_preserves_models_and_display_choices(){
+        let mut state=Utility{models:vec![model(0.),model(20.)],..Default::default()};
+        state.models[0].style.opacity=65;
+        let original=Arc::clone(&state.models[0].mesh);
+        let _=update(&mut state,Message::ShowAll(false));
+        assert!(state.models.iter().all(|model|!model.style.visible));
+        let _=update(&mut state,Message::ShowAll(true));
+        assert!(state.models.iter().all(|model|model.style.visible));
+        assert_eq!(state.models[0].style.opacity,65);
+        assert!(Arc::ptr_eq(&original,&state.models[0].mesh));
+    }
     #[test]fn cancelled_picker_preserves_existing_scene(){
         let mut state=Utility{models:vec![model(0.)],picker:Some(Picker::Open),..Default::default()};
         let _=update(&mut state,Message::Picked(Picker::Open,Vec::new()));
@@ -534,14 +537,7 @@ mod tests{
         let _=update(&mut state,Message::Picked(Picker::Open,vec![PathBuf::from("other.stl")]));
         assert_eq!(state.picker,Some(Picker::Add));assert!(!state.loading);
     }
-    #[test]fn dock_labels_shrink_with_available_width(){
-        assert_eq!(dock_labels(1500.,false,2),[true;4]);
-        assert_eq!(dock_labels(600.,false,0),[false;4]);
-        let wide=dock_labels(1100.,false,0);
-        let narrow=dock_labels(1100.,true,0);
-        assert!(wide.iter().filter(|&&v|v).count()>=narrow.iter().filter(|&&v|v).count());
-    }
-    #[test]fn dock_labels_only_on_horizontal_edges(){
+    #[test]fn dock_placement_axes_and_default_cube(){
         assert!(DockPlacement::Bottom.horizontal()&&DockPlacement::Top.horizontal());
         assert!(!DockPlacement::Left.horizontal()&&!DockPlacement::Right.horizontal());
         assert!(mesh_viewer::inspection::Options::default().cube);

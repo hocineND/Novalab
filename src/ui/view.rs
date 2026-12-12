@@ -59,8 +59,9 @@ pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
         .push(text("Axes du fichier · visualisation non métrologique").size(theme::CAPTION));
     if !a.mesh_scene_ids.is_empty(){
         use crate::mesh_viewer::scene::Tint;
+        let show=a.mesh_scene_styles.iter().any(|style|!style.visible);
         let mut models=column![row![text("Modèles").size(theme::HEADING).width(Length::Fill),
-            controls::action_kind("Tout afficher","eye",a.dark,controls::ActionKind::Secondary).on_press(Message::MeshShowAll)].align_y(iced::Alignment::Center)].spacing(4);
+            controls::action_kind(if show{"Tout afficher"}else{"Tout masquer"},"eye",a.dark,controls::ActionKind::Secondary).on_press(Message::MeshShowAll(show))].align_y(iced::Alignment::Center)].spacing(4);
         for (i,id) in a.mesh_scene_ids.iter().copied().enumerate(){
             let Some(file)=a.digital_linked.iter().find(|f|f.id==id)else{continue;};
             let style=a.mesh_scene_styles.get(i).copied().unwrap_or_default();
