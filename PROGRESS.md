@@ -1,4 +1,5 @@
-# NovaLab 1.4 — baseline d5480c0 (#187, 304 passed, 2 ignored, installer published)
-- Schema 65 adds reviewed, audited removal from À classer while retaining source bytes and refusing later association. Schema 64 adds versioned preparation records for contracts, monthly inputs, fiscal identities and candidate rules. No automatic postings.
-- Source only. BH-002 source-fixed, validation pending. À classer uses compact rows with direct preview, association and classification. Next: BH-001 multi-term bounded search and restrict Comptable sessions to preparation and reconciliation. Windows migration and role acceptance pending.
-- Keep recovery through Windows acceptance. Statutory rates, classification, official outputs and CAD compatibility require external verification.
+# NovaLab 1.4 — validated baseline d5480c0 (#187)
+- Preserved local batches and GitHub bug log. Search now uses explicit submission, multiple terms, field-aware FDI matching, ranking and 20-result pages.
+- Source only. BH-001 remains partial pending grouping/accessibility refinements and performance acceptance. BH-002 source-fixed, unvalidated.
+- Next: finish BH-001 acceptance implementation, then Comptable permissions and remaining 1.4 fiscal/viewer/CAD work. Keep recovery until Windows acceptance.
+- No statutory rule activation. External legal, equipment and manual validation remain outstanding.

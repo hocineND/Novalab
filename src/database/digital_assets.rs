@@ -177,29 +177,55 @@ pub(crate) fn discard_inbox_asset(db:&Path,actor:&crate::auth::Account,id:i64)->
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub struct AssetTarget{pub order:i64,pub prosthesis:Option<i64>,pub label:String}
 impl std::fmt::Display for AssetTarget{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.label)}}
-pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Result<Vec<AssetTarget>,String>{
-    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
-    let registry_access=matches!(actor.role,crate::auth::Role::Admin|crate::auth::Role::Secretary);
-    let mut q=c.prepare("SELECT o.id,o.reference,d.name,o.patient_ref,COALESCE(p.name,'') FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN patients p ON p.id=o.patient_id WHERE o.cancelled=0 AND (instr(lower(o.reference),?1)>0 OR instr(lower(d.name),?1)>0 OR instr(lower(o.patient_ref),?1)>0 OR (?2 AND instr(lower(COALESCE(p.name,'')),?1)>0)) ORDER BY o.id DESC LIMIT 50").map_err(error)?;
-    let rows=q.query_map(params![query.trim().to_lowercase(),registry_access],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
-    let mut result=Vec::new();
-    for (order,reference,dentist,patient_ref,patient_name) in rows{
-        // Technicians can search the order's dentist-scoped reference, but not
-        // the independent patient registry name.
-        let patient=if registry_access&&!patient_name.trim().is_empty(){patient_name}else{patient_ref};
-        let patient_label=if patient.trim().is_empty(){String::new()}else{format!("Patient : {patient} · ")};
-        let mut ps=c.prepare("SELECT id,kind,tooth_numbers FROM prostheses WHERE order_id=?1 ORDER BY id").map_err(error)?;
-        let items=ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
-        match items.as_slice(){
-            [(id,kind,teeth)]=>result.push(AssetTarget{order,prosthesis:Some(*id),label:format!("{reference} · {patient_label}{dentist} · {kind} · {}",crate::dental_catalogue::format_fdi(teeth))}),
-            []=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist}")}),
-            _=>{
-                result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist} · Dossier de commande (toutes les prothèses)")});
-                for (id,kind,teeth) in items{result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {patient_label}{kind} · {}",crate::dental_catalogue::format_fdi(&teeth))});}
-            }
-        }
+fn search_fold(value:&str)->String{
+    value.to_lowercase().chars().filter_map(|c|match c{
+        '\u{300}'..='\u{36f}'=>None,
+        'à'|'á'|'â'|'ä'|'ã'|'å'=>Some('a'),'é'|'è'|'ê'|'ë'=>Some('e'),
+        'î'|'ï'|'í'|'ì'=>Some('i'),'ô'|'ö'|'ó'|'ò'|'õ'=>Some('o'),
+        'ù'|'ú'|'û'|'ü'=>Some('u'),'ç'=>Some('c'),'ñ'=>Some('n'),_=>Some(c),
+    }).collect::<String>().replace('œ',"oe").replace('æ',"ae")
+}
+fn search_score(query:&str,reference:&str,identity:&str,description:&str,teeth:&str)->i64{
+    let q=search_fold(query);let reference=search_fold(reference);let identity=search_fold(identity);let description=search_fold(description);
+    let compact=|s:&str|s.chars().filter(|c|c.is_alphanumeric()).collect::<String>();
+    let tokens:Vec<_>=q.split_whitespace().collect();
+    if tokens.len()>12{return -1;}
+    for term in &tokens{
+        let fdi=term.len()==2&&term.parse::<u8>().is_ok_and(|n|(11..=48).contains(&n)&&n%10>=1&&n%10<=8);
+        let dental=if fdi{teeth.split(|c:char|!c.is_ascii_digit()).any(|n|n==*term)}else{description.contains(term)};
+        if !reference.contains(term)&&!identity.contains(term)&&!dental{return -1;}
     }
-    Ok(result)
+    if !q.is_empty()&&compact(&q)==compact(&reference){return 100;}
+    if !q.is_empty()&&identity.split('|').any(|v|v.trim()==q){return 50;}
+    0
+}
+pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Result<Vec<AssetTarget>,String>{
+    asset_target_page(db,actor,query,0).map(|p|p.0)
+}
+pub(crate) fn asset_target_page(db:&Path,actor:&crate::auth::Account,query:&str,page:usize)->Result<(Vec<AssetTarget>,bool),String>{
+    if query.chars().count()>120{return Err("Recherche limitée à 120 caractères.".into());}
+    let c=super::open(db).map_err(error)?;authorize(&c,actor)?;
+    c.create_scalar_function("target_score",5,rusqlite::functions::FunctionFlags::SQLITE_UTF8|rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,|ctx|{
+        Ok(search_score(&ctx.get::<String>(0)?,&ctx.get::<String>(1)?,&ctx.get::<String>(2)?,&ctx.get::<String>(3)?,&ctx.get::<String>(4)?))
+    }).map_err(error)?;
+    let registry=matches!(actor.role,crate::auth::Role::Admin|crate::auth::Role::Secretary);
+    let mut statement=c.prepare("WITH candidates AS (
+        SELECT o.id AS oid,p.id AS pid,o.reference,d.name AS dentist,
+        CASE WHEN ?2 THEN COALESCE(NULLIF(patient.name,''),o.patient_ref) ELSE o.patient_ref END AS patient,
+        d.name||'|'||d.practice||'|'||o.patient_ref||CASE WHEN ?2 THEN '|'||COALESCE(patient.name,'')||'|'||COALESCE((SELECT group_concat(reference,'|') FROM patient_aliases WHERE patient_id=o.patient_id AND dentist_id=o.dentist_id),'') ELSE '' END AS identity,
+        COALESCE(p.kind,'') AS kind,COALESCE(p.material,'') AS material,COALESCE(p.tooth_numbers,'') AS teeth
+        FROM orders o JOIN dentists d ON d.id=o.dentist_id LEFT JOIN patients patient ON patient.id=o.patient_id LEFT JOIN prostheses p ON p.order_id=o.id WHERE o.cancelled=0
+    ) , destinations AS (
+        SELECT * FROM candidates UNION ALL
+        SELECT oid,NULL,reference,dentist,patient,identity,'Commande entière','', '' FROM candidates WHERE pid IS NOT NULL GROUP BY oid HAVING count(*)>1
+    ), ranked AS (SELECT *,target_score(?1,reference,identity,kind||' '||material,teeth) AS score FROM destinations)
+    SELECT oid,pid,reference,dentist,patient,kind,material,teeth FROM ranked WHERE score>=0 ORDER BY score DESC,oid DESC,pid LIMIT 21 OFFSET ?3").map_err(error)?;
+    let offset=page.checked_mul(20).and_then(|v|i64::try_from(v).ok()).ok_or("Page incorrecte")?;
+    let rows=statement.query_map(params![query,registry,offset],|r|{
+        let patient:String=r.get(4)?;let kind:String=r.get(5)?;let material:String=r.get(6)?;let teeth:String=r.get(7)?;
+        Ok(AssetTarget{order:r.get(0)?,prosthesis:r.get(1)?,label:format!("{} · {}\n{} · {}\n{} · {} · FDI {}",r.get::<_,String>(2)?,r.get::<_,String>(3)?,if patient.is_empty(){"Patient non renseigné"}else{&patient},kind,material,if r.get::<_,Option<i64>>(1)?.is_none(){"Commande entière"}else{"Prothèse"},crate::dental_catalogue::format_fdi(&teeth))})
+    }).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+    let more=rows.len()>20;Ok((rows.into_iter().take(20).collect(),more))
 }
 pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,target:&AssetTarget)->Result<(),String>{
     let mut c=super::open(db).map_err(error)?;

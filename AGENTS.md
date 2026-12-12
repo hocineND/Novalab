@@ -9,6 +9,6 @@
 
 ## Source batches
 
-Read PROGRESS.md and the active ROADMAP.md section after synchronization. Consult ARCHITECTURE.md for structural decisions. Use relevant source and specifications only. Preserve existing behavior, permissions, data integrity and migration compatibility.
+Read PROGRESS.md, BUG_HUNT.md and the active ROADMAP.md section after synchronization. Check for newly reported bugs each session. Preserve issue histories, record fixing commits/files/functions, and distinguish source fixes from tested and manually accepted fixes. Consult ARCHITECTURE.md for structural decisions. Use relevant source and specifications only. Preserve existing behavior, permissions, data integrity and migration compatibility.
 Once implementation is authorized, continue autonomously through the remaining roadmap. Commit each coherent batch locally with a replacement 3–5 line PROGRESS.md checkpoint covering completion, validation, next work and blockers.
 Compilation, tests, CI, pushes and releases each require explicit authorization. Distinguish source changes, reported build results and manual acceptance.

@@ -84,6 +84,7 @@ pub(crate) struct App {
     pub(crate) mesh_scene_styles:Vec<crate::mesh_viewer::scene::ModelStyle>,
     pub(crate) digital_preview_job:Option<(u64,Option<i64>,i64)>,
     pub(crate) digital_target_query:String,
+    pub(crate) digital_target_page:usize,pub(crate) digital_target_more:bool,
     pub(crate) digital_targets:Vec<database::AssetTarget>,
     pub(crate) digital_target:Option<database::AssetTarget>,
     pub(crate) digital_assets:Vec<database::DigitalAsset>,

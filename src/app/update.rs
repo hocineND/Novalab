@@ -1598,11 +1598,14 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 }
             }
         },
-        Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
-        Message::DigitalTargetSearch(query)=>{
-            if a.digital_selected.is_some()||!a.digital_drop.is_empty(){a.digital_target_query=query.chars().take(120).collect();a.digital_target=None;a.digital_targets.clear();if !a.digital_drop.is_empty(){a.digital_drop_inbox=false;}
-                if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}
-            }
+        Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target_page=0;a.digital_target_more=false;a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_target_page(p,account,"",0){Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_more=more;},Err(e)=>a.message=e}}}},
+        Message::DigitalTargetSearch(query)=>{a.digital_target_query=query.chars().take(120).collect();a.digital_target=None;a.digital_targets.clear();a.digital_target_page=0;a.digital_target_more=false;},
+        Message::SearchDigitalTargets|Message::DigitalTargetPage(_)=>{
+            if a.digital_selected.is_none()&&a.digital_drop.is_empty(){return;}
+            let page=match msg{Message::DigitalTargetPage(true) if a.digital_target_more=>a.digital_target_page.saturating_add(1),Message::DigitalTargetPage(false)=>a.digital_target_page.saturating_sub(1),_=>0};
+            if let Some(actor)=a.account.as_ref(){match database::asset_target_page(p,actor,&a.digital_target_query,page){
+                Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_page=page;a.digital_target_more=more;a.digital_target=None;},Err(e)=>a.message=e,
+            }}
         },
         Message::ChooseDigitalTarget(target)=>{if (a.digital_selected.is_some()||!a.digital_drop.is_empty())&&a.digital_targets.contains(&target){a.digital_target=Some(target);a.digital_drop_inbox=false;}},
         Message::DigitalDropInbox=>{if !a.digital_drop.is_empty(){a.digital_target=None;a.digital_drop_inbox=true;a.digital_targets.clear();a.digital_target_query.clear();}},
