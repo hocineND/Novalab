@@ -412,7 +412,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     if a.case.tab==CaseTab::Traceability{return body.push(case_traceability(a,o.id,&a.production.prostheses));}
     if a.case.tab==CaseTab::History{return body.push(case_history(a,o.id));}
     if a.case.tab==CaseTab::Prescription{
-        for p in &a.production.prostheses{body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::BODY),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {} · {}",p.details.shade_system,p.shade,p.details.manufacturing_method)).size(theme::BODY),text(&p.details.instructions).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
+        for p in &a.production.prostheses{body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::BODY),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {} · {}",p.details.shade_system,p.shade,p.details.method)).size(theme::BODY),text(&p.details.instructions).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
         if a.production.prostheses.is_empty(){body=body.push(controls::empty_state("Aucune prescription","Les prothèses de la commande apparaîtront ici."));}
         return body;
     }
@@ -1140,7 +1140,7 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
                 let ready=a.inspected_prostheses.iter().filter(|p|p.stage=="prete").count();
                 details=details.push(text(format!("{} prothèse(s) · {} prête(s) · {} livrée(s)",a.inspected_prostheses.len(),ready,o.delivered)).size(theme::BODY));
                 if !o.notes.trim().is_empty(){details=details.push(text(format!("Observation : {}",o.notes)).size(theme::CAPTION));}
-                for p in &a.inspected_prostheses{details=details.push(management_panel(row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(4).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)));}
+                for p in &a.inspected_prostheses{details=details.push(management_panel(column![row![crate::restoration_icons::icon(&p.kind,a.dark,32),column![text(&p.kind).size(theme::BODY),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::CAPTION)].spacing(4).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)]));}
             },
             CaseTab::Prescription=>{
                 for p in &a.inspected_prostheses{

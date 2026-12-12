@@ -10,7 +10,7 @@ pub struct StockLot {pub id:i64,pub batch:String,pub expiry:String,pub balance:i
 pub struct StockMovement {pub delta:i64,pub reason:String,pub date:String,pub prosthesis:Option<i64>}
 #[derive(Debug,Clone)]
 pub struct InventoryCountLine{pub id:i64,pub item:String,pub unit:String,pub batch:String,pub expiry:String,pub expected:i64,pub counted:Option<i64>}
-#[derive(Debug,Clone,Copy)]
+#[derive(Debug,Clone)]
 pub struct InventoryCountDraft{pub id:i64,pub started:String}
 pub fn stock_items(path:&Path)->SqlResult<Vec<StockItem>>{
     let c=open(path)?;

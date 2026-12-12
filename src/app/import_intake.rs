@@ -53,7 +53,7 @@ pub(crate) fn review(db:&Path,account:&auth::Account,entries:&[ImportEntry])->Re
         ItemState::FileReview{preview,suggestion,..}=>{
             let category=crate::database::AssetCategory::from_key(suggestion.route.category_key()).unwrap_or(crate::database::AssetCategory::Unclassified);
             let format=match preview.recognition.format{
-                crate::integrations::file_recognition::Format::Stl=>"STL",crate::integrations::file_recognition::Format::Obj=>"OBJ",crate::integrations::file_recognition::Format::Ply=>"PLY",
+                crate::integrations::file_recognition::Format::Stl=>"STL",crate::integrations::file_recognition::Format::Obj=>"OBJ",crate::integrations::file_recognition::Format::Ply=>"PLY",crate::integrations::file_recognition::Format::Dcm=>"DCM",
                 crate::integrations::file_recognition::Format::DentalProject=>"Projet DentalCAD",crate::integrations::file_recognition::Format::ConstructionInfo=>"ConstructionInfo",crate::integrations::file_recognition::Format::Xml=>"XML",
                 crate::integrations::file_recognition::Format::Blend=>"Blender",crate::integrations::file_recognition::Format::Pdf=>"PDF",crate::integrations::file_recognition::Format::Png=>"PNG",crate::integrations::file_recognition::Format::Jpeg=>"JPEG",crate::integrations::file_recognition::Format::Heif=>"HEIC/HEIF",
                 crate::integrations::file_recognition::Format::Zip=>"ZIP",crate::integrations::file_recognition::Format::SevenZip=>"7z",crate::integrations::file_recognition::Format::Rar=>"RAR",crate::integrations::file_recognition::Format::Raw=>"RAW",crate::integrations::file_recognition::Format::Unknown=>"Format inconnu",

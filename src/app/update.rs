@@ -756,8 +756,9 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if a.digital_drop.is_empty()||a.update_busy||a.digital_job.is_some()||a.documents.case_job.is_some()||a.profile_photo_job.is_some()||a.documents.pdf_io_job.is_some()||a.documents.pdf_render_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.clone().zip(a.account.clone()) else{return Task::none();};
             if !auth::current(&db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){a.digital_error="Session indisponible.".into();return Task::none();}
-            let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+            let entries=a.digital_drop.clone();let token=crate::pdf_viewer::next_token();
             if entries.iter().any(|entry|entry.review.is_none()){
+                let(tx,rx)=futures_channel::oneshot::channel();
                 let worker=std::thread::Builder::new().name("novalab-import-review".into()).spawn(move||{let _=tx.send(super::import_intake::review(&db,&account,&entries));});
                 if let Err(error)=worker{a.digital_error=format!("Examen impossible : {error}");return Task::none();}
                 a.digital_job=Some(token);
@@ -768,6 +769,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             }
             if !a.digital_drop_inbox&&a.digital_target.is_none(){a.digital_error="Choisissez une commande ou À classer comme destination.".into();return Task::none();}
             let target=if a.digital_drop_inbox{None}else{a.digital_target.clone()};
+            let(tx,rx)=futures_channel::oneshot::channel();
             let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match target{Some(target)=>crate::digital_storage::import_target_batch(&db,&account,&target,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
             if let Err(e)=worker{a.digital_error=e.to_string();return Task::none();}
             a.digital_job=Some(token);a.digital_error.clear();
@@ -1176,8 +1178,9 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             if a.production.order==Some(order){super::production::handle_production(a,Message::InspectProductionStep(prosthesis,step),role);}
         },
         Message::OpenDelivery(order)=>{
+            let db=p.clone();
             if role!=Role::Admin||a.page!=Page::Production||a.production.order!=Some(order)||!can_leave_editor(a){return;}
-            let items=match database::load_prostheses(p,order){Ok(items)=>items,Err(e)=>{a.message=e.to_string();return;}};
+            let items=match database::load_prostheses(&db,order){Ok(items)=>items,Err(e)=>{a.message=e.to_string();return;}};
             leave_workspace(a);a.page=Page::Deliveries;a.filter=super::OrderFilter::Ready;a.inspected_order=Some(order);a.inspected_prostheses=items;super::navigation::select_case_order(a,order,super::state::CaseTab::Summary);
             if let Err(e)=refresh(a){a.message=e.to_string();}
         },

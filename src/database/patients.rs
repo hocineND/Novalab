@@ -65,8 +65,9 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> SqlResult<()> {
              GROUP BY dentist_id,trim(patient_ref)
              ORDER BY dentist_id,trim(patient_ref)"
         )?;
-        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<SqlResult<Vec<_>>>()?
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<SqlResult<Vec<_>>>()?;
+        rows
     };
     for (dentist_id, reference) in legacy {
         // A legacy cabinet reference is an alias, not a verified patient name.

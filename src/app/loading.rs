@@ -70,8 +70,8 @@ pub(crate) fn refresh(a:&mut App)->rusqlite::Result<()>{
         if role==Some(Role::Admin)&&page==Page::Stock{
             let session=database::open_inventory_count(p)?;
             if let Some(session)=session{
-                if a.inventory.count_session.map(|old|old.id)!=Some(session.id){
-                    a.inventory.count_session=Some(session);a.inventory.count_lines=database::inventory_count_lines(p,session.id)?;
+                if a.inventory.count_session.as_ref().map(|old|old.id)!=Some(session.id){
+                    a.inventory.count_lines=database::inventory_count_lines(p,session.id)?;a.inventory.count_session=Some(session);
                     a.inventory.count_values=a.inventory.count_lines.iter().map(|line|(line.id,line.counted.map(crate::validation::quantity_label).unwrap_or_default())).collect();
                     a.inventory.count_reason.clear();a.inventory.count_cancel_confirm=false;
                 }else{a.inventory.count_lines=database::inventory_count_lines(p,session.id)?;}

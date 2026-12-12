@@ -37,7 +37,7 @@ const MAX_ENTRIES: usize = 12000;
 const MAX_DEPTH: usize = 4;
 const MAX_CANDIDATES: usize = 128;
 
-pub(super) fn safe_metadata(path: &Path) -> Option<std::fs::Metadata> {
+pub(crate) fn safe_metadata(path: &Path) -> Option<std::fs::Metadata> {
     let m = std::fs::symlink_metadata(path).ok()?;
     if m.file_type().is_symlink() { return None; }
     #[cfg(windows)] {

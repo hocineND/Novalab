@@ -256,7 +256,7 @@ fn stock_starter(a:&App)->iced::Element<'_,Message>{
 fn inventory_count_panel(a:&App)->iced::Element<'_,Message>{
     use iced::widget::column;
     use super::super::{theme,controls::{self,ActionKind}};
-    let Some(session)=a.inventory.count_session else{return column![].into();};
+    let Some(session)=a.inventory.count_session.as_ref() else{return column![].into();};
     let mut panel=column![text("Inventaire physique en cours").size(theme::HEADING),
         text(format!("Session #{} · démarrée le {}",session.id,session.started)).size(theme::CAPTION),
         text("Comptez chaque lot dans son unité de stock. Enregistrer le comptage ne change rien au stock ; seuls les écarts confirmés créent des mouvements traçables.").size(theme::CAPTION)].spacing(theme::SPACE);
