@@ -34,6 +34,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-013 | Measurement tools | Contextual layout and overlay collision | High | Open |
 | BH-014 | Application-wide theme | Flat, border-dependent surface hierarchy | Medium | Partial source implementation |
 | BH-015 | Appearance / NovaViewer | Automatic Windows theme does not update live | Medium | Open |
+| BH-016 | Dossier / Atelier | Duplicate expanded case UI and vertical space waste | High | Open |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -413,4 +414,25 @@ Append new findings below using the same structure: **ID · area · observed beh
 
 **Status:** Open; user-reported runtime defect supported by source inspection. Fix and Windows acceptance pending.
 
-<!-- Append BH-016 here. -->
+## BH-016 — Replace nested expanded case screens with the shared workbench
+
+**Observed in 1.4.187:** The selected order appears beneath an expanded registry header and full vertical production-stage list. The order number, status and restoration information repeat; large gaps and stacked complete prosthesis charts consume workspace height. The operator approved the interactive compact workbench with retained main navigation, horizontal selected-prosthesis timeline and master-detail prescription area, not the generated three-sidebar concept.
+
+**Source evidence at remote checkpoint 5059ac7:** `src/ui/pages/workspace.rs::orders` constructs order detail and appends it to `registry_card` when expanded; `registry_card` invokes vertical `workflow_stepper` for expanded interactive rows. `production` similarly appends `production_detail` to an expanded registry card. `dossiers` separately constructs a case header, tabs and per-prosthesis panels and stacks full list/detail below 800 available width. `deliveries` constructs another expanded case presentation. `src/app/state.rs::CaseState` already contains order, restoration and CaseTab. `src/ui/view.rs::view` wraps ordinary pages in one vertical scroll. Shared state and some components exist, but the complete case layout is not yet unified.
+
+### Correction
+
+Implement the approved workbench in ROADMAP.md and ARCHITECTURE.md using existing state, permissions, editors and handlers. Keep queue selection/navigation separate from case presentation. Reuse horizontal workflow and restoration components, showing only the selected restoration's full details and actual saved stage sequence. Use direct authorized tabs and contextual controls, meaningful tonal surfaces and a responsive narrow fallback. Preserve price/notes, print, add/edit/repeat restoration, quality, traceability, rework, delivery, file association, history and explicit save/discard behavior. Do not hardcode the illustrative case or timeline.
+
+### Acceptance criteria
+
+- [ ] Opening the same order through authorized Dossiers, Commandes, Production, À livrer and Historique entry points uses one shared case presentation with appropriate initial tab and action permissions.
+- [ ] No duplicate registry/detail header, full vertical workflow list or repeated order price/date blocks before the case content. On a normal desktop window, core case context and selected prescription are substantially easier to see without scrolling.
+- [ ] Selecting between multiple restorations updates the correct details, FDI diagram and actual saved workflow; one restoration needs no unnecessarily large selector. Stage inspection does not change production status.
+- [ ] Tabs and contextual actions remain reachable and authorized. No empty placeholder views, broadened technician/secretary finance or patient access, or lost existing workflows.
+- [ ] Narrow/compact/PDF-split widths remain usable without horizontal clipping or concatenating entire browser and detail pages. Return restores queue query/filter/selection and scroll as appropriate.
+- [ ] Unsaved editors, cancel confirmation, async preview ownership and role/session changes behave safely; no data migration or domain logic changes solely for the redesign.
+
+**Status:** Open; confirmed structural layout findings and approved design direction. No implementation or validation claimed.
+
+<!-- Append BH-017 here. -->
