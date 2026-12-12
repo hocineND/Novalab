@@ -754,6 +754,7 @@ pub(crate) fn statistics<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         .push(row![metric("Avances remboursées",money(f.refunded)),metric("Encaissements nets des remboursements",f.received.checked_sub(f.refunded).map(money).unwrap_or_else(||"Hors limites".into()))].spacing(8))
         .push(metric("Flux net de trésorerie",f.received.checked_sub(f.refunded).and_then(|v|v.checked_sub(f.expenses)).and_then(|v|v.checked_sub(f.supplier_paid)).map(money).unwrap_or_else(||"Hors limites".into())))
         .push(text("Flux net = encaissements − remboursements − dépenses − règlements fournisseurs de la période. Les obligations ouvertes sont un solde actuel ; ce n’est pas le bénéfice comptable.").size(12))
+        .push(crate::ui::controls::action("Exporter le journal de trésorerie (CSV non fiscal)","download",a.dark,false).on_press_maybe(month_valid.then_some(Message::ExportCashflowCsv)))
         .push(text("Commandes livrées — situation actuelle").size(20))
         .push(row![metric("Prêtes à facturer",money(f.pending_billing)),metric("Commandes à régulariser",f.blocked_orders.to_string())].spacing(8))
         .push(crate::ui::controls::action("Ouvrir la facturation","open",a.dark,false).on_press(Message::Navigate(crate::Page::Invoices)));}

@@ -1203,6 +1203,21 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                 Err(e)=>a.message=format!("Export CSV impossible : {e}"),
             }
         },
+        Message::ExportCashflowCsv=>{
+            if role!=Role::Admin||a.page!=Page::Statistics||!crate::month_valid(&a.finance_month){return;}
+            let filename=if a.finance_month.is_empty(){"novalab-tresorerie.csv".to_owned()}else{format!("novalab-tresorerie-{}.csv",a.finance_month)};
+            let Some(destination)=rfd::FileDialog::new().set_title("Exporter le journal interne de trésorerie — CSV non fiscal").set_file_name(&filename).add_filter("CSV",&["csv"]).save_file()else{return;};
+            match database::cashflow_csv(p,&a.finance_month){
+                Ok(csv)=>match std::fs::write(&destination,csv){
+                    Ok(())=>{
+                        a.message=format!("Journal interne de trésorerie exporté : {} (document non fiscal).",destination.display());
+                        if let Some(actor)=a.account.as_ref(){if let Err(e)=database::audit(p,&actor.username,"Journal interne de trésorerie exporté",if a.finance_month.is_empty(){"toutes les périodes"}else{&a.finance_month}){a.message.push_str(&format!(" Journal incomplet : {e}."));}}
+                    },
+                    Err(e)=>a.message=format!("Écriture du CSV impossible : {e}"),
+                },
+                Err(e)=>a.message=format!("Préparation du CSV impossible : {e}"),
+            }
+        },
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},
         Message::ToggleScan=>{a.scan_open=!a.scan_open;a.barcode_input.clear();},
         Message::BarcodeInput(s)=>{if a.scan_open{a.barcode_input=s;}},

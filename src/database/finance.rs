@@ -640,6 +640,27 @@ pub fn expenses_csv(expenses:&[Expense])->String{
     }
     csv
 }
+pub fn cashflow_csv(path:&Path,month:&str)->SqlResult<String>{
+    if !crate::month_valid(month){return Err(rusqlite::Error::InvalidQuery);}
+    let c=open(path)?;
+    let mut q=c.prepare("SELECT event_date,direction,kind,party,method,reference,inflow,outflow,status FROM (
+        SELECT COALESCE(NULLIF(r.transaction_date,''),date(r.created_at,'localtime')) AS event_date,'Entrée' AS direction,'Encaissement client' AS kind,d.name AS party,r.method,r.reference,r.amount_minor AS inflow,0 AS outflow,'Enregistré' AS status FROM customer_receipts r JOIN dentists d ON d.id=r.dentist_id
+        UNION ALL SELECT CASE WHEN length(p.paid_on)=10 THEN p.paid_on ELSE date(p.paid_on,'localtime') END,'Entrée','Encaissement historique',d.name,p.method,p.reference,p.amount_minor,0,'Enregistré' FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN orders o ON o.id=i.order_id JOIN dentists d ON d.id=o.dentist_id WHERE p.receipt_id IS NULL
+        UNION ALL SELECT COALESCE(NULLIF(r.transaction_date,''),date(r.created_at,'localtime')),'Sortie','Remboursement client',d.name,r.method,r.reference,0,r.amount_minor,'Enregistré' FROM advance_refunds r JOIN dentists d ON d.id=r.dentist_id
+        UNION ALL SELECT e.spent_on,'Sortie','Dépense',e.category,'','',0,e.amount_minor,'Enregistré' FROM expenses e
+        UNION ALL SELECT s.paid_on,'Sortie','Règlement fournisseur',v.name,s.method,s.reference,0,CASE WHEN s.voided_at IS NULL THEN s.amount_minor ELSE 0 END,CASE WHEN s.voided_at IS NULL THEN 'Enregistré' ELSE 'Annulé (corrigé)' END FROM supplier_settlements s JOIN supplier_obligations o ON o.id=s.obligation_id JOIN stock_suppliers v ON v.id=o.supplier_id
+    ) WHERE ?1='' OR substr(event_date,1,7)=?1 ORDER BY event_date DESC,kind,party")?;
+    let rows=q.query_map([month],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,i64>(7)?,r.get::<_,String>(8)?)))?;
+    let mut csv=String::from("\u{feff}\"Date\";\"Sens\";\"Type\";\"Tiers / catégorie\";\"Mode\";\"Référence\";\"Entrée (DA)\";\"Sortie (DA)\";\"État\"\r\n");
+    fn cell(value:&str)->String{let safe=if value.trim_start().chars().next().is_some_and(|c|matches!(c,'='|'+'|'-'|'@')){format!("'{value}")}else{value.to_owned()};format!("\"{}\"",safe.replace('"',"\"\""))}
+    fn amount(value:i64)->String{format!("{},{:02}",value/100,value%100)}
+    for row in rows{
+        let (date,direction,kind,party,method,reference,inflow,outflow,status)=row?;
+        let fields=[date,direction,kind,party,method,reference,if inflow==0{String::new()}else{amount(inflow)},if outflow==0{String::new()}else{amount(outflow)},status];
+        csv.push_str(&fields.iter().map(|field|cell(field)).collect::<Vec<_>>().join(";"));csv.push_str("\r\n");
+    }
+    Ok(csv)
+}
 /// One native invoice line; legacy invoice details have no reliable prosthesis link.
 #[derive(Debug,Clone)]
 pub struct ProfitLine {
