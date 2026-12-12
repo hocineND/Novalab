@@ -1,3 +1,5 @@
+> Synchronization follows AGENTS.md and Revision 5. This local cycle is already synchronized. Fetch only after user-confirmed submission or an explicit exceptional sync request. Commits are checkpoints and development continues across batches.
+
 # NovaLab 1.4 — Bug Hunt
 
 **Baseline:** Development build 1.4.187 · `d5480c0` · 12 December 2026  
@@ -104,3 +106,7 @@ Inspect existing deletion, retention, recovery and audit capabilities before imp
 Append new findings below using the same structure: **ID · area · observed behavior · expected behavior · reproduction · priority · acceptance criteria · status · fix history (commit, paths/functions, validation)**. Keep observed defects separate from proposed improvements and unverified suspicions.
 
 <!-- Append BH-003 here. -->
+
+## Revision 5 source checkpoint
+
+BH-001 has an opt-in synthetic 1,000/10,000-restoration fixture in `src/database/digital_assets.rs::destination_volume_tests::paginated_destinations_at_laboratory_scale`. It checks page bounds, reachable destinations, duplicate-free traversal and exact-reference ranking, and prints elapsed observations. It has not been executed. SQL ranking still scans eligible records, so performance acceptance remains open. `50a12d0` added keyboard selection. Revision 5 describes additional BH-003–016 priorities; preserve their original remote histories at the next authorized synchronization rather than replacing them with reconstructed reports.

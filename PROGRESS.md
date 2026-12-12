@@ -1,5 +1,5 @@
-# NovaLab 1.4 — validated baseline d5480c0 (#187)
-- Preserved local batches and GitHub bug log. Search now uses explicit submission, multiple terms, exact FDI tokens, Unicode folding, ranking, grouped 20-result pages and background submitted searches, and explicit keyboard selection.
-- Source only. BH-001 remains partial pending keyboard and scalability acceptance and performance acceptance. BH-002 source-fixed, unvalidated.
-- Next: finish BH-001 acceptance implementation, then Comptable permissions and remaining 1.4 fiscal/viewer/CAD work. Keep recovery until Windows acceptance.
-- No statutory rule activation. External legal, equipment and manual validation remain outstanding.
+# NovaLab — validated baseline d5480c0 (#187)
+- Applied Revision 5 submission-controlled synchronization and continuous batch execution to AGENTS.md. Current cycle already synchronized at d2c38f9.
+- Added opt-in 1,000/10,000-destination acceptance fixture source. No compilation or tests executed; BH-001 performance remains unverified.
+- Next: compact inbox list/detail and native PDF ownership, then remaining Revision 5 bug-first sequence and commercial identity. Preserve approved artwork when received.
+- Remote BH-003–016 histories and approved icon commits await user-authorized synchronization. Continue independent local work. No push or release.

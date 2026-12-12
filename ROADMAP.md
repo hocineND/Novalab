@@ -1,3 +1,5 @@
+> Synchronization follows AGENTS.md and Revision 5. This local cycle is already synchronized. Fetch only after user-confirmed submission or an explicit exceptional sync request. Commits are checkpoints and development continues across batches.
+
 # Novalab — feature-first roadmap
 
 Current focus: consolidate the shared dossier de travail in 1.4, then complete the remaining functional and viewer acceptance work. NovaLab is still in development, not deployed in the laboratory. No separate refactoring project, new branch, crate split or database rewrite. Preserve working functionality and development data; implement the agreed architecture incrementally.

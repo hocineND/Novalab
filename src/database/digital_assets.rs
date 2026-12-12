@@ -401,3 +401,38 @@ pub(crate) fn check_duplicate(db:&Path,actor:&crate::auth::Account,bytes:u64,has
         assert_eq!(search_score("René","N1","Rene\u{301}","",""),50);
     }
 }
+
+#[cfg(test)]mod destination_volume_tests{
+    use super::*;
+    struct Fixture(std::path::PathBuf);
+    impl Drop for Fixture{fn drop(&mut self){let _=std::fs::remove_file(&self.0);}}
+    #[test]
+    #[ignore="Explicit volume acceptance only; records observations without a timing promise"]
+    fn paginated_destinations_at_laboratory_scale(){
+        for count in [1_000i64,10_000]{
+            let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+            let fixture=Fixture(std::env::temp_dir().join(format!("novalab-search-{}-{nonce}-{count}.db",std::process::id())));
+            super::super::initialize(&fixture.0).unwrap();
+            {
+                let mut c=super::super::open(&fixture.0).unwrap();let tx=c.transaction().unwrap();
+                tx.execute_batch("INSERT INTO accounts(id,username,password_hash,role) VALUES(1,'fixture-admin','fixture','admin'); INSERT INTO dentists(id,name) VALUES(1,'Fixture cabinet');").unwrap();
+                for id in 1..=count{
+                    tx.execute("INSERT INTO orders(id,reference,dentist_id,received_on,patient_ref) VALUES(?1,?2,1,'2026-01-01','Fixture')",params![id,format!("NOV-{id:06}")]).unwrap();
+                    tx.execute("INSERT INTO prostheses(id,order_id,kind,material,tooth_numbers) VALUES(?1,?1,'Bridge','Zircone','12 13')",[id]).unwrap();
+                }
+                tx.commit().unwrap();
+            }
+            let actor=crate::auth::current(&fixture.0,1).unwrap();
+            let started=std::time::Instant::now();let mut seen=std::collections::BTreeSet::new();let mut page=0;
+            loop{
+                let (rows,more)=asset_target_page(&fixture.0,&actor,"zircone 12",page).unwrap();
+                assert!(rows.len()<=20);assert!(!more||rows.len()==20);
+                for row in rows{assert!(seen.insert((row.order,row.prosthesis)));}
+                if !more{break;}page+=1;assert!(page<=(count as usize/20));
+            }
+            assert_eq!(seen.len(),count as usize);
+            eprintln!("{count} destinations, full traversal {:?}",started.elapsed());
+            assert_eq!(asset_target_page(&fixture.0,&actor,"NOV000001",0).unwrap().0[0].order,1);
+        }
+    }
+}

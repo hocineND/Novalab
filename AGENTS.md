@@ -2,13 +2,18 @@
 
 ## Git synchronization
 
-- Work only on dev in hocineND/Novalab. At session start and before each batch, confirm the origin URL, current branch and working tree with `git remote get-url origin` and `git status -sb`. Preserve all existing edits and commits.
-- Run `git fetch --no-tags origin dev` and inspect `git rev-list --left-right --count HEAD...origin/dev` (local only, remote only). If fetch fails, resolve connectivity before editing. Never resume from an old bundle or snapshot.
-- If only behind and clean, run `git pull --ff-only origin dev`. If equal or only ahead, retain local commits. Confirm `git merge-base --is-ancestor origin/dev HEAD` succeeds and review incoming stabilization commits before continuing. On divergence or conflicting local edits, stop and report both tips and the blocker. Never discard changes, reset, rewrite history, force-push or create parallel branches.
-- Before an explicitly authorized push, fetch again and verify ancestry. Push only dev normally and verify the remote tip. Never modify main. Retain recovery/novalab-dev through manual Windows acceptance. Any merge or branch deletion needs explicit approval.
+Work only in the existing hocineND/Novalab dev checkout. The current local development cycle is already synchronized with origin/dev at d2c38f9. Preserve every local commit and edit.
+Fetch once and reconcile at most once only after the user explicitly confirms submission of accumulated changes, or explicitly requests exceptional synchronization. Ordinary prompts, commits, restarts and context continuations do not open a new cycle. Do not query remote status during local development. A report of remote changes alone is not authorization.
+At an authorized boundary inspect the local branch, origin URL and working tree, fetch origin/dev once, and integrate non-destructively while preserving both histories. Do not retry failed synchronization automatically. On failure report the exact blocker. No reset, history rewriting, force-push, fresh clone or automatic overwrite.
+Only the user submits changes. Pushes and publication need separate authorization. Never modify main or create/delete branches. Keep recovery until manual Windows acceptance.
 
 ## Source batches
 
 Read PROGRESS.md, BUG_HUNT.md and the active ROADMAP.md section after synchronization. Check for newly reported bugs each session. Preserve issue histories, record fixing commits/files/functions, and distinguish source fixes from tested and manually accepted fixes. Consult ARCHITECTURE.md for structural decisions. Use relevant source and specifications only. Preserve existing behavior, permissions, data integrity and migration compatibility.
 Once implementation is authorized, continue autonomously through the remaining roadmap. Commit each coherent batch locally with a replacement 3–5 line PROGRESS.md checkpoint covering completion, validation, next work and blockers.
 Compilation, tests, CI, pushes and releases each require explicit authorization. Distinguish source changes, reported build results and manual acceptance.
+
+## Continuous execution
+
+A commit is a checkpoint, never a stopping condition. Continue immediately with the next independent authorized batch. Do not ask for routine approval or wait for Next. Stop only when scope is complete, a genuine blocker prevents meaningful work, the user pauses, or actual execution limits intervene. Record exact pending work and resume locally without another fetch.
+Revision 5 sets the sequence to the documented bug hunt, commercial identity, remaining P/F work, then approved R/M/H foundations. Do not repeat completed source work or claim runtime acceptance. Preserve approved artwork and native architecture. External legal, vendor and device requirements block only their dependent operations.
