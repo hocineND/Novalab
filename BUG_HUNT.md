@@ -35,6 +35,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-014 | Application-wide theme | Flat, border-dependent surface hierarchy | Medium | Partial source implementation |
 | BH-015 | Appearance / NovaViewer | Automatic Windows theme does not update live | Medium | Open |
 | BH-016 | Dossier / Atelier | Duplicate expanded case UI and vertical space waste | High | Open |
+| BH-017 | Windows touch input | Buttons intermittently fail to activate | High | Open — user reported |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -435,4 +436,30 @@ Implement the approved workbench in ROADMAP.md and ARCHITECTURE.md using existin
 
 **Status:** Open; confirmed structural layout findings and approved design direction. No implementation or validation claimed.
 
-<!-- Append BH-017 here. -->
+## BH-017 — Restore reliable touchscreen button activation
+
+**Reported on 12 December 2026:** Touch input is unreliable; tapping buttons sometimes does not respond. The operator has not yet specified the exact page, control, device, build, frequency or whether mouse clicks behave normally. Treat this as a high-priority interaction defect, not as a confirmed application-wide failure or a proven Iced framework bug.
+
+### Source inspection targets
+
+At remote checkpoint `50e3914`, relevant shared controls include `src/ui/controls.rs::action_kind`, `icon_action`, `navigation`, `src/mesh_viewer/toolbar.rs::icon` and `setting`. The standalone viewer uses floating content and layered widgets in `src/viewer_utility.rs::floating` and `view`; inspect overlay hit testing, pointer/touch capture and scroll/gesture routing where relevant. Application and utility event subscriptions also merit targeted review. These are inspection leads, not established causes. Reconcile local Work changes before investigating; do not assume the old remote code reproduces the defect.
+
+### Requested correction
+
+- Trace touch press/release and cancellation through native Iced controls and custom wrappers, scroll containers, floating overlays, dialogs and viewer canvas where applicable. Identify whether the affected controls fail to receive input, are disabled, lose capture during movement or are covered by another widget. Correct only evidence-supported defects.
+- Make ordinary enabled buttons and icon actions respond to a deliberate single tap, without requiring hover, a mouse click or a second tap. Keep meaningful touch targets and visible feedback without unnecessarily enlarging compact desktop layout.
+- Preserve scrolling, drag gestures, multi-touch and viewer interactions; a cancelled gesture must not submit an action. Prevent duplicate activation from synthesized mouse events and touch events. Preserve disabled state, explicit confirmations, save/discard guards and permissions. Never bypass these guards to improve responsiveness.
+- Reuse shared controls/native event routing; avoid introducing a second input framework, blanket synthetic mouse conversion or global event interception. Coordinate with BH-004, BH-005, BH-009/010 and BH-016 where relevant.
+
+### Acceptance criteria
+
+- [ ] On a real Windows touchscreen, enabled navigation, text buttons and icon-only controls activate once per deliberate tap.
+- [ ] Taps work in ordinary pages, scrollable content, dialogs and applicable viewer floating controls; overlays do not intercept taps outside their intended bounds.
+- [ ] Scrolling, dragging, pinch/rotation where supported, and cancelled touches do not accidentally trigger unrelated actions.
+- [ ] Mouse and keyboard behavior, disabled controls, permissions and explicit confirmations remain correct; no double submission.
+- [ ] Record affected build, device, steps and actual Windows evidence, including any remaining framework/platform limitations.
+
+**Status:** Open — operator report; precise affected controls and root cause not yet established. Source-only correction may proceed where evidence supports it. Windows touch acceptance requires separate authorization. Start investigation at the next authorized bug-hunt checkpoint after the user's submission/synchronization boundary.
+
+<!-- Append BH-018 here. -->
+
