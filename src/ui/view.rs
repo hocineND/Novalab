@@ -347,7 +347,7 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
     if let Some((None,id,p))=&a.digital_preview{
         if let Some(asset)=a.digital_assets.iter().find(|f|f.id==*id){
             let mut preview=column![row![file_icon(p.glyph,a.dark),text(&asset.original_name).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&p.detail).size(theme::CAPTION)].spacing(theme::SPACE);
-            if let Some(image)=&p.image{preview=preview.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
+            if p.image.is_some(){preview=preview.push(digital_bitmap_preview(a,None,*id,p));}
             if p.mesh.is_some(){preview=preview.push(mesh_controls(a));}
             body=body.push(container(preview).padding(theme::PAGE_PADDING).width(Length::Fill).style(theme::card));
         }
@@ -365,4 +365,22 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         text(format!("{}–{} / {}",a.digital_offset+1,a.digital_offset+a.digital_assets.len(),a.digital_total)),
         controls::action_kind("Suivant","forward",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset+50<a.digital_total).then_some(Message::DigitalInboxPage(true)))].spacing(theme::SPACE).align_y(iced::Alignment::Center));}
     body
+}
+
+/// Shared imported PDF/photo surface. No generated invoice/label actions.
+pub(crate) fn digital_bitmap_preview<'a>(a:&'a App,order:Option<i64>,id:i64,p:&'a crate::digital_storage::AssetPreview)->Element<'a,Message>{
+    let Some(bitmap)=p.image.as_ref()else{return column![].into();};
+    let mut body=column![].spacing(6);
+    if let Some(pdf)=p.pdf.as_ref(){
+        let idle=a.digital_preview_job.is_none();
+        body=body.push(row![
+            controls::icon_action("Page précédente","back",a.dark,(idle&&pdf.step(-1).is_some()).then_some(Message::DigitalPdfStep(order,id,-1))),
+            text(if idle{format!("{} / {}",pdf.page+1,pdf.count)}else{"Chargement…".into()}).size(theme::CAPTION),
+            controls::icon_action("Page suivante","forward",a.dark,(idle&&pdf.step(1).is_some()).then_some(Message::DigitalPdfStep(order,id,1))),
+        ].spacing(6).align_y(iced::Alignment::Center));
+    }
+    let surface:Element<'a,Message>=iced::widget::image::viewer(bitmap.clone()).width(Length::Fill).height(420)
+        .content_fit(iced::ContentFit::Contain).min_scale(0.25).max_scale(8.0).into();
+    let key=(order,id,p.pdf.as_ref().map(|pdf|pdf.page),p.revision.as_ref().map(|r|r.3.clone()));
+    body.push(iced::widget::keyed_column([(key,surface)]).width(Length::Fill)).into()
 }

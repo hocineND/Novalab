@@ -26,7 +26,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-005 | Embedded viewer / NovaViewer | Inconsistent viewer interaction and chrome | High | Open |
 | BH-006 | Digital previews | Excessive permanent technical/help text | Medium | Open |
 | BH-007 | À classer / linked files | Preview disrupts list position | High | Open |
-| BH-008 | À classer / PDF | Missing PDF rendering | High | Open |
+| BH-008 | À classer / PDF | Missing PDF rendering | High | Partial source correction — validation pending |
 | BH-009 | NovaViewer / embedded viewer | Dock grouping, sizing and preferences | Medium | Open |
 | BH-010 | NovaViewer / embedded viewer | Floating menus and delayed tooltips | Medium | Open |
 | BH-011 | Viewer model panel | Dynamic show/hide all | Medium | Open |
@@ -254,7 +254,7 @@ Append new findings below using the same structure: **ID · area · observed beh
 - [ ] Repeat with linked dossier PDFs; generated invoices/labels and existing print/export workflows remain unchanged.
 - [ ] Permission changes, removal and association during an outstanding render cannot disclose unauthorized content or leave unmanaged sensitive copies. Original file and managed asset remain unchanged.
 
-**Status:** Open; missing presentation integration confirmed in baseline source, Windows runtime failure details and eventual fix require manual acceptance.
+**Status:** Partial source correction — validation pending. Shared inbox/linked preview now routes verified managed PDF bytes through existing Windows.Data.Pdf stream rendering, with page navigation and native image zoom/pan; no temporary clinical files. Exact revision and visible case/asset checked again on result acceptance. BH-003/007 list/detail placement, explicit fit/reset and expand/fallback, and real Windows acceptance remain pending.
 
 ## BH-009 — Compact icon-only dock with three functional groups
 

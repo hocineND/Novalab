@@ -240,11 +240,26 @@ pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<Impo
 }
 
 /// Read one authorized stored file on demand, with an explicit size bound.
+pub(crate) type PreviewRevision=(String,String,u64,String);
+#[derive(Debug,Clone)]
+pub(crate) struct PdfPreview{
+    pub page:u32,pub count:u32,
+    pub revision:PreviewRevision,
+}
+impl PdfPreview{
+    pub(crate) fn step(&self,delta:i32)->Option<u32>{
+        if self.count==0{return None;}
+        let next=(i64::from(self.page)+i64::from(delta)).clamp(0,i64::from(self.count-1)) as u32;
+        (next!=self.page).then_some(next)
+    }
+}
 #[derive(Debug,Clone)]
 pub(crate) struct AssetPreview{
     pub glyph:crate::integrations::file_recognition::FileGlyph,
     pub detail:String,
     pub image:Option<iced::widget::image::Handle>,
+    pub pdf:Option<PdfPreview>,
+    pub revision:Option<PreviewRevision>,
     pub mesh:Option<std::sync::Arc<crate::mesh_viewer::Mesh>>,
     pub yaw:f32,
     pub pitch:f32,
@@ -278,10 +293,10 @@ pub(crate) fn preview_scene(db:&Path,actor:&crate::auth::Account,order:i64,ids:&
     let mesh=assembly.finish()?;
     Ok(AssetPreview{glyph:crate::integrations::file_recognition::FileGlyph::Mesh,
         detail:format!("{} modèles · {} sommets · {} triangles · coordonnées source communes supposées, alignement non vérifié",ids.len(),mesh.positions().len(),mesh.triangles().len()),
-        image:None,mesh:Some(std::sync::Arc::new(mesh)),yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
+        image:None,pdf:None,revision:None,mesh:Some(std::sync::Arc::new(mesh)),yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
 }
 fn preview_with_mesh(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<AssetPreview,String>{
-    let mut preview=preview_asset(db,actor,order,id)?;
+    let mut preview=preview_asset(db,actor,order,id,0,None)?;
     if preview.glyph==crate::integrations::file_recognition::FileGlyph::Mesh{
         match load_mesh_source(db,actor,order,id).and_then(|source|crate::mesh_viewer::parse(&source)){
             Ok(mesh)=>{
@@ -295,18 +310,25 @@ fn preview_with_mesh(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i
     }
     Ok(preview)
 }
-fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<AssetPreview,String>{
+pub(crate) fn preview_pdf_page(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64,page:u32,revision:&PreviewRevision)->Result<AssetPreview,String>{
+    let preview=preview_asset(db,actor,order,id,page,Some(revision))?;
+    if preview.pdf.is_none(){return Err("Le document PDF n’est plus disponible.".into());}
+    Ok(preview)
+}
+fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64,page:u32,required:Option<&PreviewRevision>)->Result<AssetPreview,String>{
     use crate::integrations::{file_preview as preview,file_recognition::{Confidence,FileGlyph},file_art};
     let _lock=storage_lock(db)?;
     let resolve=||match order{
         Some(order)=>crate::database::linked_payload(db,actor,order,id),
         None=>crate::database::inbox_payload(db,actor,id),
     };
-    let (key,name,size,expected)=resolve()?;
+    let original=resolve()?;
+    if required.is_some_and(|r|r!=&original){return Err("Le document a changé.".into());}
+    let (key,name,size,expected)=original.clone();
     if !valid_key(&key)||!valid_key(&expected){return Err("Identité du fichier invalide.".into());}
     let root=db.parent().and_then(Path::parent).ok_or("Stockage indisponible.")?.join("digital");
     let entry=root.join(&key);let path=entry.join("payload");
-    if !meta(&root)?.is_dir()||!meta(&entry)?.is_dir(){return Err("Stockage indisponible.".into());}
+    if !crate::integrations::discovery::safe_ancestors(&path)||!meta(&root)?.is_dir()||!meta(&entry)?.is_dir(){return Err("Stockage indisponible.".into());}
     let m=meta(&path)?;
     if m.is_dir(){
         let manifest=tree_manifest(&path)?;
@@ -316,10 +338,26 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
             if let Some(name)=item.relative.file_name().and_then(|n|n.to_str()){evidence.observe(name,item.bytes);}
         }
         if resolve()? != (key,name,size,expected){return Err("Fichier indisponible.".into());}
-        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
+        return Ok(AssetPreview{glyph:FileGlyph::Project,detail:format!("Dossier vérifié · {} éléments. {}",manifest.len(),evidence.description()),image:None,pdf:None,revision:Some(original),mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
     }
     if !m.is_file()||m.len()!=size{return Err("Taille du fichier non confirmée.".into());}
     let ext=Path::new(&name).extension().and_then(|e|e.to_str()).unwrap_or("");
+    if ext.eq_ignore_ascii_case("pdf"){
+        if size==0||size>crate::pdf_viewer::MAX_PDF_BYTES{return Err("PDF absent ou supérieur à 128 Mio.".into());}
+        let mut bytes=Vec::new();
+        std::fs::File::open(&path).map_err(|_|"Lecture PDF impossible.")?.take(size+1).read_to_end(&mut bytes).map_err(|_|"Lecture PDF impossible.")?;
+        if bytes.len() as u64!=size||format!("{:x}",Sha256::digest(&bytes))!=expected||!bytes.starts_with(b"%PDF-"){
+            return Err("Intégrité ou signature PDF non confirmée.".into());
+        }
+        if resolve()?!=original{return Err("Association modifiée.".into());}
+        let frame=crate::pdf_viewer::render_verified_bytes(&bytes,page)?;
+        if resolve()?!=original{return Err("Association modifiée.".into());}
+        return Ok(AssetPreview{glyph:FileGlyph::Document,detail:"PDF · Lecture seule".into(),
+            image:Some(iced::widget::image::Handle::from_bytes(frame.png)),
+            pdf:Some(PdfPreview{page:frame.page,count:frame.count,revision:original.clone()}),
+            revision:Some(original),mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]});
+    }
+    if required.is_some(){return Err("Le document PDF a changé.".into());}
     let mut file=std::fs::File::open(&path).map_err(|_|"Lecture impossible.")?;
     let limit=if size<=preview::MAX_IMAGE_BYTES as u64{size}else{crate::integrations::photo_metadata::MAX_PREFIX as u64};
     let mut data=Vec::new();(&mut file).take(limit+1).read_to_end(&mut data).map_err(|_|"Lecture impossible.")?;
@@ -346,7 +384,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
         let hash:[u8;32]=Sha256::digest(&data).into();
         if format!("{:x}",Sha256::digest(&data))!=expected{return Err("Intégrité du fichier non confirmée.".into());}
         if p.state==preview::PreviewState::ThumbnailCandidate{
-            if let Ok(t)=preview::thumbnail(ext,&data,hash){
+            if let Ok(t)=preview::full_image(ext,&data,hash){
                 image=Some(iced::widget::image::Handle::from_rgba(t.width,t.height,t.rgba));
                 detail.push_str(" · Couleurs indicatives, orientation à vérifier.");
             }else{detail.push_str(" · Aperçu indisponible.");}
@@ -361,7 +399,7 @@ fn preview_asset(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)-
         if evidence.has_hints(){detail.push_str(" · ");detail.push_str(&evidence.description());}
     }
     if resolve()?!=(key,name,size,expected){return Err("Fichier indisponible.".into());}
-    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image,mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
+    Ok(AssetPreview{glyph:p.recognition.glyph,detail,image,pdf:None,revision:Some(original),mesh:None,yaw:0.65,pitch:0.38,zoom:1.0,pan:[0.0,0.0]})
 }
 /// On-demand verified single-file mesh input. Never reads arbitrary external paths.
 pub(crate) fn load_mesh_source(db:&Path,actor:&crate::auth::Account,order:Option<i64>,id:i64)->Result<crate::mesh_viewer::Source,String>{

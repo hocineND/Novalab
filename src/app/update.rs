@@ -436,10 +436,10 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if a.digital_preview_job!=Some((*token,*order,*id)){return Task::none();}
         a.digital_preview_job=None;
         if !preview_visible(a,*order,*id){return Task::none();}
-        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|match order{
-            Some(order)=>database::linked_payload(p,u,*order,*id).is_ok(),
-            None=>database::inbox_payload(p,u,*id).is_ok(),
-        }){return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,actor)|{
+            let current=match order{Some(order)=>database::linked_payload(db,actor,*order,*id),None=>database::inbox_payload(db,actor,*id)};
+            current.is_ok_and(|identity|result.as_ref().ok().and_then(|p|p.revision.as_ref()).map_or(true,|r|r==&identity))
+        }){a.digital_preview=None;return Task::none();}
         match result{Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.digital_preview=Some((*order,*id,p.clone()));},Err(e)=>a.message=e.clone()}
         return Task::none();
     }
@@ -499,6 +499,26 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             }
         }
         return Task::none();
+    }
+    if let Message::DigitalPdfStep(order,id,delta)=&msg{
+        if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||a.update_busy||
+            !preview_visible(a,*order,*id){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        let Some((owner,asset,p))=a.digital_preview.as_ref()else{return Task::none();};
+        if (owner,asset)!=(order,id){return Task::none();}
+        let Some(pdf)=p.pdf.as_ref()else{return Task::none();};
+        let Some(page)=pdf.step(*delta)else{return Task::none();};
+        let revision=pdf.revision.clone();
+        let order=*order;let id=*id;
+        let current=match order{Some(order)=>database::linked_payload(&db,&account,order,id),None=>database::inbox_payload(&db,&account,id)};
+        if !current.is_ok_and(|value|value==revision){a.digital_preview=None;return Task::none();}
+        let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let worker=std::thread::Builder::new().name("novalab-pdf-asset".into()).spawn(move||{
+            let _=tx.send(crate::digital_storage::preview_pdf_page(&db,&account,order,id,page,&revision));
+        });
+        if worker.is_err(){a.message="Chargement PDF indisponible.".into();return Task::none();}
+        a.digital_preview_job=Some((token,order,id));
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Aperçu interrompu.".into()))},move|result|Message::DigitalPreviewFinished(token,order,id,result));
     }
     let preview_request=match &msg{
         Message::PreviewDigitalAsset(id)=>Some((None,*id)),
