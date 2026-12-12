@@ -1,5 +1,5 @@
 # Novalab — development checkpoint
-- Completed: B0–B8 and P1–P6. Added source regressions for shared patients across dentists, alias-conflict rollback, source-scoped project identity, corrected-target retry, and DentalDB review context boundaries.
-- Validation: source review only; test source was added but not run. No build, CI, push or runtime check. DentalDB stays read-only; the neutral JSON is not exocad-importable.
-- Next: F1 viewer and file-workspace source connections, then continue the remaining 1.4 workflow batches on `dev`.
+- Completed: B0–B8 and P1–P6. F1 now gives the selected linked file one dedicated dossier preview panel and uses compact, tooltip-labeled mesh controls.
+- Validation: source review only; regression test source is unrun. No build, CI, push or runtime check. Windows rendering and input behavior remain unverified.
+- Next: continue F1’s locally supportable viewer/file-workspace connections, then F2 order-to-delivery workflows.
 - Blockers: vendor-specific project fields and installed DentalCAD/DentalDB compatibility require external acceptance evidence.

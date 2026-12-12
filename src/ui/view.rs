@@ -6,20 +6,19 @@ use super::{pages,theme,controls};
 /// Shared preview controls for both the order dossier and the digital inbox.
 /// Axis names describe the file coordinates; they are not clinical orientations.
 pub(crate) fn mesh_controls(a:&App)->Element<'_,Message>{
-    use controls::ActionKind::Secondary;
+    let views=vec!["Face (axes fichier)".to_owned(),"Côté".to_owned(),"Dessus".to_owned()];
+    let orientation=iced::widget::pick_list(views,None::<String>,|view|Message::OrientMesh(match view.as_str(){"Face (axes fichier)"=>"Face","Côté"=>"Côté",_=>"Dessus"}))
+        .placeholder("Orientation").padding(theme::FIELD_PADDING).text_size(theme::BODY).style(theme::dropdown);
     column![
-        row![controls::action_kind("Face (axes fichier)","open",a.dark,Secondary).on_press(Message::OrientMesh("Face")),
-            controls::action_kind("Côté","open",a.dark,Secondary).on_press(Message::OrientMesh("Côté")),
-            controls::action_kind("Dessus","open",a.dark,Secondary).on_press(Message::OrientMesh("Dessus"))].spacing(theme::SPACE),
-        row![controls::action_kind("Tourner à gauche","back",a.dark,Secondary).on_press(Message::RotateMesh(-1)),
-            controls::action_kind("Tourner à droite","forward",a.dark,Secondary).on_press(Message::RotateMesh(1)),
-            controls::action_kind("Réduire","minus",a.dark,Secondary).on_press(Message::ZoomMesh(-1)),
-            controls::action_kind("Agrandir","plus",a.dark,Secondary).on_press(Message::ZoomMesh(1))].spacing(theme::SPACE),
-        row![controls::action_kind("Déplacer à gauche","back",a.dark,Secondary).on_press(Message::PanMesh(-1,0)),
-            controls::action_kind("Déplacer à droite","forward",a.dark,Secondary).on_press(Message::PanMesh(1,0)),
-            controls::action_kind("Déplacer en haut","up",a.dark,Secondary).on_press(Message::PanMesh(0,-1)),
-            controls::action_kind("Déplacer en bas","down",a.dark,Secondary).on_press(Message::PanMesh(0,1)),
-            controls::action_kind("Ajuster à la vue","refresh",a.dark,Secondary).on_press(Message::ResetMesh)].spacing(theme::SPACE),
+        row![orientation,controls::icon_action("Ajuster à la vue","refresh",a.dark,Some(Message::ResetMesh))].spacing(theme::SPACE),
+        row![controls::icon_action("Tourner à gauche","back",a.dark,Some(Message::RotateMesh(-1))),
+            controls::icon_action("Tourner à droite","forward",a.dark,Some(Message::RotateMesh(1))),
+            controls::icon_action("Déplacer à gauche","back",a.dark,Some(Message::PanMesh(-1,0))),
+            controls::icon_action("Déplacer à droite","forward",a.dark,Some(Message::PanMesh(1,0))),
+            controls::icon_action("Déplacer en haut","up",a.dark,Some(Message::PanMesh(0,-1))),
+            controls::icon_action("Déplacer en bas","down",a.dark,Some(Message::PanMesh(0,1))),
+            controls::icon_action("Réduire","minus",a.dark,Some(Message::ZoomMesh(-1))),
+            controls::icon_action("Agrandir","plus",a.dark,Some(Message::ZoomMesh(1)))].spacing(theme::FIELD_GAP),
         text("Vue indicative. Les axes et unités du fichier ne sont pas validés cliniquement.").size(theme::CAPTION)
     ].spacing(theme::SPACE).into()
 }

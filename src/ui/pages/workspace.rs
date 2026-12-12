@@ -844,7 +844,7 @@ impl Eq for ProductionAction{}
 impl std::fmt::Display for ProductionAction{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.label)}}
 
 fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->iced::Element<'a,Message>{
-    use iced::widget::column;
+    use iced::widget::{column,container};
     use super::super::{theme,controls::{self,ActionKind}};
     let embedded=matches!(a.page,crate::Page::Orders|crate::Page::Dossiers|crate::Page::Production|crate::Page::Deliveries)&&a.case.order==Some(order)&&a.case.tab==crate::app::state::CaseTab::Files;
     let open=a.digital_order==Some(order);
@@ -860,11 +860,17 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
         if a.documents.case_order==Some(order)&&!a.documents.case_entries.is_empty(){content=content.push(super::super::case_panel::panel(a,order));}
         if can_prepare{
             content=content.push(text("La référence JSON aide à ressaisir le cas dans DentalDB. Elle ne s’importe pas directement dans exocad et ne modifie pas sa base de données.").size(theme::CAPTION));
-            if a.digital_linked.iter().any(|f|crate::integrations::blender::format(&f.name).is_some()){
-                content=content.push(text("Blender ouvre une copie de travail ; le fichier retourné est examiné avant d’être enregistré comme nouvelle révision.").size(theme::CAPTION));
-            }
         }
         if a.digital_linked.is_empty(){content=content.push(text("Aucun fichier enregistré. Ajoutez des fichiers à cette commande.").size(theme::CAPTION));}
+        if let Some((Some(owner),id,preview))=&a.digital_preview{
+            if *owner==order{
+                let name=a.digital_linked.iter().find(|file|file.id==*id).map(|file|file.name.as_str()).unwrap_or("Fichier sélectionné");
+                let mut selected=column![row![text(format!("Aperçu · {name}")).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&preview.detail).size(theme::CAPTION)].spacing(theme::SPACE);
+                if let Some(image)=&preview.image{selected=selected.push(iced::widget::image(image.clone()).width(Length::Fill).height(360).content_fit(iced::ContentFit::Contain));}
+                if preview.mesh.is_some(){selected=selected.push(super::super::view::mesh_controls(a));}
+                content=content.push(container(selected.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+            }
+        }
         let photos=a.digital_linked.iter().filter(|f|f.category=="photo").count();
         if photos>0{content=content.push(text(format!("Photographies cliniques ({photos})")).size(theme::HEADING));}
         // Show clinical images first; retain the explicit file-to-prosthesis association.
@@ -930,13 +936,6 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                             }
                         }
                     }
-                }
-            }
-            if let Some((Some(owner),id,p))=&a.digital_preview{
-                if *owner==order&&*id==f.id{
-                    item=item.push(row![text(&p.detail).size(theme::CAPTION).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center));
-                    if let Some(image)=&p.image{item=item.push(iced::widget::image(image.clone()).width(320).height(240).content_fit(iced::ContentFit::Contain));}
-                    if p.mesh.is_some(){item=item.push(super::super::view::mesh_controls(a));}
                 }
             }
             content=content.push(item);
