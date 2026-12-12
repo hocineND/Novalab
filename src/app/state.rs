@@ -8,7 +8,8 @@ use std::path::PathBuf;
 pub(crate) struct App {
     pub(crate) window_width:f32,
     pub(crate) case:CaseState,
-    pub(crate) dossier_dentist:Option<i64>,pub(crate) dossier_patient:Option<String>,
+    pub(crate) dossier_dentist:Option<i64>,pub(crate) dossier_patient:Option<i64>,pub(crate) dossier_patient_reference:Option<String>,pub(crate) dossier_unlinked:bool,
+    pub(crate) dossier_perspective:DossierPerspective,
     pub(crate) patients:Vec<database::Patient>,pub(crate) patient_aliases:Vec<database::PatientAlias>,
     pub(crate) cad_mapping:CadMappingEditor,
     pub(crate) cad_configuration:Option<crate::integrations::configuration_report::Report>,
@@ -119,6 +120,8 @@ pub(crate) struct App {
 pub(crate) struct CaseState { pub(crate) order:Option<i64>, pub(crate) restoration:Option<i64>, pub(crate) tab:CaseTab }
 #[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum CaseTab { #[default] Summary, Prescription, Files, Production, Traceability, History }
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
+pub(crate) enum DossierPerspective { #[default] ByDentist, ByPatient }
 
 #[derive(Default)]
 pub(crate) struct BillingState {

@@ -18,6 +18,21 @@ fn preview_visible(a:&App,order:Option<i64>,id:i64)->bool{
         }
     }
 }
+fn dossier_order_matches(a:&App,o:&database::Order)->bool{
+    match a.dossier_perspective{
+        super::state::DossierPerspective::ByPatient=>{
+            if a.dossier_unlinked{o.patient_id.is_none()}
+            else{a.dossier_patient.is_some_and(|id|o.patient_id==Some(id))}
+        }
+        super::state::DossierPerspective::ByDentist=>{
+            if Some(o.dentist_id)!=a.dossier_dentist{return false;}
+            if a.dossier_unlinked{o.patient_id.is_none()}
+            else if let Some(id)=a.dossier_patient{o.patient_id==Some(id)}
+            else if let Some(reference)=a.dossier_patient_reference.as_ref(){o.patient_ref==*reference}
+            else{true}
+        }
+    }
+}
 pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
     if let Message::DismissFeedback(token)=&msg{if a.feedback_token==*token{if let Some(v)=a.documents.pdf.as_mut(){if v.io_status==a.message{v.io_status.clear();}}a.message.clear();}return Task::none();}
     let before=a.message.clone();
@@ -1066,9 +1081,30 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         action @ (Message::RepeatOrder(..)|Message::OpenPrescription(_)|Message::DentalDbPrefill(_)|Message::EditPrescription(_)|Message::PatientSearch(_)|Message::SelectOrderPatient(_)|Message::CreateOrderPatient|Message::ClearOrderPatient|Message::ToothRole(_,_)|Message::ToothShade(_,_)|Message::ToothNotes(_,_)|Message::ClosePrescription|Message::ConfirmCancelPrescription|Message::KeepEditingPrescription|Message::ToggleRxUnits|Message::ToggleRxAdvanced|Message::CustomKind|Message::CustomMaterial|Message::CustomKindText(_)|Message::CustomMaterialText(_)|Message::SavePrescription|Message::Kind(_)|Message::Material(_)|Message::ShadeSystem(_)|Message::MaterialBrand(_)|Message::Manufacturer(_)|Message::ProductRange(_)|Message::ProductSeries(_)|Message::MaterialStructure(_)|Message::CommercialChoice(..)|Message::Translucency(_)|Message::ManufacturingMethod(_)|Message::PrescriptionInstructions(_)|Message::Teeth(_)|Message::Shade(_)|Message::RxPersonnel(_)|Message::Technician(_)|Message::SelectCatalogue(_)|Message::ToothDragStart(_)|Message::ToothDragEnter(_)|Message::SelectArch(_)|Message::ToothDragEnd|Message::ClearTeeth|Message::ToggleTooth(_))=>super::prescription::handle_prescription(a,action,role),
-        Message::DossierDentist(id)=>{if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.dentist_id==id){super::navigation::clear_dossier_selection(a);a.dossier_dentist=Some(id);a.dossier_patient=None;}},
-        Message::DossierPatient(patient)=>{if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|Some(o.dentist_id)==a.dossier_dentist&&o.patient_ref==patient&&!patient.trim().is_empty()){super::navigation::clear_dossier_selection(a);a.dossier_patient=Some(patient);}},
-        Message::DossierOrder(id)=>{let dossier_path=p.clone();if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.id==id&&Some(o.dentist_id)==a.dossier_dentist&&a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)){match database::load_prostheses(&dossier_path,id){Ok(items)=>{super::navigation::clear_dossier_selection(a);super::navigation::select_case_order(a,id,super::state::CaseTab::Summary);a.inspected_order=Some(id);a.inspected_prostheses=items;},Err(e)=>a.message=e.to_string()}}},
+        Message::DossierPerspective(perspective)=>{
+            if !can_leave_editor(a)||a.page!=Page::Dossiers||!matches!(role,Role::Admin|Role::Secretary){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_perspective=perspective;
+            a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=false;
+            if perspective==super::state::DossierPerspective::ByPatient{a.dossier_dentist=None;}
+        },
+        Message::DossierDentist(id)=>{
+            if !can_leave_editor(a)||a.page!=Page::Dossiers||!a.orders.iter().any(|o|o.dentist_id==id){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_perspective=super::state::DossierPerspective::ByDentist;
+            a.dossier_dentist=Some(id);a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=false;
+        },
+        Message::DossierPatient(patient)=>{
+            if !can_leave_editor(a)||a.page!=Page::Dossiers||!matches!(role,Role::Admin|Role::Secretary)||!a.orders.iter().any(|o|o.patient_id==Some(patient)&&(a.dossier_perspective==super::state::DossierPerspective::ByPatient||Some(o.dentist_id)==a.dossier_dentist)){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_patient=Some(patient);a.dossier_patient_reference=None;a.dossier_unlinked=false;
+        },
+        Message::DossierPatientReference(reference)=>{
+            if !can_leave_editor(a)||a.page!=Page::Dossiers||role!=Role::Technician||a.dossier_perspective!=super::state::DossierPerspective::ByDentist||reference.trim().is_empty()||!a.orders.iter().any(|o|Some(o.dentist_id)==a.dossier_dentist&&o.patient_ref==reference){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_patient=None;a.dossier_patient_reference=Some(reference);a.dossier_unlinked=false;
+        },
+        Message::DossierUnlinked=>{
+            if !can_leave_editor(a)||a.page!=Page::Dossiers||!a.orders.iter().any(|o|o.patient_id.is_none()&&(a.dossier_perspective==super::state::DossierPerspective::ByPatient||Some(o.dentist_id)==a.dossier_dentist)){return;}
+            super::navigation::clear_dossier_selection(a);a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=true;
+        },
+        Message::DossierOrder(id)=>{let dossier_path=p.clone();if !can_leave_editor(a){return;}if a.page==Page::Dossiers&&a.orders.iter().any(|o|o.id==id&&dossier_order_matches(a,o)){match database::load_prostheses(&dossier_path,id){Ok(items)=>{super::navigation::clear_dossier_selection(a);super::navigation::select_case_order(a,id,super::state::CaseTab::Summary);a.inspected_order=Some(id);a.inspected_prostheses=items;},Err(e)=>a.message=e.to_string()}}},
         Message::DossierTab(tab)=>{let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};if matches!(a.page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries)&&a.case.order==selected&&a.case.order.is_some(){a.case.tab=tab;if tab==super::state::CaseTab::Files{if let Some(actor)=a.account.as_ref(){match database::linked_assets(p,actor,a.case.order.unwrap()){Ok(files)=>{a.digital_order=a.case.order;a.digital_linked=files;a.documents.case_order=a.case.order;reload_case(a);},Err(e)=>a.message=e}}}else{a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;}}},
         Message::Search(s)=>{if a.search!=s{a.search=s;a.list_extra=0;}},
         Message::ShowMoreRecords=>{a.list_extra=a.list_extra.saturating_add(50);},

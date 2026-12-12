@@ -950,26 +950,84 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     use iced::widget::{column,container,pick_list};
     use super::super::{theme,controls};
     if a.rx.editor.is_open(){return body.push(super::super::prescription::panel(a));}
+    let registry_access=a.account.as_ref().is_some_and(|u|matches!(u.role,crate::auth::Role::Admin|crate::auth::Role::Secretary));
+    let by_patient=registry_access&&a.dossier_perspective==super::state::DossierPerspective::ByPatient;
+    let mut patients=column![text("Dossiers").size(theme::HEADING)].spacing(theme::SPACE);
+    if registry_access{
+        patients=patients.push(row![
+            button(text("Par dentiste")).width(Length::Fill).style(if !by_patient{theme::primary}else{theme::secondary}).on_press(Message::DossierPerspective(super::state::DossierPerspective::ByDentist)),
+            button(text("Par patient")).width(Length::Fill).style(if by_patient{theme::primary}else{theme::secondary}).on_press(Message::DossierPerspective(super::state::DossierPerspective::ByPatient))
+        ].spacing(4));
+    }
+    patients=patients.push(controls::field("Rechercher patient, référence ou commande",&a.search).on_input(Message::Search));
     #[derive(Debug,Clone,PartialEq,Eq)]
     struct Cabinet(i64,String);
     impl std::fmt::Display for Cabinet{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(&self.1)}}
-    let mut cabinets=std::collections::BTreeMap::new();
-    for o in &a.orders{cabinets.entry(o.dentist_id).or_insert_with(||o.dentist.clone());}
-    let choices:Vec<_>=cabinets.into_iter().map(|(id,name)|Cabinet(id,name)).collect();
-    let selected=choices.iter().find(|c|Some(c.0)==a.dossier_dentist).cloned();
-    let mut patients=column![text("Cabinet dentaire").size(theme::CAPTION),
-        pick_list(choices,selected,|c|Message::DossierDentist(c.0)).placeholder("Choisir un cabinet").width(Length::Fill).style(theme::dropdown),
-        controls::field("Référence patient ou commande",&a.search).on_input(Message::Search),
-        text("Références patient").size(theme::HEADING)].spacing(theme::SPACE);
-    let orders:Vec<_>=a.orders.iter().filter(|o|Some(o.dentist_id)==a.dossier_dentist).collect();
-    let mut refs=std::collections::BTreeSet::new();
-    for o in &orders{if !o.patient_ref.trim().is_empty()&&matches_query(&a.search,&[&o.patient_ref,&o.reference]){refs.insert(o.patient_ref.clone());}}
-    for patient in refs{
-        let selected=a.dossier_patient.as_ref()==Some(&patient);
-        let count=orders.iter().filter(|o|o.patient_ref==patient&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).count();
-        patients=patients.push(button(row![text(patient.clone()).width(Length::Fill),text(format!("{count}")).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE)).width(Length::Fill).style(if selected{theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(patient)));
+    let selected_dentist=if by_patient{None}else{a.dossier_dentist};
+    let mut visible_orders:Vec<&database::Order>=Vec::new();
+    if by_patient{
+        patients=patients.push(text("Patients").size(theme::CAPTION));
+        for patient in &a.patients{
+            let name=patient.name.as_deref().unwrap_or("Nom non renseigné");
+            let aliases:Vec<_>=a.patient_aliases.iter().filter(|v|v.patient_id==patient.id).collect();
+            let identity_match=matches_query(&a.search,&[name])||aliases.iter().any(|v|matches_query(&a.search,&[&v.reference,&v.dentist]));
+            let matched_orders:Vec<_>=a.orders.iter().filter(|o|o.patient_id==Some(patient.id)&&(identity_match||matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref]))).collect();
+            let alias_match=identity_match;
+            if matched_orders.is_empty()&&!alias_match&&!matches_query(&a.search,&[name]){continue;}
+            let count=matched_orders.len();
+            patients=patients.push(button(row![text(name).width(Length::Fill),text(format!("{count}")).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_patient==Some(patient.id){theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(patient.id)));
+        }
+        let unlinked:Vec<_>=a.orders.iter().filter(|o|o.patient_id.is_none()&&matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref])).collect();
+        if !unlinked.is_empty(){patients=patients.push(button(row![text("Identité à compléter").width(Length::Fill),text(format!("{}",unlinked.len())).size(theme::CAPTION)].spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_unlinked{theme::primary}else{theme::secondary}).on_press(Message::DossierUnlinked));}
+        visible_orders=a.orders.iter().filter(|o|{
+            let selected=if a.dossier_unlinked{o.patient_id.is_none()}else{a.dossier_patient.is_some_and(|id|o.patient_id==Some(id))};
+            let identity_match=a.dossier_patient.and_then(|id|a.patients.iter().find(|p|p.id==id)).is_some_and(|p|{
+                p.name.as_deref().is_some_and(|name|matches_query(&a.search,&[name]))||a.patient_aliases.iter().any(|v|v.patient_id==p.id&&matches_query(&a.search,&[&v.reference,&v.dentist]))
+            });
+            selected&&(identity_match||matches_query(&a.search,&[&o.reference,&o.dentist,&o.patient_ref]))
+        }).collect();
+    }else{
+        let mut cabinets=std::collections::BTreeMap::new();
+        for o in &a.orders{cabinets.entry(o.dentist_id).or_insert_with(||o.dentist.clone());}
+        let choices:Vec<_>=cabinets.into_iter().map(|(id,name)|Cabinet(id,name)).collect();
+        let selected=choices.iter().find(|c|Some(c.0)==selected_dentist).cloned();
+        patients=patients.push(text("Cabinet dentaire").size(theme::CAPTION))
+            .push(pick_list(choices,selected,|c|Message::DossierDentist(c.0)).placeholder("Choisir un cabinet").width(Length::Fill).style(theme::dropdown));
+        let orders:Vec<_>=a.orders.iter().filter(|o|Some(o.dentist_id)==selected_dentist).collect();
+        if registry_access{
+            patients=patients.push(text("Patients du cabinet").size(theme::CAPTION));
+            let mut ids=std::collections::BTreeSet::new();
+            for o in &orders{if let Some(id)=o.patient_id{ids.insert(id);}}
+            for id in ids{
+                let patient=a.patients.iter().find(|p|p.id==id);
+                let name=patient.and_then(|p|p.name.as_deref()).unwrap_or("Nom non renseigné");
+                let alias_match=matches_query(&a.search,&[name])||a.patient_aliases.iter().any(|v|v.patient_id==id&&Some(v.dentist_id)==selected_dentist&&matches_query(&a.search,&[&v.reference,&v.dentist]));
+                let matched=orders.iter().filter(|o|o.patient_id==Some(id)&&(alias_match||matches_query(&a.search,&[&o.reference,&o.patient_ref]))).count();
+                if matched==0&&!alias_match&&!matches_query(&a.search,&[name]){continue;}
+                patients=patients.push(button(row![text(name).width(Length::Fill),text(format!("{matched}")).size(theme::CAPTION)].spacing(theme::SPACE).align_y(iced::Alignment::Center)).width(Length::Fill).style(if a.dossier_patient==Some(id){theme::primary}else{theme::secondary}).on_press(Message::DossierPatient(id)));
+            }
+        }else{
+            patients=patients.push(text("Références des commandes").size(theme::CAPTION));
+            let mut refs=std::collections::BTreeSet::new();
+            for o in &orders{if !o.patient_ref.trim().is_empty()&&matches_query(&a.search,&[&o.patient_ref,&o.reference]){refs.insert(o.patient_ref.clone());}}
+            for reference in refs{
+                let count=orders.iter().filter(|o|o.patient_ref==reference&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).count();
+                patients=patients.push(button(row![text(reference.clone()).width(Length::Fill),text(format!("{count}")).size(theme::CAPTION)].spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_patient_reference.as_ref()==Some(&reference){theme::primary}else{theme::secondary}).on_press(Message::DossierPatientReference(reference)));
+            }
+        }
+        let unlinked:Vec<_>=orders.iter().filter(|o|o.patient_id.is_none()&&matches_query(&a.search,&[&o.reference,&o.patient_ref])).collect();
+        if !unlinked.is_empty(){patients=patients.push(button(row![text("Identité à compléter").width(Length::Fill),text(format!("{}",unlinked.len())).size(theme::CAPTION)].spacing(theme::SPACE)).width(Length::Fill).style(if a.dossier_unlinked{theme::primary}else{theme::secondary}).on_press(Message::DossierUnlinked));}
+        visible_orders=orders.into_iter().filter(|o|{
+            let selected=if a.dossier_unlinked{o.patient_id.is_none()}
+                else if let Some(id)=a.dossier_patient{o.patient_id==Some(id)}
+                else if let Some(reference)=a.dossier_patient_reference.as_ref(){o.patient_ref==*reference}
+                else{true};
+            let identity_match=a.dossier_patient.and_then(|id|a.patients.iter().find(|p|p.id==id)).is_some_and(|p|{
+                p.name.as_deref().is_some_and(|name|matches_query(&a.search,&[name]))||a.patient_aliases.iter().any(|v|v.patient_id==p.id&&Some(v.dentist_id)==selected_dentist&&matches_query(&a.search,&[&v.reference,&v.dentist]))
+            });
+            selected&&(identity_match||matches_query(&a.search,&[&o.reference,&o.patient_ref]))
+        }).collect();
     }
-    let visible_orders:Vec<_>=orders.iter().filter(|o|a.dossier_patient.as_ref().map_or(true,|p|p==&o.patient_ref)&&matches_query(&a.search,&[&o.patient_ref,&o.reference])).collect();
     let visible_count=visible_orders.len();
     let mut jobs=column![text(format!("Travaux ({visible_count})")).size(theme::HEADING)].spacing(theme::SPACE);
     for o in visible_orders{
@@ -979,12 +1037,13 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
             text(if title.is_empty(){"Sans prescription".into()}else{title}).size(theme::CAPTION),
             text(format!("Patient : {} · Reçu le {}",if o.patient_ref.is_empty(){"Non renseigné"}else{&o.patient_ref},crate::order_tools::display_date(&o.received))).size(theme::CAPTION)].spacing(4)).width(Length::Fill).style(if a.inspected_order==Some(o.id){theme::primary}else{theme::secondary}).on_press(Message::DossierOrder(o.id)));
     }
-    if visible_count==0{jobs=jobs.push(controls::empty_state(if a.dossier_dentist.is_some(){"Aucun travail correspondant"}else{"Choisissez un cabinet"},if a.dossier_dentist.is_some(){"Modifiez la recherche ou choisissez un autre patient."}else{"Les dossiers apparaîtront après la sélection d’un cabinet."}));}
+    if visible_count==0{jobs=jobs.push(controls::empty_state(if by_patient{if a.dossier_patient.is_some()||a.dossier_unlinked{"Aucun travail correspondant"}else{"Choisissez un patient"}}else if a.dossier_dentist.is_some(){"Aucun travail correspondant"}else{"Choisissez un cabinet"},if by_patient{if a.dossier_patient.is_some()||a.dossier_unlinked{"Modifiez la recherche ou choisissez un autre patient."}else{"Les patients et leurs commandes apparaîtront ici."}}else if a.dossier_dentist.is_some(){"Modifiez la recherche ou choisissez une référence patient."}else{"Les dossiers apparaîtront après la sélection d’un cabinet."}));}
     let mut details=column![text("Dossier du travail").size(theme::HEADING)].spacing(theme::SPACE);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         use crate::app::state::CaseTab;
+        let patient_label=if registry_access{o.patient_id.and_then(|id|a.patients.iter().find(|p|p.id==id).and_then(|p|p.name.as_deref())).unwrap_or(if o.patient_ref.is_empty(){"Nom non renseigné"}else{&o.patient_ref})}else if o.patient_ref.is_empty(){"—"}else{&o.patient_ref};
         details=details.push(row![text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].align_y(iced::Alignment::Center))
-            .push(text(format!("{} · Patient : {}",o.dentist,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::BODY))
+            .push(text(format!("{} · Patient : {}",o.dentist,patient_label)).size(theme::BODY))
             .push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION))
             .push(case_tabs(a,&[("Résumé","info",CaseTab::Summary),("Prescription","tooth",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
         match a.case.tab{

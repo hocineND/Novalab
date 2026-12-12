@@ -38,7 +38,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.cad_launch_pending=None;a.cad_configuration=None;a.cad_apps.clear();a.cad_discovery_job=None;a.cad_discovery_done=false;a.cad_discovery_partial=false;a.cad_discovery_unavailable=0;a.cad_discovery_error.clear();
     a.dentaldb_review=None;a.dentaldb_review_job=None;a.dentaldb_review_error.clear();a.dentaldb_source=None;a.dentaldb_cases.clear();a.dentaldb_case=None;a.dentaldb_more=false;
     a.expanded_registry=None;
-    a.dossier_dentist=None;a.dossier_patient=None;
+    a.dossier_dentist=None;a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=false;a.dossier_perspective=Default::default();
     a.digital_preview=None;a.digital_preview_job=None;
     a.revision_source=None;a.revision_comparison=None;a.digital_order=None;a.digital_linked.clear();
     a.digital_selected=None;a.digital_target_query.clear();a.digital_targets.clear();a.digital_target=None;
