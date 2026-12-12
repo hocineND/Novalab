@@ -1,5 +1,5 @@
 # NovaLab — validated baseline d5480c0 (#187)
-- Added source fixes for touch routing/tap replay, inbox preview/scroll/ownership, BH-001 ranking/session guards, icon-only viewer dock, delayed tooltips and bulk model visibility.
-- Source only; no compilation, tests or runtime acceptance. Build #187 remains the last validated baseline.
-- Paused at user request for submission package. Next: remaining Revision 5 viewer/workbench gaps, then commercial identity and remaining scope; not all roadmap work is complete.
-- Current cycle synchronized at d2c38f9; reconcile only after confirmed submission. Preserve all local history and recovery; legal/device/manual acceptance pending.
+- Reconciled local source batches and origin/dev b4e0c11, retaining both histories and newer native photo/PDF preview and icon changes.
+- Source only; no compilation, tests or runtime acceptance. Last validated build is 1.4.187.
+- Next: validate merged source when authorized, then remaining Revision 5 viewer/workbench and commercial identity.
+- Submission package pending. Preserve recovery; legal/device/manual acceptance remain external gates.

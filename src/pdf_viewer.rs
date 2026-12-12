@@ -52,7 +52,7 @@ impl Viewer{
 #[cfg(windows)]
 mod native{
     use super::*;
-    use windows::{core::{HSTRING,PCWSTR},Data::Pdf::{PdfDocument,PdfPage,PdfPageRenderOptions},Storage::{StorageFile,Streams::{InMemoryRandomAccessStream,DataReader}},Graphics::Imaging::{BitmapEncoder,BitmapDecoder,BitmapTransform,BitmapPixelFormat,BitmapAlphaMode,ExifOrientationMode,ColorManagementMode},Win32::{System::WinRT::{RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED,RO_INIT_SINGLETHREADED},Foundation::{GlobalFree,HWND},Graphics::Gdi::*,Storage::Xps::*,UI::{Controls::Dialogs::*,Shell::ShellExecuteW,WindowsAndMessaging::{SW_SHOWNORMAL,GetForegroundWindow,GetWindowThreadProcessId}}}};
+    use windows::{core::{HSTRING,PCWSTR},Data::Pdf::{PdfDocument,PdfPage,PdfPageRenderOptions},Storage::{StorageFile,Streams::{InMemoryRandomAccessStream,DataReader,DataWriter}},Graphics::Imaging::{BitmapEncoder,BitmapDecoder,BitmapTransform,BitmapPixelFormat,BitmapAlphaMode,ExifOrientationMode,ColorManagementMode},Win32::{System::WinRT::{RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED,RO_INIT_SINGLETHREADED},Foundation::{GlobalFree,HWND},Graphics::Gdi::*,Storage::Xps::*,UI::{Controls::Dialogs::*,Shell::ShellExecuteW,WindowsAndMessaging::{SW_SHOWNORMAL,GetForegroundWindow,GetWindowThreadProcessId}}}};
     use std::os::windows::ffi::OsStrExt;
     struct Apartment;
     impl Apartment{fn enter()->windows::core::Result<Self>{unsafe{RoInitialize(RO_INIT_MULTITHREADED)?;}Ok(Self)}fn shell()->windows::core::Result<Self>{unsafe{RoInitialize(RO_INIT_SINGLETHREADED)?;}Ok(Self)}}
@@ -88,7 +88,26 @@ mod native{
     }
     pub(super) fn render(path:&Path,index:u32)->Result<Rendered,String>{
         let _apartment=Apartment::enter().map_err(|e|e.to_string())?;
-        let doc=document(path)?;let count=doc.PageCount().map_err(|e|e.to_string())?;
+        let doc=document(path)?;
+        render_document(&doc,index)
+    }
+    // Render exact verified managed bytes, without a temporary patient file.
+    pub(super) fn render_bytes(bytes:&[u8],index:u32)->Result<Rendered,String>{
+        let _apartment=Apartment::enter().map_err(|e|e.to_string())?;
+        let stream=InMemoryRandomAccessStream::new().map_err(|e|e.to_string())?;
+        let output=stream.GetOutputStreamAt(0).map_err(|e|e.to_string())?;
+        let writer=DataWriter::CreateDataWriter(&output).map_err(|e|e.to_string())?;
+        writer.WriteBytes(bytes).map_err(|e|e.to_string())?;
+        let count=writer.StoreAsync().and_then(|op|op.get()).map_err(|e|e.to_string())?;
+        if count as usize!=bytes.len(){return Err("Flux PDF incomplet.".into());}
+        if !writer.FlushAsync().and_then(|op|op.get()).map_err(|e|e.to_string())?{return Err("Flux PDF indisponible.".into());}
+        let _=writer.DetachStream().map_err(|e|e.to_string())?;
+        stream.Seek(0).map_err(|e|e.to_string())?;
+        let doc=PdfDocument::LoadFromStreamAsync(&stream).and_then(|op|op.get()).map_err(|_|"PDF illisible ou protégé.".to_string())?;
+        render_document(&doc,index)
+    }
+    fn render_document(doc:&PdfDocument,index:u32)->Result<Rendered,String>{
+        let count=doc.PageCount().map_err(|e|e.to_string())?;
         if count==0{return Err("PDF vide.".into());}
         let index=index.min(count-1);let page=doc.GetPage(index).map_err(|e|e.to_string())?;
         let (width,height)=dims(&page)?;
@@ -198,6 +217,14 @@ pub(crate) fn save_actual(db:&Path,path:&Path,actual:bool)->Result<(),String>{
 pub(crate) fn render(path:&Path,page:u32)->Result<Rendered,String>{
     #[cfg(windows)]{native::render(path,page)}
     #[cfg(not(windows))]{let _=(path,page);Err("Aperçu PDF disponible sous Windows.".into())}
+}
+pub(crate) const MAX_PDF_BYTES:u64=128*1024*1024;
+pub(crate) fn render_verified_bytes(bytes:&[u8],page:u32)->Result<Rendered,String>{
+    if bytes.len() as u64>MAX_PDF_BYTES||!bytes.starts_with(b"%PDF-"){
+        return Err("PDF non reconnu ou supérieur à 128 Mio.".into());
+    }
+    #[cfg(windows)]{native::render_bytes(bytes,page)}
+    #[cfg(not(windows))]{let _=page;Err("Aperçu PDF disponible sous Windows.".into())}
 }
 pub(crate) fn print(path:&Path,actual:bool,db:Option<&Path>)->Result<String,String>{
     #[cfg(windows)]{

@@ -22,8 +22,8 @@ const ATELIER:Group=Group{label:"Atelier",icon:"workflow",pages:&[(Page::Orders,
 const MANAGEMENT:Group=Group{label:"Gestion",icon:"catalogue",pages:&[
     (Page::Catalogue,"catalogue","Catalogue"),(Page::Dentists,"users","Dentistes"),(Page::Prices,"price","Tarifs clients"),(Page::Personnel,"users","Équipe"),(Page::Agenda,"calendar","Agenda")
 ]};
-const STOCK:Group=Group{label:"NovaStock",icon:"stock",pages:&[(Page::Stock,"stock","Stock et matériaux")]};
-const BILLING:Group=Group{label:"NovaDoro",icon:"coins",pages:&[
+const STOCK:Group=Group{label:"NovaStock",icon:"novastock",pages:&[(Page::Stock,"stock","Stock et matériaux")]};
+const BILLING:Group=Group{label:"NovaDoro",icon:"novadoro",pages:&[
     (Page::Invoices,"invoice","Factures"),(Page::Payments,"wallet","Règlements"),(Page::Expenses,"expense","Dépenses"),(Page::Statistics,"chart","Statistiques")
 ]};
 pub(super) const TOP:&[Group]=&[Group{label:"Accueil",icon:"home",pages:&[(Page::Home,"home","Accueil")]},DOSSIERS,ATELIER];
@@ -49,7 +49,12 @@ pub(super) fn workspace_choices(a:&App,role:Role)->Option<(&'static str,Vec<Work
 }
 pub(super) fn workspace_navigation(a:&App,label:&'static str,tabs:Vec<WorkspaceTab>,current:WorkspaceTab,wide:bool)->Element<'static,Message>{
     if wide{
-        let mut menu=iced::widget::column![iced::widget::text(label).size(theme::HEADING)].spacing(4).padding(8).width(Length::Fill);
+        let heading:Element<'static,Message>=match label {
+            "NovaStock"=>row![crate::nav_icons::icon("novastock",a.dark,false),iced::widget::text(label).size(theme::HEADING)].spacing(6).align_y(iced::Alignment::Center).into(),
+            "NovaDoro"=>row![crate::nav_icons::icon("novadoro",a.dark,false),iced::widget::text(label).size(theme::HEADING)].spacing(6).align_y(iced::Alignment::Center).into(),
+            _=>iced::widget::text(label).size(theme::HEADING).into(),
+        };
+        let mut menu=iced::widget::column![heading].spacing(4).padding(8).width(Length::Fill);
         for tab in tabs{menu=menu.push(controls::navigation(tab.label(),tab.icon(),a.dark,tab==current,false,Message::ChooseWorkspace(tab)));}
         container(controls::vertical(menu).height(Length::Fill)).style(theme::sidebar).width(192).height(Length::Fill).into()
     }else{

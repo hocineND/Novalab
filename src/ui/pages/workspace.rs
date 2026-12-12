@@ -944,15 +944,6 @@ fn linked_panel<'a>(a:&'a App,order:i64,prostheses:&[database::Prosthesis])->ice
                 .on_press_maybe((a.digital_preview_job.is_none()&&a.mesh_scene_selection.len()>=2).then_some(Message::MeshSceneOpen(order))));
             content=content.push(scene);
         }
-        if let Some((Some(owner),id,preview))=&a.digital_preview{
-            if *owner==order{
-                let name=a.digital_linked.iter().find(|file|file.id==*id).map(|file|file.name.as_str()).unwrap_or("Fichier sélectionné");
-                let mut selected=column![row![text(format!("Aperçu · {name}")).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer l’aperçu","close",a.dark,Some(Message::CloseDigitalPreview))].align_y(iced::Alignment::Center),text(&preview.detail).size(theme::CAPTION)].spacing(theme::SPACE);
-                if let Some(image)=preview.image.as_ref().filter(|_|preview.mesh.is_none()){selected=selected.push(iced::widget::image(image.clone()).width(Length::Fill).height(360).content_fit(iced::ContentFit::Contain));}
-                if preview.mesh.is_some(){selected=selected.push(super::super::view::mesh_controls(a));}
-                content=content.push(container(selected.padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
-            }
-        }
         let mut categories=vec![FileCategoryChoice{category:None,label:format!("Tous les fichiers · {}",a.digital_linked.len())}];
         for category in database::AssetCategory::ALL{
             let count=a.digital_linked.iter().filter(|file|file.category==category.key()).count();

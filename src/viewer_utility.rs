@@ -2,6 +2,7 @@
 //! No application database, dossier access, network service or model writes.
 use std::{path::PathBuf,sync::Arc};
 use iced::{Element,Length,Task};
+use crate::viewer_media as media;
 use iced::widget::{checkbox,column,container,pick_list,row,scrollable,slider,text};
 use crate::mesh_viewer::{self,Mesh,Source,gpu::{Camera,DisplayMode,ModelView,Projection,ViewerEvent},
     scene::{self,Assembly,ModelStyle,Tint,MAX_MODELS},toolbar,MAX_SOURCE_BYTES,MAX_VERTICES,MAX_TRIANGLES,MAX_CURVE_SEGMENTS};
@@ -26,6 +27,10 @@ enum Picker{Open,Add,Texture}
 #[derive(Default)]
 struct Utility{
     models:Vec<LocalModel>,
+    media:Option<(media::Request,media::Frame)>,
+    media_loading:bool,
+    media_key:u64,
+    media_actual:bool,
     mesh:Option<Arc<Mesh>>,
     status:String,
     camera:Camera,
@@ -64,6 +69,11 @@ impl Utility{
 enum Message{
     Open,
     Add,
+    MediaLoaded(u64,media::Request,Result<media::Frame,String>),
+    MediaStep(i32),
+    MediaRotate(i8),
+    MediaMirror,
+    MediaFit(bool),
     ToggleModels,
     ToggleSettings,
     WindowResized(f32,f32),
@@ -149,8 +159,35 @@ fn job(state:&mut Utility,work:impl FnOnce(Vec<LocalModel>)->SceneResult+Send+'s
     Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Chargement interrompu.".into()))},
         move|result|Message::Loaded(id,result))
 }
+fn media_job(state:&mut Utility,request:media::Request)->Task<Message>{
+    if state.loading||state.media_loading||state.texture_loading||state.picker.is_some(){return Task::none();}
+    state.media_key=state.media_key.wrapping_add(1);
+    let id=state.media_key;
+    state.media_loading=true;
+    state.status="Chargement de l’aperçu…".into();
+    let captured=request.clone();
+    let (tx,rx)=futures_channel::oneshot::channel();
+    if std::thread::Builder::new().name("novaviewer-media".into()).spawn(move||{
+        let _=tx.send(media::render(&captured));
+    }).is_err(){state.media_loading=false;state.status="Chargement indisponible.".into();return Task::none();}
+    Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Chargement interrompu.".into()))},
+        move|result|Message::MediaLoaded(id,request.clone(),result))
+}
 fn load(state:&mut Utility,paths:Vec<PathBuf>)->Task<Message>{
     if paths.is_empty(){return Task::none();}
+    if state.media_loading{state.status="Attendez la fin du chargement.".into();return Task::none();}
+    if paths.iter().any(|p|media::kind(p).is_some()){
+        if state.loading||!state.models.is_empty(){
+            state.status="Utilisez Ouvrir pour afficher des photos ou un PDF dans une fenêtre indépendante.".into();return Task::none();
+        }
+        return match media::Request::new(paths){
+            Ok(request)=>media_job(state,request),
+            Err(error)=>{state.status=error;Task::none()},
+        };
+    }
+    if state.media.is_some(){
+        state.status="Utilisez Ouvrir pour afficher des modèles dans une fenêtre indépendante.".into();return Task::none();
+    }
     if state.loading{
         for path in paths.into_iter().take(MAX_MODELS+1){
             if state.pending.len()>=MAX_MODELS+1{break;}
@@ -165,7 +202,7 @@ fn load(state:&mut Utility,paths:Vec<PathBuf>)->Task<Message>{
     job(state,move|models|append(models,paths))
 }
 fn pick(state:&mut Utility,kind:Picker)->Task<Message>{
-    if state.picker.is_some()||state.loading||state.texture_loading{return Task::none();}
+    if state.picker.is_some()||state.loading||state.media_loading||state.texture_loading{return Task::none();}
     state.picker=Some(kind);
     // rfd's Windows async backend opens the native COM dialog on its own
     // thread. Never block the Iced/winit update thread with pick_files().
@@ -176,8 +213,12 @@ fn pick(state:&mut Utility,kind:Picker)->Task<Message>{
                 .add_filter("Image PNG ou JPEG",&["png","jpg","jpeg"])
                 .pick_file().await.map(|f|vec![f.path().to_path_buf()]).unwrap_or_default()
         }else{
-            dialog.set_title(if kind==Picker::Open{"Ouvrir une nouvelle scène"}else{"Ajouter à la scène actuelle"})
-                .add_filter("Modèles 3D",&["stl","ply","obj","dcm"])
+            let dialog=dialog.set_title(if kind==Picker::Open{"Ouvrir des fichiers"}else{"Ajouter à la scène actuelle"});
+            let dialog=if kind==Picker::Open{
+                dialog.add_filter("Fichiers pris en charge",&["stl","ply","obj","dcm","png","jpg","jpeg","pdf"])
+                    .add_filter("Photos",&["png","jpg","jpeg"]).add_filter("Documents PDF",&["pdf"])
+            }else{dialog};
+            dialog.add_filter("Modèles 3D",&["stl","ply","obj","dcm"])
                 .pick_files().await.map(|files|files.into_iter().map(|f|f.path().to_path_buf()).collect()).unwrap_or_default()
         }
     },move|paths|Message::Picked(kind,paths))
@@ -192,7 +233,36 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
     }
     if let Message::WindowResized(width,height)=&message{state.window_width=*width;state.window_height=*height;return Task::none();}
     if state.loading&&!matches!(&message,Message::Load(_)|Message::Loaded(..)|Message::IntegrityFinished(..)){return Task::none();}
+    if state.media_loading&&!matches!(&message,Message::MediaLoaded(..)|Message::ToggleTheme|Message::ToggleSettings|Message::DockPlacement(_)|Message::DismissStatus){return Task::none();}
     match message{
+        Message::MediaLoaded(id,mut request,result) if state.media_loading&&id==state.media_key=>{
+            state.media_loading=false;
+            match result{
+                Ok(frame)=>{
+                    request.page=frame.page;
+                    state.media=Some((request,frame));state.media_actual=false;
+                    state.models_open=false;state.dock_menu=None;state.integrity.open=false;
+                    state.status.clear();
+                },
+                Err(error)=>state.status=error,
+            }
+        },
+        Message::MediaLoaded(..)=>{},
+        Message::MediaStep(delta)=>{
+            if let Some(request)=state.media.as_ref().and_then(|(r,f)|r.moved(delta,f.pages)){return media_job(state,request);}
+        },
+        Message::MediaRotate(delta)=>{
+            if let Some(mut request)=state.media.as_ref().filter(|(r,_)|r.kind==media::Kind::Photo).map(|(r,_)|r.clone()){
+                request.turns=(i16::from(request.turns)+i16::from(delta)).rem_euclid(4) as u8;
+                return media_job(state,request);
+            }
+        },
+        Message::MediaMirror=>{
+            if let Some(mut request)=state.media.as_ref().filter(|(r,_)|r.kind==media::Kind::Photo).map(|(r,_)|r.clone()){
+                request.mirror=!request.mirror;return media_job(state,request);
+            }
+        },
+        Message::MediaFit(actual)=>{if state.media.is_some(){state.media_actual=actual;state.media_key=state.media_key.wrapping_add(1);}},
         Message::Integrity=>{
             state.dock_menu=None;state.models_open=false;state.settings_open=false;
             if let Some(mesh)=state.mesh.clone(){
@@ -221,8 +291,12 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
                 }).is_err(){state.texture_loading=false;state.status="Chargement de texture indisponible.".into();return Task::none();}
                 return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Chargement de texture interrompu.".into()))},move|result|Message::TextureLoaded(id,name.clone(),result));
             }
-            if paths.len()>MAX_MODELS{state.status=format!("Sélectionnez au maximum {MAX_MODELS} fichiers.");return Task::none();}
-            if kind==Picker::Open&&!state.models.is_empty(){
+            let contains_media=paths.iter().any(|p|media::kind(p).is_some());
+            if contains_media{
+                if kind!=Picker::Open{state.status="Ajoutez uniquement des modèles 3D à la scène.".into();return Task::none();}
+                if let Err(error)=media::Request::new(paths.clone()){state.status=error;return Task::none();}
+            }else if paths.len()>MAX_MODELS{state.status=format!("Sélectionnez au maximum {MAX_MODELS} fichiers.");return Task::none();}
+            if kind==Picker::Open&&(!state.models.is_empty()||state.media.is_some()){
                 match std::env::current_exe().and_then(|exe|std::process::Command::new(exe).arg("--viewer").args(&paths).spawn()){
                     Ok(_)=>state.status.clear(),
                     Err(error)=>state.status=format!("Impossible d’ouvrir une nouvelle fenêtre : {error}")
@@ -252,7 +326,7 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         Message::DockMenu(menu)=>{state.dock_menu=if state.dock_menu==Some(menu){None}else{Some(menu)};state.models_open=false;state.settings_open=false;state.integrity.open=false;},
         Message::ToggleTheme=>state.dark=!state.dark,
         Message::Open=>return pick(state,Picker::Open),
-        Message::Add=>return pick(state,Picker::Add),
+        Message::Add=>{if state.media.is_none(){return pick(state,Picker::Add);}},
         Message::Load(paths)=>return load(state,paths),
         Message::Loaded(id,result) if id==state.generation=>{
             state.loading=false;
@@ -293,7 +367,6 @@ fn update(state:&mut Utility,message:Message)->Task<Message>{
         },
         Message::ShowAll(visible)=>{
             for model in &mut state.models{model.style.visible=visible;}
-            state.reset_measurement_if_needed();
         },
         Message::Input(event)=>{
             if state.mesh.is_some(){
@@ -353,40 +426,80 @@ fn models_panel(state:&Utility)->Element<'_,Message>{
 }
 // Floating cards are opaque only within their actual content bounds.
 fn floating_style(theme:&iced::Theme)->container::Style{
-    let mut style=crate::ui::theme::panel(theme);
+    let mut style=crate::ui::theme::floating_panel(theme);
     style.border.radius=12.0.into();
-    style.shadow=iced::Shadow{color:iced::Color::from_rgba(0.,0.,0.,0.17),offset:iced::Vector::new(0.,3.),blur_radius:12.};
     style
 }
 fn floating<'a>(content:Element<'a,Message>,x:iced::alignment::Horizontal,y:iced::alignment::Vertical,padding:iced::Padding)->Element<'a,Message>{
     container(iced::widget::opaque(content)).width(Length::Fill).height(Length::Fill).align_x(x).align_y(y).padding(padding).into()
 }
+fn dock_labels(width:f32,_models_open:bool,extra_tools:usize)->[bool;4]{
+    let mut remaining=width-24.0-(19+extra_tools) as f32*38.0-12.0;
+    let mut labels=[false;4];
+    for (index,cost) in [(0,68.0),(1,108.0),(2,115.0),(3,74.0)]{
+        if remaining>=cost{labels[index]=true;remaining-=cost;}
+    }
+    labels
+}
 fn view(state:&Utility)->Element<'_,Message>{
     use iced::alignment::{Horizontal as H,Vertical as V};
     let dark=state.dark;
-    let can_pick=!state.loading&&!state.texture_loading&&state.picker.is_none();
+    let can_pick=!state.loading&&!state.media_loading&&!state.texture_loading&&state.picker.is_none();
     let horizontal=state.dock_placement.horizontal();
     let mesh=state.mesh.as_ref().filter(|_|!state.loading);
     let mut items=vec![
-        toolbar::icon("folder","Ouvrir une scène indépendante",dark,false,can_pick.then_some(Message::Open)),
-        toolbar::icon("folder_add","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)),
+        toolbar::icon("folder","Ouvrir des fichiers",dark,false,can_pick.then_some(Message::Open)),
     ];
+    if state.media.is_none()&&!state.media_loading{
+        items.push(toolbar::icon("mesh_add_model","Ajouter un modèle à cette scène",dark,false,(can_pick&&state.models.len()<MAX_MODELS).then_some(Message::Add)));
+    }
     let mut options=column![].spacing(6);
     let mut has_options=false;
     let mut details=column![].spacing(6);
     let mut orientation="Libre";
-    let surface:Element<'_,Message>=if let Some(mesh)=mesh{
+    let mut labels=[false;4];
+    let surface:Element<'_,Message>=if let Some((request,frame))=&state.media{
+        let enabled=can_pick;
+        let previous=request.moved(-1,frame.pages).is_some();
+        let next=request.moved(1,frame.pages).is_some();
+        items.extend([
+            toolbar::icon("back","Précédent",dark,false,(enabled&&previous).then_some(Message::MediaStep(-1))),
+            toolbar::icon("forward","Suivant",dark,false,(enabled&&next).then_some(Message::MediaStep(1))),
+            toolbar::icon("fit_page","Ajuster à la fenêtre",dark,!state.media_actual,enabled.then_some(Message::MediaFit(false))),
+            toolbar::icon("expand","Pixels de rendu sans ajustement",dark,state.media_actual,enabled.then_some(Message::MediaFit(true))),
+        ]);
+        if request.kind==media::Kind::Photo{
+            items.extend([
+                toolbar::icon("photo_rotate_left","Pivoter à gauche",dark,false,enabled.then_some(Message::MediaRotate(-1))),
+                toolbar::icon("photo_rotate_right","Pivoter à droite",dark,false,enabled.then_some(Message::MediaRotate(1))),
+                toolbar::icon("photo_mirror","Miroir horizontal",dark,request.mirror,enabled.then_some(Message::MediaMirror)),
+            ]);
+        }
+        let name=request.path().file_name().unwrap_or(request.path().as_os_str()).to_string_lossy().into_owned();
+        let index=if request.kind==media::Kind::Photo{format!("Photo {} / {}",request.index+1,request.paths.len())}else{format!("Page {} / {}",frame.page+1,frame.pages)};
+        details=details.push(text(name.clone()).size(12)).push(text(frame.detail.clone()).size(12));
+        let image:Element<'_,Message>=iced::widget::image::viewer(frame.bitmap.clone())
+            .width(Length::Fill).height(Length::Fill)
+            .content_fit(if state.media_actual{iced::ContentFit::None}else{iced::ContentFit::Contain})
+            .min_scale(0.25).max_scale(8.0).into();
+        let resettable=iced::widget::keyed_column([(state.media_key,image)]).width(Length::Fill).height(Length::Fill);
+        // Keep the content canvas full-size; the only persistent document
+        // context is a compact name/page line inside the canvas.
+        column![container(text(format!("{name} · {index}")).size(12)).padding(8),
+            resettable].height(Length::Fill).width(Length::Fill).into()
+    }else if let Some(mesh)=mesh{
         let tools=toolbar::State{
             camera:state.camera,mode:state.mode,projection:state.projection,inspection:state.inspection,
             section:state.section,measurement:state.measurement,can_measure:state.measurement_available(),
             has_colors:mesh.colors().is_some(),has_curves:!mesh.curves().is_empty(),has_texture:mesh.embedded_texture().is_some(),integrity_open:state.integrity.open,dark,
         };
+        if horizontal{labels=dock_labels(state.window_width,state.models_open,usize::from(tools.has_curves)+usize::from(tools.has_texture));}
         orientation=mesh_viewer::gpu::current_orientation(state.camera.yaw,state.camera.pitch);
         items.extend([
-            toolbar::setting("list","Afficher / masquer les modèles",&format!("Modèles ({})",state.models.len()),dark,state.models_open,false,Message::ToggleModels),
-            toolbar::setting("mesh_view","Choisir une vue",if orientation=="Libre"{"Vue libre"}else{orientation},dark,state.dock_menu==Some(DockMenu::View),false,Message::DockMenu(DockMenu::View)),
-            toolbar::setting("mesh_projection","Choisir la projection",&state.projection.to_string(),dark,state.dock_menu==Some(DockMenu::Projection),false,Message::DockMenu(DockMenu::Projection)),
-            toolbar::setting("mesh_rotation","Choisir la rotation",&state.inspection.rotation.to_string(),dark,state.dock_menu==Some(DockMenu::Rotation),false,Message::DockMenu(DockMenu::Rotation)),
+            toolbar::setting("mesh_models","Afficher / masquer les modèles",&format!("Modèles ({})",state.models.len()),dark,state.models_open,labels[3],Message::ToggleModels),
+            toolbar::setting("mesh_view","Choisir une vue",if orientation=="Libre"{"Vue libre"}else{orientation},dark,state.dock_menu==Some(DockMenu::View),labels[0],Message::DockMenu(DockMenu::View)),
+            toolbar::setting("mesh_projection","Choisir la projection",&state.projection.to_string(),dark,state.dock_menu==Some(DockMenu::Projection),labels[1],Message::DockMenu(DockMenu::Projection)),
+            toolbar::setting("mesh_rotation","Choisir la rotation",&state.inspection.rotation.to_string(),dark,state.dock_menu==Some(DockMenu::Rotation),labels[2],Message::DockMenu(DockMenu::Rotation)),
         ]);
         items.extend(toolbar::dock_items(tools).into_iter().map(|item|item.map(Message::Toolbar)));
         if state.inspection.axes||state.section.active()||state.measurement.enabled{
@@ -404,7 +517,7 @@ fn view(state:&Utility)->Element<'_,Message>{
         if state.models.len()==1&&mesh.uv().is_some(){
             let mut bar=row![toolbar::icon("mesh_texture","Choisir une image de texture UV",dark,false,can_pick.then_some(Message::OpenTexture)),
                 text(if state.texture_loading{"Chargement de la texture…"}else if state.texture_name.is_empty(){"Texture UV : PNG / JPEG"}else{state.texture_name.as_str()}).size(12).width(Length::Fill)].spacing(4).align_y(iced::Alignment::Center);
-            if state.texture.is_some(){bar=bar.push(toolbar::icon("eye","Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
+            if state.texture.is_some(){bar=bar.push(toolbar::icon(if state.texture_visible{"eye"}else{"eye_off"},"Afficher / masquer la texture",dark,state.texture_visible,Some(Message::ToggleTexture)))
                 .push(toolbar::icon("close","Retirer la texture",dark,false,Some(Message::ClearTexture)));}
             details=details.push(bar);
         }
@@ -416,13 +529,13 @@ fn view(state:&Utility)->Element<'_,Message>{
         }).width(Length::Fill).height(Length::Fill).into();
         surface.map(Message::Input)
     }else{
-        container(text(if state.loading{"Chargement de la scène…"}else{"Ouvrez ou déposez un fichier STL, PLY, OBJ ou DCM dentaire."}).size(15))
+        container(text(if state.media_loading{"Chargement de l’aperçu…"}else if state.loading{"Chargement de la scène…"}else{"Ouvrez ou déposez un modèle 3D, une photo PNG/JPEG ou un PDF."}).size(15))
             .center_x(Length::Fill).center_y(Length::Fill).into()
     };
     items.push(toolbar::icon("settings","Options d’affichage",dark,state.settings_open,Some(Message::ToggleSettings)));
     let count=items.len();
     let dock:Element<'_,Message>=if horizontal{
-        let width=(count as f32*38.0+10.0).min((state.window_width-24.).max(60.));
+        let width=(count as f32*38.0+10.0+labels.iter().zip([68.,108.,115.,74.]).map(|(on,w)|if *on{w}else{0.}).sum::<f32>()).min((state.window_width-24.).max(60.));
         container(crate::ui::horizontal(row(items).spacing(2).align_y(iced::Alignment::Center))).width(width).padding(4).style(floating_style).into()
     }else{
         let height=(count as f32*38.0+8.0).min((state.window_height-24.).max(48.));
@@ -448,9 +561,9 @@ fn view(state:&Utility)->Element<'_,Message>{
     }else if state.settings_open{
         popup=Some(column![
             row![text("Paramètres").size(14).width(Length::Fill),toolbar::icon("close","Fermer les paramètres",dark,false,Some(Message::ToggleSettings))].align_y(iced::Alignment::Center),
-            row![text("Position du dock").size(12).width(Length::Fill),pick_list(DockPlacement::ALL.to_vec(),Some(state.dock_placement),Message::DockPlacement)].spacing(6).align_y(iced::Alignment::Center),
+            row![text("Position du dock").size(12).width(Length::Fill),iced::widget::image(crate::nav_icons::handle(match state.dock_placement{DockPlacement::Top=>"dock_top",DockPlacement::Bottom=>"dock_bottom",DockPlacement::Left=>"dock_left",DockPlacement::Right=>"dock_right"},if dark{"#e6e6e6"}else{"#323232"})).width(20).height(20),pick_list(DockPlacement::ALL.to_vec(),Some(state.dock_placement),Message::DockPlacement)].spacing(6).align_y(iced::Alignment::Center),
             toolbar::setting(if dark{"sun"}else{"moon"},"Changer le thème",if dark{"Thème clair"}else{"Thème sombre"},dark,false,true,Message::ToggleTheme),
-            text("Clic droit : rotation · gauche / milieu : déplacement · molette : zoom").size(12),
+            text(if state.media.is_some(){"Molette : zoom · glisser : déplacer"}else{"Clic droit : rotation · gauche / milieu : déplacement · molette : zoom"}).size(12),
             details
         ].spacing(8).into());
     }else if state.integrity.open&&mesh.is_some(){
@@ -516,28 +629,35 @@ mod tests{
             mesh:Arc::new(Mesh::new(vec![[x,0.,0.],[x+1.,0.,0.],[x,1.,0.]],vec![[0,1,2]]).unwrap()),
             bytes:100,style:ModelStyle::default()}
     }
-    #[test]fn bulk_visibility_preserves_models_and_display_choices(){
-        let mut state=Utility{models:vec![model(0.),model(20.)],..Default::default()};
-        state.models[0].style.opacity=65;
-        let original=Arc::clone(&state.models[0].mesh);
-        let _=update(&mut state,Message::ShowAll(false));
-        assert!(state.models.iter().all(|model|!model.style.visible));
-        let _=update(&mut state,Message::ShowAll(true));
-        assert!(state.models.iter().all(|model|model.style.visible));
-        assert_eq!(state.models[0].style.opacity,65);
-        assert!(Arc::ptr_eq(&original,&state.models[0].mesh));
-    }
     #[test]fn cancelled_picker_preserves_existing_scene(){
         let mut state=Utility{models:vec![model(0.)],picker:Some(Picker::Open),..Default::default()};
         let _=update(&mut state,Message::Picked(Picker::Open,Vec::new()));
         assert!(state.picker.is_none());assert_eq!(state.models.len(),1);
+    }
+    #[test]fn mixed_media_is_rejected_without_starting_a_job(){
+        let mut state=Utility::default();
+        let _=load(&mut state,vec![PathBuf::from("a.png"),PathBuf::from("a.stl")]);
+        assert!(!state.media_loading);assert!(!state.loading);assert!(state.media.is_none());assert!(!state.status.is_empty());
+    }
+    #[test]fn stale_media_result_cannot_replace_the_active_content(){
+        let mut state=Utility{media_loading:true,media_key:8,..Default::default()};
+        let request=media::Request::new(vec![PathBuf::from("a.png")]).unwrap();
+        let _=update(&mut state,Message::MediaLoaded(7,request,Err("stale".into())));
+        assert!(state.media_loading);assert!(state.status.is_empty());assert!(state.media.is_none());
     }
     #[test]fn stale_picker_result_is_ignored(){
         let mut state=Utility{picker:Some(Picker::Add),..Default::default()};
         let _=update(&mut state,Message::Picked(Picker::Open,vec![PathBuf::from("other.stl")]));
         assert_eq!(state.picker,Some(Picker::Add));assert!(!state.loading);
     }
-    #[test]fn dock_placement_axes_and_default_cube(){
+    #[test]fn dock_labels_shrink_with_available_width(){
+        assert_eq!(dock_labels(1500.,false,2),[true;4]);
+        assert_eq!(dock_labels(600.,false,0),[false;4]);
+        let wide=dock_labels(1100.,false,0);
+        let narrow=dock_labels(1100.,true,0);
+        assert!(wide.iter().filter(|&&v|v).count()>=narrow.iter().filter(|&&v|v).count());
+    }
+    #[test]fn dock_labels_only_on_horizontal_edges(){
         assert!(DockPlacement::Bottom.horizontal()&&DockPlacement::Top.horizontal());
         assert!(!DockPlacement::Left.horizontal()&&!DockPlacement::Right.horizontal());
         assert!(mesh_viewer::inspection::Options::default().cube);

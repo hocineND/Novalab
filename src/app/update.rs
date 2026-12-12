@@ -28,7 +28,7 @@ pub(crate) fn update(a:&mut App,msg:Message)->Task<Message>{
         if a.page==Page::DigitalInbox&&offset.is_finite(){a.digital_list_scroll=offset.max(0.0);}
         return Task::none();
     }
-    let restore_inbox_scroll=matches!(&msg,Message::InboxBackToList|Message::CloseDigitalPreview|Message::CancelDigitalLink|Message::CancelDigitalDiscard|Message::PdfExpand|Message::PdfClose|Message::WindowResized(_));
+    let restore_inbox_scroll=matches!(&msg,Message::CloseDigitalPreview|Message::CancelDigitalLink|Message::CancelDigitalDiscard|Message::PdfExpand|Message::PdfClose|Message::WindowResized(_));
     let reset_inbox_scroll=matches!(&msg,Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_));
     let before=a.message.clone();
     let previous_page=a.page;
@@ -446,15 +446,29 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Message::DigitalPreviewFinished(token,order,id,result)=&msg{
         if a.digital_preview_job!=Some((*token,*order,*id)){return Task::none();}
         a.digital_preview_job=None;
-        if !preview_visible(a,*order,*id){return Task::none();}
-        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(p,u)|match order{
-            Some(order)=>database::linked_payload(p,u,*order,*id).is_ok(),
-            None=>database::inbox_payload(p,u,*id).is_ok(),
-        }){return Task::none();}
-        match result{Ok(p)=>{a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.digital_preview=Some((*order,*id,p.clone()));if let Some(path)=&p.pdf{show_pdf(a,path.clone());a.digital_pdf_owner=Some((*order,*id));return schedule_pdf(a);}},Err(e)=>a.message=e.clone()}
+        if !preview_visible(a,*order,*id){a.digital_preview=None;return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,actor)|{
+            let current=match order{Some(order)=>database::linked_payload(db,actor,*order,*id),None=>database::inbox_payload(db,actor,*id)};
+            current.is_ok_and(|identity|{
+                let previous=a.digital_preview.as_ref().filter(|(o,i,_)|o==order&&i==id).and_then(|(_,_,p)|p.revision.as_ref());
+                result.as_ref().ok().and_then(|p|p.revision.as_ref()).or(previous).map_or(true,|r|r==&identity)
+            })
+        }){a.digital_preview=None;return Task::none();}
+        match result{
+            Ok(p)=>{
+                let mut p=p.clone();
+                if let Some((o,i,previous))=a.digital_preview.as_ref().filter(|(o,i,_)|o==order&&i==id){
+                    let _=(o,i);
+                    p.bitmap_actual=previous.bitmap_actual;p.bitmap_expanded=previous.bitmap_expanded;
+                }
+                p.bitmap_epoch=*token;
+                a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();
+                a.digital_preview=Some((*order,*id,p));
+            },Err(e)=>a.message=e.clone()
+        }
         return Task::none();
     }
-    if matches!(&msg,Message::CloseDigitalPreview){if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
+    if matches!(&msg,Message::CloseDigitalPreview){a.digital_preview=None;a.digital_preview_job=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
     if let Message::MeshExpand|Message::MeshProjection(_)|Message::MeshSection(_)|Message::MeshMeasure(_)|Message::MeshInspect(_)|Message::MeshIntegrity|Message::MeshIntegrityFinished(..)|Message::MeshPick(..)|Message::MeshGesture(..)|Message::MeshMode(_)|Message::MeshVisible(..)|Message::MeshOpacity(..)|Message::MeshTint(..)|Message::MeshIsolate(_)|Message::MeshShowAll(_)|Message::MeshDrag(..)|Message::MeshWheel(..)|Message::RotateMesh(_)|Message::ZoomMesh(_)|Message::PanMesh(_,_)|Message::OrientMesh(_)|Message::ResetMesh=&msg{
         if let Some((order,id,_))=&a.digital_preview{
             if !preview_visible(a,*order,*id)||!pdf_session_valid(a)||!a.mesh_scene_ids.iter().all(|id|preview_visible(a,*order,*id)){a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();return Task::none();}
@@ -535,6 +549,44 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         a.digital_target_job=Some(token);a.digital_target=None;a.digital_targets.clear();
         return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Recherche interrompue.".into()))},move|result|Message::DigitalTargetsFinished(token,query.clone(),page,result));
     }
+    if let Message::DigitalBitmapFit(order,id,_)|Message::DigitalBitmapExpand(order,id)=&msg{
+        if !preview_visible(a,*order,*id)||!pdf_session_valid(a){a.digital_preview=None;return Task::none();}
+        let Some((owner,asset,p))=a.digital_preview.as_ref()else{return Task::none();};
+        if (owner,asset)!=(order,id)||p.image.is_none(){return Task::none();}
+        if !a.path.as_ref().zip(a.account.as_ref()).is_some_and(|(db,actor)|{
+            let current=match order{Some(order)=>database::linked_payload(db,actor,*order,*id),None=>database::inbox_payload(db,actor,*id)};
+            current.is_ok_and(|v|p.revision.as_ref()==Some(&v))
+        }){a.digital_preview=None;return Task::none();}
+        if let Some((_,_,p))=a.digital_preview.as_mut(){
+            match &msg{
+                Message::DigitalBitmapFit(_,_,actual)=>p.bitmap_actual=*actual,
+                Message::DigitalBitmapExpand(..)=>p.bitmap_expanded=!p.bitmap_expanded,
+                _=>{}
+            }
+            p.bitmap_epoch=crate::pdf_viewer::next_token();
+        }
+        return Task::none();
+    }
+    if let Message::DigitalPdfStep(order,id,delta)=&msg{
+        if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||a.update_busy||
+            !preview_visible(a,*order,*id){return Task::none();}
+        let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        let Some((owner,asset,p))=a.digital_preview.as_ref()else{return Task::none();};
+        if (owner,asset)!=(order,id){return Task::none();}
+        let Some(pdf)=p.pdf.as_ref()else{return Task::none();};
+        let Some(page)=pdf.step(*delta)else{return Task::none();};
+        let revision=pdf.revision.clone();
+        let order=*order;let id=*id;
+        let current=match order{Some(order)=>database::linked_payload(&db,&account,order,id),None=>database::inbox_payload(&db,&account,id)};
+        if !current.is_ok_and(|value|value==revision){a.digital_preview=None;return Task::none();}
+        let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
+        let worker=std::thread::Builder::new().name("novalab-pdf-asset".into()).spawn(move||{
+            let _=tx.send(crate::digital_storage::preview_pdf_page(&db,&account,order,id,page,&revision));
+        });
+        if worker.is_err(){a.message="Chargement PDF indisponible.".into();return Task::none();}
+        a.digital_preview_job=Some((token,order,id));
+        return Task::perform(async move{rx.await.unwrap_or_else(|_|Err("Aperçu interrompu.".into()))},move|result|Message::DigitalPreviewFinished(token,order,id,result));
+    }
     let preview_request=match &msg{
         Message::PreviewDigitalAsset(id)=>Some((None,*id)),
         Message::PreviewLinkedAsset(order,id)=>Some((Some(*order),*id)),
@@ -543,9 +595,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
     if let Some((order,id))=preview_request{
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
-        if order.is_none(){a.digital_selected=None;a.digital_discard=None;a.digital_target=None;a.digital_target_job=None;}
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
-        if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}
         a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
         let worker=std::thread::Builder::new().name("novalab-file-preview".into()).spawn(move||{
             let result=match order{Some(order)=>crate::digital_storage::preview_linked(&db,&account,order,id),None=>crate::digital_storage::preview_inbox(&db,&account,id)};
@@ -1111,7 +1161,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         Message::LoginName(s)=>{if a.account.is_none()&&a.selected_login.is_none(){a.login_name=s.clone();}return;},
         Message::Password(s)=>{a.password=s.clone();return;},
         Message::Confirm(s)=>{a.confirm=s.clone();return;},
-        Message::Logout=>{if a.preparation.dirty{a.message="Enregistrez ou annulez la fiche avant de vous déconnecter.".into();return;}if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez la saisie avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
+        Message::Logout=>{if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez le modèle de production.".into();return;}if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût.".into();return;}if a.resource_editor.dirty{a.message="Enregistrez ou annulez la ressource.".into();return;}if a.inventory.recipe.dirty{a.message="Enregistrez ou annulez le modèle de consommation.".into();return;}if a.rx.editor.is_open()||a.order_metadata_edit.is_some(){a.message="Enregistrez ou annulez la saisie avant de vous déconnecter.".into();return;}if a.update_busy{a.message="Mise à jour en cours.".into();return;}if a.documents.case_job.is_some(){a.message="Import en cours : attendez la fin de la copie.".into();return;}*a=start();return;},
         Message::Login=>{
             if a.account.is_some(){return;}
             if a.failed_until.is_some_and(|t|t>std::time::Instant::now()){a.message="Patientez quelques secondes avant de réessayer.".into();return;}
@@ -1163,7 +1213,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if target.is_some_and(|id|!a.production.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
         Message::PickReceptionFiles|Message::ReceptionFilesPicked(..)|Message::RemoveReceptionFile(_)|Message::DismissFeedback(_)|Message::OpenPrintChooser(..)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>{},
-        Message::PdfClose=>{a.documents.pdf=None;a.digital_pdf_owner=None;},
+        Message::PdfClose=>a.documents.pdf=None,
         Message::PdfExpand=>{if let Some(v)=&mut a.documents.pdf{v.expanded=!v.expanded;}},
         Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.20,0.80));}},
         Message::PdfPage(delta)=>{if let Some(v)=&mut a.documents.pdf{v.page_delta(delta);}},
@@ -1360,7 +1410,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             }
         },
         Message::ExportCashflowCsv=>{
-            if role!=Role::Admin||a.page!=Page::Statistics||a.finance_month!=a.finance.period||!crate::month_valid(&a.finance_month){return;}
+            if role!=Role::Admin||a.page!=Page::Statistics||!crate::month_valid(&a.finance_month){return;}
             let filename=if a.finance_month.is_empty(){"novalab-tresorerie.csv".to_owned()}else{format!("novalab-tresorerie-{}.csv",a.finance_month)};
             let Some(destination)=rfd::FileDialog::new().set_title("Exporter le journal interne de trésorerie — CSV non fiscal").set_file_name(&filename).add_filter("CSV",&["csv"]).save_file()else{return;};
             match database::cashflow_csv(p,&a.finance_month){
@@ -1622,12 +1672,6 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             let selected=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
             if selected==a.digital_order&&selected.is_some()&&a.case.tab==super::state::CaseTab::Files&&category.is_none_or(|value|a.digital_linked.iter().any(|file|file.category==value.key())){a.linked_category=category;}
         },
-        Message::InboxListScrolled(_)=>{},
-        Message::InboxBackToList=>{
-            if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}
-            a.digital_selected=None;a.digital_target=None;a.digital_discard=None;a.digital_preview=None;
-            a.digital_preview_job=None;a.digital_target_job=None;a.mesh_expanded=false;
-        },
         Message::RequestDigitalDiscard(asset)=>{if a.digital_job.is_some()||a.digital_preview_job.is_some(){a.message="Attendez la fin de l’import ou de l’aperçu.".into();return;}if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=None;a.digital_target=None;a.digital_target_job=None;a.digital_discard=Some(asset);a.digital_preview=None;a.mesh_expanded=false;if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}}},
         Message::CancelDigitalDiscard=>a.digital_discard=None,
         Message::ConfirmDigitalDiscard=>{
@@ -1648,13 +1692,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
 if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target_page=0;a.digital_target_more=false;a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_target_page(p,account,"",0){Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_more=more;},Err(e)=>a.message=e}}}},
         Message::DigitalTargetsFinished(..)=>{},
         Message::DigitalTargetSearch(query)=>{a.digital_target_query=query.chars().take(120).collect();a.digital_target=None;a.digital_targets.clear();a.digital_target_page=0;a.digital_target_more=false;},
-        Message::SearchDigitalTargets|Message::DigitalTargetPage(_)=>{
-            if a.digital_selected.is_none()&&a.digital_drop.is_empty(){return;}
-            let page=match msg{Message::DigitalTargetPage(true) if a.digital_target_more=>a.digital_target_page.saturating_add(1),Message::DigitalTargetPage(false)=>a.digital_target_page.saturating_sub(1),_=>0};
-            if let Some(actor)=a.account.as_ref(){match database::asset_target_page(p,actor,&a.digital_target_query,page){
-                Ok((rows,more))=>{a.digital_targets=rows;a.digital_target_page=page;a.digital_target_more=more;a.digital_target=None;},Err(e)=>a.message=e,
-            }}
-        },
+        Message::SearchDigitalTargets|Message::DigitalTargetPage(_)=>{},
         Message::MoveDigitalTarget(next)=>{
             if a.digital_target_job.is_none()&&(a.digital_selected.is_some()||!a.digital_drop.is_empty())&&!a.digital_targets.is_empty(){
                 let index=a.digital_target.as_ref().and_then(|selected|a.digital_targets.iter().position(|t|t==selected));
@@ -1713,30 +1751,6 @@ if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.
             else if page==Page::Dossiers{super::navigation::restore_dossier(a);}
         },
         Message::ExpenseCategory(s)=>a.expense_category=s.chars().take(120).collect(), Message::ExpenseDescription(s)=>a.expense_description=s.chars().take(500).collect(), Message::ExpenseAmount(s)=>a.expense_amount=s.chars().take(32).collect(), Message::ExpenseDate(s)=>a.expense_date=s.chars().take(10).collect(),
-        Message::Prepare(kind)=>{
-            if role!=Role::Admin||a.preparation.dirty||a.resource_editor.open{return;}
-            a.preparation=database::PreparationForm{kind:Some(kind),..Default::default()};
-        },
-        Message::ClosePreparation=>a.preparation=Default::default(),
-        Message::PreparationSubject(id)=>if !a.preparation.loaded{a.preparation.subject=id;},
-        Message::PreparationPeriod(s)=>if !a.preparation.loaded{a.preparation.period=s;},
-        Message::PreparationValue(key,value)=>{
-            let f=&mut a.preparation;
-            if !f.loaded&&key=="rule_key"&&f.kind==Some(database::Preparation::Rule){f.rule_key=value;return;}
-            if f.loaded&&f.kind.is_some_and(|k|k.fields().iter().any(|&(name,_)|name==key)){
-                f.values.insert(key.to_owned(),value);f.dirty=true;
-            }
-        },
-        Message::ReadPreparation|Message::SavePreparation=>{
-            let save=matches!(msg,Message::SavePreparation);
-            let Some(actor)=a.account.as_ref()else{return;};
-            if role!=Role::Admin||!a.preparation.kind.is_some_and(|k|k.personnel()==(a.page==Page::Personnel)){return;}
-            a.message=match database::prepare_record(p,actor,&mut a.preparation,save){
-                Ok(()) if save=>"Version enregistrée pour examen. Aucune écriture comptable.".into(),
-                Ok(()) if a.preparation.revision.is_none()=>"Nouvelle fiche à renseigner.".into(),
-                Ok(())=>"Dernière version chargée.".into(),Err(e)=>e,
-            };
-        },
         Message::FinanceMonth(s)=>{a.finance_month=s.chars().take(7).collect();},
         action @ (Message::ToggleResources|Message::ResourceKind(_)|Message::ResourceName(_)|Message::ResourcePerson(_)|Message::CreateResource|Message::SelectResource(_)|Message::ResourceMode(_)|Message::ResourceField(_,_)|Message::SaveResourceRate|Message::ResourceActive(_,_)|Message::CancelResourceEdit)=>super::resources::handle(a,action,role),
         Message::StaffFromAccount(account)=>{a.staff_account=account; if let Some(u)=a.accounts.iter().find(|u|Some(u.id)==account){if a.staff_name.trim().is_empty(){a.staff_name=u.username.clone();}}},

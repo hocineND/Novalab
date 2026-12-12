@@ -24,7 +24,7 @@ pub(crate) fn icon<'a,M:Clone+'a>(key:&str,label:&'static str,dark:bool,active:b
         .width(36).height(36).padding(0)
         .style(move|t,s|theme::nav_button(t,s,active)).on_press_maybe(event);
     tooltip(control,text(label).size(theme::CAPTION),tooltip::Position::Top)
-        .delay(std::time::Duration::from_secs(2)).style(theme::panel).padding(6).into()
+        .delay(std::time::Duration::from_secs(2)).style(theme::floating_panel).padding(6).into()
 }
 pub(crate) fn dock_items(state:State)->Vec<Element<'static,Event>>{
     let o=state.inspection;
@@ -59,7 +59,7 @@ pub(crate) fn dock(state:State)->Element<'static,Event>{
 pub(crate) fn setting<'a,M:Clone+'a>(key:&str,label:&'static str,value:&str,dark:bool,active:bool,show_text:bool,event:M)->Element<'a,M>{
     if !show_text{return icon(key,label,dark,active,Some(event));}
     let glyph=image(crate::nav_icons::handle(key,if dark{"#e6e6e6"}else{"#323232"})).width(18).height(18);
-    tooltip(button(row![glyph,text(value.to_owned()).size(12)].spacing(4).align_y(Alignment::Center)).height(36).padding([4,6]).style(move|t,s|theme::nav_button(t,s,active)).on_press(event),text(label).size(theme::CAPTION),tooltip::Position::Top).delay(std::time::Duration::from_secs(2)).style(theme::panel).padding(6).into()
+    tooltip(button(row![glyph,text(value.to_owned()).size(12)].spacing(4).align_y(Alignment::Center)).height(36).padding([4,6]).style(move|t,s|theme::nav_button(t,s,active)).on_press(event),text(label).size(theme::CAPTION),tooltip::Position::Top).delay(std::time::Duration::from_secs(2)).style(theme::floating_panel).padding(6).into()
 }
 pub(crate) fn options(state:State)->Element<'static,Event>{
     let o=state.inspection;

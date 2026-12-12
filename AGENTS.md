@@ -17,3 +17,9 @@ Compilation, tests, CI, pushes and releases each require explicit authorization.
 
 A commit is a checkpoint, never a stopping condition. Continue immediately with the next independent authorized batch. Do not ask for routine approval or wait for Next. Stop only when scope is complete, a genuine blocker prevents meaningful work, the user pauses, or actual execution limits intervene. Record exact pending work and resume locally without another fetch.
 Revision 5 sets the sequence to the documented bug hunt, commercial identity, remaining P/F work, then approved R/M/H foundations. Do not repeat completed source work or claim runtime acceptance. Preserve approved artwork and native architecture. External legal, vendor and device requirements block only their dependent operations.
+
+## Icon design
+
+The project vendors the MIT-licensed [Icon Design skill](.agents/skills/icon-design/SKILL.md), pinned to an upstream revision. For new, modified or reviewed icons, first read [.agents/skills/icon-design/NOVALAB.md](.agents/skills/icon-design/NOVALAB.md), then SKILL.md and the relevant reference it identifies.
+
+Match NovaLab's existing Rust SVG family, semantic icon choices, theme-aware paint and raster cache. Reuse before drawing. Check optical weight, alignment and actual use-size appearance in both themes when validation is authorized. Do not replace the icon system wholesale, introduce runtime dependencies or execute optional tooling without authorization. The project-specific rules and source-only protocol take precedence over upstream verification instructions.
