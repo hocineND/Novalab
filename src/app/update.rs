@@ -524,9 +524,9 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         _=>None,
     };
     if let Some((order,id))=preview_request{
-        if order.is_none(){a.digital_selected=None;a.digital_discard=None;a.digital_target=None;a.digital_target_job=None;}
         if a.digital_job.is_some()||a.backup_job.is_some()||a.digital_preview_job.is_some()||!preview_visible(a,order,id){return Task::none();}
         let Some((db,account))=a.path.clone().zip(a.account.clone())else{return Task::none();};
+        if order.is_none(){a.digital_selected=None;a.digital_discard=None;a.digital_target=None;a.digital_target_job=None;}
         let token=crate::pdf_viewer::next_token();let(tx,rx)=futures_channel::oneshot::channel();
         if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}
         a.digital_preview=None;a.mesh_expanded=false;a.mesh_mode=Default::default();a.mesh_projection=Default::default();a.mesh_section=Default::default();a.mesh_measurement=Default::default();a.mesh_inspection=Default::default();a.mesh_integrity=Default::default();a.mesh_scene_ids.clear();a.mesh_scene_styles.clear();
@@ -1146,7 +1146,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
     if target.is_some_and(|id|!a.production.prostheses.iter().any(|p|p.id==id)){a.message="Sélectionnez la prothèse dans la commande ouverte.".into();return;}
     match msg {
         Message::PickReceptionFiles|Message::ReceptionFilesPicked(..)|Message::RemoveReceptionFile(_)|Message::DismissFeedback(_)|Message::OpenPrintChooser(..)|Message::ClosePrintChooser|Message::ChoosePrintFormat(_)|Message::PreviewPrintChoice=>{},
-        Message::PdfClose=>a.documents.pdf=None,
+        Message::PdfClose=>{a.documents.pdf=None;a.digital_pdf_owner=None;},
         Message::PdfExpand=>{if let Some(v)=&mut a.documents.pdf{v.expanded=!v.expanded;}},
         Message::PdfResize(split,ratio)=>{if let Some(v)=&mut a.documents.pdf{v.layout.resize(split,ratio.clamp(0.20,0.80));}},
         Message::PdfPage(delta)=>{if let Some(v)=&mut a.documents.pdf{v.page_delta(delta);}},
@@ -1610,14 +1610,14 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
             a.digital_selected=None;a.digital_target=None;a.digital_discard=None;a.digital_preview=None;
             a.digital_preview_job=None;a.digital_target_job=None;a.mesh_expanded=false;
         },
-        Message::RequestDigitalDiscard(asset)=>{if a.digital_job.is_some()||a.digital_preview_job.is_some(){a.message="Attendez la fin de l’import ou de l’aperçu.".into();return;}if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=None;a.digital_target=None;a.digital_target_job=None;a.digital_discard=Some(asset);}},
+        Message::RequestDigitalDiscard(asset)=>{if a.digital_job.is_some()||a.digital_preview_job.is_some(){a.message="Attendez la fin de l’import ou de l’aperçu.".into();return;}if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=None;a.digital_target=None;a.digital_target_job=None;a.digital_discard=Some(asset);a.digital_preview=None;a.mesh_expanded=false;if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}}},
         Message::CancelDigitalDiscard=>a.digital_discard=None,
         Message::ConfirmDigitalDiscard=>{
             if let Some(asset)=a.digital_discard.take(){
                 if a.digital_job.is_some()||a.digital_preview_job.is_some(){a.message="Attendez la fin de l’import ou de l’aperçu.".into();return;}
                 if a.page==Page::DigitalInbox&&a.digital_assets.iter().any(|f|f.id==asset){
                     if let Some(actor)=a.account.as_ref(){match database::discard_inbox_asset(p,actor,asset){
-                        Ok(())=>{a.message="Fichier retiré de À classer. L’original est conservé.".into();a.digital_selected=None;a.digital_preview=None;if let Err(e)=refresh(a){a.message=e.to_string();}},
+                        Ok(())=>{a.message="Fichier retiré de À classer. L’original est conservé.".into();a.digital_selected=None;a.digital_preview=None;if a.digital_pdf_owner.take().is_some(){a.documents.pdf=None;}if let Err(e)=refresh(a){a.message=e.to_string();}},
                         Err(e)=>a.message=e,
                     }}
                 }

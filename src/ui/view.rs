@@ -222,6 +222,14 @@ pub(crate) fn view(a: &App) -> Element<'_,Message> {
     let contextual=matches!(a.page,Page::Dossiers|Page::Orders|Page::Production)&&(a.rx.editor.is_open()||a.order_metadata_edit.is_some());
     let mut content=column![].height(Length::Fill).width(Length::Fill);
     if a.page==Page::DigitalInbox{
+        if a.digital_pdf_owner.is_some_and(|(owner,_)|owner.is_none()){
+            if let Some(pdf)=a.documents.pdf.as_ref().filter(|pdf|pdf.expanded){
+                return container(super::pdf_pane::pane(a,pdf)).padding(theme::PAGE_PADDING).width(Length::Fill).height(Length::Fill).into();
+            }
+        }
+        if a.mesh_expanded&&a.digital_preview.as_ref().is_some_and(|(owner,_,preview)|owner.is_none()&&preview.mesh.is_some()){
+            return container(mesh_controls(a)).padding(theme::PAGE_PADDING).width(Length::Fill).height(Length::Fill).into();
+        }
         let destination=if crate::app::permissions::page_allowed(user.role,Page::Dossiers){Page::Dossiers}else{Page::Home};
         let shelf=column![row![crate::nav_icons::icon("inbox",a.dark,false),text(format!("À classer · {}",a.shelf_pending)).size(theme::HEADING).width(Length::Fill),controls::icon_action("Fermer le tiroir","close",a.dark,Some(Message::Navigate(destination)))].spacing(theme::SPACE).align_y(iced::Alignment::Center),body.padding(theme::SPACE).height(Length::Fill)].spacing(theme::SPACE).padding(theme::PAGE_PADDING);
         let drawer=container(shelf).width(Length::Fill).height(Length::Fill).style(theme::panel);
@@ -381,7 +389,9 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         let id=asset.id;
         let category=AssetCategory::from_key(&asset.category).unwrap_or(AssetCategory::Unclassified);
         let actions=row![controls::icon_action("Aperçu","open",a.dark,a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::icon_action("Associer à une commande","link",a.dark,Some(Message::SelectDigitalAsset(id)))].spacing(theme::SPACE);
-        body=body.push(container(row![file_icon(name_glyph(&asset.original_name),a.dark),column![text(&asset.original_name).size(theme::BODY),text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION)].spacing(3).width(Length::Fill),iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)).width(160),actions,controls::icon_action("Retirer de À classer","close",a.dark,Some(Message::RequestDigitalDiscard(id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).width(Length::Fill).style(theme::panel));
+        let identity=row![file_icon(name_glyph(&asset.original_name),a.dark),button(column![text(&asset.original_name).size(theme::BODY),text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION)].spacing(3)).width(Length::Fill).style(theme::quiet).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        let tools=row![iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)).width(Length::Fill),actions,controls::icon_action("Retirer de À classer","close",a.dark,Some(Message::RequestDigitalDiscard(id)))].spacing(theme::SPACE).align_y(iced::Alignment::Center);
+        body=body.push(container(column![identity,tools].spacing(theme::FIELD_GAP).padding(theme::SPACE)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_total>50{body=body.push(row![
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),

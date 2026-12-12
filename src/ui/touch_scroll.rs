@@ -104,8 +104,14 @@ impl Widget<Message,Theme,Renderer> for TouchWorkspace<'_>{
                     if g.axis.is_none()&&classify(g.start,position).is_none()&&bounds.contains(position)&&viewport.contains(position){
                         let cursor=mouse::Cursor::Available(g.start);
                         let child=self.inner.as_widget_mut();
-                        child.update(&mut tree.children[0],&Event::Touch(touch::Event::FingerPressed{id,position:g.start}),layout,cursor,renderer,clipboard,shell,viewport);
-                        child.update(&mut tree.children[0],&Event::Touch(touch::Event::FingerLifted{id,position:g.start}),layout,cursor,renderer,clipboard,shell,viewport);
+                        // Each replay is a distinct event. Reusing the outer shell
+                        // lets a captured press suppress the release in child containers.
+                        for event in [touch::Event::FingerPressed{id,position:g.start},touch::Event::FingerLifted{id,position:g.start}]{
+                            let mut messages=Vec::new();
+                            let mut replay=Shell::new(&mut messages);
+                            child.update(&mut tree.children[0],&Event::Touch(event),layout,cursor,renderer,clipboard,&mut replay,viewport);
+                            shell.merge(replay,|message|message);
+                        }
                         shell.publish(Message::ToothDragEnd);
                     }
                     shell.request_redraw();

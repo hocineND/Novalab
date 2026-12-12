@@ -5,7 +5,9 @@ use super::{controls,theme};
 pub(crate) fn pane<'a>(a:&'a App,p:&'a Viewer)->Element<'a,Message>{
     let busy=a.documents.pdf_io_job.is_some();
     let action=|label,icon,message|controls::icon_action(label,icon,a.dark,message);
-    let filename=p.path.file_name().and_then(|s|s.to_str()).unwrap_or("PDF");
+    let filename=a.digital_pdf_owner.and_then(|(owner,id)|{
+        if owner.is_none(){a.digital_assets.iter().find(|asset|asset.id==id).map(|asset|asset.original_name.as_str())}else{None}
+    }).unwrap_or_else(||p.path.file_name().and_then(|s|s.to_str()).unwrap_or("PDF"));
     let title=row![text(filename).size(15).width(Length::Fill),
         action(if p.expanded{"Réduire l’aperçu"}else{"Agrandir l’aperçu"},"expand",Some(Message::PdfExpand)),
         action("Fermer l’aperçu","close",Some(Message::PdfClose))].align_y(iced::Alignment::Center);
