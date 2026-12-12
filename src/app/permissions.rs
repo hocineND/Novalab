@@ -17,6 +17,7 @@ pub(crate) fn allowed(role:Role,msg:&Message)->bool{
         Message::PdfClose|Message::PdfExpand|Message::PdfResize(_,_)|Message::PdfPage(_)|Message::PdfZoom(_)|Message::PdfFit(_)|Message::PdfActualSize(_)|Message::PdfPrint|Message::PdfSave|Message::PdfShare|Message::PdfOpen=>true,
         Message::DossierPerspective(_)|Message::DossierPatient(_)=>role==Role::Secretary,
         Message::DossierPatientReference(_)|Message::DossierUnlinked|Message::DossierDentist(_)|Message::DossierOrder(_)|Message::DossierTab(_)=>matches!(role,Role::Secretary|Role::Technician),
+        Message::DigitalDropInbox=>matches!(role,Role::Secretary|Role::Technician),
         Message::HomeNewOrder|Message::HomeInvoice(_)=>role==Role::Secretary,
         Message::HomeOpenOrder(_,_,page)=>page_allowed(role,*page)&&matches!(page,Page::Orders|Page::Production|Page::Deliveries),
         Message::HomeStock(_)=>role==Role::Technician,
@@ -59,8 +60,10 @@ pub(crate) fn audit_action(msg:&Message)->&'static str {
 pub(crate) fn workspace_allowed(page:Page,msg:&Message)->bool{
     match msg{
         Message::ShowLinkedAssets(_)|Message::CloseLinkedAssets|Message::ExportLinkedAsset(_,_)=>matches!(page,Page::Orders|Page::Production|Page::Dossiers|Page::Deliveries),
-        Message::SelectDigitalAsset(_)|Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)=>page==Page::DigitalInbox,
+        Message::SelectDigitalAsset(_)|Message::ConfirmDigitalLink|Message::CancelDigitalLink|Message::DigitalInboxSearch(_)|Message::DigitalInboxFilter(_)|Message::DigitalInboxPage(_)|Message::ClassifyInboxAsset(_,_)=>page==Page::DigitalInbox,
         Message::DossierPerspective(_)|Message::DossierDentist(_)|Message::DossierPatient(_)|Message::DossierPatientReference(_)|Message::DossierUnlinked|Message::DossierOrder(_)=>page==Page::Dossiers,
+        Message::DigitalDropInbox=>matches!(page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries|Page::DigitalInbox),
+        Message::DigitalTargetSearch(_)|Message::ChooseDigitalTarget(_)=>matches!(page,Page::DigitalInbox|Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries),
         Message::PatientSearch(_)|Message::SelectOrderPatient(_)|Message::CreateOrderPatient|Message::ClearOrderPatient=>page==Page::Orders,
         Message::DossierTab(_)=>matches!(page,Page::Orders|Page::Dossiers|Page::Production|Page::Deliveries),
         Message::RepeatOrder(..)=>page==Page::Orders,

@@ -189,6 +189,21 @@ pub(crate) fn import_order_batch(db:&Path,actor:&crate::auth::Account,order:i64,
     }
     (count,failures)
 }
+/// Import and associate each reviewed item with one explicit order/prosthesis.
+/// A failed link leaves the verified copy in the inbox for safe recovery.
+pub(crate) fn import_target_batch(db:&Path,actor:&crate::auth::Account,target:&crate::database::AssetTarget,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
+    let mut count=0;let mut failures=Vec::new();
+    for mut entry in entries{
+        let result=(||->Result<(),String>{
+            let approved=revision_identity(&entry.path)?;
+            if !entry.allow_duplicate&&crate::database::link_existing_target_import(db,actor,target,approved.1,&approved.2,entry.category)?.is_some(){return Ok(());}
+            let asset=import_with_fingerprint(db,actor,&entry.path,entry.category,entry.allow_duplicate,Some(&approved))?;
+            crate::database::link_inbox_asset(db,actor,asset,target).map_err(|error|format!("{error} Copie vérifiée #{asset} conservée dans la boîte à classer."))
+        })();
+        match result{Ok(())=>count+=1,Err(error)=>{entry.duplicate_detected=error==crate::database::DUPLICATE_MESSAGE;entry.allow_duplicate=false;failures.push((entry,error));}}
+    }
+    (count,failures)
+}
 /// Each file is independently committed; failures remain visible and retryable.
 pub(crate) fn import_batch(db:&Path,actor:&crate::auth::Account,entries:Vec<ImportEntry>)->(usize,Vec<(ImportEntry,String)>){
     let mut count=0;let mut failures=Vec::new();

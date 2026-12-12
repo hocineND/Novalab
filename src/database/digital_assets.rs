@@ -181,10 +181,10 @@ pub(crate) fn asset_targets(db:&Path,actor:&crate::auth::Account,query:&str)->Re
         let mut ps=c.prepare("SELECT id,kind,tooth_numbers FROM prostheses WHERE order_id=?1 ORDER BY id").map_err(error)?;
         let items=ps.query_map([order],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(error)?.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
         match items.as_slice(){
-            [(_,kind,teeth)]=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist} · {kind} · {}",crate::dental_catalogue::format_fdi(teeth))}),
+            [(id,kind,teeth)]=>result.push(AssetTarget{order,prosthesis:Some(*id),label:format!("{reference} · {patient_label}{dentist} · {kind} · {}",crate::dental_catalogue::format_fdi(teeth))}),
             []=>result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist}")}),
             _=>{
-                result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist} · Fichier commun (ancien dossier)")});
+                result.push(AssetTarget{order,prosthesis:None,label:format!("{reference} · {patient_label}{dentist} · Dossier de commande (toutes les prothèses)")});
                 for (id,kind,teeth) in items{result.push(AssetTarget{order,prosthesis:Some(id),label:format!("{reference} · {patient_label}{kind} · {}",crate::dental_catalogue::format_fdi(&teeth))});}
             }
         }
@@ -201,6 +201,23 @@ pub(crate) fn link_inbox_asset(db:&Path,actor:&crate::auth::Account,asset:i64,ta
     tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
     tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Association numérique',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
     tx.commit().map_err(error)
+}
+/// Retry an explicitly reviewed import target without copying identical bytes
+/// twice. The exact order/prosthesis pair is part of the idempotency key.
+pub(crate) fn link_existing_target_import(db:&Path,actor:&crate::auth::Account,target:&AssetTarget,bytes:u64,digest:&str,category:AssetCategory)->Result<Option<i64>,String>{
+    let mut c=super::open(db).map_err(error)?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+    authorize(&tx,actor)?;require_order_access(&tx,actor,target.order)?;
+    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM orders WHERE id=?1 AND cancelled=0)",[target.order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Commande indisponible.".into());}
+    if let Some(prosthesis)=target.prosthesis{if !tx.query_row("SELECT EXISTS(SELECT 1 FROM prostheses WHERE id=?1 AND order_id=?2)",params![prosthesis,target.order],|r|r.get::<_,bool>(0)).map_err(error)?{return Err("Prothèse indisponible.".into());}}
+    let linked:Option<i64>=tx.query_row("SELECT a.id FROM digital_asset_links l JOIN digital_assets a ON a.id=l.asset_id WHERE l.order_id=?1 AND l.prosthesis_id IS ?2 AND a.state='ready' AND a.bytes=?3 AND a.sha256=?4 ORDER BY a.id LIMIT 1",params![target.order,target.prosthesis,bytes as i64,digest],|r|r.get(0)).optional().map_err(error)?;
+    if let Some(id)=linked{tx.commit().map_err(error)?;return Ok(Some(id));}
+    let existing:Option<i64>=tx.query_row("SELECT id FROM digital_assets a WHERE state='ready' AND imported_by=?1 AND bytes=?2 AND sha256=?3 AND NOT EXISTS(SELECT 1 FROM digital_asset_links l WHERE l.asset_id=a.id) ORDER BY id LIMIT 1",params![actor.id,bytes as i64,digest],|r|r.get(0)).optional().map_err(error)?;
+    let Some(asset)=existing else{tx.commit().map_err(error)?;return Ok(None);};
+    tx.execute("UPDATE digital_assets SET category=?1 WHERE id=?2 AND state='ready'",params![category.key(),asset]).map_err(error)?;
+    tx.execute("INSERT INTO digital_asset_links(asset_id,order_id,prosthesis_id,linked_by) VALUES(?1,?2,?3,?4)",params![asset,target.order,target.prosthesis,actor.id]).map_err(error)?;
+    tx.execute("INSERT INTO audit_log(actor,action,target) VALUES(?1,'Reprise import revu',?2)",params![actor.username,format!("fichier #{asset}, commande #{}, prothèse {:?}",target.order,target.prosthesis)]).map_err(error)?;
+    tx.commit().map_err(error)?;Ok(Some(asset))
 }
 /// Direct import binds a newly verified asset to the exact selected order.
 pub(crate) fn link_order_import(db:&Path,actor:&crate::auth::Account,asset:i64,order:i64,reference:&str)->Result<(),String>{

@@ -248,9 +248,10 @@ pub(super) fn handle_prescription(a:&mut App,msg:Message,role:Role){
                 let mut warning=String::new();
                 if a.rx.editor.is_new_order(){
                     if !a.rx.staged_files.is_empty(){
-                        a.digital_drop_order=Some((id,a.rx.reference.trim().to_owned()));
+                        let reference=a.rx.reference.trim().to_owned();
+                        a.digital_drop_order=Some((id,reference.clone()));a.digital_drop_inbox=false;a.digital_target_query=reference.clone();a.digital_error.clear();
+                        if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&reference){Ok(rows)=>{let candidates:Vec<_>=rows.iter().filter(|target|target.order==id).cloned().collect();if candidates.len()==1{a.digital_target=candidates.into_iter().next();}a.digital_targets=rows;if a.digital_target.is_none(){a.digital_error="Vérifiez la prothèse à associer avant l’import.".into();}},Err(error)=>{a.digital_target=None;a.digital_targets.clear();a.digital_error=error;}}}
                         a.digital_drop=std::mem::take(&mut a.rx.staged_files);
-                        a.digital_error.clear();
                         a.inspected_order=Some(id);
                     }
                     if let Err(e)=crate::case_files::ensure(p,id,a.rx.reference.trim()){warning=format!(" | Dossier numérique : {e}");}a.rx.reference.clear();a.rx.due.clear();a.rx.notes.clear();a.rx.patient_ref.clear();a.rx.received.clear();}

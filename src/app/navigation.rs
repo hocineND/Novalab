@@ -6,6 +6,7 @@ use super::prescription::clear_rx;
 use super::commercial::clear_tariff;
 
 pub(super) fn can_leave_editor(a:&mut App)->bool{
+    if !a.digital_drop.is_empty(){a.message="Terminez ou annulez l’examen des fichiers avant de quitter.".into();return false;}
     if a.page==super::Page::Payments&&super::commercial::receipt_dirty(a){a.billing.receipt_discard=true;return false;}
     if a.plan_editor.dirty||a.plan_editor.overhead_dirty{a.message="Enregistrez ou annulez les modifications du modèle de production.".into();return false;}
     if a.production.cost_draft_pending(){a.message="Enregistrez ou annulez la saisie de coût avant de quitter.".into();return false;}
@@ -40,6 +41,7 @@ pub(super) fn leave_workspace(a:&mut App){
     a.expanded_registry=None;
     a.dossier_dentist=None;a.dossier_patient=None;a.dossier_patient_reference=None;a.dossier_unlinked=false;a.dossier_perspective=Default::default();
     a.digital_preview=None;a.digital_preview_job=None;
+    a.digital_drop_inbox=false;
     a.revision_source=None;a.revision_comparison=None;a.digital_order=None;a.digital_linked.clear();
     a.digital_selected=None;a.digital_target_query.clear();a.digital_targets.clear();a.digital_target=None;
     a.digital_assets.clear();a.digital_query.clear();a.digital_filter=None;a.digital_offset=0;a.digital_total=0;

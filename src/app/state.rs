@@ -80,6 +80,7 @@ pub(crate) struct App {
     pub(crate) digital_total:usize,
     pub(crate) digital_drop:Vec<crate::digital_storage::ImportEntry>,
     pub(crate) digital_drop_order:Option<(i64,String)>,
+    pub(crate) digital_drop_inbox:bool,
     pub(crate) digital_job:Option<u64>,
     pub(crate) digital_error:String,
     pub(crate) profile_photo_job:Option<u64>,

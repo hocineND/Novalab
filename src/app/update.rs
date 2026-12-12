@@ -447,11 +447,11 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         if !authorized{*a=start();return Task::none();}
         a.digital_drop=failures.iter().map(|(entry,_)|entry.clone()).collect();
         a.digital_error=failures.iter().map(|(entry,e)|format!("{} : {e}",entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy())).collect::<Vec<_>>().join("\n");
-        if let Some((order,_))=a.digital_drop_order.clone(){
-            if case_order_selected(a,order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,order){Ok(rows)=>{a.digital_order=Some(order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
-            a.message=format!("{count} élément(s) associé(s) à la commande. {} échec(s).",failures.len());
-        }else{a.message=format!("{count} élément(s) importé(s) dans la boîte numérique. {} échec(s).",failures.len());}
-        if failures.is_empty(){a.digital_drop_order=None;}
+        if let Some(target)=a.digital_target.as_ref().filter(|_|!a.digital_drop_inbox){
+            if case_order_selected(a,target.order){if let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()){match database::linked_assets(db,account,target.order){Ok(rows)=>{a.digital_order=Some(target.order);a.digital_linked=rows;},Err(_)=>{a.digital_order=None;a.digital_linked.clear();}}}}
+            a.message=format!("{count} élément(s) associé(s) à {}. {} échec(s).",target.label,failures.len());
+        }else{a.message=format!("{count} élément(s) importé(s) dans À classer. {} échec(s).",failures.len());}
+        if failures.is_empty(){a.digital_drop_order=None;a.digital_drop_inbox=false;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();}
         if a.page==Page::DigitalInbox{if let Err(e)=refresh(a){a.message.push_str(&format!(" | {e}"));}}
         return Task::none();
     }
@@ -619,7 +619,7 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
         Message::DroppedCaseFile(path)=>{
             if a.update_busy||a.documents.case_job.is_some()||a.profile_photo_job.is_some(){return Task::none();}
             let Some((db,account))=a.path.as_ref().zip(a.account.as_ref()) else{return Task::none();};
-            if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role){return Task::none();}
+            if !allowed(account.role,&Message::ImportCaseFile)||!auth::current(db,account.id).is_ok_and(|new|new.active&&new.session_version==account.session_version&&new.role==account.role){return Task::none();}
             if a.page==Page::Orders && a.rx.editor.is_new_order(){
                 super::prescription::stage_files(a,std::iter::once(path.clone()));
                 return Task::none();
@@ -628,13 +628,20 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if a.digital_drop.is_empty(){
                 let order=match a.page{Page::Orders|Page::Dossiers|Page::Deliveries=>a.inspected_order,Page::Production=>a.production.order,_=>None};
                 a.digital_drop_order=match order{Some(id)=>match database::order_reference(db,id){Ok(reference)=>Some((id,reference)),Err(_)=>{a.message="Commande indisponible.".into();return Task::none();}},None=>None};
-                a.digital_error.clear();
+                a.digital_error.clear();a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.digital_drop_inbox=order.is_none();
+                if let Some((id,reference))=a.digital_drop_order.as_ref(){
+                    a.digital_target_query=reference.clone();
+                    match database::asset_targets(db,account,reference){
+                        Ok(rows)=>{let candidates:Vec<_>=rows.iter().filter(|target|target.order==*id).cloned().collect();if candidates.len()==1{a.digital_target=candidates.into_iter().next();}a.digital_targets=rows;if a.digital_target.is_none(){a.digital_error="Vérifiez la prothèse à associer, ou choisissez À classer.".into();}},
+                        Err(error)=>{a.digital_error=error;a.digital_drop_inbox=false;}
+                    }
+                }
             }
             if !a.digital_drop.iter().any(|entry|&entry.path==path){if a.digital_drop.len()<crate::digital_storage::max_items(){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path.clone()));}else{a.message="Limite de 500 éléments atteinte.".into();}}
             return Task::none();
         },
-        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_drop_order=None;a.digital_error.clear();return Task::none();},
-        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}if a.digital_drop.is_empty(){a.digital_drop_order=None;a.digital_error.clear();}return Task::none();},
+        Message::CancelDigitalDrop=>{a.digital_drop.clear();a.digital_drop_order=None;a.digital_drop_inbox=false;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.digital_error.clear();return Task::none();},
+        Message::RemoveDigitalDrop(i)=>{if *i<a.digital_drop.len(){a.digital_drop.remove(*i);}if a.digital_drop.is_empty(){a.digital_drop_order=None;a.digital_drop_inbox=false;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.digital_error.clear();}return Task::none();},
         Message::DigitalAllowDuplicate(i,allow)=>{if let Some(entry)=a.digital_drop.get_mut(*i){if entry.duplicate_detected{entry.allow_duplicate=*allow;}}return Task::none();},
         Message::DigitalCategory(i,category)=>{if let Some(entry)=a.digital_drop.get_mut(*i){entry.category=*category;}return Task::none();},
         Message::ConfirmDigitalImport=>{
@@ -651,9 +658,9 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if entries.iter().any(|entry|entry.review.as_ref().is_some_and(|review|!review.can_import)){
                 a.digital_error="Retirez les éléments non vérifiés ou choisissez une source compatible.".into();return Task::none();
             }
-            let context=a.digital_drop_order.clone();
-            if context.as_ref().is_some_and(|(order,_)|!case_order_selected(a,*order)){a.digital_error="Commande non sélectionnée.".into();return Task::none();}
-            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match context{Some((order,reference))=>crate::digital_storage::import_order_batch(&db,&account,order,&reference,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
+            if !a.digital_drop_inbox&&a.digital_target.is_none(){a.digital_error="Choisissez une commande ou À classer comme destination.".into();return Task::none();}
+            let target=if a.digital_drop_inbox{None}else{a.digital_target.clone()};
+            let worker=std::thread::Builder::new().name("novalab-digital-import".into()).spawn(move||{let result=match target{Some(target)=>crate::digital_storage::import_target_batch(&db,&account,&target,entries),None=>crate::digital_storage::import_batch(&db,&account,entries)};let _=tx.send(result);});
             if let Err(e)=worker{a.digital_error=e.to_string();return Task::none();}
             a.digital_job=Some(token);a.digital_error.clear();
             let retry=a.digital_drop.clone();
@@ -834,7 +841,8 @@ fn update_inner(a: &mut App, msg: Message) -> Task<Message> {
             if !auth::current(db,account.id).is_ok_and(|new|new.session_version==account.session_version&&new.role==account.role)||database::order_reference(db,order).ok().as_deref()!=Some(reference.as_str()){return Task::none();}
             if paths.is_empty(){return Task::none();}
             if paths.len()>crate::digital_storage::max_items(){a.message="Limite de 500 éléments par import.".into();return Task::none();}
-            a.digital_drop_order=Some((order,reference));a.digital_error.clear();
+            a.digital_drop_order=Some((order,reference.clone()));a.digital_error.clear();a.digital_drop_inbox=false;a.digital_target=None;a.digital_target_query=reference.clone();
+            match database::asset_targets(db,account,&reference){Ok(rows)=>{let candidates:Vec<_>=rows.iter().filter(|target|target.order==order).cloned().collect();if candidates.len()==1{a.digital_target=candidates.into_iter().next();}a.digital_targets=rows;if a.digital_target.is_none(){a.digital_error="Vérifiez la prothèse à associer avant l’import.".into();}},Err(error)=>a.digital_error=error}
             for path in paths{if !a.digital_drop.iter().any(|e|e.path==path){a.digital_drop.push(crate::digital_storage::ImportEntry::new(path));}}
             return Task::none();
         },
@@ -1382,8 +1390,13 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
         },
         Message::CloseLinkedAssets=>{a.revision_source=None;a.revision_comparison=None;a.digital_preview=None;a.digital_preview_job=None;a.digital_order=None;a.digital_linked.clear();},
         Message::SelectDigitalAsset(asset)=>{if a.digital_assets.iter().any(|f|f.id==asset){a.digital_selected=Some(asset);a.digital_target=None;a.digital_target_query.clear();a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,""){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
-        Message::DigitalTargetSearch(query)=>{if a.digital_selected.is_some(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}}},
-        Message::ChooseDigitalTarget(target)=>{if a.digital_selected.is_some()&&a.digital_targets.contains(&target){a.digital_target=Some(target);}},
+        Message::DigitalTargetSearch(query)=>{
+            if a.digital_selected.is_some()||!a.digital_drop.is_empty(){a.digital_target_query=query;a.digital_target=None;a.digital_targets.clear();if !a.digital_drop.is_empty(){a.digital_drop_inbox=false;}
+                if let Some(account)=a.account.as_ref(){match database::asset_targets(p,account,&a.digital_target_query){Ok(rows)=>a.digital_targets=rows,Err(e)=>a.message=e}}
+            }
+        },
+        Message::ChooseDigitalTarget(target)=>{if (a.digital_selected.is_some()||!a.digital_drop.is_empty())&&a.digital_targets.contains(&target){a.digital_target=Some(target);a.digital_drop_inbox=false;}},
+        Message::DigitalDropInbox=>{if !a.digital_drop.is_empty(){a.digital_target=None;a.digital_drop_inbox=true;a.digital_targets.clear();a.digital_target_query.clear();}},
         Message::CancelDigitalLink=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();},
         Message::ConfirmDigitalLink=>{if let (Some(asset),Some(target),Some(account))=(a.digital_selected,a.digital_target.as_ref(),a.account.as_ref()){if a.digital_assets.iter().any(|f|f.id==asset)&&a.digital_targets.contains(target){match database::link_inbox_asset(p,account,asset,target){Ok(())=>{a.digital_selected=None;a.digital_target=None;a.digital_targets.clear();a.digital_target_query.clear();a.message="Fichier associé.".into();if let Err(e)=refresh(a){a.message=e.to_string();}},Err(e)=>a.message=e}}}},
         Message::DigitalInboxSearch(value)=>{a.digital_query=value;a.digital_offset=0;if let Err(e)=refresh(a){a.message=e.to_string();}},
