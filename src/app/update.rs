@@ -1165,7 +1165,7 @@ pub(crate) fn update_state(a: &mut App, msg: Message) {
                             let items=if a.page==Page::Production{&a.production.prostheses}else{&a.inspected_prostheses};
                             let records:rusqlite::Result<Vec<_>>=items.iter().map(|prosthesis|Ok(super::state::CaseHistoryRecord{
                                 label:format!("{} · FDI {}",prosthesis.kind,crate::dental_catalogue::format_fdi(&prosthesis.teeth)),
-                                entries:database::load_history(p,prosthesis.id)?,assignments:database::load_assignments(p,prosthesis.id)?,
+                                entries:database::load_history(p,prosthesis.id)?,assignments:database::load_assignments(p,prosthesis.id)?,consumption:database::prosthesis_consumption(p,prosthesis.id)?,
                             })).collect();
                             a.case_history_order=Some(order);
                             match records{Ok(records)=>{a.case_history=records;a.case_history_error.clear();},Err(error)=>{a.case_history.clear();a.case_history_error=format!("Historique indisponible : {error}");}}

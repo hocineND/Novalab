@@ -121,7 +121,7 @@ pub(crate) struct App {
 #[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
 pub(crate) struct CaseState { pub(crate) order:Option<i64>, pub(crate) restoration:Option<i64>, pub(crate) tab:CaseTab }
 #[derive(Debug)]
-pub(crate) struct CaseHistoryRecord{pub(crate) label:String,pub(crate) entries:Vec<database::HistoryEntry>,pub(crate) assignments:Vec<database::Assignment>}
+pub(crate) struct CaseHistoryRecord{pub(crate) label:String,pub(crate) entries:Vec<database::HistoryEntry>,pub(crate) assignments:Vec<database::Assignment>,pub(crate) consumption:Vec<database::ConsumptionEntry>}
 #[derive(Debug,Default,Clone,Copy,PartialEq,Eq)]
 pub(crate) enum CaseTab { #[default] Summary, Prescription, Files, Production, Traceability, History }
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]

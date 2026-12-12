@@ -896,7 +896,11 @@ fn case_history<'a>(a:&'a App,order:i64)->iced::Element<'a,Message>{
         let mut events=column![text(&item.label).size(theme::BODY)].spacing(5);
         for assignment in &item.assignments{events=events.push(text(format!("{} · Affecté à {}",assignment.date,assignment.name)).size(theme::CAPTION));}
         for event in &item.entries{events=events.push(text(format!("{} · {} → {}{}",event.changed_at,event.previous.as_deref().map(database::stage_label).unwrap_or("Création"),database::stage_label(&event.next),if event.reason.is_empty(){String::new()}else{format!(" · {}",event.reason)})).size(theme::CAPTION));}
-        if item.assignments.is_empty()&&item.entries.is_empty(){events=events.push(text("Aucun événement enregistré.").size(theme::CAPTION));}
+        if !item.consumption.is_empty(){
+            events=events.push(text("Matières réellement consommées").size(theme::CAPTION));
+            for material in &item.consumption{events=events.push(text(format!("{} · lot {} · {} {} · {}",material.name,material.batch,crate::validation::quantity_label(material.quantity),material.unit,material.date)).size(theme::CAPTION));}
+        }
+        if item.assignments.is_empty()&&item.entries.is_empty()&&item.consumption.is_empty(){events=events.push(text("Aucun événement enregistré.").size(theme::CAPTION));}
         body=body.push(container(events).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
     }
     body.into()
