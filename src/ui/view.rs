@@ -356,9 +356,8 @@ fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced:
         let size=if asset.bytes>=1024*1024{format!("{:.1} Mio",asset.bytes as f64/1048576.0)}else{format!("{:.1} Kio",asset.bytes as f64/1024.0)};
         let id=asset.id;
         let category=AssetCategory::from_key(&asset.category).unwrap_or(AssetCategory::Unclassified);
-        body=body.push(container(column![row![file_icon(name_glyph(&asset.original_name),a.dark),text(&asset.original_name).size(theme::BODY).width(Length::Fill)].align_y(iced::Alignment::Center),
-            text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION),
-            iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)),row![controls::action_kind("Aperçu","open",a.dark,controls::ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE)].spacing(theme::SPACE).padding(theme::PAGE_PADDING)).width(Length::Fill).style(theme::panel));
+        let actions=row![controls::action_kind("Aperçu","open",a.dark,controls::ActionKind::Secondary).on_press_maybe(a.digital_preview_job.is_none().then_some(Message::PreviewDigitalAsset(id))),controls::action_kind("Associer…","link",a.dark,controls::ActionKind::Secondary).on_press(Message::SelectDigitalAsset(id))].spacing(theme::SPACE);
+        body=body.push(container(row![file_icon(name_glyph(&asset.original_name),a.dark),column![text(&asset.original_name).size(theme::BODY),text(format!("#{id} · {size} · {}",asset.imported_at)).size(theme::CAPTION)].spacing(3).width(Length::Fill),iced::widget::pick_list(AssetCategory::ALL.to_vec(),Some(category),move|c|Message::ClassifyInboxAsset(id,c)).width(160),actions].spacing(theme::SPACE).align_y(iced::Alignment::Center).padding(theme::SPACE)).width(Length::Fill).style(theme::panel));
     }
     if a.digital_total>50{body=body.push(row![
         controls::action_kind("Précédent","back",a.dark,controls::ActionKind::Secondary).on_press_maybe((a.digital_offset>0).then_some(Message::DigitalInboxPage(false))),
