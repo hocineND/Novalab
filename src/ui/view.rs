@@ -223,7 +223,8 @@ pub(super) fn name_glyph(name:&str)->crate::integrations::file_recognition::File
 fn digital_inbox<'a>(a:&'a App,mut body:iced::widget::Column<'a,Message>)->iced::widget::Column<'a,Message>{
     use crate::database::AssetCategory;
     let mut filters=vec![InboxFilter(None)];filters.extend(AssetCategory::ALL.into_iter().map(|c|InboxFilter(Some(c))));
-    body=body.push(text(if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){"Tous les fichiers importés en attente d’association."}else{"Vos fichiers importés en attente d’association."}).size(theme::BODY))
+    body=body.push(text("Fichiers à classer").size(theme::HEADING))
+        .push(text(if a.account.as_ref().is_some_and(|u|u.role==crate::auth::Role::Admin){"Fichiers importés qui ne sont pas encore associés à une commande."}else{"Vos fichiers importés qui ne sont pas encore associés à une commande."}).size(theme::BODY))
         .push(controls::field("Rechercher par nom de fichier",&a.digital_query).on_input(Message::DigitalInboxSearch))
         .push(iced::widget::pick_list(filters,Some(InboxFilter(a.digital_filter)),|v|Message::DigitalInboxFilter(v.0)))
         .push(text(format!("{} fichier(s)",a.digital_total)).size(theme::CAPTION));

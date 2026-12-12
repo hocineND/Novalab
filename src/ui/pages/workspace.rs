@@ -1,7 +1,16 @@
 use crate::app::ProductionEditor;
 use crate::{App,Message,database,OrderFilter};
-use iced::{Length,widget::{Column,button,row,text,text_input}};
+use iced::{Length,widget::{Column,Row,button,row,text,text_input}};
 use super::super::components::*;
+
+fn case_tabs<'a>(a:&'a App,tabs:&[(&'static str,&'static str,crate::app::state::CaseTab)])->Row<'a,Message>{
+    use super::super::{controls,theme};
+    let mut row=row![].spacing(theme::SPACE);
+    for (label,icon,tab) in tabs{
+        row=row.push(controls::action_kind(*label,*icon,a.dark,if a.case.tab==*tab{controls::ActionKind::Primary}else{controls::ActionKind::Secondary}).on_press(Message::DossierTab(*tab)));
+    }
+    row
+}
 
 pub(crate) fn home<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Message>{
     use iced::widget::column;
@@ -214,8 +223,7 @@ pub(crate) fn orders<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Messa
         let finance=column![text("Total convenu").size(theme::CAPTION),text(total.map(|v|database::money(v,&a.money_mode)).unwrap_or_else(||"Prix incomplet".into())).size(24),text(format!("{} / {} livrées",o.delivered,o.total)).size(theme::BODY)].spacing(theme::SPACE);
         detail=detail.push(row![container(info).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(3)),container(finance).style(theme::panel).padding(theme::PAGE_PADDING).width(Length::FillPortion(2))].spacing(theme::SECTION));
         use crate::app::state::CaseTab;
-        let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{ActionKind::Primary}else{ActionKind::Secondary}).on_press(Message::DossierTab(tab));
-        detail=detail.push(row![tab_button("Résumé","info",CaseTab::Summary),tab_button("Prescription","tooth",CaseTab::Prescription),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
+        detail=detail.push(case_tabs(a,&[("Résumé","info",CaseTab::Summary),("Prescription","tooth",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
         let mut job_header=row![text(format!("Prothèses ({})",a.inspected_prostheses.len())).size(theme::HEADING).width(Length::Fill)].spacing(theme::SPACE).align_y(iced::Alignment::Center);
         if a.case.tab==CaseTab::Prescription{job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((editable&&!busy&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));}
         if a.case.tab!=CaseTab::Files{detail=detail.push(job_header);}
@@ -395,8 +403,7 @@ fn production_detail<'a>(a:&'a App,o:&'a database::Order,mut body:Column<'a,Mess
     job_header=job_header.push(controls::action_kind("Ajouter une prothèse","add",a.dark,ActionKind::Secondary).on_press_maybe((!a.production.editor.is_open()&&a.documents.case_job.is_none()&&o.status!="cancelled"&&o.delivered==0&&!a.billing.invoiced_order_ids.contains(&o.id)).then_some(Message::OpenPrescription(false))));
     if a.case.tab==CaseTab::Production{body=body.push(job_header);}
     body=body.push(container(column![row![text(&o.dentist).size(17).width(Length::Fill),text(database::order_label(&o.status)).size(theme::BODY)],text(format!("Livraison : {}  ·  {} / {} prothèses livrées",crate::order_tools::display_date(&o.due),o.delivered,o.total)).size(theme::BODY),text(&o.notes).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));
-    let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{ActionKind::Primary}else{ActionKind::Secondary}).on_press(Message::DossierTab(tab));
-    body=body.push(row![tab_button("Atelier","tooth",CaseTab::Production),tab_button("Prescription","info",CaseTab::Prescription),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
+    body=body.push(case_tabs(a,&[("Atelier","tooth",CaseTab::Production),("Prescription","info",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
     if a.case.tab==CaseTab::Files{return body.push(linked_panel(a,o.id,&a.production.prostheses));}
     if a.case.tab==CaseTab::Prescription{
         for p in &a.production.prostheses{body=body.push(container(column![row![crate::restoration_icons::icon(&p.kind,a.dark,36),text(&p.kind).size(theme::HEADING).width(Length::Fill),text(database::stage_label(&p.stage)).size(theme::CAPTION)].align_y(iced::Alignment::Center).spacing(theme::SPACE),text(format!("{} · FDI {}",p.material,crate::dental_catalogue::format_fdi(&p.teeth))).size(theme::BODY),text(format!("{} · {} · {}",p.details.manufacturer,p.details.line,p.details.series)).size(theme::CAPTION),text(format!("Teinte : {} {} · {}",p.details.shade_system,p.shade,p.details.manufacturing_method)).size(theme::BODY),text(&p.details.instructions).size(theme::CAPTION)].spacing(theme::SPACE)).style(theme::panel).padding(theme::SECTION).width(Length::Fill));}
@@ -765,8 +772,7 @@ pub(crate) fn deliveries<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,M
         let mut card=registry_header(header,expanded,a.dark,Some(if expanded{Message::CloseOrderInspection}else{Message::InspectOrder(o.id)}));
         if expanded{
             use crate::app::state::CaseTab;
-            let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{ActionKind::Primary}else{ActionKind::Secondary}).on_press(Message::DossierTab(tab));
-            card=card.push(row![tab_button("Livraison","truck",CaseTab::Summary),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
+            card=card.push(case_tabs(a,&[("Livraison","truck",CaseTab::Summary),("Fichiers","folder",CaseTab::Files)]));
             if a.case.tab==CaseTab::Files{card=card.push(linked_panel(a,o.id,&a.inspected_prostheses));}
             else{for p in items{
                     let mut line=row![crate::restoration_icons::icon(&p.kind,a.dark,32),
@@ -977,11 +983,10 @@ pub(crate) fn dossiers<'a>(a:&'a App,mut body:Column<'a,Message>)->Column<'a,Mes
     let mut details=column![text("Dossier du travail").size(theme::HEADING)].spacing(theme::SPACE);
     if let Some(o)=a.orders.iter().find(|o|Some(o.id)==a.inspected_order){
         use crate::app::state::CaseTab;
-        let tab_button=|label:&'static str,icon:&'static str,tab:CaseTab|controls::action_kind(label,icon,a.dark,if a.case.tab==tab{controls::ActionKind::Primary}else{controls::ActionKind::Secondary}).on_press(Message::DossierTab(tab));
         details=details.push(row![text(&o.reference).size(theme::TITLE).width(Length::Fill),order_status(o)].align_y(iced::Alignment::Center))
             .push(text(format!("{} · Patient : {}",o.dentist,if o.patient_ref.is_empty(){"—"}else{&o.patient_ref})).size(theme::BODY))
             .push(text(format!("Réception : {} · Échéance : {}",crate::order_tools::display_date(&o.received),crate::order_tools::display_date(&o.due))).size(theme::CAPTION))
-            .push(row![tab_button("Résumé","info",CaseTab::Summary),tab_button("Prescription","tooth",CaseTab::Prescription),tab_button("Fichiers","folder",CaseTab::Files)].spacing(theme::SPACE));
+            .push(case_tabs(a,&[("Résumé","info",CaseTab::Summary),("Prescription","tooth",CaseTab::Prescription),("Fichiers","folder",CaseTab::Files)]));
         match a.case.tab{
             CaseTab::Summary=>{
                 let ready=a.inspected_prostheses.iter().filter(|p|p.stage=="prete").count();
