@@ -36,6 +36,7 @@ Preserve the working baseline, existing business logic, permissions and database
 | BH-015 | Appearance / NovaViewer | Automatic Windows theme does not update live | Medium | Open |
 | BH-016 | Dossier / Atelier | Duplicate expanded case UI and vertical space waste | High | Open |
 | BH-017 | Windows touch input | Buttons intermittently fail to activate | High | Open — user reported |
+| BH-018 | NovaViewer / Windows Explorer | 3D preview unavailable | High | Open — registration gate identified |
 
 ## BH-001 — Replace the order association dropdown
 
@@ -461,5 +462,28 @@ At remote checkpoint `50e3914`, relevant shared controls include `src/ui/control
 
 **Status:** Open — operator report; precise affected controls and root cause not yet established. Source-only correction may proceed where evidence supports it. Windows touch acceptance requires separate authorization. Start investigation at the next authorized bug-hunt checkpoint after the user's submission/synchronization boundary.
 
-<!-- Append BH-018 here. -->
+## BH-018 — Restore Windows Explorer thumbnails and preview pane for supported 3D files
+
+**Reported on 12 December 2026:** NovaViewer preview in Windows Explorer does not work. The exact installed build, extension, thumbnail versus preview-pane symptom and Windows settings have not yet been established.
+
+**Confirmed source evidence at `ba26916`:** `installer/novalab.iss` defaults `EnableExperimentalExplorer` to 0; the normal installer packages `novaviewer_shell.dll` but excludes COM registration and the optional unchecked explorerpreview task. The experimental registration is restricted to NovaViewer's own STL/PLY/OBJ ProgIDs and requires the operator to choose NovaViewer as default. `shell/novaviewer_shell/README.md` documents the candidate IThumbnailProvider / IPreviewHandler implementation, isolated stream worker and required disposable Windows validation. This registration gate can explain a missing preview on a normal installation, but is not proof of the specific runtime failure. `src/mesh_viewer/shell_preview.rs` deliberately excludes DCM/DICOM automatic preview.
+
+### Requested correction
+
+- Review installer/workflow flag wiring, COM registration and installation scope, DLL architecture/location, worker invocation, PreviewHandlers entries and own ProgID bindings. Distinguish missing registration from handler invocation or rendering failure. Preserve Windows choice of default applications and existing handlers.
+- Reuse the native shell bridge in `shell/novaviewer_shell/src/{lib,preview}.rs` and bounded worker in `src/mesh_viewer/shell_preview.rs`. Keep Explorer isolated, no database access or GPU dependency inside the COM DLL; bounded streams/output/time, cancellation and safe malformed-file handling. Do not disable process isolation or bypass Windows security policies.
+- Prepare any missing source/installer validation wiring, but do not switch on unvalidated registration by default, execute scripts, compile, register COM, change live Windows settings or publish during source-only development. After separately authorized Windows smoke and disposable Explorer acceptance, expose a clearly explained supported opt-in registration path and safe upgrade/uninstall handling. Interactive previews are not required to fix the existing static preview defect.
+- Reference supplied by operator: [StellarVisor](https://github.com/estebanarosemena/StellarVisor). Its README documents PDF thumbnail support and a multi-format Rust/Tauri viewer; no evidence here establishes a reusable 3D Explorer handler. GPLv3; reference for concepts only, not permission to copy code or add dependencies.
+- Keep the existing source-only workflow and submission-based synchronization boundary. Review at the next authorized bug-hunt checkpoint, not a reason to interrupt local development with another fetch.
+
+### Acceptance criteria
+
+- [ ] On a validated Windows installation with supported preview opt-in enabled, STL/PLY/OBJ thumbnails appear and selecting a valid file in the enabled Explorer preview pane produces a static model preview without launching the full application.
+- [ ] Selection changes, resize, unload, malformed/oversized files and cancellation do not hang Explorer or leak worker processes; test both install scopes, upgrade and uninstall.
+- [ ] No changes to unrelated default applications/handlers or automatic DCM/DICOM preview; no real patient files in tests/logs.
+- [ ] Record build, configuration, file formats and real Windows acceptance evidence. Verify existing Open with behavior separately.
+
+**Status:** Open — user reported; default registration gate confirmed in source, runtime cause and shell acceptance pending. Do not mark source-fixed solely because an installer flag exists.
+
+<!-- Append BH-019 here. -->
 
